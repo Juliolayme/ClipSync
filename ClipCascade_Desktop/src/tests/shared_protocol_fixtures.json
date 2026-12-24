@@ -1,0 +1,112 @@
+{
+  "frame_header_cases": [
+    {
+      "id": "valid_int_size",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3}}",
+      "expected_valid": true
+    },
+    {
+      "id": "valid_integral_float_3_0",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3.0}}",
+      "expected_valid": true
+    },
+    {
+      "id": "valid_integral_sci_1e2",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":1e2}}",
+      "expected_valid": true
+    },
+    {
+      "id": "reject_fractional_size",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3.5}}",
+      "expected_valid": false
+    },
+    {
+      "id": "reject_negative_size",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":-1}}",
+      "expected_valid": false
+    },
+    {
+      "id": "reject_bool_size",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":true}}",
+      "expected_valid": false
+    },
+    {
+      "id": "reject_is_fragmented_int_1",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3,\"isFragmented\":1}}",
+      "expected_valid": false
+    },
+    {
+      "id": "reject_is_fragmented_int_0",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3,\"isFragmented\":0}}",
+      "expected_valid": false
+    },
+    {
+      "id": "reject_is_fragmented_string",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3,\"isFragmented\":\"yes\"}}",
+      "expected_valid": false
+    },
+    {
+      "id": "reject_is_fragmented_true_without_totals",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3,\"isFragmented\":true}}",
+      "expected_valid": false
+    },
+    {
+      "id": "reject_unpaired_high_surrogate",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3,\"note\":\"\\uD800\"}}",
+      "expected_valid": false
+    },
+    {
+      "id": "reject_unpaired_low_surrogate",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3,\"note\":\"\\uDC00\"}}",
+      "expected_valid": false
+    },
+    {
+      "id": "valid_multilingual_emoji",
+      "header_json": "{\"type\":\"text\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":3,\"note\":\"Xin chào 🔒\"}}",
+      "expected_valid": true
+    }
+  ],
+  "unsafe_filenames": [
+    "../secret.txt",
+    "..\\secret.txt",
+    "../../windows/system32/file.txt",
+    "C:\\Windows\\file.txt",
+    "C:/Windows/file.txt",
+    "D:evil.txt",
+    "\\\\server\\share\\file.txt",
+    "file.txt:secret",
+    "report.pdf:Zone.Identifier",
+    "CON",
+    "CON.txt",
+    "CON.tar.gz",
+    "PRN",
+    "AUX",
+    "NUL",
+    "COM1",
+    "COM9",
+    "LPT1",
+    "LPT9",
+    "COM\u00b9",
+    "LPT\u00b3",
+    "CONIN$",
+    "CONOUT$",
+    "CON .txt",
+    "bad<name>.txt",
+    "bad|name.txt",
+    "bad\u0000name.txt",
+    "bad\nname.txt",
+    "rtl\u202etxt.exe",
+    "trailing_dot.",
+    "trailing_space ",
+    ".",
+    ".."
+  ],
+  "safe_filenames": [
+    "report.pdf",
+    "báo cáo tiếng Việt 2026.docx",
+    "photo_01.png",
+    "archive.tar.gz",
+    "console.log",
+    "null_check.py"
+  ]
+}

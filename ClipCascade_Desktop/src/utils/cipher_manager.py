@@ -3,11 +3,14 @@ import json
 import hashlib
 
 from Crypto.Cipher import AES
+from Crypto.Random import get_random_bytes
 from core.constants import *
 from core.config import Config
 
 
 class CipherManager:
+    GCM_NONCE_BYTES = 12  # Standard 96-bit NIST SP 800-38D IV; compatible with Android 12+ Conscrypt and Web Crypto.
+
     def __init__(self, config: Config):
         self.config = config
 
@@ -34,7 +37,8 @@ class CipherManager:
 
     def encrypt_bytes(self, plaintext_bytes: bytes) -> dict:
         key = self.config.data["hashed_password"]
-        cipher = AES.new(key, self.mode)
+        nonce = get_random_bytes(self.GCM_NONCE_BYTES)
+        cipher = AES.new(key, self.mode, nonce=nonce)
         ciphertext, tag = cipher.encrypt_and_digest(plaintext_bytes)
         return {"nonce": cipher.nonce, "ciphertext": ciphertext, "tag": tag}
 
@@ -42,6 +46,7 @@ class CipherManager:
         return self.decrypt_bytes(nonce, ciphertext, tag).decode()
 
     def decrypt_bytes(self, nonce: bytes, ciphertext: bytes, tag: bytes) -> bytes:
+        # Backwards-compatible decryption accepts both 12-byte and legacy 16-byte nonces.
         key = self.config.data["hashed_password"]
         cipher = AES.new(key, self.mode, nonce=nonce)
         return cipher.decrypt_and_verify(ciphertext, tag)

@@ -455,9 +455,13 @@ class ClipboardManager:
         """
         file_objects = {}
         try:
-            base64_data = json.loads(base64_json)
+            base64_data = binary._safe_json_loads(base64_json)
+            if not isinstance(base64_data, dict):
+                raise ValueError("Invalid legacy files payload")
             for file_name, encoded_content in base64_data.items():
-                decoded_content = base64.b64decode(encoded_content)
+                if not binary.is_safe_filename(file_name):
+                    raise ValueError(f"Unsafe filename rejected: {file_name!r}")
+                decoded_content = base64.b64decode(encoded_content, validate=True)
                 file_objects[file_name] = io.BytesIO(decoded_content)
         except Exception as e:
             raise IOError(f"Error processing base64 JSON. {e}") from e

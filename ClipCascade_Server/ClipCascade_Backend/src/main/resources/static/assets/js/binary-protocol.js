@@ -39,21 +39,98 @@
     new DataView(prefix.buffer).setUint32(4, encoded.length);
     return concat([prefix, encoded, bytes(payload)]);
   }
+  const MAX_JSON_DEPTH = 64;
+  const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3])$/i;
+  const INVALID_WINDOWS_CHARS = /[<>:"/\\|?*\x00-\x1f\x7f]/;
+  const BIDI_OVERRIDE_CHARS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+  function hasUnpairedSurrogate(str) {
+    for (let i = 0; i < str.length; i++) {
+      const code = str.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        if (i + 1 >= str.length) return true;
+        const next = str.charCodeAt(i + 1);
+        if (next < 0xdc00 || next > 0xdfff) return true;
+        i++;
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function validateJsonDepth(rawText, maxDepth = MAX_JSON_DEPTH) {
+    let depth = 0, inString = false, escaped = false;
+    for (let i = 0; i < rawText.length; i++) {
+      const ch = rawText[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+      } else if (ch === '"') {
+        inString = true;
+      } else if (ch === '{' || ch === '[') {
+        if (++depth > maxDepth) throw new Error('JSON nesting depth exceeds limit');
+      } else if (ch === '}' || ch === ']') {
+        depth--;
+      }
+    }
+  }
+  function rejectSurrogatesInObj(obj) {
+    const stack = [obj];
+    while (stack.length) {
+      const cur = stack.pop();
+      if (typeof cur === 'string') {
+        if (hasUnpairedSurrogate(cur)) throw new Error('Invalid Unicode surrogate');
+      } else if (Array.isArray(cur)) {
+        for (const item of cur) stack.push(item);
+      } else if (cur && typeof cur === 'object') {
+        for (const [k, v] of Object.entries(cur)) { stack.push(k); stack.push(v); }
+      }
+    }
+  }
+  function safeJsonParse(rawText) {
+    validateJsonDepth(rawText);
+    if (hasUnpairedSurrogate(rawText)) throw new Error('Invalid Unicode surrogate');
+    const parsed = JSON.parse(rawText);
+    rejectSurrogatesInObj(parsed);
+    return parsed;
+  }
+  function parseSafeIntegral(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isSafeInteger(value) || value < 0) return null;
+    return value;
+  }
+  function isSafeFilename(name) {
+    if (typeof name !== 'string' || !name || name === '.' || name === '..') return false;
+    if (hasUnpairedSurrogate(name)) return false;
+    if (utf8(name).length > 255) return false;
+    if (INVALID_WINDOWS_CHARS.test(name) || BIDI_OVERRIDE_CHARS.test(name) || /[ .]$/.test(name)) return false;
+    const dot = name.indexOf('.');
+    const stem = (dot >= 0 ? name.slice(0, dot) : name).replace(/ +$/, '');
+    return Boolean(stem) && !WINDOWS_RESERVED.test(stem);
+  }
   function unpack(value) {
     const data = bytes(value);
     if (data.length < 8 || data[0] !== 67 || data[1] !== 67 || data[2] !== 66 || data[3] !== 49) throw new Error('Invalid binary frame');
     const length = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(4);
     if (length > 65536 || length > data.length - 8) throw new Error('Invalid binary header length');
-    const header = JSON.parse(text(data.subarray(8, 8 + length)));
+    const header = safeJsonParse(text(data.subarray(8, 8 + length)));
     if (!header || typeof header !== 'object' || Array.isArray(header)) throw new Error('Invalid binary header');
     return [header, data.subarray(8 + length)];
   }
   function originalContent(payload, kind) {
-    if (kind === 'text') return payload;
+    if (kind === 'text') {
+      if (typeof payload !== 'string' || hasUnpairedSurrogate(payload)) throw new Error('Invalid text payload');
+      return payload;
+    }
     if (kind === 'image') return typeof payload === 'string' ? fromBase64(payload) : bytes(payload);
     if (kind !== 'files') throw new Error('Unsupported content type');
-    return typeof payload === 'string' ? Object.fromEntries(Object.entries(JSON.parse(payload))
-      .map(([name, value]) => [name, fromBase64(value)])) : payload;
+    const rawMap = typeof payload === 'string' ? safeJsonParse(payload) : payload;
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) throw new Error('Invalid legacy files payload');
+    const validated = Object.create(null);
+    for (const [name, value] of Object.entries(rawMap)) {
+      if (!isSafeFilename(name)) throw new Error('Invalid file entry');
+      validated[name] = typeof value === 'string' ? fromBase64(value) : bytes(value);
+    }
+    return validated;
   }
   function legacyContent(payload, kind) {
     if (kind === 'text' || typeof payload === 'string') return payload;
@@ -85,29 +162,26 @@
     onRawSize(raw.length);
     return encrypt ? bytes(await encrypt(raw)) : raw;
   }
-  const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
-  function isSafeFilename(name) {
-    if (typeof name !== 'string' || !name || name === '.' || name === '..') return false;
-    if (utf8(name).length > 255) return false;
-    if (/[/\\\0\x00-\x1f]/.test(name) || /[ .]$/.test(name)) return false;
-    const stem = name.split('.', 1)[0];
-    return !WINDOWS_RESERVED.test(stem);
-  }
   async function decodeContent(raw, kind, decrypt = null, limit = null, original = false) {
     if (Number.isSafeInteger(limit) && limit >= 0 && raw.length > limit + 65536 + 64) throw new Error('Binary content exceeds receive limit');
     if (decrypt) raw = await decrypt(bytes(raw));
     const [header, content] = unpack(raw);
     if (header.type !== kind) throw new Error('Content type mismatch');
     if (Number.isSafeInteger(limit) && limit >= 0 && content.length > limit) throw new Error('Binary content exceeds receive limit');
-    if (kind === 'text') return text(content);
+    if (kind === 'text') {
+      const decoded = text(content);
+      if (hasUnpairedSurrogate(decoded)) throw new Error('Invalid Unicode surrogate');
+      return decoded;
+    }
     if (kind === 'image') return original ? content : toBase64(content);
     if (kind !== 'files' || !Array.isArray(header.files)) throw new Error('Invalid binary content');
     const result = Object.create(null);
     let offset = 0;
     for (const entry of header.files) {
       if (!Array.isArray(entry) || entry.length !== 2) throw new Error('Invalid file entry');
-      const [name, length] = entry;
-      if (!isSafeFilename(name) || Object.prototype.hasOwnProperty.call(result, name) || !Number.isSafeInteger(length) || length < 0 || length > content.length - offset) throw new Error('Invalid file entry');
+      const [name, rawLen] = entry;
+      const length = parseSafeIntegral(rawLen);
+      if (!isSafeFilename(name) || Object.prototype.hasOwnProperty.call(result, name) || length === null || length > content.length - offset) throw new Error('Invalid file entry');
       result[name] = original ? content.subarray(offset, offset + length) : toBase64(content.subarray(offset, offset + length));
       offset += length;
     }
@@ -120,11 +194,15 @@
     if (!['text', 'image', 'files'].includes(header.type) || typeof header.encrypted !== 'boolean') throw new Error('Invalid binary envelope');
     const meta = header.metadata;
     if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('Invalid binary metadata');
-    if (!Number.isSafeInteger(meta.contentSizeBytes) || meta.contentSizeBytes < 0) throw new Error('Invalid binary content size');
+    const size = parseSafeIntegral(meta.contentSizeBytes);
+    if (size === null) throw new Error('Invalid binary content size');
+    if (Object.prototype.hasOwnProperty.call(meta, 'isFragmented') && typeof meta.isFragmented !== 'boolean') throw new Error('Invalid isFragmented flag');
     if (Object.prototype.hasOwnProperty.call(meta, 'totalFragments') || meta.isFragmented === true) {
-      if (!Number.isSafeInteger(meta.totalFragments) || !Number.isSafeInteger(meta.index)
-          || meta.totalFragments < 1 || meta.totalFragments > 65536 || meta.index < 0 || meta.index >= meta.totalFragments
-          || meta.isFragmented !== (meta.totalFragments > 1) || typeof meta.id !== 'string' || !meta.id
+      const total = parseSafeIntegral(meta.totalFragments);
+      const index = parseSafeIntegral(meta.index);
+      if (total === null || index === null
+          || total < 1 || total > 65536 || index < 0 || index >= total
+          || meta.isFragmented !== (total > 1) || typeof meta.id !== 'string' || !meta.id
           || payload.length > 15360) throw new Error('Invalid binary fragments');
     }
     return {...header, payload, _cc_binary: true};

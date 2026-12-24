@@ -21,75 +21,127 @@ _CF_EXCLUDE_MONITOR = win32clipboard.RegisterClipboardFormat(
 _CF_CAN_INCLUDE_HISTORY = win32clipboard.RegisterClipboardFormat(
     "CanIncludeInClipboardHistory"
 )
+_CF_CAN_UPLOAD_CLOUD = win32clipboard.RegisterClipboardFormat(
+    "CanUploadToCloudClipboard"
+)
+_CLIPBOARD_OPEN_MAX_ATTEMPTS = 5
+_CLIPBOARD_OPEN_RETRY_DELAY_SEC = 0.02
+
+
+def _open_clipboard_with_retry(
+    max_attempts=_CLIPBOARD_OPEN_MAX_ATTEMPTS,
+    retry_delay=_CLIPBOARD_OPEN_RETRY_DELAY_SEC,
+):
+    """Retry transient OpenClipboard() busy errors cleanly; fail closed if permanently busy."""
+    for attempt in range(max_attempts):
+        try:
+            win32clipboard.OpenClipboard()
+            return True
+        except Exception as exc:
+            if attempt + 1 >= max_attempts:
+                logging.warning("Failed to open Windows clipboard after %d attempts: %s", max_attempts, exc)
+                return False
+            time.sleep(retry_delay)
+    return False
+
+
+def _read_dword_marker_allows_sync(fmt_id, fmt_name):
+    """
+    When a Windows DWORD privacy marker is absent, synchronization is permitted.
+    When present, fail closed if value == 0, malformed, or unreadable.
+    """
+    if not win32clipboard.IsClipboardFormatAvailable(fmt_id):
+        return True
+    try:
+        raw = win32clipboard.GetClipboardData(fmt_id)
+    except Exception as exc:
+        logging.warning("Failing closed: could not read %s marker (%s)", fmt_name, type(exc).__name__)
+        return False
+    if isinstance(raw, (bytes, bytearray)) and len(raw) >= 4:
+        return int.from_bytes(raw[:4], "little") != 0
+    logging.warning("Failing closed: malformed %s marker payload", fmt_name)
+    return False
 
 
 def _is_sensitive_clipboard():
-    """Respect standard Windows password-manager exclusion clipboard formats."""
-    if win32clipboard.IsClipboardFormatAvailable(_CF_EXCLUDE_MONITOR):
+    """
+    Respect all three Windows sensitive-clipboard markers inside an open clipboard session.
+    Fail closed on any marker inspection error.
+    """
+    try:
+        if win32clipboard.IsClipboardFormatAvailable(_CF_EXCLUDE_MONITOR):
+            return True
+        if not _read_dword_marker_allows_sync(_CF_CAN_INCLUDE_HISTORY, "CanIncludeInClipboardHistory"):
+            return True
+        if not _read_dword_marker_allows_sync(_CF_CAN_UPLOAD_CLOUD, "CanUploadToCloudClipboard"):
+            return True
+        return False
+    except Exception as exc:
+        logging.warning("Failing closed on Windows sensitive clipboard inspection: %s", type(exc).__name__)
         return True
-    if win32clipboard.IsClipboardFormatAvailable(_CF_CAN_INCLUDE_HISTORY):
-        try:
-            raw = win32clipboard.GetClipboardData(_CF_CAN_INCLUDE_HISTORY)
-            if isinstance(raw, (bytes, bytearray)) and len(raw) >= 4:
-                if int.from_bytes(raw[:4], "little") == 0:
-                    return True
-        except Exception:
-            pass
-    return False
+
+
+def _get_clipboard_sequence_number():
+    return ctypes.windll.user32.GetClipboardSequenceNumber()
 
 
 def _get_clipboard_content(enable_image_monitoring=False, enable_file_monitoring=False):
     """
-    Get the content of the clipboard.
-
-    Image:
-        PNG -> PngImagePlugin.PngImageFile
-        DIB -> BmpImagePlugin.DibImageFile
-        PNG, DIB, JPG, etc. -> [file_path1, file_path2, ...]
-
-    Text:
-        CF_UNICODETEXT, CF_TEXT -> str
-
-    Files:
-        CF_HDROP -> (file_path1, file_path2, ...)
+    Inspect sensitive clipboard markers and read clipboard content atomically within a single
+    OpenClipboard() session (with sequence-number consistency guard for ImageGrab).
+    Fail closed on any clipboard access or marker error.
     """
-    # sleep 0.5 to avoid clipboard not ready for read
     time.sleep(0.5)
     clipboard_type = None
     clipboard_content = None
+    needs_image_grab = False
+    seq_before = None
 
-    win32clipboard.OpenClipboard()
+    if not _open_clipboard_with_retry():
+        return (None, None)
+
     try:
         if _is_sensitive_clipboard():
             logging.info("Skipping sensitive clipboard content marked excluded by source application")
             return (None, None)
-    finally:
-        win32clipboard.CloseClipboard()
 
-    if (
-        enable_image_monitoring
-        and win32clipboard.IsClipboardFormatAvailable(win32con.CF_BITMAP)
-        and not (enable_file_monitoring and win32clipboard.IsClipboardFormatAvailable(win32con.CF_HDROP))
-    ):
-        clipboard_type = "image"
-        clipboard_content = ImageGrab.grabclipboard()
-    else:
-        win32clipboard.OpenClipboard()
+        has_hdrop = enable_file_monitoring and win32clipboard.IsClipboardFormatAvailable(win32con.CF_HDROP)
+        has_bitmap = enable_image_monitoring and win32clipboard.IsClipboardFormatAvailable(win32con.CF_BITMAP)
+
+        if has_bitmap and not has_hdrop:
+            # ImageGrab.grabclipboard() opens the clipboard itself; record sequence number
+            # while we hold the lock to detect any concurrent swap before/during image capture.
+            seq_before = _get_clipboard_sequence_number()
+            needs_image_grab = True
+        elif has_hdrop:
+            clipboard_type = "files"
+            clipboard_content = win32clipboard.GetClipboardData(win32con.CF_HDROP)
+        elif win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
+            clipboard_type = "text"
+            clipboard_content = win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT)
+        elif win32clipboard.IsClipboardFormatAvailable(win32con.CF_TEXT):
+            clipboard_type = "text"
+            clipboard_content = win32clipboard.GetClipboardData(win32con.CF_TEXT).decode("mbcs")
+    except Exception as exc:
+        logging.warning("Failing closed on Windows clipboard read error: %s", type(exc).__name__)
+        return (None, None)
+    finally:
         try:
-            if enable_file_monitoring and win32clipboard.IsClipboardFormatAvailable(
-                win32con.CF_HDROP
-            ):
-                clipboard_type = "files"
-                clipboard_content = win32clipboard.GetClipboardData(win32con.CF_HDROP)
-            elif win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
-                clipboard_type = "text"
-                clipboard_content = win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT)
-            elif win32clipboard.IsClipboardFormatAvailable(win32con.CF_TEXT):
-                clipboard_type = "text"
-                # CF_TEXT uses the active Windows ANSI code page, not UTF-8.
-                clipboard_content = win32clipboard.GetClipboardData(win32con.CF_TEXT).decode("mbcs")
-        finally:
             win32clipboard.CloseClipboard()
+        except Exception:
+            pass
+
+    if needs_image_grab:
+        try:
+            img = ImageGrab.grabclipboard()
+        except Exception as exc:
+            logging.warning("Failing closed on Windows image grab error: %s", type(exc).__name__)
+            return (None, None)
+        if _get_clipboard_sequence_number() != seq_before:
+            logging.info("Discarding image read because clipboard changed during capture")
+            return (None, None)
+        clipboard_type = "image"
+        clipboard_content = img
 
     return (clipboard_type, clipboard_content)
 

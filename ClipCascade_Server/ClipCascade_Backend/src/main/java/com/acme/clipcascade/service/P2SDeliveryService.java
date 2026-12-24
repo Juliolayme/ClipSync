@@ -203,16 +203,79 @@ public class P2SDeliveryService {
         }
     }
 
-    private Long contentSize(ClipboardData data) {
-        Object value = data.getMetadata() == null ? null : data.getMetadata().get("contentSizeBytes");
-        if (!(value instanceof Byte || value instanceof Short || value instanceof Integer
-                || value instanceof Long || value instanceof BigInteger)) return null;
-        try {
-            long size = new BigInteger(value.toString()).longValueExact();
-            return size >= 0 && size <= MAX_SIZE ? size : null;
-        } catch (ArithmeticException ignored) {
-            return null;
+    public static long base64DecodedLength(String encoded) {
+        if (encoded == null) return 0L;
+        long nonWs = 0L;
+        int padding = 0;
+        boolean seenPad = false;
+        for (int i = 0; i < encoded.length(); i++) {
+            char c = encoded.charAt(i);
+            if (Character.isWhitespace(c)) continue;
+            if (c == '=') {
+                padding++;
+                seenPad = true;
+                if (padding > 2) throw new IllegalArgumentException("Invalid Base64 padding");
+            } else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                    || (c >= '0' && c <= '9') || c == '+' || c == '/') {
+                if (seenPad) throw new IllegalArgumentException("Invalid Base64 data after padding");
+            } else {
+                throw new IllegalArgumentException("Invalid Base64 character");
+            }
+            nonWs++;
         }
+        if (nonWs % 4 != 0) throw new IllegalArgumentException("Invalid Base64 length");
+        return (nonWs / 4L) * 3L - padding;
+    }
+
+    public static long estimateLegacyPayloadBytes(String payload, String type) {
+        if (payload == null) return 0L;
+        String trimmed = payload.trim();
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            try {
+                var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                var node = mapper.readTree(trimmed);
+                if (node.isObject() && node.has("ciphertext") && node.has("nonce") && node.has("tag")
+                        && node.get("ciphertext").isTextual()) {
+                    long ctBytes = base64DecodedLength(node.get("ciphertext").asText());
+                    // Encrypted legacy image/files wrap Base64 inside ciphertext; compute decoded upper bound.
+                    return "text".equals(type) ? ctBytes : (ctBytes * 3L) / 4L;
+                }
+                if ("files".equals(type) && node.isObject()) {
+                    long sum = 0L;
+                    var fields = node.fields();
+                    while (fields.hasNext()) {
+                        var entry = fields.next();
+                        if (!entry.getValue().isTextual()) {
+                            throw new IllegalArgumentException("Invalid legacy file map entry");
+                        }
+                        sum += base64DecodedLength(entry.getValue().asText());
+                    }
+                    return sum;
+                }
+            } catch (IllegalArgumentException ex) {
+                throw ex;
+            } catch (Exception ignored) {
+                // Plain text that happens to start/end with braces.
+            }
+        }
+        if ("image".equals(type)) {
+            return base64DecodedLength(trimmed);
+        }
+        return payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    }
+
+    private Long contentSize(ClipboardData data) {
+        Long declared = null;
+        Object value = data.getMetadata() == null ? null : data.getMetadata().get("contentSizeBytes");
+        if (value instanceof Byte || value instanceof Short || value instanceof Integer
+                || value instanceof Long || value instanceof BigInteger) {
+            try {
+                long size = new BigInteger(value.toString()).longValueExact();
+                if (size >= 0 && size <= MAX_SIZE) declared = size;
+            } catch (ArithmeticException ignored) {}
+        }
+        long actual = estimateLegacyPayloadBytes(data.getPayload(), data.getType() == null ? "text" : data.getType());
+        return declared == null ? actual : Math.max(declared, actual);
     }
 
     public void send(String username, ClipboardData data, SimpMessageHeaderAccessor source) {

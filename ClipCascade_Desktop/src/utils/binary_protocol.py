@@ -1,12 +1,122 @@
 """CCB1: bounded JSON headers and opaque bytes; legacy clipboard adapters at edges."""
 import base64
 import json
+import math
 import struct
 
 MAGIC = b"CCB1"
 MAX_HEADER = 65536
+MAX_JSON_DEPTH = 64
+MAX_SAFE_INTEGER = 2 ** 53 - 1
 FORMAT = "ccb1"
 CONTENT_TYPE = "application/octet-stream"
+MAX_FILENAME_BYTES = 255
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+    | {"COM\u00b9", "COM\u00b2", "COM\u00b3", "LPT\u00b9", "LPT\u00b2", "LPT\u00b3"}
+)
+_INVALID_WINDOWS_CHARS = frozenset('<>:"/\\|?*')
+_BIDI_OVERRIDE_CHARS = frozenset(
+    "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+
+
+def _has_unpaired_surrogate(text: str) -> bool:
+    for ch in text:
+        code = ord(ch)
+        if 0xD800 <= code <= 0xDFFF:
+            return True
+    return False
+
+
+def _validate_json_depth(raw_text: str, max_depth: int = MAX_JSON_DEPTH) -> None:
+    depth = 0
+    in_string = False
+    escaped = False
+    for ch in raw_text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        else:
+            if ch == '"':
+                in_string = True
+            elif ch in "{[":
+                depth += 1
+                if depth > max_depth:
+                    raise ValueError("JSON nesting depth exceeds limit")
+            elif ch in "}]":
+                depth -= 1
+
+
+def _safe_json_loads(raw_text: str):
+    _validate_json_depth(raw_text)
+    if _has_unpaired_surrogate(raw_text):
+        raise ValueError("Invalid Unicode surrogate")
+    try:
+        parsed = json.loads(raw_text)
+    except RecursionError as exc:
+        raise ValueError("JSON nesting depth exceeds limit") from exc
+    _reject_surrogates_in_obj(parsed)
+    return parsed
+
+
+def _reject_surrogates_in_obj(obj) -> None:
+    stack = [obj]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            if _has_unpaired_surrogate(current):
+                raise ValueError("Invalid Unicode surrogate")
+        elif isinstance(current, dict):
+            for k, v in current.items():
+                stack.append(k)
+                stack.append(v)
+        elif isinstance(current, list):
+            stack.extend(current)
+
+
+def parse_safe_integral(value):
+    """Consistent cross-language integral policy: accept finite integral ints/floats (e.g. 3, 3.0, 1e2); reject bool/NaN/Inf/fractional."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 0 <= value <= MAX_SAFE_INTEGER else None
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            return None
+        ival = int(value)
+        return ival if 0 <= ival <= MAX_SAFE_INTEGER else None
+    return None
+
+
+def is_safe_filename(name):
+    """Reject path traversal, drive/ADS colons, UNC, control/BiDi chars, oversized names, and Windows device names."""
+    if not isinstance(name, str) or not name or name in (".", ".."):
+        return False
+    if _has_unpaired_surrogate(name):
+        return False
+    try:
+        encoded_len = len(name.encode("utf-8"))
+    except UnicodeEncodeError:
+        return False
+    if encoded_len > MAX_FILENAME_BYTES:
+        return False
+    for ch in name:
+        code = ord(ch)
+        if code < 32 or code == 127 or ch in _INVALID_WINDOWS_CHARS or ch in _BIDI_OVERRIDE_CHARS:
+            return False
+    if name.endswith((" ", ".")):
+        return False
+    stem = name.split(".", 1)[0].rstrip(" ").upper()
+    if not stem or stem in _WINDOWS_RESERVED_NAMES:
+        return False
+    return True
 
 
 def pack(header, payload):
@@ -22,23 +132,38 @@ def unpack(data):
     size = struct.unpack(">I", data[4:8])[0]
     if size > MAX_HEADER or size > len(data) - 8:
         raise ValueError("Invalid binary header length")
-    header = json.loads(data[8:8 + size].decode("utf-8"))
+    header_text = data[8:8 + size].decode("utf-8", errors="strict")
+    header = _safe_json_loads(header_text)
     if not isinstance(header, dict):
         raise ValueError("Invalid binary header")
     return header, data[8 + size:]
 
 
 def original_content(payload, kind):
-    """Normalize legacy input once at ingress; modern adapters already return bytes."""
+    """Normalize legacy input once at ingress; validate filenames on legacy JSON path too."""
     if kind == "text":
+        if not isinstance(payload, str) or _has_unpaired_surrogate(payload):
+            raise ValueError("Invalid text payload")
         return payload
     if kind == "image":
         return payload if isinstance(payload, bytes) else base64.b64decode("".join(payload.split()), validate=True)
     if kind == "files":
         if isinstance(payload, dict):
-            return payload
-        return {name: base64.b64decode("".join(value.split()), validate=True)
-                for name, value in json.loads(payload).items()}
+            mapping = payload
+        else:
+            parsed = _safe_json_loads(payload)
+            if not isinstance(parsed, dict):
+                raise ValueError("Invalid legacy files payload")
+            mapping = {
+                name: base64.b64decode("".join(value.split()), validate=True)
+                for name, value in parsed.items()
+            }
+        validated = {}
+        for name, value in mapping.items():
+            if not is_safe_filename(name):
+                raise ValueError(f"Unsafe filename rejected: {name!r}")
+            validated[name] = value
+        return validated
     raise ValueError("Unsupported content type")
 
 
@@ -61,39 +186,13 @@ def content_parts(payload, kind):
 
 def encode_content(payload, kind, cipher=None, on_raw_size=lambda size: None):
     header, parts = content_parts(payload, kind)
-    # One allocation for the complete plaintext, without a second joined file body.
     prefix = pack(header, b"")
     raw = b"".join([prefix, *parts])
-    # Kind and file boundaries are inside the authenticated plaintext.
     on_raw_size(len(raw))
     if cipher is not None:
         envelope = cipher.encrypt_bytes(raw)
         raw = bytes([len(envelope["nonce"])]) + envelope["nonce"] + envelope["tag"] + envelope["ciphertext"]
     return raw
-
-
-MAX_FILENAME_BYTES = 255
-_WINDOWS_RESERVED_NAMES = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)}
-)
-
-
-def is_safe_filename(name):
-    """Reject path traversal, control chars, oversized names, and Windows device names."""
-    if not isinstance(name, str) or not name or name in (".", ".."):
-        return False
-    if len(name.encode("utf-8")) > MAX_FILENAME_BYTES:
-        return False
-    if any(c in name for c in ("/", "\\", "\0")) or any(ord(c) < 32 for c in name):
-        return False
-    if name.endswith((" ", ".")):
-        return False
-    stem = name.split(".", 1)[0].upper()
-    if stem in _WINDOWS_RESERVED_NAMES:
-        return False
-    return True
 
 
 def decode_content(raw, kind, cipher=None, limit=None):
@@ -110,7 +209,10 @@ def decode_content(raw, kind, cipher=None, limit=None):
     if limit is not None and limit >= 0 and len(raw) > limit:
         raise ValueError("Binary content exceeds receive limit")
     if kind == "text":
-        return raw.decode("utf-8")
+        decoded = raw.decode("utf-8", errors="strict")
+        if _has_unpaired_surrogate(decoded):
+            raise ValueError("Invalid Unicode surrogate")
+        return decoded
     if kind == "image":
         return raw
     if kind != "files" or not isinstance(header.get("files"), list):
@@ -119,9 +221,9 @@ def decode_content(raw, kind, cipher=None, limit=None):
     for entry in header["files"]:
         if not isinstance(entry, list) or len(entry) != 2:
             raise ValueError("Invalid file entry")
-        name, size = entry
-        if (not is_safe_filename(name) or name in result
-                or not isinstance(size, int) or isinstance(size, bool) or size < 0 or size > len(raw) - offset):
+        name, raw_size = entry
+        size = parse_safe_integral(raw_size)
+        if not is_safe_filename(name) or name in result or size is None or size > len(raw) - offset:
             raise ValueError("Invalid file entry")
         result[name] = raw[offset:offset+size]
         offset += size
@@ -141,15 +243,21 @@ def decode_frame(data):
     metadata = header.get("metadata")
     if not isinstance(metadata, dict):
         raise ValueError("Invalid binary metadata")
-    size = metadata.get("contentSizeBytes")
-    if not isinstance(size, int) or isinstance(size, bool) or not 0 <= size <= 2 ** 53 - 1:
+    size = parse_safe_integral(metadata.get("contentSizeBytes"))
+    if size is None:
         raise ValueError("Invalid binary content size")
+    metadata["contentSizeBytes"] = size
+    if "isFragmented" in metadata and type(metadata["isFragmented"]) is not bool:
+        raise ValueError("Invalid isFragmented flag")
     if "totalFragments" in metadata or metadata.get("isFragmented") is True:
-        total, index = metadata.get("totalFragments"), metadata.get("index")
-        if (type(total) is not int or type(index) is not int or not 1 <= total <= 65536
-                or not 0 <= index < total or metadata.get("isFragmented") != (total > 1)
+        total = parse_safe_integral(metadata.get("totalFragments"))
+        index = parse_safe_integral(metadata.get("index"))
+        if (total is None or index is None or not 1 <= total <= 65536
+                or not 0 <= index < total or metadata.get("isFragmented") is not (total > 1)
                 or not isinstance(metadata.get("id"), str) or not metadata["id"] or len(payload) > 15360):
             raise ValueError("Invalid binary fragments")
+        metadata["totalFragments"] = total
+        metadata["index"] = index
     header["payload"] = payload
     header["_cc_binary"] = True
     return header

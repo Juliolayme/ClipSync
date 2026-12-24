@@ -4,20 +4,49 @@ import json
 import os
 from urllib.parse import unquote, urlsplit
 
+from utils.binary_protocol import is_safe_filename
+
+
+def _is_dangerous_path_syntax(filename):
+    """Identify genuinely dangerous path-injection attempts that must always be rejected."""
+    if not isinstance(filename, str) or not filename or filename in (".", ".."):
+        return True
+    if any(c in filename for c in ("/", "\\", "\0", ":")):
+        return True
+    return False
+
+
+def partition_download_batch(files):
+    """Separate valid files from unsafe filenames so one bad item never discards valid siblings."""
+    accepted = {}
+    rejected = []
+    for name, content in files.items():
+        if _is_dangerous_path_syntax(name) or not is_safe_filename(name):
+            rejected.append(name)
+            continue
+        accepted[name] = content
+    return accepted, rejected
+
 
 def save_download_file(directory, filename, content, reserved_names=()):
-    """Save a new copy without replacing an existing file, even between sessions."""
-    if not filename or filename in (".", "..") or any(c in filename for c in ("/", "\\", "\0")):
+    """Save a new copy inside `directory` without replacing an existing file or escaping target dir."""
+    if _is_dangerous_path_syntax(filename) or not is_safe_filename(filename):
         raise ValueError(f"Invalid download filename: {filename!r}")
+    real_dir = os.path.realpath(directory)
+    if not os.path.isdir(real_dir):
+        raise ValueError(f"Download directory does not exist: {directory!r}")
     reserved = {name.casefold() for name in reserved_names}
     stem, extension = os.path.splitext(filename)
     candidate = filename
     number = 1
     while True:
-        path = os.path.join(directory, candidate)
+        path = os.path.join(real_dir, candidate)
+        real_target = os.path.realpath(path)
+        if os.path.commonpath([real_dir, real_target]) != real_dir or real_target == real_dir:
+            raise ValueError(f"Download path escapes target directory: {filename!r}")
         try:
             # Exclusive creation also protects against concurrent downloads.
-            stream = open(path, "xb")
+            stream = open(real_target, "xb")
         except FileExistsError:
             while True:
                 candidate = f"{stem} ({number}){extension}"
@@ -27,7 +56,7 @@ def save_download_file(directory, filename, content, reserved_names=()):
         else:
             with stream:
                 stream.write(content)
-            return path
+            return real_target
 
 
 def local_file_paths(paths):

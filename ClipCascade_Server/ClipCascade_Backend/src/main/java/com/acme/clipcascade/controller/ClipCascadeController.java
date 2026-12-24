@@ -187,16 +187,37 @@ public class ClipCascadeController {
         if (clipCascadeProperties.isP2pEnabled()) {
             return;
         }
+        if (clipboardData == null || clipboardData.getPayload() == null) {
+            throw new IllegalArgumentException("Clipboard payload cannot be null");
+        }
 
         // Extract the custom UserPrincipal object from the Principal
         UserPrincipal userPrincipal = (UserPrincipal) ((UsernamePasswordAuthenticationToken) principal)
                 .getPrincipal();
 
+        String payload = clipboardData.getPayload();
+        String type = (clipboardData.getType() == null) ? "text" : clipboardData.getType();
+        if (!java.util.Set.of("text", "image", "files").contains(type)) {
+            throw new IllegalArgumentException("Unsupported clipboard content type");
+        }
+
+        // Enforce actual payload size before fan-out, even when metadata is absent or falsified.
+        long maxAllowed = clipCascadeProperties.getMaxMessageSizeInBytes();
+        long maxWirePayload = clipCascadeProperties.getOverheadMaxMessageSizeInBytes();
+        long payloadUtf8Bytes = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        if (maxWirePayload > 0 && payloadUtf8Bytes > maxWirePayload) {
+            throw new IllegalArgumentException("Legacy clipboard payload exceeds maximum wire size");
+        }
+        long estimatedActualBytes = P2SDeliveryService.estimateLegacyPayloadBytes(payload, type);
+        if (maxAllowed >= 0 && estimatedActualBytes > maxAllowed) {
+            throw new IllegalArgumentException("Legacy clipboard payload exceeds maximum allowed size");
+        }
+
         // Prepare a message object with the received payload, type and metadata
         // Default type is "text" if none is specified
         ClipboardData messageToSend = new ClipboardData(
-                clipboardData.getPayload(),
-                (clipboardData.getType() == null) ? "text" : clipboardData.getType(),
+                payload,
+                type,
                 clipboardData.getMetadata());
 
         p2sDelivery.send(userPrincipal.getUsername(), messageToSend, headers);

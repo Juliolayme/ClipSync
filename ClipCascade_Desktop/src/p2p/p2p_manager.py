@@ -259,9 +259,9 @@ class P2PManager(ReconnectMixin, WSInterface):
 
     async def _on_ws_message_async(self, message):
         try:
-            logging.debug("\n<<< " + str(message))
             data = json.loads(message)
             msg_type = data.get("type")
+            logging.debug("P2P signaling recv: type=%s size=%d", msg_type, len(str(message)))
 
             if msg_type == "ASSIGNED_ID":
                 if self.my_peer_id is not None and self.my_peer_id != data["peerId"]:
@@ -327,7 +327,7 @@ class P2PManager(ReconnectMixin, WSInterface):
                 return
 
             message = json.dumps(data)
-            logging.debug("\n>>> " + message)
+            logging.debug("P2P signaling send: type=%s size=%d", msg_dict.get("type"), len(message))
             self.ws_client.send(message)
         except Exception as e:
             logging.error(f"Failed to send websocket message: {e}")
