@@ -290,16 +290,25 @@ public class P2PWebSocketHandler extends AbstractWebSocketHandler {
              */
 
             String type = json.has("type") ? json.get("type").asText() : "";
+            String fromPeerId = json.has("fromPeerId") ? json.get("fromPeerId").asText() : null;
             String toPeerId = json.has("toPeerId") ? json.get("toPeerId").asText() : null;
+            String expectedFromPeerId = userSessionsUUID.get(session.getId());
 
             if ("OFFER".equals(type) || "ANSWER".equals(type) || "ICE_CANDIDATE".equals(type)) {
-                // Forward to the correct session within this user's room
-                if (toPeerId != null) {
-                    String targetSessionId = MapUtility.getKeyByValue(userSessionsUUID, toPeerId);
-                    if (targetSessionId != null) {
-                        WebSocketSession targetSession = userSessions.get(targetSessionId);
-                        sendMessage(targetSession, message);
-                    }
+                // Verify sender identity to prevent peer spoofing within the user's room.
+                if (expectedFromPeerId == null || !expectedFromPeerId.equals(fromPeerId)) {
+                    logger.warn("Dropped P2P signaling message with mismatched fromPeerId for session {}",
+                            session.getId());
+                    return;
+                }
+                // Reject missing or self-targeted signaling frames.
+                if (toPeerId == null || toPeerId.equals(expectedFromPeerId)) {
+                    return;
+                }
+                String targetSessionId = MapUtility.getKeyByValue(userSessionsUUID, toPeerId);
+                if (targetSessionId != null) {
+                    WebSocketSession targetSession = userSessions.get(targetSessionId);
+                    sendMessage(targetSession, message);
                 }
             }
         } finally {

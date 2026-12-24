@@ -15,6 +15,29 @@ _callback_update = None
 _block_image_once = False
 
 
+_CF_EXCLUDE_MONITOR = win32clipboard.RegisterClipboardFormat(
+    "ExcludeClipboardContentFromMonitorProcessing"
+)
+_CF_CAN_INCLUDE_HISTORY = win32clipboard.RegisterClipboardFormat(
+    "CanIncludeInClipboardHistory"
+)
+
+
+def _is_sensitive_clipboard():
+    """Respect standard Windows password-manager exclusion clipboard formats."""
+    if win32clipboard.IsClipboardFormatAvailable(_CF_EXCLUDE_MONITOR):
+        return True
+    if win32clipboard.IsClipboardFormatAvailable(_CF_CAN_INCLUDE_HISTORY):
+        try:
+            raw = win32clipboard.GetClipboardData(_CF_CAN_INCLUDE_HISTORY)
+            if isinstance(raw, (bytes, bytearray)) and len(raw) >= 4:
+                if int.from_bytes(raw[:4], "little") == 0:
+                    return True
+        except Exception:
+            pass
+    return False
+
+
 def _get_clipboard_content(enable_image_monitoring=False, enable_file_monitoring=False):
     """
     Get the content of the clipboard.
@@ -34,6 +57,14 @@ def _get_clipboard_content(enable_image_monitoring=False, enable_file_monitoring
     time.sleep(0.5)
     clipboard_type = None
     clipboard_content = None
+
+    win32clipboard.OpenClipboard()
+    try:
+        if _is_sensitive_clipboard():
+            logging.info("Skipping sensitive clipboard content marked excluded by source application")
+            return (None, None)
+    finally:
+        win32clipboard.CloseClipboard()
 
     if (
         enable_image_monitoring

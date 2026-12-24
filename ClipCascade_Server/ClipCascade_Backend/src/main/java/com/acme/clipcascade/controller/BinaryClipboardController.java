@@ -4,6 +4,7 @@ import java.nio.ByteBuffer;
 import java.security.Principal;
 import java.util.Map;
 
+import com.acme.clipcascade.config.ClipCascadeProperties;
 import com.acme.clipcascade.service.P2SDeliveryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -18,10 +19,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class BinaryClipboardController {
     private final P2SDeliveryService delivery;
     private final ObjectMapper mapper;
+    private final ClipCascadeProperties properties;
 
-    public BinaryClipboardController(P2SDeliveryService delivery, ObjectMapper mapper) {
+    public BinaryClipboardController(
+            P2SDeliveryService delivery,
+            ObjectMapper mapper,
+            ClipCascadeProperties properties) {
         this.delivery = delivery;
         this.mapper = mapper;
+        this.properties = properties;
     }
 
     @GetMapping("/clipbinary/recipients")
@@ -33,7 +39,7 @@ public class BinaryClipboardController {
 
     @MessageMapping("/clipbinary")
     public void send(Principal principal, byte[] data, SimpMessageHeaderAccessor source) throws Exception {
-        if (data.length < 8 || ByteBuffer.wrap(data).getInt() != 0x43434231)
+        if (data == null || data.length < 8 || ByteBuffer.wrap(data).getInt() != 0x43434231)
             throw new IllegalArgumentException("Invalid binary clipboard frame");
         int length = ByteBuffer.wrap(data, 4, 4).getInt();
         if (length < 0 || length > 65536 || length > data.length - 8)
@@ -43,11 +49,13 @@ public class BinaryClipboardController {
                 || !java.util.Set.of("text", "image", "files").contains(header.path("type").asText()))
             throw new IllegalArgumentException("Invalid binary clipboard envelope");
         var metadata = header.path("metadata");
-        if (metadata.path("isFragmented").asBoolean(false))
-            throw new IllegalArgumentException("Fragmented relay frame");
+        if (!metadata.isObject() || metadata.path("isFragmented").asBoolean(false))
+            throw new IllegalArgumentException("Fragmented or invalid relay frame");
         var size = metadata.path("contentSizeBytes");
+        long maxAllowed = properties.getMaxMessageSizeInBytes();
         if (!size.isIntegralNumber() || !size.canConvertToLong() || size.longValue() < 0
-                || size.longValue() > (1L << 53) - 1)
+                || size.longValue() > (1L << 53) - 1
+                || (maxAllowed >= 0 && size.longValue() > maxAllowed))
             throw new IllegalArgumentException("Invalid binary clipboard size");
         delivery.sendBinary(principal.getName(), data, size.longValue(), source);
     }

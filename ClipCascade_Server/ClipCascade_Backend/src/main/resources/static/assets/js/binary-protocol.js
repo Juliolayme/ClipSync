@@ -85,6 +85,14 @@
     onRawSize(raw.length);
     return encrypt ? bytes(await encrypt(raw)) : raw;
   }
+  const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+  function isSafeFilename(name) {
+    if (typeof name !== 'string' || !name || name === '.' || name === '..') return false;
+    if (utf8(name).length > 255) return false;
+    if (/[/\\\0\x00-\x1f]/.test(name) || /[ .]$/.test(name)) return false;
+    const stem = name.split('.', 1)[0];
+    return !WINDOWS_RESERVED.test(stem);
+  }
   async function decodeContent(raw, kind, decrypt = null, limit = null, original = false) {
     if (Number.isSafeInteger(limit) && limit >= 0 && raw.length > limit + 65536 + 64) throw new Error('Binary content exceeds receive limit');
     if (decrypt) raw = await decrypt(bytes(raw));
@@ -99,7 +107,7 @@
     for (const entry of header.files) {
       if (!Array.isArray(entry) || entry.length !== 2) throw new Error('Invalid file entry');
       const [name, length] = entry;
-      if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\\0]/.test(name) || Object.prototype.hasOwnProperty.call(result, name) || !Number.isSafeInteger(length) || length < 0 || length > content.length - offset) throw new Error('Invalid file entry');
+      if (!isSafeFilename(name) || Object.prototype.hasOwnProperty.call(result, name) || !Number.isSafeInteger(length) || length < 0 || length > content.length - offset) throw new Error('Invalid file entry');
       result[name] = original ? content.subarray(offset, offset + length) : toBase64(content.subarray(offset, offset + length));
       offset += length;
     }
@@ -111,8 +119,9 @@
     const [header, payload] = unpack(data);
     if (!['text', 'image', 'files'].includes(header.type) || typeof header.encrypted !== 'boolean') throw new Error('Invalid binary envelope');
     const meta = header.metadata;
-    if (!Number.isSafeInteger(meta?.contentSizeBytes) || meta.contentSizeBytes < 0) throw new Error('Invalid binary content size');
-    if (Object.prototype.hasOwnProperty.call(meta, 'totalFragments')) {
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('Invalid binary metadata');
+    if (!Number.isSafeInteger(meta.contentSizeBytes) || meta.contentSizeBytes < 0) throw new Error('Invalid binary content size');
+    if (Object.prototype.hasOwnProperty.call(meta, 'totalFragments') || meta.isFragmented === true) {
       if (!Number.isSafeInteger(meta.totalFragments) || !Number.isSafeInteger(meta.index)
           || meta.totalFragments < 1 || meta.totalFragments > 65536 || meta.index < 0 || meta.index >= meta.totalFragments
           || meta.isFragmented !== (meta.totalFragments > 1) || typeof meta.id !== 'string' || !meta.id

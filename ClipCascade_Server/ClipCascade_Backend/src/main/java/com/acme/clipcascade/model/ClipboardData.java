@@ -42,10 +42,11 @@ public class ClipboardData {
 
     @Override
     public String toString() {
+        int payloadLength = (payload == null) ? 0 : payload.length();
         return "{" +
-                " payload='" + getPayload() + "'" +
+                " payload='[REDACTED len=" + payloadLength + "]'" +
                 ", type='" + getType() + "'" +
-                ", metadata='" + getMetadata() + "'" +
+                ", metadataKeys='" + (metadata == null ? "[]" : metadata.keySet()) + "'" +
                 "}";
     }
 

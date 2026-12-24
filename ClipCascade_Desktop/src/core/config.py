@@ -125,6 +125,16 @@ class Config:
             return True
         return False
 
+    def redacted_summary(self):
+        """Return a safe copy of configuration with all secret fields redacted for logging."""
+        summary = {}
+        for key, value in self.data.items():
+            if key in self.SECRET_FIELDS:
+                summary[key] = "[REDACTED]" if value else None
+            else:
+                summary[key] = value
+        return summary
+
     def _write_data_file(self, data):
         temporary_path = None
         try:
@@ -132,6 +142,8 @@ class Config:
                 mode="w", dir=os.path.dirname(os.path.abspath(self.file_name)), delete=False,
             ) as target:
                 temporary_path = target.name
+                if os.name == "posix":
+                    os.chmod(temporary_path, 0o600)
                 json.dump(data, target, indent=4)
             os.replace(temporary_path, self.file_name)
         finally:

@@ -72,6 +72,30 @@ def encode_content(payload, kind, cipher=None, on_raw_size=lambda size: None):
     return raw
 
 
+MAX_FILENAME_BYTES = 255
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
+
+
+def is_safe_filename(name):
+    """Reject path traversal, control chars, oversized names, and Windows device names."""
+    if not isinstance(name, str) or not name or name in (".", ".."):
+        return False
+    if len(name.encode("utf-8")) > MAX_FILENAME_BYTES:
+        return False
+    if any(c in name for c in ("/", "\\", "\0")) or any(ord(c) < 32 for c in name):
+        return False
+    if name.endswith((" ", ".")):
+        return False
+    stem = name.split(".", 1)[0].upper()
+    if stem in _WINDOWS_RESERVED_NAMES:
+        return False
+    return True
+
+
 def decode_content(raw, kind, cipher=None, limit=None):
     if limit is not None and limit >= 0 and len(raw) > limit + MAX_HEADER + 64:
         raise ValueError("Binary content exceeds receive limit")
@@ -96,8 +120,7 @@ def decode_content(raw, kind, cipher=None, limit=None):
         if not isinstance(entry, list) or len(entry) != 2:
             raise ValueError("Invalid file entry")
         name, size = entry
-        if (not isinstance(name, str) or not name or name in result
-                or any(c in name for c in ("/", "\\", "\0")) or name in (".", "..")
+        if (not is_safe_filename(name) or name in result
                 or not isinstance(size, int) or isinstance(size, bool) or size < 0 or size > len(raw) - offset):
             raise ValueError("Invalid file entry")
         result[name] = raw[offset:offset+size]
@@ -116,10 +139,12 @@ def decode_frame(data):
     if header.get("type") not in ("text", "image", "files") or type(header.get("encrypted")) is not bool:
         raise ValueError("Invalid binary envelope")
     metadata = header.get("metadata")
-    size = metadata.get("contentSizeBytes") if isinstance(metadata, dict) else None
+    if not isinstance(metadata, dict):
+        raise ValueError("Invalid binary metadata")
+    size = metadata.get("contentSizeBytes")
     if not isinstance(size, int) or isinstance(size, bool) or not 0 <= size <= 2 ** 53 - 1:
         raise ValueError("Invalid binary content size")
-    if "totalFragments" in metadata:
+    if "totalFragments" in metadata or metadata.get("isFragmented") is True:
         total, index = metadata.get("totalFragments"), metadata.get("index")
         if (type(total) is not int or type(index) is not int or not 1 <= total <= 65536
                 or not 0 <= index < total or metadata.get("isFragmented") != (total > 1)

@@ -1,0 +1,52 @@
+# PHẦN 6 (V2.1): TECHNICAL CORRECTION CHANGE LOG, BLOCKER STATUS & GO/NO-GO RECOMMENDATION
+
+> **Phiên bản:** `v2.1` (Phase 2.2 Final Technical Specification Corrections)  
+> **Trạng thái:** Design-Only Review — Không có mã nguồn nào được triển khai, không có bài kiểm thử nào được chạy, và **không có MTP Gate nào được đánh dấu PASSED**.
+
+---
+
+## 1. BẢNG CHI TIẾT 10 HIỆU CHỈNH KỸ THUẬT (V2.0 → V2.1)
+
+| # | Hạng mục & Mục đặc tả liên quan | Vì sao thiết kế V2.0 chưa đầy đủ | Yêu cầu đã hiệu chỉnh ở V2.1 | Test Case bổ sung | Trạng thái |
+|---|---|---|---|---|---|
+| **1** | **Recovery Blob & Key Rotation**<br/>(Doc 2 `ADR-006`; Doc 3 `Mục 4.1`; Doc 4 `Mục 6.1, 7`) | V2.0 xoay `SEK_e → SEK_{e+1}` nhưng không bắt buộc cập nhật `recovery_blob`, dẫn đến Recovery Key chỉ khôi phục được khóa cũ sau khi thu hồi thiết bị. | Bọc `ARK` cùng `SEK_e` khi Pairing; `/api/v1/keys/rotate` bắt buộc gửi `updated_recovery_blob` + chữ ký; Server chạy **1 PostgreSQL transaction nguyên tử** (`FOR UPDATE`) cập nhật đồng thời `current_key_epoch`, `recovery_blob`, `recovery_blob_epoch` (có DB `CHECK = current_key_epoch`), `device_key_envelopes`, `rotation_state`. Lỗi bất kỳ bước nào → `ROLLBACK` toàn bộ. | Gate 5: Giả lập lỗi DB giữa transaction `/keys/rotate` → xác minh rollback 100%, không lệch `recovery_blob_epoch`. | **NEEDS INDEPENDENT REVIEW** |
+| **2** | **Per-Message Key Derivation (`MEK`)**<br/>(Doc 3 `Mục 4.4`) | V2.0 chỉ gắn `message_id` và `content_type` (thiếu `user_id`, `key_epoch`, `sender_device_id`, `protocol_version`) và diễn đạt thiếu chính xác rằng xác suất va chạm bằng 0 tuyệt đối. | Ràng buộc đủ **6 tham số ngữ cảnh** vào `mek_salt` & `mek_info` của `HKDF-SHA256`; sửa diễn đạt thành **không đáng kể về mặt mật mã (cryptographically negligible)**; quy định cấm tái sử dụng `(sender_device_id, message_id)` khi retry và từ chối trùng lặp qua `ReplayWindow`. | Gate 1: `TV-02` cập nhật 6 tham số; thay đổi bất kỳ 1 trong 6 tham số phải sinh `MEK` khác và giải mã thất bại. | **NEEDS INDEPENDENT REVIEW** |
+| **3** | **Strict Protobuf Parsing**<br/>(Doc 2 `ADR-008`; Doc 3 `Mục 5.1, 5.4`) | Parser mặc định của `prost` (Rust) và `protobuf` (Go) cho phép duplicate singular fields (last-one-wins), unknown fields, non-minimal varints — dễ gây sai lệch giữa 2 parser. | Bổ sung **Strict Wire-Format Pre-Validator** trước khi decode (cấm duplicate singular, duplicate oneof, unknown fields, non-minimal varints, invalid UUID, malformed UTF-8, trailing bytes), vẫn giữ exact raw `header_bytes` cho Ed25519 & AAD. | Gate 1 & Gate 5: 6 Negative Test Vectors **`TV-07` → `TV-12`** chạy đồng nhất trên cả Rust & Go. | **READY FOR MTP** |
+| **4** | **iOS Key Storage**<br/>(Doc 1 `Platform Matrix`; Doc 2 `ADR-009`; Doc 3 `Mục 4.5`) | V2.0 gộp chung "iOS Keychain + Secure Enclave" có thể gây hiểu nhầm rằng khóa Ed25519/X25519 nằm trực tiếp trong Secure Enclave. | Tách bạch rõ: **Keychain Services** lưu khóa Curve25519 (`ThisDeviceOnly`) vs **Secure Enclave** chỉ hỗ trợ phần cứng **NIST P-256**. Đánh giá phương án dùng khóa SE P-256 bọc (ECIES) khóa Curve25519 và giữ nguyên Ed25519/X25519 cho giao thức liên nền tảng (iOS ngoài MVP). | Spike kỹ thuật iOS (Milestone 5 — ngoài MVP). | **NEEDS INDEPENDENT REVIEW** (Hậu MVP) |
+| **5** | **Android 16 (API 36) & FCM**<br/>(Doc 1 `FR-A2, Matrix`; Doc 2 `ADR-004`; Doc 5 `Gate 4`) | V2.0 mới dừng ở Android 14/15 và chưa giải quyết rủi ro High-Priority FCM bị Google hạ ưu tiên nếu không hiển thị thông báo tức thì; chưa dùng UIDT cho Quick Share. | Mở rộng lên **Android 16 (API 36)**; High-Priority FCM (tuyệt đối không plaintext) bắt buộc hiển thị **immediate user-visible notification** + **Expedited `WorkManager`** kéo `pending_envelopes`; Quick Share dùng **User-Initiated Data Transfer Jobs (`UIDT`)** thay cho `dataSync` FGS dài hạn. | Gate 4: Kiểm thử trên API 34, 35, **36** (Doze mode, 20 lần FCM liên tiếp không bị deprioritize, UIDT truyền tệp). | **READY FOR MTP** |
+| **6** | **FTS5 Database & Foreign Keys**<br/>(Doc 2 `ADR-007`; Doc 4 `Mục 6.2`) | V2.0 thiếu trigger khi đổi tên tag (`UPDATE tags SET name = ...`) và chưa quy định bắt buộc `PRAGMA foreign_keys = ON` trên mọi kết nối SQLite/SQLCipher. | Bắt buộc `PRAGMA foreign_keys = ON;` (có runtime assertion `== 1`) trên mọi kết nối; thêm trigger `trg_tags_au` cập nhật `clipboard_items.tags_text` → cascade sang FTS5. | Gate 1: `TC-DB-01` → `TC-DB-05` (FK, INSERT, UPDATE, DELETE, **tag rename**, **tag deletion**, **bulk delete**). | **READY FOR MTP** |
+| **7** | **WebSocket Control-Frame Authorization**<br/>(Doc 3 `Mục 5.3`; Doc 5 `Gate 5`) | V2.0 chưa định nghĩa bảng phân quyền theo chiều (`Client → Server` vs `Server → Client`) và chưa chặn tường minh client giả mạo `actor_device_id` hoặc khung server. | Lập bảng **Directional Frame Authorization**: kiểm tra `actor_device_id`/`sender_device_id`/`device_id == session.dev`; cấm tuyệt đối client gửi `ServerHello`, `PongFrame`, `PresenceUpdate`, `KeyRotationNotice`; đồng bộ phân quyền `CancelTransferFrame` với REST. | Gate 5: Test client gửi `PresenceUpdate`, `KeyRotationNotice`, `CancelTransferFrame` với `actor_device_id` giả → bị từ chối & đóng WS. | **READY FOR MTP** |
+| **8** | **Offline Sync & 4-State Presence**<br/>(Doc 1 `FR-A5, FR-A6`; Doc 3 `Mục 5.2`; Doc 4 `Mục 6.2, 7`) | V2.0 chưa định nghĩa hàng đợi Offline Outbox trên Desktop và dùng trạng thái Online/Offline nhị phân dễ gây hiểu nhầm cho Android. | Định nghĩa `offline_outbox` (tối đa 20 mục / 10 MiB, TTL 15m, FIFO, LWW theo `sent_at_ms` + `message_id` và giữ đủ lịch sử); nâng cấp Presence thành 4 trạng thái: `SOCKET_CONNECTED`, `PUSH_REACHABLE`, `LAST_SEEN`, `UNKNOWN`. | Gate 3 (Desktop Outbox reconnect) & Gate 4/5 (`GET /api/v1/devices` trả `PUSH_REACHABLE` cho Android nền). | **READY FOR MTP** |
+| **9** | **Quick Share Chunk Idempotency & Cancel Auth**<br/>(Doc 3 `Mục 4.6`; Doc 4 `Mục 7`; Doc 5 `Gate 6`) | V2.0 chỉ ghi "idempotent retry" nhưng chưa định nghĩa rõ hành vi khi cùng `chunk_index` bị gửi lại với digest khác; phân quyền hủy REST vs WS cần thống nhất tuyệt đối. | Cùng `(file_id, chunk_index)` + cùng `X-Chunk-SHA256` → `200 OK`; khác `X-Chunk-SHA256` → **`409 Conflict (CHUNK_DIGEST_MISMATCH)`**, cấm ghi đè ngầm. Hủy toàn phiên chỉ dành cho `sender_device_id`; recipient chỉ `DECLINED` trong phạm vi quyền (thống nhất REST & WS). | Gate 6: Retry cùng digest (`200`), retry khác digest (`409`), recipient hủy trong phiên 2 người nhận không xóa blob của người nhận kia. | **READY FOR MTP** |
+| **10** | **MTP Gate Improvements**<br/>(Doc 5 `Gates 1–6`) | V2.0 chưa chỉ rõ phương pháp đo RAM, đo per-ABI, tải TLS/fan-out/thời lượng của Go Relay, kiểm thử Intel Mac, Android 16 và kiểm thử khởi động lại server dọn dẹp orphan chunks. | Cập nhật toàn bộ 6 Gates với phương pháp đo định lượng rõ ràng: Android 16 (Gate 4), Intel Mac nếu Universal Binary (Gate 3), per-ABI `bundletool` (Gate 2), 5,000 WS / 500 msg/s / fan-out 3 / TLS 1.3 / 30m + restart (Gate 5), 1 Hz RAM profiling + server restart orphan cleanup (Gate 6). | 6 Gates độc lập (tất cả đang ở trạng thái **`NOT STARTED`**). | **BLOCKED** (Chờ thực thi Sprint 0) |
+
+---
+
+## 2. TRẠNG THÁI CÁC VẤN ĐỀ CHẶN (BLOCKER STATUS TRACKER)
+
+| ID | Hạng mục chặn | Trạng thái hiện tại | Điều kiện để gỡ chặn (Unblock Criteria) |
+|---|---|---|---|
+| **BLK-01** | **Pháp lý & Clean-Room Sign-off** | `BLOCKED` | Văn bản xác nhận từ luật sư IP về quy trình Clean-Room, giấy phép thư viện bên thứ ba và khai báo xuất khẩu mật mã. |
+| **BLK-02** | **Independent Cryptographic Review (Pre-Freeze)** | `NEEDS INDEPENDENT REVIEW` | Chuyên gia mật mã độc lập rà soát & ký duyệt: Pairing 3-DH + SAS, `MEK` 6 tham số ngữ cảnh, `recovery_blob` atomic rotation, và Strict Protobuf Validator trước khi đóng băng `TV-01..TV-12`. |
+| **BLK-03** | **Kết quả thực nghiệm 6 Cổng MTP (Sprint 0)** | `BLOCKED` (`NOT STARTED`) | Thực thi và đạt chuẩn **GO** trên cả 6 cổng độc lập (Gates 1–6) với số liệu đo thực tế (không giả định). |
+| **BLK-04** | **Quyết định phạm vi Intel macOS (`x86_64`)** | `BLOCKED` | Product Owner chốt có hỗ trợ Intel Mac (Universal Binary + bắt buộc test Gate 3 trên `x86_64`) hay chỉ hỗ trợ Apple Silicon (`arm64`-only) cho MVP. |
+| **BLK-05** | **Hạn mức `pending_envelopes` & Cloud Quota** | `BLOCKED` | Chốt giới hạn bản tin chờ cho thiết bị Mobile offline (số lượng/dung lượng tối đa, FIFO eviction) và quota lưu lượng gói miễn phí/trả phí. |
+| **BLK-06** | **Luồng mất thiết bị duy nhất (Last-Device Loss)** | `BLOCKED` | Chốt UX & API cho trường hợp người dùng mất thiết bị `ACTIVE` duy nhất (thu hồi qua Web Portal hoặc dùng Recovery Key trên thiết bị mới để vô hiệu hóa toàn bộ thiết bị cũ). |
+| **BLK-07** | **Hạ tầng Ký số & FCM/Store Accounts** | `BLOCKED` | Hoàn tất đăng ký Azure Trusted Signing/EV Cert, Apple Developer Program, Google Play Console và Firebase project. |
+
+---
+
+## 3. KHUYẾN NGHỊ CUỐI CÙNG: **GO / NO-GO** CHO VIỆC BẮT ĐẦU TRIỂN KHAI SẢN PHẨM CHÍNH THỨC (PRODUCTION IMPLEMENTATION)
+
+> [!CAUTION]
+> ### KHUYẾN NGHỊ CHÍNH THỨC: **NO-GO** cho Production Implementation (Sprint 1+) — **CONDITIONAL GO** chỉ riêng cho Giai đoạn Kiểm chứng Nguyên mẫu (**Sprint 0 — 6-Gate MTP**) kết hợp Independent Crypto & Legal Review.
+
+### Giải thích rõ ràng
+1. **Tại sao là `NO-GO` đối với Production Implementation ngay lúc này:**
+   - Bộ đặc tả `v2.1` đã đạt mức độ nhất quán kiến trúc, bảo mật, giao thức và dữ liệu rất cao để chuyển giao cho đội ngũ Clean-Room, **nhưng chưa có bất kỳ dòng mã nào được triển khai, chưa có bài kiểm thử nào được chạy và 0/6 MTP Gates đạt PASS**.
+   - Các giả định rủi ro cao về kỹ thuật (RAM nền Tauri v2, dung lượng & độ ổn định UniFFI per-ABI, hành vi FCM/UIDT trên Android 16, hiệu năng Go Relay 5,000 WS dưới TLS 1.3, đỉnh RAM < 32 MB khi streaming 100 MiB) đều **chưa có dữ liệu đo thực nghiệm**.
+   - Công thức `MEK` 6 tham số, Pairing 3-DH + SAS và giao dịch nguyên tử `recovery_blob` vẫn ở trạng thái **`NEEDS INDEPENDENT REVIEW`**, đồng thời còn 7 blockers (đặc biệt là `BLK-01` Pháp lý Clean-Room và `BLK-02` Crypto Review).
+2. **Điều kiện để chuyển sang `GO` cho Sprint 1 (Production Implementation):**
+   - Hoàn tất `BLK-01` (Legal/Clean-Room sign-off) và `BLK-02` (Independent Cryptographic Review đối với bản đặc tả `v2.1`).
+   - Thực thi thành công và đạt **6/6 MTP Gates = GO** với báo cáo benchmark định lượng đầy đủ.
+   - Chốt dứt điểm `BLK-04` (Intel Mac scope), `BLK-05` (Pending/Cloud quota) và `BLK-06` (Last-device recovery flow).
