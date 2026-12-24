@@ -73,38 +73,95 @@ class TestSharedProtocolFixtures(unittest.TestCase):
 
 
 class TestFilenameValidationEveryPath(unittest.TestCase):
-    """G1-02: Filename validation across CCB1, legacy JSON, and final save_download_file()."""
+    """G1-02 & G1-04: Filename validation and safe rename across CCB1, legacy JSON, and save_download_file()."""
 
-    def test_all_unsafe_filenames_rejected_across_ccb1_legacy_and_save(self):
+    def test_all_unsafe_filenames_rejected_or_safely_renamed_across_ccb1_legacy_and_save(self):
         with tempfile.TemporaryDirectory() as tmp:
             for bad_name in SHARED_FIXTURES["unsafe_filenames"] + ["a" * 256]:
-                # 1. CCB1 path
+                self.assertFalse(binary.is_safe_filename(bad_name), msg=f"Must not be marked safe: {bad_name!r}")
                 raw = binary.pack({"type": "files", "files": [[bad_name, 3]]}, b"abc")
-                with self.assertRaises(ValueError, msg=f"CCB1 must reject {bad_name!r}"):
-                    binary.decode_content(raw, "files")
-
-                # 2. Legacy JSON path
                 legacy_json = json.dumps({bad_name: base64.b64encode(b"abc").decode("ascii")})
-                with self.assertRaises(ValueError, msg=f"Legacy JSON must reject {bad_name!r}"):
-                    binary.original_content(legacy_json, "files")
 
-                # 3. Final file-writing function
-                with self.assertRaises(ValueError, msg=f"save_download_file must reject {bad_name!r}"):
-                    save_download_file(tmp, bad_name, b"abc")
+                if binary.is_dangerous_filename(bad_name):
+                    # Dangerous path traversal, drive/ADS ':', control, BiDi MUST be strictly rejected everywhere
+                    with self.assertRaises(ValueError, msg=f"CCB1 must reject {bad_name!r}"):
+                        binary.decode_content(raw, "files")
+                    with self.assertRaises(ValueError, msg=f"Legacy JSON must reject {bad_name!r}"):
+                        binary.original_content(legacy_json, "files")
+                    with self.assertRaises(ValueError, msg=f"save_download_file must reject {bad_name!r}"):
+                        save_download_file(tmp, bad_name, b"abc")
+                else:
+                    # Safe-but-awkward OS names (e.g. CON.txt, bad<name>.txt) must be safely renamed, never kept raw
+                    decoded = binary.decode_content(raw, "files")
+                    self.assertEqual(len(decoded), 1)
+                    renamed = next(iter(decoded.keys()))
+                    self.assertNotEqual(renamed, bad_name)
+                    self.assertTrue(binary.is_safe_filename(renamed), msg=f"Renamed {bad_name!r} -> {renamed!r}")
+                    self.assertEqual(decoded[renamed], b"abc")
 
-    def test_safe_filenames_and_multifile_batch_preservation(self):
+                    legacy_decoded = binary.original_content(legacy_json, "files")
+                    self.assertEqual(list(legacy_decoded.keys()), [renamed])
+
+                    saved = save_download_file(tmp, bad_name, b"abc")
+                    self.assertTrue(os.path.isfile(saved))
+                    self.assertNotEqual(os.path.basename(saved), bad_name)
+                    self.assertEqual(
+                        os.path.commonpath([os.path.realpath(tmp), os.path.realpath(saved)]),
+                        os.path.realpath(tmp),
+                    )
+
+    def test_multifile_batch_preserves_valid_siblings_through_real_encode_and_decode(self):
+        """G1-04: One bad filename must NOT discard valid siblings on either sender or receiver."""
         with tempfile.TemporaryDirectory() as tmp:
             for name in SHARED_FIXTURES["safe_filenames"]:
                 self.assertTrue(binary.is_safe_filename(name), msg=name)
                 saved = save_download_file(tmp, name, b"ok")
                 self.assertTrue(os.path.isfile(saved))
-                self.assertEqual(os.path.commonpath([os.path.realpath(tmp), os.path.realpath(saved)]), os.path.realpath(tmp))
+                self.assertEqual(
+                    os.path.commonpath([os.path.realpath(tmp), os.path.realpath(saved)]),
+                    os.path.realpath(tmp),
+                )
 
-            # Multi-file batch: one bad file must not discard valid sibling files
-            batch = {"good.txt": b"123", "D:evil.txt": b"bad", "file.txt:secret": b"ads", "valid.pdf": b"456"}
-            accepted, rejected = partition_download_batch(batch)
-            self.assertEqual(set(accepted.keys()), {"good.txt", "valid.pdf"})
-            self.assertEqual(set(rejected), {"D:evil.txt", "file.txt:secret"})
+            # 1. Sender path through real encode_content -> decode_content
+            sender_batch = {
+                "good.txt": b"123",
+                "../evil.txt": b"bad1",
+                "D:evil.txt": b"bad2",
+                "file.txt:secret": b"ads",
+                "CON.txt": b"con_payload",
+                "bad<name>.txt": b"angle_payload",
+                "valid.pdf": b"456",
+            }
+            encoded = binary.encode_content(sender_batch, "files")
+            decoded = binary.decode_content(encoded, "files")
+            self.assertEqual(decoded["good.txt"], b"123")
+            self.assertEqual(decoded["valid.pdf"], b"456")
+            self.assertEqual(decoded["_CON.txt"], b"con_payload")
+            self.assertEqual(decoded["bad_name_.txt"], b"angle_payload")
+            for forbidden in ("../evil.txt", "D:evil.txt", "file.txt:secret", "CON.txt", "bad<name>.txt"):
+                self.assertNotIn(forbidden, decoded)
+
+            # 2. Receiver path: raw crafted CCB1 frame with dangerous + awkward + valid entries
+            crafted = binary.pack(
+                {
+                    "type": "files",
+                    "files": [
+                        ["good.txt", 3],
+                        ["../escape.txt", 4],
+                        ["D:drive.txt", 5],
+                        ["CON.txt", 3],
+                        ["valid.pdf", 3],
+                    ],
+                },
+                b"123xxxxYYYYYcon456",
+            )
+            received = binary.decode_content(crafted, "files")
+            self.assertEqual(received, {"good.txt": b"123", "_CON.txt": b"con", "valid.pdf": b"456"})
+
+            # 3. partition_download_batch preserves valid/sanitizable items and reports rejected dangerous items
+            accepted, rejected = partition_download_batch(sender_batch)
+            self.assertEqual(set(accepted.keys()), {"good.txt", "valid.pdf", "_CON.txt", "bad_name_.txt"})
+            self.assertEqual(set(rejected), {"../evil.txt", "D:evil.txt", "file.txt:secret"})
 
 
 class TestWindowsClipboardSecurityAndRetries(unittest.TestCase):
@@ -229,6 +286,33 @@ class TestRealProductionCipherManager(unittest.TestCase):
             "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a6"
             "15b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26",
         )
+
+    @unittest.skipUnless(HAS_PYCRYPTODOME, "pycryptodome not installed in local Python environment (runs in CI)")
+    def test_real_cipher_manager_legacy_16b_nonce_and_nist_gcm_kat(self):
+        """G1-10 & P-1: Verify legacy 16-byte nonce decryption and published NIST SP 800-38D AES-256-GCM KATs."""
+        from Crypto.Cipher import AES
+
+        cfg = Config(file_name="UNUSED")
+        cfg.data["hashed_password"] = bytes(32)
+        cm = CipherManager(cfg)
+
+        # 1. Legacy 16-byte nonce decryption compatibility
+        legacy_nonce_16 = bytes.fromhex("00112233445566778899aabbccddeeff")
+        legacy_pt = b"legacy-16-byte-nonce-payload"
+        legacy_cipher = AES.new(cfg.data["hashed_password"], AES.MODE_GCM, nonce=legacy_nonce_16)
+        legacy_ct, legacy_tag = legacy_cipher.encrypt_and_digest(legacy_pt)
+        self.assertEqual(cm.decrypt_bytes(legacy_nonce_16, legacy_ct, legacy_tag), legacy_pt)
+
+        # 2. Published NIST SP 800-38D AES-256-GCM Test Case 13 (K=0^256, IV=0^96, P=empty, AAD=empty)
+        kat13_iv = bytes(12)
+        kat13_tag = bytes.fromhex("530f8afbc74536b9a963b4f1c4cb738b")
+        self.assertEqual(cm.decrypt_bytes(kat13_iv, b"", kat13_tag), b"")
+
+        # 3. Published NIST SP 800-38D AES-256-GCM Test Case 14 (K=0^256, IV=0^96, P=0^128, AAD=empty)
+        kat14_iv = bytes(12)
+        kat14_ct = bytes.fromhex("cea7403d4d606b6e074ec5d3baf39d18")
+        kat14_tag = bytes.fromhex("d0d1c8a799996bf0265b98b5d48ab919")
+        self.assertEqual(cm.decrypt_bytes(kat14_iv, kat14_ct, kat14_tag), bytes(16))
 
 
 class TestEchoesLimitsAndRecipients(unittest.TestCase):

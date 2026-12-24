@@ -30,6 +30,12 @@ import com.acme.clipcascade.controller.ClipCascadeController;
 import com.acme.clipcascade.model.ClipboardData;
 import com.acme.clipcascade.model.UserPrincipal;
 import com.acme.clipcascade.model.Users;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.P2SDeliveryService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -119,7 +125,7 @@ class SecurityHardeningTests {
 
         ClipCascadeController controller = new ClipCascadeController(
                 props, null, null, delivery, null, null, null, null, null, null, null);
-        UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true));
+        UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
         Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
 
@@ -132,7 +138,82 @@ class SecurityHardeningTests {
         ClipboardData noMeta = new ClipboardData("x".repeat(100), "text", null);
         assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(principal, noMeta, headers));
 
+        // G1-01: 1.5 MiB stuffed into extra key of legacy encrypted envelope MUST be rejected
+        when(props.getMaxMessageSizeInBytes()).thenReturn(1048576L);
+        when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(2097152L);
+        String validNonce = Base64.getEncoder().encodeToString(new byte[12]);
+        String validTag = Base64.getEncoder().encodeToString(new byte[16]);
+        String extraKeyEnvelope = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
+                + "\",\"ciphertext\":\"YWJj\",\"extra\":\"" + "A".repeat(1572864) + "\"}";
+        ClipboardData extraKeyData = new ClipboardData(extraKeyEnvelope, "text", Map.of("contentSizeBytes", 3));
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(principal, extraKeyData, headers));
+
+        // G1-01: 1.5 MiB stuffed into nonce of legacy encrypted envelope MUST be rejected
+        String hugeNonceEnvelope = "{\"nonce\":\"" + "A".repeat(1572864) + "\",\"tag\":\"" + validTag
+                + "\",\"ciphertext\":\"YWJj\"}";
+        ClipboardData hugeNonceData = new ClipboardData(hugeNonceEnvelope, "text", Map.of("contentSizeBytes", 3));
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(principal, hugeNonceData, headers));
+
         verifyNoInteractions(delivery);
+    }
+
+    @Test
+    void encryptedFrameAtExactRecipientLimitWithLongFilenamesHeaderIsDelivered() throws Exception {
+        P2SDeliveryService delivery = mock(P2SDeliveryService.class);
+        ClipCascadeProperties props = mock(ClipCascadeProperties.class);
+        when(props.getMaxMessageSizeInBytes()).thenReturn(1048576L);
+        when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(2097152L);
+
+        BinaryClipboardController controller = new BinaryClipboardController(delivery, MAPPER, props);
+        Principal principal = () -> "alice";
+        SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
+
+        // Actual content = 1000 bytes (exact recipient limit), inner header = 4000 bytes of long filenames
+        byte[] encryptedPayload = buildEncryptedInnerPayload(12, 8 + 4000 + 1000);
+        byte[] frame = buildCcb1Frame(
+                "{\"type\":\"files\",\"encrypted\":true,\"metadata\":{\"contentSizeBytes\":1000}}",
+                encryptedPayload);
+        controller.send(principal, frame, headers);
+        // effectiveContentSize must remain 1000 (not inflated to 4973) so recipient with 1000B limit receives it
+        verify(delivery, times(1)).sendBinary(eq("alice"), eq(frame), eq(1000L), eq(headers));
+    }
+
+    @Test
+    void debugLoggingDoesNotLeakClipboardOrPasswordMarkers() {
+        Logger pkgLogger = (Logger) LoggerFactory.getLogger("com.acme.clipcascade");
+        Level prevLevel = pkgLogger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        pkgLogger.addAppender(appender);
+        pkgLogger.setLevel(Level.DEBUG);
+        try {
+            ClipCascadeProperties props = mock(ClipCascadeProperties.class);
+            when(props.isP2pEnabled()).thenReturn(false);
+            when(props.getMaxMessageSizeInBytes()).thenReturn(1048576L);
+            when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(2097152L);
+            P2SDeliveryService delivery = mock(P2SDeliveryService.class);
+            FacadeUserService facade = mock(FacadeUserService.class);
+            when(facade.updatePassword(eq("alice"), anyString(), any())).thenReturn(new Users("alice", "h", "USER", true));
+
+            ClipCascadeController controller = new ClipCascadeController(
+                    props, facade, null, delivery, null, null, null, null, null, null, null);
+            UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
+            Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
+
+            String clipMarker = "CLIPCASCADE_SECRET_MARKER_12345";
+            String passMarker = "SESSION_SECRET_MARKER_67890";
+            controller.sendPrivateMessage(principal, new ClipboardData(clipMarker, "text", Map.of("contentSizeBytes", clipMarker.length())), SimpMessageHeaderAccessor.create());
+            controller.updatePassword(up, Map.of("newPassword", passMarker));
+
+            for (ILoggingEvent ev : appender.list) {
+                String msg = ev.getFormattedMessage();
+                assertFalse(msg.contains(clipMarker), "Clipboard marker leaked to DEBUG log");
+                assertFalse(msg.contains(passMarker), "Password marker leaked to DEBUG log");
+            }
+        } finally {
+            pkgLogger.detachAppender(appender);
+            pkgLogger.setLevel(prevLevel);
+        }
     }
 
     // ==================== G1-07: Real P2P Spoofing Regression Test ====================

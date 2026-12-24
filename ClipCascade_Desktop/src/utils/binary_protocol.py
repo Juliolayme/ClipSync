@@ -95,11 +95,22 @@ def parse_safe_integral(value):
     return None
 
 
+def is_dangerous_filename(name):
+    """Identify genuinely dangerous path-injection attempts that must always be rejected."""
+    if not isinstance(name, str) or not name or name in (".", ".."):
+        return True
+    if _has_unpaired_surrogate(name):
+        return True
+    for ch in name:
+        code = ord(ch)
+        if code < 32 or code == 127 or ch in ("/", "\\", ":") or ch in _BIDI_OVERRIDE_CHARS:
+            return True
+    return False
+
+
 def is_safe_filename(name):
     """Reject path traversal, drive/ADS colons, UNC, control/BiDi chars, oversized names, and Windows device names."""
-    if not isinstance(name, str) or not name or name in (".", ".."):
-        return False
-    if _has_unpaired_surrogate(name):
+    if is_dangerous_filename(name):
         return False
     try:
         encoded_len = len(name.encode("utf-8"))
@@ -108,8 +119,7 @@ def is_safe_filename(name):
     if encoded_len > MAX_FILENAME_BYTES:
         return False
     for ch in name:
-        code = ord(ch)
-        if code < 32 or code == 127 or ch in _INVALID_WINDOWS_CHARS or ch in _BIDI_OVERRIDE_CHARS:
+        if ch in _INVALID_WINDOWS_CHARS:
             return False
     if name.endswith((" ", ".")):
         return False
@@ -117,6 +127,71 @@ def is_safe_filename(name):
     if not stem or stem in _WINDOWS_RESERVED_NAMES:
         return False
     return True
+
+
+def _truncate_utf8_filename(name, max_bytes=MAX_FILENAME_BYTES):
+    if len(name.encode("utf-8")) <= max_bytes:
+        return name
+    dot = name.rfind(".")
+    if 0 < dot < len(name) - 1:
+        stem, ext = name[:dot], name[dot:]
+        ext_bytes = len(ext.encode("utf-8"))
+        if ext_bytes < max_bytes:
+            budget = max_bytes - ext_bytes
+            out = []
+            used = 0
+            for ch in stem:
+                b = len(ch.encode("utf-8"))
+                if used + b > budget:
+                    break
+                out.append(ch)
+                used += b
+            result = ("".join(out).rstrip(" .") or "file") + ext
+            if len(result.encode("utf-8")) <= max_bytes:
+                return result
+    out = []
+    used = 0
+    for ch in name:
+        b = len(ch.encode("utf-8"))
+        if used + b > max_bytes:
+            break
+        out.append(ch)
+        used += b
+    return "".join(out).rstrip(" .") or "file"
+
+
+def sanitize_os_filename(name, used_names=None):
+    """Deterministically rename safe-but-awkward OS filenames while strictly rejecting dangerous paths."""
+    if is_dangerous_filename(name):
+        raise ValueError(f"Dangerous filename rejected: {name!r}")
+    candidate = name
+    if not is_safe_filename(candidate):
+        cleaned = "".join("_" if ch in _INVALID_WINDOWS_CHARS else ch for ch in candidate)
+        cleaned = cleaned.rstrip(" .")
+        if not cleaned or cleaned in (".", ".."):
+            cleaned = "file"
+        dot = cleaned.find(".")
+        stem = cleaned[:dot] if dot >= 0 else cleaned
+        rest = cleaned[dot:] if dot >= 0 else ""
+        if not stem or stem.rstrip(" ").upper() in _WINDOWS_RESERVED_NAMES:
+            cleaned = f"_{stem.rstrip(' ') or 'file'}{rest}"
+        candidate = _truncate_utf8_filename(cleaned, MAX_FILENAME_BYTES)
+        if not is_safe_filename(candidate):
+            raise ValueError(f"Unsafe filename rejected: {name!r}")
+    if used_names is not None:
+        base_candidate = candidate
+        dot = base_candidate.rfind(".")
+        stem = base_candidate[:dot] if 0 < dot < len(base_candidate) - 1 else base_candidate
+        ext = base_candidate[dot:] if 0 < dot < len(base_candidate) - 1 else ""
+        idx = 1
+        while candidate.casefold() in used_names:
+            suffix = f" ({idx})"
+            budget = MAX_FILENAME_BYTES - len((suffix + ext).encode("utf-8"))
+            short_stem = _truncate_utf8_filename(stem, max(1, budget))
+            candidate = f"{short_stem}{suffix}{ext}"
+            idx += 1
+        used_names.add(candidate.casefold())
+    return candidate
 
 
 def pack(header, payload):
@@ -159,10 +234,14 @@ def original_content(payload, kind):
                 for name, value in parsed.items()
             }
         validated = {}
+        used = set()
         for name, value in mapping.items():
-            if not is_safe_filename(name):
-                raise ValueError(f"Unsafe filename rejected: {name!r}")
-            validated[name] = value
+            if is_dangerous_filename(name):
+                continue
+            safe_name = sanitize_os_filename(name, used)
+            validated[safe_name] = value
+        if not validated:
+            raise ValueError("No valid files in batch")
         return validated
     raise ValueError("Unsupported content type")
 
@@ -217,18 +296,24 @@ def decode_content(raw, kind, cipher=None, limit=None):
         return raw
     if kind != "files" or not isinstance(header.get("files"), list):
         raise ValueError("Invalid binary content")
-    result, offset = {}, 0
+    result, offset, used = {}, 0, set()
     for entry in header["files"]:
         if not isinstance(entry, list) or len(entry) != 2:
             raise ValueError("Invalid file entry")
         name, raw_size = entry
         size = parse_safe_integral(raw_size)
-        if not is_safe_filename(name) or name in result or size is None or size > len(raw) - offset:
+        if size is None or size > len(raw) - offset:
             raise ValueError("Invalid file entry")
-        result[name] = raw[offset:offset+size]
+        chunk = raw[offset:offset + size]
         offset += size
+        if is_dangerous_filename(name):
+            continue
+        safe_name = sanitize_os_filename(name, used)
+        result[safe_name] = chunk
     if offset != len(raw):
         raise ValueError("Trailing binary content")
+    if not result:
+        raise ValueError("Invalid file entry")
     return result
 
 

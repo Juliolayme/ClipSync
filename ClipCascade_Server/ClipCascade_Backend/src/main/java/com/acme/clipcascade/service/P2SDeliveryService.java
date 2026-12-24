@@ -234,11 +234,19 @@ public class P2SDeliveryService {
             try {
                 var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
                 var node = mapper.readTree(trimmed);
-                if (node.isObject() && node.has("ciphertext") && node.has("nonce") && node.has("tag")
-                        && node.get("ciphertext").isTextual()) {
-                    long ctBytes = base64DecodedLength(node.get("ciphertext").asText());
-                    // Encrypted legacy image/files wrap Base64 inside ciphertext; compute decoded upper bound.
-                    return "text".equals(type) ? ctBytes : (ctBytes * 3L) / 4L;
+                // Strictly recognize legacy encrypted envelope ONLY when it has exact 3 string keys
+                // (ciphertext, nonce, tag) with bounded nonce (8..32B) and tag (16B); otherwise count full payload.
+                if (node.isObject() && node.size() == 3
+                        && node.has("ciphertext") && node.has("nonce") && node.has("tag")
+                        && node.get("ciphertext").isTextual()
+                        && node.get("nonce").isTextual()
+                        && node.get("tag").isTextual()) {
+                    long nonceBytes = base64DecodedLength(node.get("nonce").asText());
+                    long tagBytes = base64DecodedLength(node.get("tag").asText());
+                    if (nonceBytes >= 8L && nonceBytes <= 32L && tagBytes == 16L) {
+                        long ctBytes = base64DecodedLength(node.get("ciphertext").asText());
+                        return "text".equals(type) ? ctBytes : (ctBytes * 3L) / 4L;
+                    }
                 }
                 if ("files".equals(type) && node.isObject()) {
                     long sum = 0L;
@@ -253,7 +261,8 @@ public class P2SDeliveryService {
                     return sum;
                 }
             } catch (IllegalArgumentException ex) {
-                throw ex;
+                if ("files".equals(type)) throw ex;
+                // Invalid Base64 in non-matching JSON object falls through to full payload UTF-8 byte count.
             } catch (Exception ignored) {
                 // Plain text that happens to start/end with braces.
             }

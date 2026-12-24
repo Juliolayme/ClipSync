@@ -25,7 +25,6 @@ public class BinaryClipboardController {
     private static final long MAX_SAFE_INTEGER = (1L << 53) - 1;
     // Exact CCB1 inner framing upper bound: 1B nonce_len + 32B max nonce + 16B GCM tag + 8B inner prefix + 65536B max inner header.
     private static final long MAX_ENCRYPTED_FRAMING_OVERHEAD = 1L + 32L + 16L + 8L + MAX_HEADER_BYTES;
-    private static final long MIN_INNER_CCB1_HEADER_BYTES = 27L; // {"type":"text","files":null}
 
     private final P2SDeliveryService delivery;
     private final ObjectMapper mapper;
@@ -45,6 +44,42 @@ public class BinaryClipboardController {
         return org.springframework.http.ResponseEntity.ok()
                 .cacheControl(org.springframework.http.CacheControl.noStore())
                 .body(delivery.recipients(principal.getName()));
+    }
+
+    private static void checkNoUnpairedSurrogates(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= text.length() || !Character.isLowSurrogate(text.charAt(i + 1))) {
+                    throw new IllegalArgumentException("Invalid Unicode surrogate in binary header");
+                }
+                i++;
+            } else if (Character.isLowSurrogate(c)) {
+                throw new IllegalArgumentException("Invalid Unicode surrogate in binary header");
+            }
+        }
+    }
+
+    static void rejectUnpairedSurrogatesInTree(JsonNode root) {
+        java.util.Deque<JsonNode> stack = new java.util.ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            JsonNode current = stack.pop();
+            if (current.isTextual()) {
+                checkNoUnpairedSurrogates(current.textValue());
+            } else if (current.isObject()) {
+                var fields = current.fields();
+                while (fields.hasNext()) {
+                    var entry = fields.next();
+                    checkNoUnpairedSurrogates(entry.getKey());
+                    stack.push(entry.getValue());
+                }
+            } else if (current.isArray()) {
+                for (JsonNode child : current) {
+                    stack.push(child);
+                }
+            }
+        }
     }
 
     static void validateJsonDepth(byte[] data, int offset, int length, int maxDepth) {
@@ -113,19 +148,10 @@ public class BinaryClipboardController {
 
         validateJsonDepth(data, 8, length, MAX_JSON_DEPTH);
         String headerStr = new String(data, 8, length, StandardCharsets.UTF_8);
-        for (int i = 0; i < headerStr.length(); i++) {
-            char c = headerStr.charAt(i);
-            if (Character.isHighSurrogate(c)) {
-                if (i + 1 >= headerStr.length() || !Character.isLowSurrogate(headerStr.charAt(i + 1))) {
-                    throw new IllegalArgumentException("Invalid Unicode surrogate in binary header");
-                }
-                i++;
-            } else if (Character.isLowSurrogate(c)) {
-                throw new IllegalArgumentException("Invalid Unicode surrogate in binary header");
-            }
-        }
+        checkNoUnpairedSurrogates(headerStr);
 
         var header = mapper.readTree(headerStr);
+        rejectUnpairedSurrogatesInTree(header);
         if (!header.isObject() || !header.path("encrypted").isBoolean()
                 || !java.util.Set.of("text", "image", "files").contains(header.path("type").asText()))
             throw new IllegalArgumentException("Invalid binary clipboard envelope");
@@ -175,7 +201,8 @@ public class BinaryClipboardController {
             if (maxAllowed >= 0 && encryptedInnerBytes > maxEncryptedInner) {
                 throw new IllegalArgumentException("Actual encrypted binary payload exceeds maximum allowed size");
             }
-            long estimatedMinPlaintext = Math.max(0L, encryptedInnerBytes - 8L - MIN_INNER_CCB1_HEADER_BYTES);
+            // Subtract full 8B prefix + 65536B max inner header so valid long-filename frames at recipient limit are never dropped.
+            long estimatedMinPlaintext = Math.max(0L, encryptedInnerBytes - 8L - MAX_HEADER_BYTES);
             effectiveContentSize = Math.max(declaredSize, estimatedMinPlaintext);
         }
 

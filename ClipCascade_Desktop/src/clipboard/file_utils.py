@@ -4,40 +4,48 @@ import json
 import os
 from urllib.parse import unquote, urlsplit
 
-from utils.binary_protocol import is_safe_filename
-
-
-def _is_dangerous_path_syntax(filename):
-    """Identify genuinely dangerous path-injection attempts that must always be rejected."""
-    if not isinstance(filename, str) or not filename or filename in (".", ".."):
-        return True
-    if any(c in filename for c in ("/", "\\", "\0", ":")):
-        return True
-    return False
+from utils.binary_protocol import (
+    _truncate_utf8_filename,
+    is_dangerous_filename,
+    is_safe_filename,
+    sanitize_os_filename,
+)
 
 
 def partition_download_batch(files):
-    """Separate valid files from unsafe filenames so one bad item never discards valid siblings."""
+    """Separate valid/sanitizable files from dangerous paths so one bad item never discards valid siblings."""
     accepted = {}
     rejected = []
+    used = set()
     for name, content in files.items():
-        if _is_dangerous_path_syntax(name) or not is_safe_filename(name):
+        if is_dangerous_filename(name):
             rejected.append(name)
             continue
-        accepted[name] = content
+        try:
+            safe_name = sanitize_os_filename(name, used)
+        except ValueError:
+            rejected.append(name)
+            continue
+        accepted[safe_name] = content
     return accepted, rejected
 
 
 def save_download_file(directory, filename, content, reserved_names=()):
     """Save a new copy inside `directory` without replacing an existing file or escaping target dir."""
-    if _is_dangerous_path_syntax(filename) or not is_safe_filename(filename):
+    if is_dangerous_filename(filename):
         raise ValueError(f"Invalid download filename: {filename!r}")
+    safe_name = sanitize_os_filename(filename)
     real_dir = os.path.realpath(directory)
     if not os.path.isdir(real_dir):
         raise ValueError(f"Download directory does not exist: {directory!r}")
+    if os.name == "nt":
+        # Respect Windows MAX_PATH (260) headroom for dedup suffixes like " (1)"
+        max_name_chars = max(16, 240 - len(real_dir) - 1)
+        if len(safe_name) > max_name_chars:
+            safe_name = _truncate_utf8_filename(safe_name, max_name_chars)
     reserved = {name.casefold() for name in reserved_names}
-    stem, extension = os.path.splitext(filename)
-    candidate = filename
+    stem, extension = os.path.splitext(safe_name)
+    candidate = safe_name
     number = 1
     while True:
         path = os.path.join(real_dir, candidate)

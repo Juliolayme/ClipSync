@@ -98,14 +98,77 @@
     if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isSafeInteger(value) || value < 0) return null;
     return value;
   }
+  function isDangerousFilename(name) {
+    if (typeof name !== 'string' || !name || name === '.' || name === '..') return true;
+    if (hasUnpairedSurrogate(name)) return true;
+    if (/[\/\\:\x00-\x1f\x7f]/.test(name) || BIDI_OVERRIDE_CHARS.test(name)) return true;
+    return false;
+  }
   function isSafeFilename(name) {
-    if (typeof name !== 'string' || !name || name === '.' || name === '..') return false;
-    if (hasUnpairedSurrogate(name)) return false;
+    if (isDangerousFilename(name)) return false;
     if (utf8(name).length > 255) return false;
-    if (INVALID_WINDOWS_CHARS.test(name) || BIDI_OVERRIDE_CHARS.test(name) || /[ .]$/.test(name)) return false;
+    if (INVALID_WINDOWS_CHARS.test(name) || /[ .]$/.test(name)) return false;
     const dot = name.indexOf('.');
     const stem = (dot >= 0 ? name.slice(0, dot) : name).replace(/ +$/, '');
     return Boolean(stem) && !WINDOWS_RESERVED.test(stem);
+  }
+  function truncateUtf8Filename(name, maxBytes = 255) {
+    if (utf8(name).length <= maxBytes) return name;
+    const dot = name.lastIndexOf('.');
+    if (dot > 0 && dot < name.length - 1) {
+      const stem = name.slice(0, dot);
+      const ext = name.slice(dot);
+      const extBytes = utf8(ext).length;
+      if (extBytes < maxBytes) {
+        const budget = maxBytes - extBytes;
+        let out = '', used = 0;
+        for (const ch of stem) {
+          const b = utf8(ch).length;
+          if (used + b > budget) break;
+          out += ch; used += b;
+        }
+        const res = (out.replace(/[ .]+$/, '') || 'file') + ext;
+        if (utf8(res).length <= maxBytes) return res;
+      }
+    }
+    let out = '', used = 0;
+    for (const ch of name) {
+      const b = utf8(ch).length;
+      if (used + b > maxBytes) break;
+      out += ch; used += b;
+    }
+    return out.replace(/[ .]+$/, '') || 'file';
+  }
+  function sanitizeOsFilename(name, usedNames = null) {
+    if (isDangerousFilename(name)) throw new Error('Invalid file entry');
+    let candidate = name;
+    if (!isSafeFilename(candidate)) {
+      let cleaned = candidate.replace(/[<>:"/\\|?*]/g, '_').replace(/[ .]+$/, '');
+      if (!cleaned || cleaned === '.' || cleaned === '..') cleaned = 'file';
+      const dot = cleaned.indexOf('.');
+      const stem = dot >= 0 ? cleaned.slice(0, dot) : cleaned;
+      const rest = dot >= 0 ? cleaned.slice(dot) : '';
+      const trimmedStem = stem.replace(/ +$/, '');
+      if (!trimmedStem || WINDOWS_RESERVED.test(trimmedStem)) {
+        cleaned = '_' + (trimmedStem || 'file') + rest;
+      }
+      candidate = truncateUtf8Filename(cleaned, 255);
+      if (!isSafeFilename(candidate)) throw new Error('Invalid file entry');
+    }
+    if (usedNames) {
+      const base = candidate;
+      const dot = base.lastIndexOf('.');
+      const stem = dot > 0 && dot < base.length - 1 ? base.slice(0, dot) : base;
+      const ext = dot > 0 && dot < base.length - 1 ? base.slice(dot) : '';
+      let idx = 1;
+      while (usedNames.has(candidate.toLowerCase())) {
+        const suffix = ` (${idx++})`;
+        const budget = Math.max(1, 255 - utf8(suffix + ext).length);
+        candidate = truncateUtf8Filename(stem, budget) + suffix + ext;
+      }
+      usedNames.add(candidate.toLowerCase());
+    }
+    return candidate;
   }
   function unpack(value) {
     const data = bytes(value);
@@ -126,10 +189,13 @@
     const rawMap = typeof payload === 'string' ? safeJsonParse(payload) : payload;
     if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) throw new Error('Invalid legacy files payload');
     const validated = Object.create(null);
+    const used = new Set();
     for (const [name, value] of Object.entries(rawMap)) {
-      if (!isSafeFilename(name)) throw new Error('Invalid file entry');
-      validated[name] = typeof value === 'string' ? fromBase64(value) : bytes(value);
+      if (isDangerousFilename(name)) continue;
+      const safeName = sanitizeOsFilename(name, used);
+      validated[safeName] = typeof value === 'string' ? fromBase64(value) : bytes(value);
     }
+    if (Object.keys(validated).length === 0) throw new Error('Invalid file entry');
     return validated;
   }
   function legacyContent(payload, kind) {
@@ -176,16 +242,21 @@
     if (kind === 'image') return original ? content : toBase64(content);
     if (kind !== 'files' || !Array.isArray(header.files)) throw new Error('Invalid binary content');
     const result = Object.create(null);
+    const used = new Set();
     let offset = 0;
     for (const entry of header.files) {
       if (!Array.isArray(entry) || entry.length !== 2) throw new Error('Invalid file entry');
       const [name, rawLen] = entry;
       const length = parseSafeIntegral(rawLen);
-      if (!isSafeFilename(name) || Object.prototype.hasOwnProperty.call(result, name) || length === null || length > content.length - offset) throw new Error('Invalid file entry');
-      result[name] = original ? content.subarray(offset, offset + length) : toBase64(content.subarray(offset, offset + length));
+      if (length === null || length > content.length - offset) throw new Error('Invalid file entry');
+      const slice = content.subarray(offset, offset + length);
       offset += length;
+      if (isDangerousFilename(name)) continue;
+      const safeName = sanitizeOsFilename(name, used);
+      result[safeName] = original ? slice : toBase64(slice);
     }
     if (offset !== content.length) throw new Error('Trailing binary content');
+    if (Object.keys(result).length === 0) throw new Error('Invalid file entry');
     return original ? result : JSON.stringify(result);
   }
   const encodeFrame = (payload, kind, metadata, encrypted = false) => pack({type: kind, metadata, encrypted}, payload);
@@ -218,5 +289,5 @@
     if (new Set(plan.recipients.map(peer => peer.id)).size !== plan.recipients.length) return null;
     return {binary: plan.recipients.filter(p => p.binary).map(p => p.id), legacy: plan.recipients.filter(p => !p.binary).map(p => p.id)};
   }
-  return {FORMAT, CONTENT_TYPE, bytes, concat, fromBase64, toBase64, pack, unpack, encodeContent, decodeContent, encodeFrame, decodeFrame, fragments, recipients, originalContent, legacyContent, contentParts};
+  return {FORMAT, CONTENT_TYPE, bytes, concat, fromBase64, toBase64, pack, unpack, encodeContent, decodeContent, encodeFrame, decodeFrame, fragments, recipients, originalContent, legacyContent, contentParts, isDangerousFilename, isSafeFilename, sanitizeOsFilename};
 });

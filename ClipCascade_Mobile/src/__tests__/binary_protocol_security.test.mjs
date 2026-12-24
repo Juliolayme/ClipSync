@@ -51,21 +51,76 @@ test('G1-08: Rejects excessive JSON nesting depth (> 64)', () => {
   assert.throws(() => binary.decodeFrame(frame), /JSON nesting depth exceeds limit/);
 });
 
-test('G1-02: Shared unsafe filenames rejected on both CCB1 and legacy JSON paths', async () => {
+test('G1-02 & G1-04: Shared unsafe filenames rejected (dangerous) or safely renamed (awkward OS) on CCB1 & legacy JSON', async () => {
   for (const name of [...sharedFixtures.unsafe_filenames, 'x'.repeat(256)]) {
+    assert.equal(binary.isSafeFilename(name), false, `Must not be marked safe: ${JSON.stringify(name)}`);
     const raw = binary.pack({type: 'files', files: [[name, 3]]}, new Uint8Array([97, 98, 99]));
-    await assert.rejects(
-      () => binary.decodeContent(raw, 'files', null, null, true),
-      /Invalid file entry/,
-      `CCB1 must reject ${JSON.stringify(name)}`,
-    );
     const legacy = JSON.stringify({[name]: 'YWJj'});
-    assert.throws(
-      () => binary.originalContent(legacy, 'files'),
-      /Invalid file entry/,
-      `Legacy JSON must reject ${JSON.stringify(name)}`,
-    );
+
+    if (binary.isDangerousFilename(name)) {
+      await assert.rejects(
+        () => binary.decodeContent(raw, 'files', null, null, true),
+        /Invalid file entry/,
+        `CCB1 must reject ${JSON.stringify(name)}`,
+      );
+      assert.throws(
+        () => binary.originalContent(legacy, 'files'),
+        /Invalid file entry/,
+        `Legacy JSON must reject ${JSON.stringify(name)}`,
+      );
+    } else {
+      const decoded = await binary.decodeContent(raw, 'files', null, null, true);
+      const keys = Object.keys(decoded);
+      assert.equal(keys.length, 1);
+      assert.notEqual(keys[0], name);
+      assert.equal(binary.isSafeFilename(keys[0]), true);
+      assert.deepEqual(Array.from(decoded[keys[0]]), [97, 98, 99]);
+
+      const legacyDecoded = binary.originalContent(legacy, 'files');
+      assert.deepEqual(Object.keys(legacyDecoded), [keys[0]]);
+    }
   }
+});
+
+test('G1-04: Multi-file batch preserves valid siblings on both sender (encodeContent) and receiver (decodeContent)', async () => {
+  const senderBatch = {
+    'good.txt': new Uint8Array([1, 2, 3]),
+    '../evil.txt': new Uint8Array([9, 9]),
+    'D:evil.txt': new Uint8Array([8, 8]),
+    'file.txt:ads': new Uint8Array([7, 7]),
+    'CON.txt': new Uint8Array([4, 5]),
+    'bad<name>.txt': new Uint8Array([6]),
+    'valid.pdf': new Uint8Array([10, 11]),
+  };
+  const encoded = await binary.encodeContent(senderBatch, 'files');
+  const decoded = await binary.decodeContent(encoded, 'files', null, null, true);
+  assert.deepEqual(Array.from(decoded['good.txt']), [1, 2, 3]);
+  assert.deepEqual(Array.from(decoded['valid.pdf']), [10, 11]);
+  assert.deepEqual(Array.from(decoded['_CON.txt']), [4, 5]);
+  assert.deepEqual(Array.from(decoded['bad_name_.txt']), [6]);
+  assert.equal(Object.prototype.hasOwnProperty.call(decoded, '../evil.txt'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(decoded, 'D:evil.txt'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(decoded, 'file.txt:ads'), false);
+
+  // Receiver path: crafted raw CCB1 frame with dangerous + awkward + valid entries
+  const crafted = binary.pack(
+    {
+      type: 'files',
+      files: [
+        ['good.txt', 3],
+        ['../escape.txt', 2],
+        ['D:drive.txt', 2],
+        ['CON.txt', 2],
+        ['valid.pdf', 2],
+      ],
+    },
+    new Uint8Array([1, 2, 3, 9, 9, 8, 8, 4, 5, 10, 11]),
+  );
+  const received = await binary.decodeContent(crafted, 'files', null, null, true);
+  assert.deepEqual(Object.keys(received).sort(), ['_CON.txt', 'good.txt', 'valid.pdf']);
+  assert.deepEqual(Array.from(received['good.txt']), [1, 2, 3]);
+  assert.deepEqual(Array.from(received['_CON.txt']), [4, 5]);
+  assert.deepEqual(Array.from(received['valid.pdf']), [10, 11]);
 });
 
 test('G1-02: Safe filenames roundtrip on CCB1 and legacy JSON', async () => {
