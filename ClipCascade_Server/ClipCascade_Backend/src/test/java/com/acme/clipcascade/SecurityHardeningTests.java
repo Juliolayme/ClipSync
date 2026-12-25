@@ -209,8 +209,8 @@ class SecurityHardeningTests {
         assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
                 principal, new ClipboardData(dupFileJson, "files", Map.of("contentSizeBytes", 3)), headers));
 
-        // G1-01: 1.5 MiB \uXXXX escape expansion inside JSON string MUST be counted & rejected
-        // 262144 repetitions of "\\u0041" = 1,572,864 wire bytes decoding to 262,144 Base64 chars (~196 KiB < 1 MiB)
+        // G1-01: 1.5 MiB Unicode hex escape expansion inside JSON string MUST be counted & rejected
+        // 262144 repetitions of escaped 'A' (6 wire bytes each) = 1,572,864 wire bytes decoding to ~196 KiB < 1 MiB
         String escapedB64 = "\\u0041".repeat(262144);
         String unicodeEscapeEnvelope = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
                 + "\",\"ciphertext\":\"" + escapedB64 + "\"}";

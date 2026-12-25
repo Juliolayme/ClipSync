@@ -262,7 +262,7 @@ public class P2SDeliveryService {
                                 ? ctStats.decodedBytes()
                                 : (ctStats.decodedBytes() * 3L) / 4L;
                         // Compact canonical wire size for {"nonce":"...","tag":"...","ciphertext":"..."} = 37 + nonWs chars.
-                        // Any extra bytes (JSON whitespace, Base64 whitespace, \uXXXX escapes, leading/trailing spaces)
+                        // Any extra bytes (JSON whitespace, Base64 whitespace, Unicode hex escapes, leading/trailing spaces)
                         // are added directly so they can never bypass the payload size limit.
                         long canonicalWireBytes = 37L + nonceStats.nonWsChars()
                                 + tagStats.nonWsChars() + ctStats.nonWsChars();
