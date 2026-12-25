@@ -213,6 +213,7 @@ class TestFilenameValidationEveryPath(unittest.TestCase):
             ("utils.notification_manager", {"NotificationManager": mock.MagicMock}),
             ("utils.request_manager", {"RequestManager": mock.MagicMock}),
             ("utils.ssl_helper", {"websocket_sslopt_for_config": mock.MagicMock()}),
+            ("utils.aioice_compat", {"install_stun_retry_guard": mock.MagicMock()}),
             ("gui.tray", {"TaskbarPanel": mock.MagicMock}),
             ("cli.tray", {"TaskbarPanel": mock.MagicMock}),
         ):
@@ -272,6 +273,58 @@ class TestFilenameValidationEveryPath(unittest.TestCase):
             mgr.notification_manager.notify.assert_called_once()
             self.assertIn("Skipped 2 unsafe files", mgr.notification_manager.notify.call_args[0][1])
             mgr.client.send.assert_not_called()
+
+    def test_p2p_notify_skipped_files_runs_off_asyncio_event_loop(self):
+        """G1-04: P2PManager._notify_skipped_files must dispatch notify() off the asyncio event loop."""
+        import asyncio
+        import importlib
+        import threading
+        import types
+
+        stubs = {}
+        for mod_name, attrs in (
+            ("aiortc", {"RTCPeerConnection": mock.MagicMock, "RTCSessionDescription": mock.MagicMock, "RTCConfiguration": mock.MagicMock, "RTCIceServer": mock.MagicMock, "RTCIceCandidate": mock.MagicMock, "RTCDataChannel": mock.MagicMock}),
+            ("websocket", {"WebSocketApp": mock.MagicMock}),
+            ("utils.cipher_manager", {"CipherManager": mock.MagicMock}),
+            ("clipboard.clipboard_manager", {"ClipboardManager": mock.MagicMock}),
+            ("utils.notification_manager", {"NotificationManager": mock.MagicMock}),
+            ("utils.request_manager", {"RequestManager": mock.MagicMock}),
+            ("utils.ssl_helper", {"websocket_sslopt_for_config": mock.MagicMock()}),
+            ("utils.aioice_compat", {"install_stun_retry_guard": mock.MagicMock()}),
+            ("gui.tray", {"TaskbarPanel": mock.MagicMock}),
+            ("cli.tray", {"TaskbarPanel": mock.MagicMock}),
+        ):
+            if mod_name not in sys.modules:
+                mod = types.ModuleType(mod_name)
+                for k, v in attrs.items():
+                    setattr(mod, k, v)
+                stubs[mod_name] = mod
+
+        with mock.patch.dict(sys.modules, stubs):
+            p2p_mod = importlib.import_module("p2p.p2p_manager")
+            P2PManager = p2p_mod.P2PManager
+            mgr = P2PManager.__new__(P2PManager)
+            mgr.config = Config(file_name="UNUSED")
+
+            done = threading.Event()
+            observed = {}
+            def fake_notify(title, msg, preference=None):
+                observed["thread_id"] = threading.get_ident()
+                observed["msg"] = msg
+                done.set()
+
+            mgr.notification_manager = mock.Mock()
+            mgr.notification_manager.notify.side_effect = fake_notify
+
+            async def run_in_loop():
+                loop_tid = threading.get_ident()
+                with self.assertLogs(level="WARNING"):
+                    mgr._notify_skipped_files(2, "receiving")
+                self.assertTrue(done.wait(timeout=3.0), "Off-loop notification thread did not finish")
+                self.assertNotEqual(observed["thread_id"], loop_tid)
+                self.assertIn("Skipped 2 unsafe files", observed["msg"])
+
+            asyncio.run(run_in_loop())
 
 
 class TestWindowsClipboardSecurityAndRetries(unittest.TestCase):

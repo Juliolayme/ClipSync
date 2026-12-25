@@ -25,6 +25,7 @@ import {acquireServiceRun, serviceRun} from './ServiceLifecycle';
 import {deactivateStompClient} from './StompShutdown';
 import {StompSocket} from './StompSocket';
 import * as binary from './BinaryProtocol';
+import {normalizeInboundPayload} from './InboundFiles';
 import {RelayRecipients} from './RelayRecipients';
 import {normalizeReceiveLimit, receiveLimitHeader, allowsContentSize, metadataContentSize,
   receiveCapabilityMessage, readReceiveCapability, base64ContentSize} from './TransferLimits';
@@ -661,6 +662,9 @@ module.exports = async (inputData = null) => {
                         );
                       }
                     }
+
+                    // Validate & sanitize legacy JSON files before hash, size check, notification, and files_in_memory
+                    cb = normalizeInboundPayload(cb, type_, isBinary, n => notifySkippedFiles(n, 'receiving'));
 
                     // hash clipboard content
                     const hcb = await hashCB(cb, type_);
@@ -1617,6 +1621,9 @@ module.exports = async (inputData = null) => {
                   );
                 }
               }
+
+              // Validate & sanitize legacy JSON files before hash, size check, notification, and files_in_memory
+              cb = normalizeInboundPayload(cb, type_, isBinary, n => notifySkippedFiles(n, 'receiving'));
 
               checkClipboardJob(generation);
               // hash clipboard content

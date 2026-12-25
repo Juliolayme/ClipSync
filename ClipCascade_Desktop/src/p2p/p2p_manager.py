@@ -1208,11 +1208,20 @@ class P2PManager(ReconnectMixin, WSInterface):
             return
         msg = f"Skipped {count} unsafe {'file' if count == 1 else 'files'} while {action}."
         logging.warning(msg)
+
+        def _dispatch():
+            try:
+                notifier = getattr(self, "notification_manager", None) or NotificationManager(self.config)
+                notifier.notify("ClipCascade: Files skipped", msg, preference=None)
+            except Exception as err:
+                logging.error("Failed to display skipped-files notification: %s", err)
+
         try:
-            notifier = getattr(self, "notification_manager", None) or NotificationManager(self.config)
-            notifier.notify("ClipCascade: Files skipped", msg, preference=None)
-        except Exception as err:
-            logging.error("Failed to display skipped-files notification: %s", err)
+            asyncio.get_running_loop()
+        except RuntimeError:
+            _dispatch()
+        else:
+            Thread(target=_dispatch, daemon=True).start()
 
     @staticmethod
     def fragment_string(s: str, fragment_size: int = FRAGMENT_SIZE, check_current=lambda: None) -> list[str]:

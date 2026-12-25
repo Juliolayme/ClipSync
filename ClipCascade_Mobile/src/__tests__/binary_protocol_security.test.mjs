@@ -8,6 +8,7 @@ import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const binary = require('../BinaryProtocol.js');
+const {normalizeInboundPayload} = require('../InboundFiles.js');
 const fixturesPath = path.resolve(
   __dirname,
   '../../../ClipCascade_Desktop/src/tests/shared_protocol_fixtures.json',
@@ -149,4 +150,18 @@ test('G1-02: Safe filenames roundtrip on CCB1 and legacy JSON', async () => {
     const decoded = await binary.decodeContent(raw, 'files', null, null, true);
     assert.deepEqual(Array.from(decoded[name]), [1, 2, 3]);
   }
+});
+
+test('G1-02 & G1-04: Android legacy files receive normalizes batch, keeps only ok.txt, and reports 2 skipped', () => {
+  const skipped = [];
+  const legacyPayload = JSON.stringify({
+    'ok.txt': 'YWJj',
+    'file.txt:ads': 'MTIz',
+    '../x': 'NDU2',
+  });
+  const normalized = normalizeInboundPayload(legacyPayload, 'files', false, n => skipped.push(n));
+  assert.deepEqual(skipped, [2]);
+  assert.deepEqual(Object.keys(normalized), ['ok.txt']);
+  assert.deepEqual(Array.from(normalized['ok.txt']), [97, 98, 99]);
+  assert.equal(normalized['ok.txt'].length, 3);
 });

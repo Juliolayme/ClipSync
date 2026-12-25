@@ -277,6 +277,84 @@ class SecurityHardeningTests {
         assertTrue(forwarded2.isEmpty(), "Non-integral string contentSizeBytes must not be forwarded");
     }
 
+    private static String encryptDesktopLegacyEnvelope(String plaintext) throws Exception {
+        byte[] key = new byte[32];
+        byte[] nonce = new byte[12];
+        javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,
+                new javax.crypto.spec.SecretKeySpec(key, "AES"),
+                new javax.crypto.spec.GCMParameterSpec(128, nonce));
+        byte[] out = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
+        byte[] ct = java.util.Arrays.copyOfRange(out, 0, out.length - 16);
+        byte[] tag = java.util.Arrays.copyOfRange(out, out.length - 16, out.length);
+        // Exact Python Desktop json.dumps({"nonce": ..., "tag": ..., "ciphertext": ...}) format (5 spaces)
+        return "{\"nonce\": \"" + Base64.getEncoder().encodeToString(nonce)
+                + "\", \"tag\": \"" + Base64.getEncoder().encodeToString(tag)
+                + "\", \"ciphertext\": \"" + Base64.getEncoder().encodeToString(ct) + "\"}";
+    }
+
+    @Test
+    void legacyEncryptedEnvelopesDeliverExact1MiBAndReject1_5MiBForAllTypes() throws Exception {
+        ClipCascadeProperties props = mock(ClipCascadeProperties.class);
+        when(props.isP2pEnabled()).thenReturn(false);
+        when(props.getMaxMessageSizeInBytes()).thenReturn(1048576L); // 1 MiB
+        when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(4194304L); // 4 MiB wire cap
+        P2SDeliveryService delivery = mock(P2SDeliveryService.class);
+
+        ClipCascadeController controller = new ClipCascadeController(
+                props, null, null, delivery, null, null, null, null, null, null, null);
+        UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
+        Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
+        SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
+
+        // 1. Exact 1 MiB image (Base64 has 2 '=' padding chars), encrypted via AES-GCM + Desktop json.dumps -> MUST deliver
+        String img1MiB = Base64.getEncoder().encodeToString(new byte[1048576]);
+        String encImg1MiB = encryptDesktopLegacyEnvelope(img1MiB);
+        controller.sendPrivateMessage(
+                principal, new ClipboardData(encImg1MiB, "image", Map.of("contentSizeBytes", 1048576)), headers);
+
+        // 2. Exact 1 MiB single file with 200-char filename, encrypted -> MUST deliver
+        String longName = "report_" + "x".repeat(189) + ".bin";
+        String oneLongFileJson = "{\"" + longName + "\": \"" + img1MiB + "\"}";
+        String encLongFile1MiB = encryptDesktopLegacyEnvelope(oneLongFileJson);
+        controller.sendPrivateMessage(
+                principal, new ClipboardData(encLongFile1MiB, "files", Map.of("contentSizeBytes", 1048576)), headers);
+
+        // 3. Exact 1 MiB across 50 files with Vietnamese filenames (Python json.dumps Unicode escapes), encrypted -> MUST deliver
+        StringBuilder vnFiles = new StringBuilder("{");
+        int perFile = 1048576 / 50; // 20971 bytes each, remainder 26 bytes on last file
+        for (int i = 0; i < 50; i++) {
+            if (i > 0) vnFiles.append(", ");
+            int sz = (i == 49) ? (1048576 - perFile * 49) : perFile;
+            vnFiles.append("\"b\\u00e1o_c\\u00e1o_ti\\u1ebfng_Vi\\u1ec7t_").append(i).append(".bin\": \"")
+                    .append(Base64.getEncoder().encodeToString(new byte[sz])).append('"');
+        }
+        vnFiles.append('}');
+        String encVnFiles1MiB = encryptDesktopLegacyEnvelope(vnFiles.toString());
+        controller.sendPrivateMessage(
+                principal, new ClipboardData(encVnFiles1MiB, "files", Map.of("contentSizeBytes", 1048576)), headers);
+
+        verify(delivery, times(3)).send(eq("alice"), any(ClipboardData.class), eq(headers));
+        clearInvocations(delivery);
+
+        // 4. 1.5 MiB encrypted envelopes for ALL THREE types (text, image, files) MUST be rejected
+        String encText1_5MiB = encryptDesktopLegacyEnvelope("t".repeat(1572864));
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(encText1_5MiB, "text", Map.of("contentSizeBytes", 1)), headers));
+
+        String img1_5MiB = Base64.getEncoder().encodeToString(new byte[1572864]);
+        String encImg1_5MiB = encryptDesktopLegacyEnvelope(img1_5MiB);
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(encImg1_5MiB, "image", Map.of("contentSizeBytes", 1)), headers));
+
+        String files1_5MiB = "{\"big.bin\": \"" + img1_5MiB + "\"}";
+        String encFiles1_5MiB = encryptDesktopLegacyEnvelope(files1_5MiB);
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(encFiles1_5MiB, "files", Map.of("contentSizeBytes", 1)), headers));
+
+        verifyNoInteractions(delivery);
+    }
+
     @Test
     void encryptedFrameAtExactRecipientLimitWithLongFilenamesHeaderIsDelivered() throws Exception {
         P2SDeliveryService delivery = mock(P2SDeliveryService.class);

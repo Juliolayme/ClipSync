@@ -239,6 +239,7 @@ public class P2SDeliveryService {
     }
 
     private static final long MAX_LEGACY_FILES_FRAME_BYTES = 65536L;
+    private static final long MAX_LEGACY_FILES_PADDING_BYTES = (MAX_LEGACY_FILES_FRAME_BYTES / 6L) * 2L;
     private static final long ENVELOPE_JSON_DUMPS_TOLERANCE_BYTES = 5L;
 
     public static long estimateLegacyPayloadBytes(String payload, String type) {
@@ -261,9 +262,19 @@ public class P2SDeliveryService {
                     if (nonceStats.decodedBytes() >= 8L && nonceStats.decodedBytes() <= 32L
                             && tagStats.decodedBytes() == 16L) {
                         Base64Stats ctStats = inspectBase64(node.get("ciphertext").asText());
-                        long contentBytes = "text".equals(type)
-                                ? ctStats.decodedBytes()
-                                : (ctStats.decodedBytes() * 3L) / 4L;
+                        long ctBytes = ctStats.decodedBytes();
+                        long contentBytes;
+                        if ("text".equals(type)) {
+                            contentBytes = ctBytes;
+                        } else if ("image".equals(type)) {
+                            // Guaranteed lower bound for Base64-encoded image: up to 2 bytes of '=' padding.
+                            contentBytes = Math.max(0L, (ctBytes / 4L) * 3L - 2L);
+                        } else {
+                            // Guaranteed lower bound for JSON files map: subtract up to 65536B JSON framing
+                            // before scaling 3/4, then subtract worst-case per-file Base64 padding (<= 2B/file).
+                            long b64Budget = Math.max(0L, ctBytes - MAX_LEGACY_FILES_FRAME_BYTES);
+                            contentBytes = Math.max(0L, (b64Budget / 4L) * 3L - MAX_LEGACY_FILES_PADDING_BYTES);
+                        }
                         // Compact canonical wire size for {"nonce":"...","tag":"...","ciphertext":"..."} = 37 + nonWs chars,
                         // plus 5 bytes tolerance for Python json.dumps default separators (", ", ": ").
                         // Any extra bytes beyond that (JSON whitespace, Base64 whitespace, Unicode hex escapes)
