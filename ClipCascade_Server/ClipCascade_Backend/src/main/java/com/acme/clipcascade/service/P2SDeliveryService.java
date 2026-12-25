@@ -238,6 +238,9 @@ public class P2SDeliveryService {
         return inspectBase64(encoded).decodedBytes();
     }
 
+    private static final long MAX_LEGACY_FILES_FRAME_BYTES = 65536L;
+    private static final long ENVELOPE_JSON_DUMPS_TOLERANCE_BYTES = 5L;
+
     public static long estimateLegacyPayloadBytes(String payload, String type) {
         if (payload == null) return 0L;
         long rawUtf8Bytes = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
@@ -261,19 +264,19 @@ public class P2SDeliveryService {
                         long contentBytes = "text".equals(type)
                                 ? ctStats.decodedBytes()
                                 : (ctStats.decodedBytes() * 3L) / 4L;
-                        // Compact canonical wire size for {"nonce":"...","tag":"...","ciphertext":"..."} = 37 + nonWs chars.
-                        // Any extra bytes (JSON whitespace, Base64 whitespace, Unicode hex escapes, leading/trailing spaces)
+                        // Compact canonical wire size for {"nonce":"...","tag":"...","ciphertext":"..."} = 37 + nonWs chars,
+                        // plus 5 bytes tolerance for Python json.dumps default separators (", ", ": ").
+                        // Any extra bytes beyond that (JSON whitespace, Base64 whitespace, Unicode hex escapes)
                         // are added directly so they can never bypass the payload size limit.
-                        long canonicalWireBytes = 37L + nonceStats.nonWsChars()
-                                + tagStats.nonWsChars() + ctStats.nonWsChars();
+                        long canonicalWireBytes = 37L + ENVELOPE_JSON_DUMPS_TOLERANCE_BYTES
+                                + nonceStats.nonWsChars() + tagStats.nonWsChars() + ctStats.nonWsChars();
                         long extraBytes = Math.max(0L, rawUtf8Bytes - canonicalWireBytes);
                         return contentBytes + extraBytes;
                     }
                 }
                 if ("files".equals(type) && node != null && node.isObject()) {
                     long sumDecoded = 0L;
-                    long canonicalWireBytes = 2L; // {}
-                    int count = 0;
+                    long sumB64NonWs = 0L;
                     var fields = node.fields();
                     while (fields.hasNext()) {
                         var entry = fields.next();
@@ -282,11 +285,13 @@ public class P2SDeliveryService {
                         }
                         Base64Stats valStats = inspectBase64(entry.getValue().asText());
                         sumDecoded += valStats.decodedBytes();
-                        long keyUtf8 = entry.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-                        canonicalWireBytes += (count > 0 ? 1L : 0L) + 5L + keyUtf8 + valStats.nonWsChars();
-                        count++;
+                        sumB64NonWs += valStats.nonWsChars();
                     }
-                    long extraBytes = Math.max(0L, rawUtf8Bytes - canonicalWireBytes);
+                    // Total JSON framing bytes of the files map (filenames, Unicode escapes, delimiters,
+                    // JSON whitespace, and Base64 whitespace) are bounded at 65536 bytes like CCB1 MAX_HEADER.
+                    // Any framing bytes exceeding 65536 are added directly to the effective payload size.
+                    long frameBytes = Math.max(0L, rawUtf8Bytes - sumB64NonWs);
+                    long extraBytes = Math.max(0L, frameBytes - MAX_LEGACY_FILES_FRAME_BYTES);
                     return sumDecoded + extraBytes;
                 }
             } catch (IllegalArgumentException ex) {

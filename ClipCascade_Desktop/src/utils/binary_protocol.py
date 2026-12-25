@@ -189,13 +189,13 @@ def sanitize_os_filename(name, used_names=None, for_send=False):
         stem = base_candidate[:dot] if 0 < dot < len(base_candidate) - 1 else base_candidate
         ext = base_candidate[dot:] if 0 < dot < len(base_candidate) - 1 else ""
         idx = 1
-        while candidate.casefold() in used_names:
+        while candidate.lower() in used_names:
             suffix = f" ({idx})"
             budget = MAX_FILENAME_BYTES - len((suffix + ext).encode("utf-8"))
             short_stem = _truncate_utf8_filename(stem, max(1, budget))
             candidate = f"{short_stem}{suffix}{ext}"
             idx += 1
-        used_names.add(candidate.casefold())
+        used_names.add(candidate.lower())
     return candidate
 
 

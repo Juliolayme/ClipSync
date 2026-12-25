@@ -217,20 +217,64 @@ class SecurityHardeningTests {
         assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
                 principal, new ClipboardData(unicodeEscapeEnvelope, "text", Map.of("contentSizeBytes", 3)), headers));
 
+        // G1-01: 1.5 MiB whitespace inside legacy files map MUST be counted & rejected
+        // (Fails immediately if "+ extraBytes" is removed from the files branch)
+        String filesWsJson = "{\"a.txt\":" + " ".repeat(1572864) + "\"YWJj\"}";
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(filesWsJson, "files", Map.of("contentSizeBytes", 3)), headers));
+
+        // G1-01: Oversized files map framing (32 names x 49000 chars and 7000 names x 200 chars, empty contents)
+        StringBuilder huge32 = new StringBuilder("{");
+        for (int i = 0; i < 32; i++) {
+            if (i > 0) huge32.append(',');
+            huge32.append('"').append("f").append(i).append("_").append("a".repeat(48996)).append("\":\"\"");
+        }
+        huge32.append('}');
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(huge32.toString(), "files", Map.of("contentSizeBytes", 0)), headers));
+
+        StringBuilder huge7000 = new StringBuilder("{");
+        for (int i = 0; i < 7000; i++) {
+            if (i > 0) huge7000.append(',');
+            huge7000.append('"').append(String.format("f%04d_", i)).append("b".repeat(194)).append("\":\"\"");
+        }
+        huge7000.append('}');
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(huge7000.toString(), "files", Map.of("contentSizeBytes", 0)), headers));
+
         verifyNoInteractions(delivery);
 
-        // Positive control: valid compact legacy content EXACTLY at the 1 MiB limit MUST be delivered
+        // Positive control: valid legacy content EXACTLY at the 1 MiB limit MUST be delivered,
+        // including Desktop json.dumps default formatting (5 extra spaces) and Vietnamese filename with Unicode escapes.
         String exact1MiBBase64 = Base64.getEncoder().encodeToString(new byte[1048576]);
-        String exactEncryptedText = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
-                + "\",\"ciphertext\":\"" + exact1MiBBase64 + "\"}";
+        String desktopJsonDumpsEnvelope = "{\"nonce\": \"" + validNonce + "\", \"tag\": \"" + validTag
+                + "\", \"ciphertext\": \"" + exact1MiBBase64 + "\"}";
         controller.sendPrivateMessage(
-                principal, new ClipboardData(exactEncryptedText, "text", Map.of("contentSizeBytes", 1048576)), headers);
+                principal, new ClipboardData(desktopJsonDumpsEnvelope, "text", Map.of("contentSizeBytes", 1048576)), headers);
         controller.sendPrivateMessage(
                 principal, new ClipboardData(exact1MiBBase64, "image", Map.of("contentSizeBytes", 1048576)), headers);
-        String exactFilesJson = "{\"report.bin\":\"" + exact1MiBBase64 + "\"}";
+        String vietnameseEscapedFilesJson = "{\"b\\u00e1o c\\u00e1o ti\\u1ebfng Vi\\u1ec7t.bin\": \"" + exact1MiBBase64 + "\"}";
         controller.sendPrivateMessage(
-                principal, new ClipboardData(exactFilesJson, "files", Map.of("contentSizeBytes", 1048576)), headers);
+                principal, new ClipboardData(vietnameseEscapedFilesJson, "files", Map.of("contentSizeBytes", 1048576)), headers);
         verify(delivery, times(3)).send(eq("alice"), any(ClipboardData.class), eq(headers));
+
+        // G1-01 metadata sanitization: 1.5 MiB in unknown key or string contentSizeBytes MUST NOT be forwarded
+        clearInvocations(delivery);
+        ArgumentCaptor<ClipboardData> metaCaptor = ArgumentCaptor.forClass(ClipboardData.class);
+        controller.sendPrivateMessage(
+                principal,
+                new ClipboardData("abc", "text", Map.of("contentSizeBytes", 3, "evil", "A".repeat(1572864))),
+                headers);
+        controller.sendPrivateMessage(
+                principal,
+                new ClipboardData("abc", "text", Map.of("contentSizeBytes", "A".repeat(1572864))),
+                headers);
+        verify(delivery, times(2)).send(eq("alice"), metaCaptor.capture(), eq(headers));
+        Map<String, Object> forwarded1 = metaCaptor.getAllValues().get(0).getMetadata();
+        assertEquals(Map.of("contentSizeBytes", 3L), forwarded1);
+        assertFalse(forwarded1.containsKey("evil"));
+        Map<String, Object> forwarded2 = metaCaptor.getAllValues().get(1).getMetadata();
+        assertTrue(forwarded2.isEmpty(), "Non-integral string contentSizeBytes must not be forwarded");
     }
 
     @Test

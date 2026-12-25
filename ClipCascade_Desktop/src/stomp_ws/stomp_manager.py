@@ -146,6 +146,16 @@ class STOMPManager(ReconnectMixin, WSInterface):
             return
         try:
             if self.is_connected:
+                send_skipped_notified = False
+                def on_send_skipped(count):
+                    nonlocal send_skipped_notified
+                    if not send_skipped_notified:
+                        send_skipped_notified = True
+                        self._notify_skipped_files(count, "sending")
+                if payload_type == "files":
+                    payload = binary.original_content(
+                        payload, payload_type, for_send=True, on_skipped=on_send_skipped
+                    )
                 payload_hash = self.clipboard_manager.hash_clipboard(payload, payload_type)
                 if payload_hash != self.clipboard_manager.previous_clipboard_hash:
                     if not valid_size(content_size_bytes):
@@ -160,7 +170,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
                         try:
                             raw = binary.encode_content(
                                 payload, payload_type, self.cipher_manager if encrypted else None,
-                                on_skipped=lambda n: self._notify_skipped_files(n, "sending"),
+                                on_skipped=on_send_skipped,
                             )
                         except ValueError as error:
                             if str(error) != "Binary header too large":
@@ -174,8 +184,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
                     if plan is None or plan[False]:
                         echo_key = None
                         safe_payload = binary.original_content(
-                            payload, payload_type, for_send=True,
-                            on_skipped=lambda n: self._notify_skipped_files(n, "sending"),
+                            payload, payload_type, for_send=True, on_skipped=on_send_skipped,
                         )
                         prepared = binary.legacy_content(safe_payload, payload_type)
                         if encrypted:
@@ -209,10 +218,10 @@ class STOMPManager(ReconnectMixin, WSInterface):
         msg = f"Skipped {count} unsafe {'file' if count == 1 else 'files'} while {action}."
         logging.warning(msg)
         try:
-            from gui.notifications import NotificationManager
-            NotificationManager(self.config).notify("ClipCascade: Files skipped", msg, preference=None)
-        except Exception:
-            pass
+            notifier = getattr(self, "notification_manager", None) or NotificationManager(self.config)
+            notifier.notify("ClipCascade: Files skipped", msg, preference=None)
+        except Exception as err:
+            logging.error("Failed to display skipped-files notification: %s", err)
 
     def _receive(self, frame: any, recipient_cache=None) -> str:
         # Controls must be accepted before clipboard permissions or connection-ready checks.

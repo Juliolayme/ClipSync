@@ -915,6 +915,15 @@ class P2PManager(ReconnectMixin, WSInterface):
             if not self.can_send_content(content_size_bytes):
                 logging.info("No connected peer accepts this clipboard content size")
                 return
+            # Normalize files once upfront (for_send=True) so:
+            # 1) ':' is replaced with '_' for both binary and legacy (get_legacy) paths,
+            # 2) all-bad-file batches notify the user before hash_clipboard fails, and
+            # 3) mixed binary+legacy sends notify at most once.
+            if payload_type == "files":
+                payload = binary.original_content(
+                    payload, payload_type, for_send=True,
+                    on_skipped=lambda n: self._notify_skipped_files(n, "sending"),
+                )
             # Hash/encode/encrypt can be large. Keep the receive loop available.
             payload_hash = await asyncio.to_thread(self.clipboard_manager.hash_clipboard, payload, payload_type)
             check_current()
@@ -936,7 +945,11 @@ class P2PManager(ReconnectMixin, WSInterface):
                 def get_legacy():
                     nonlocal legacy
                     if legacy is None:
-                        legacy = binary.legacy_content(payload, payload_type)
+                        safe_payload = (
+                            binary.original_content(payload, payload_type, for_send=True)
+                            if payload_type == "files" else payload
+                        )
+                        legacy = binary.legacy_content(safe_payload, payload_type)
                     return legacy
                 for use_binary, channels in groups:
                     if not channels:
@@ -1196,10 +1209,10 @@ class P2PManager(ReconnectMixin, WSInterface):
         msg = f"Skipped {count} unsafe {'file' if count == 1 else 'files'} while {action}."
         logging.warning(msg)
         try:
-            from gui.notifications import NotificationManager
-            NotificationManager(self.config).notify("ClipCascade: Files skipped", msg, preference=None)
-        except Exception:
-            pass
+            notifier = getattr(self, "notification_manager", None) or NotificationManager(self.config)
+            notifier.notify("ClipCascade: Files skipped", msg, preference=None)
+        except Exception as err:
+            logging.error("Failed to display skipped-files notification: %s", err)
 
     @staticmethod
     def fragment_string(s: str, fragment_size: int = FRAGMENT_SIZE, check_current=lambda: None) -> list[str]:

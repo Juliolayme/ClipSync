@@ -295,10 +295,42 @@ module.exports = async (inputData = null) => {
           if (!Number.isInteger(n) || n < 8 || n > 32 || raw.length < 1 + n + 16) throw new Error('Invalid encrypted binary payload');
           return cryptBinary(raw.subarray(1 + n + 16), true, raw.subarray(1, 1 + n), raw.subarray(1 + n, 1 + n + 16));
         };
+        const notifySkippedFiles = (count, action) => {
+          if (!count || count <= 0) return;
+          const msg = `Skipped ${count} unsafe ${count === 1 ? 'file' : 'files'} while ${action}.`;
+          console.warn(msg);
+          (async () => {
+            try {
+              const channelId = await notifee.createChannel({
+                id: 'clipcascade_file_warnings',
+                name: 'File Transfer Warnings',
+                importance: AndroidImportance.DEFAULT,
+              });
+              await notifee.displayNotification({
+                id: 'ClipCascade_Skipped_Files_Notification_Id',
+                title: 'ClipCascade: Files skipped',
+                body: msg,
+                android: {
+                  channelId,
+                  smallIcon: 'ic_small_icon',
+                  pressAction: {id: 'default'},
+                },
+              });
+            } catch (err) {
+              console.error('Failed to display skipped-files notification:', err);
+            }
+          })();
+        };
         const decodeBinary = async message => {
           if (message.encrypted !== (cipher_enabled === 'true')) throw new Error('Encryption settings differ between devices');
-          return binary.decodeContent(message.payload, message.type,
-            message.encrypted ? decryptBinary : null, localReceiveLimit, true);
+          return binary.decodeContent(
+            message.payload,
+            message.type,
+            message.encrypted ? decryptBinary : null,
+            localReceiveLimit,
+            true,
+            n => notifySkippedFiles(n, 'receiving'),
+          );
         };
         let relayRecipientCache = new RelayRecipients();
         const relayRecipients = async () => {
@@ -792,6 +824,16 @@ module.exports = async (inputData = null) => {
                   if (!(await validateClipboardSize(clipContent, type_, 'Outbound', contentSizeBytes))) return true;
                   checkCurrent();
                   // clipboard content hash
+                  let sendSkippedNotified = false;
+                  const onSendSkipped = n => {
+                    if (!sendSkippedNotified) {
+                      sendSkippedNotified = true;
+                      notifySkippedFiles(n, 'sending');
+                    }
+                  };
+                  if (type_ === 'files') {
+                    clipContent = binary.originalContent(clipContent, type_, true, onSendSkipped);
+                  }
                   const hcb = await hashCB(clipContent, type_);
                   // Legacy servers still echo. Plaintext hashes cannot tell
                   // an echo apart from another device's genuine resend.
@@ -807,7 +849,8 @@ module.exports = async (inputData = null) => {
                       const messages = [];
                       if (plan?.binary.length) {
                         try {
-                          const raw = await binary.encodeContent(clipContent, type_, encrypted ? encryptBinary : null, undefined, checkCurrent);
+                          const raw = await binary.encodeContent(
+                            clipContent, type_, encrypted ? encryptBinary : null, undefined, checkCurrent, onSendSkipped);
                           checkCurrent();
                           messages.push({destination: '/app/clipbinary',
                             headers: {'content-type': binary.CONTENT_TYPE, 'x-clipcascade-recipients': plan.binary.join(',')},
@@ -819,7 +862,10 @@ module.exports = async (inputData = null) => {
                         }
                       }
                       if (!plan || plan.legacy.length) {
-                        let prepared = binary.legacyContent(clipContent, type_);
+                        const safeLegacyPayload = type_ === 'files'
+                          ? binary.originalContent(clipContent, type_, true, onSendSkipped)
+                          : clipContent;
+                        let prepared = binary.legacyContent(safeLegacyPayload, type_);
                         if (encrypted) prepared = await encrypt(prepared, envelope => { echoKey = encryptedClipboardEchoKey(type_, envelope); });
                         messages.push({destination: SEND_DESTINATION,
                           headers: plan ? {'x-clipcascade-recipients': plan.legacy.join(',')} : {},
@@ -1267,6 +1313,16 @@ module.exports = async (inputData = null) => {
                   return true;
                 }
                 // clipboard content hash
+                let p2pSendSkippedNotified = false;
+                const onP2pSendSkipped = n => {
+                  if (!p2pSendSkippedNotified) {
+                    p2pSendSkippedNotified = true;
+                    notifySkippedFiles(n, 'sending');
+                  }
+                };
+                if (type_ === 'files') {
+                  clipContent = binary.originalContent(clipContent, type_, true, onP2pSendSkipped);
+                }
                 const hcb = await hashCB(clipContent, type_);
                 checkCurrent();
                 if (await newCB(hcb)) {
@@ -1281,7 +1337,12 @@ module.exports = async (inputData = null) => {
 
                     let legacy = null;
                     const getLegacy = () => {
-                      if (legacy === null) legacy = binary.legacyContent(clipContent, type_);
+                      if (legacy === null) {
+                        const safeLegacyPayload = type_ === 'files'
+                          ? binary.originalContent(clipContent, type_, true, onP2pSendSkipped)
+                          : clipContent;
+                        legacy = binary.legacyContent(safeLegacyPayload, type_);
+                      }
                       return legacy;
                     };
                     if (!recipients.length) return false;
@@ -1296,7 +1357,7 @@ module.exports = async (inputData = null) => {
                       if (useBinary) {
                         try {
                           const raw = await binary.encodeContent(clipContent, type_, encrypted ? encryptBinary : null,
-                            size => { combinedRawPayloadSizeInBytes = size; }, checkCurrent);
+                            size => { combinedRawPayloadSizeInBytes = size; }, checkCurrent, onP2pSendSkipped);
                           parts = binary.fragments(raw, FRAGMENT_SIZE);
                         } catch (error) {
                           if (error.message !== 'Binary header too large') throw error;

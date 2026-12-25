@@ -130,11 +130,16 @@ test('G1-04 & G1-08: Multi-file batch preserves valid siblings, renames ":" on s
   assert.deepEqual(Array.from(received['_file.c']), [12]);
   assert.deepEqual(Array.from(received['valid.pdf']), [10, 11]);
 
-  // Shared cross-language sanitize_os_filename parity fixtures (including " .c" -> "_file.c")
+  // Shared cross-language sanitize_os_filename & case-collision parity fixtures (" .c" -> "_file.c", ß/SS)
   for (const item of sharedFixtures.sanitize_parity_cases) {
     const raw = binary.pack({type: 'files', files: [[item.input, 1]]}, new Uint8Array([1]));
     const out = await binary.decodeContent(raw, 'files', null, null, true);
     assert.deepEqual(Object.keys(out), [item.expected], `Parity mismatch for ${JSON.stringify(item.input)}`);
+  }
+  for (const item of sharedFixtures.case_collision_parity_cases) {
+    const used = new Set();
+    const actual = item.inputs.map(name => binary.sanitizeOsFilename(name, used));
+    assert.deepEqual(actual, item.expected, `Case-collision parity mismatch for ${JSON.stringify(item.inputs)}`);
   }
 });
 

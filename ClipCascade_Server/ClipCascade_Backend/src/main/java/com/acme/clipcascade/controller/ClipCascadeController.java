@@ -213,12 +213,28 @@ public class ClipCascadeController {
             throw new IllegalArgumentException("Legacy clipboard payload exceeds maximum allowed size");
         }
 
-        // Prepare a message object with the received payload, type and metadata
+        // Never forward arbitrary client metadata; construct a fresh map containing only a valid integral contentSizeBytes.
+        Map<String, Object> sanitizedMetadata = new HashMap<>();
+        Map<String, Object> incomingMeta = clipboardData.getMetadata();
+        if (incomingMeta != null) {
+            Object rawSize = incomingMeta.get("contentSizeBytes");
+            if (rawSize instanceof Byte || rawSize instanceof Short || rawSize instanceof Integer
+                    || rawSize instanceof Long || rawSize instanceof java.math.BigInteger) {
+                try {
+                    long parsedSize = new java.math.BigInteger(rawSize.toString()).longValueExact();
+                    if (parsedSize >= 0L && parsedSize <= ((1L << 53) - 1)) {
+                        sanitizedMetadata.put("contentSizeBytes", parsedSize);
+                    }
+                } catch (ArithmeticException ignored) {}
+            }
+        }
+
+        // Prepare a message object with the received payload, type and sanitized metadata
         // Default type is "text" if none is specified
         ClipboardData messageToSend = new ClipboardData(
                 payload,
                 type,
-                clipboardData.getMetadata());
+                sanitizedMetadata);
 
         p2sDelivery.send(userPrincipal.getUsername(), messageToSend, headers);
     }

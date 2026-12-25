@@ -108,6 +108,10 @@
     { "input": "bad<name>.txt", "expected": "bad_name_.txt" },
     { "input": "trailing_dot.", "expected": "trailing_dot" }
   ],
+  "case_collision_parity_cases": [
+    { "inputs": ["report.txt", "REPORT.txt"], "expected": ["report.txt", "REPORT (1).txt"] },
+    { "inputs": ["\u00df.txt", "SS.txt"], "expected": ["\u00df.txt", "SS.txt"] }
+  ],
   "safe_filenames": [
     "report.pdf",
     "báo cáo tiếng Việt 2026.docx",

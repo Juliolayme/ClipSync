@@ -176,13 +176,17 @@ class TestFilenameValidationEveryPath(unittest.TestCase):
                 {"good.txt": b"123", "_CON.txt": b"con", "_file.c": b"cc", "valid.pdf": b"456"},
             )
 
-            # 3. Shared cross-language sanitize_os_filename parity fixtures (including " .c" -> "_file.c")
+            # 3. Shared cross-language sanitize_os_filename & case-collision parity fixtures (" .c" -> "_file.c", ß/SS)
             for case in SHARED_FIXTURES["sanitize_parity_cases"]:
                 self.assertEqual(
                     binary.sanitize_os_filename(case["input"]),
                     case["expected"],
                     msg=f"Parity mismatch for {case['input']!r}",
                 )
+            for case in SHARED_FIXTURES["case_collision_parity_cases"]:
+                used = set()
+                actual = [binary.sanitize_os_filename(name, used) for name in case["inputs"]]
+                self.assertEqual(actual, case["expected"], msg=f"Case-collision parity mismatch for {case['inputs']!r}")
 
             # 4. partition_download_batch preserves valid/sanitizable items and logs/reports rejected dangerous items
             part_skipped = []
@@ -195,6 +199,79 @@ class TestFilenameValidationEveryPath(unittest.TestCase):
             self.assertTrue(any("Skipped 2 unsafe files" in m for m in part_logs.output))
             self.assertEqual(set(accepted.keys()), {"good.txt", "_CON.txt"})
             self.assertEqual(set(rejected), {"D:evil.txt", "file.txt:ads"})
+
+    def test_desktop_notify_skipped_files_once_per_send_and_on_all_bad_batch(self):
+        """G1-04: Real _notify_skipped_files calls notification_manager.notify(), logs errors, notifies once per mixed send, and notifies on all-bad batches."""
+        import importlib
+        import types
+
+        stubs = {}
+        for mod_name, attrs in (
+            ("stomp_ws.client", {"Client": mock.MagicMock}),
+            ("utils.cipher_manager", {"CipherManager": mock.MagicMock}),
+            ("clipboard.clipboard_manager", {"ClipboardManager": mock.MagicMock}),
+            ("utils.notification_manager", {"NotificationManager": mock.MagicMock}),
+            ("utils.request_manager", {"RequestManager": mock.MagicMock}),
+            ("utils.ssl_helper", {"websocket_sslopt_for_config": mock.MagicMock()}),
+            ("gui.tray", {"TaskbarPanel": mock.MagicMock}),
+            ("cli.tray", {"TaskbarPanel": mock.MagicMock}),
+        ):
+            if mod_name not in sys.modules:
+                mod = types.ModuleType(mod_name)
+                for k, v in attrs.items():
+                    setattr(mod, k, v)
+                stubs[mod_name] = mod
+
+        with mock.patch.dict(sys.modules, stubs):
+            stomp_mod = importlib.import_module("stomp_ws.stomp_manager")
+            STOMPManager = stomp_mod.STOMPManager
+
+            mgr = STOMPManager.__new__(STOMPManager)
+            mgr.config = Config(file_name="UNUSED")
+            mgr.config.data["cipher_enabled"] = False
+            mgr.config.data["send_clipboard"] = True
+            mgr.notification_manager = mock.Mock()
+            mgr.is_connected = True
+            mgr._transfer_generation = 0
+            mgr.client = mock.Mock()
+            mgr._sent_echoes = ClipboardEchoes()
+            mgr._relay_recipients = mock.Mock()
+            mgr._relay_recipients.get.return_value = {True: ["bin-peer"], False: ["leg-peer"]}
+            mgr.clipboard_manager = mock.Mock()
+            mgr.clipboard_manager.previous_clipboard_hash = None
+            mgr.clipboard_manager.hash_clipboard.return_value = 999
+
+            # 1. Direct _notify_skipped_files calls real notification_manager.notify()
+            with self.assertLogs(level="WARNING"):
+                mgr._notify_skipped_files(2, "receiving")
+            mgr.notification_manager.notify.assert_called_once()
+            self.assertIn("Skipped 2 unsafe files", mgr.notification_manager.notify.call_args[0][1])
+
+            # 2. Notification error is logged (never silently swallowed)
+            mgr.notification_manager.notify.reset_mock()
+            mgr.notification_manager.notify.side_effect = RuntimeError("tray unavailable")
+            with self.assertLogs(level="ERROR") as err_logs:
+                mgr._notify_skipped_files(1, "sending")
+            self.assertTrue(any("Failed to display skipped-files notification" in m for m in err_logs.output))
+            mgr.notification_manager.notify.side_effect = None
+            mgr.notification_manager.notify.reset_mock()
+
+            # 3. Mixed binary + legacy recipients send notifies ONCE and renames ':' -> '_' on both paths
+            mgr.send({"good.txt": b"123", "../evil.txt": b"bad", "time_10:30.txt": b"456"}, "files")
+            mgr.notification_manager.notify.assert_called_once()
+            self.assertEqual(mgr.client.send.call_count, 2)
+            legacy_body = json.loads(mgr.client.send.call_args_list[1].kwargs["body"])
+            legacy_files = json.loads(legacy_body["payload"])
+            self.assertIn("time_10_30.txt", legacy_files)
+            self.assertNotIn("../evil.txt", legacy_files)
+
+            # 4. All-bad-files batch STILL notifies user even though sending fails before hash_clipboard
+            mgr.notification_manager.notify.reset_mock()
+            mgr.client.send.reset_mock()
+            mgr.send({"../evil1.txt": b"a", "../evil2.txt": b"b"}, "files")
+            mgr.notification_manager.notify.assert_called_once()
+            self.assertIn("Skipped 2 unsafe files", mgr.notification_manager.notify.call_args[0][1])
+            mgr.client.send.assert_not_called()
 
 
 class TestWindowsClipboardSecurityAndRetries(unittest.TestCase):
