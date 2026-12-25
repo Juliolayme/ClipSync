@@ -1,6 +1,7 @@
 """File clipboard conversion without platform GUI dependencies."""
 import base64
 import json
+import logging
 import os
 from urllib.parse import unquote, urlsplit
 
@@ -12,7 +13,7 @@ from utils.binary_protocol import (
 )
 
 
-def partition_download_batch(files):
+def partition_download_batch(files, on_skipped=None):
     """Separate valid/sanitizable files from dangerous paths so one bad item never discards valid siblings."""
     accepted = {}
     rejected = []
@@ -27,6 +28,14 @@ def partition_download_batch(files):
             rejected.append(name)
             continue
         accepted[safe_name] = content
+    if rejected:
+        logging.warning(
+            "Skipped %d unsafe %s in download batch",
+            len(rejected),
+            "file" if len(rejected) == 1 else "files",
+        )
+        if on_skipped is not None:
+            on_skipped(len(rejected))
     return accepted, rejected
 
 

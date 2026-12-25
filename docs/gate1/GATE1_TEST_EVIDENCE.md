@@ -36,8 +36,10 @@
 - **Command:** `git diff --check`
 - **Exit Code:** `0` (Không có lỗi trailing whitespace / conflict marker)
 
-## 3. Các Kiểm thử CHƯA Thực thi & Lý do
-1. **Server Full Maven Suite (`./mvnw -B test`):** `NOT EXECUTED` cục bộ do thiếu JDK 21; đã được khai báo chạy đầy đủ trong `.github/workflows/gate1-security.yml`.
-2. **Real `CipherManager` (`TestRealProductionCipherManager`):** `SKIPPED` cục bộ do thiếu `pycryptodome`; sẽ chạy tự động trên cả Ubuntu và Windows trong `.github/workflows/gate1-security.yml` (`pip install pycryptodome==3.20.0`).
-3. **GitHub Actions CI (`.github/workflows/gate1-security.yml`):** `NOT EXECUTED` vì nhánh `feat/gate1-remediation` chưa được commit/push (chờ user phê duyệt tường minh).
-4. **Android 12+ Physical Device Interop (`P-1`):** `NOT VERIFIED` vì không có thiết bị Android 12+ thật trong môi trường cục bộ.
+## 3. Kết quả GitHub Actions CI & Các Kiểm thử Chưa Thực thi Cục bộ
+1. **GitHub Actions CI (`.github/workflows/gate1-security.yml` trên nhánh `feat/gate1-remediation`):**
+   - Đã chạy thực tế trên `Juliolayme/ClipSync` (run `51626314475`, commit `ff9bf36`): **4/4 jobs PASS** (`Server Full Maven Test Suite (JDK 21)`, `Mobile & Web BinaryProtocol Security`, `Desktop Security & CipherManager (ubuntu-latest)` có `pycryptodome==3.20.0`, `Desktop Security & CipherManager (windows-latest)` có `pycryptodome==3.20.0` + `pywin32`).
+   - Lượt chạy mới nhất cho các bản vá re-review (G1-01 legacy strict parsing, G1-06 real Spring DEBUG root-logger test, G1-04 colon/warning/parity) sẽ được ghi nhận sau khi push.
+2. **Server Full Maven Suite (`./mvnw -B test`):** Không chạy cục bộ do máy local chưa cài JDK 21; chạy đầy đủ trên GitHub Actions JDK 21 (không `-DskipTests`).
+3. **Real `CipherManager` (`TestRealProductionCipherManager`):** `SKIPPED` cục bộ do thiếu `pycryptodome`; chạy đầy đủ trên cả Ubuntu và Windows trong GitHub Actions (`pycryptodome==3.20.0`).
+4. **Windows Real Clipboard (`G1-03`/`G1-04`) & Android 12+ Physical Device (`P-1`):** `NOT VERIFIED` trên môi trường thật (CI chỉ chạy unit test Win32 mock và không có máy Android 12+ vật lý).

@@ -203,8 +203,15 @@ public class P2SDeliveryService {
         }
     }
 
-    public static long base64DecodedLength(String encoded) {
-        if (encoded == null) return 0L;
+    private static final com.fasterxml.jackson.databind.ObjectMapper STRICT_LEGACY_MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper()
+                    .enable(com.fasterxml.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION.mappedFeature())
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+
+    private record Base64Stats(long decodedBytes, long nonWsChars) {}
+
+    private static Base64Stats inspectBase64(String encoded) {
+        if (encoded == null) return new Base64Stats(0L, 0L);
         long nonWs = 0L;
         int padding = 0;
         boolean seenPad = false;
@@ -224,53 +231,80 @@ public class P2SDeliveryService {
             nonWs++;
         }
         if (nonWs % 4 != 0) throw new IllegalArgumentException("Invalid Base64 length");
-        return (nonWs / 4L) * 3L - padding;
+        return new Base64Stats((nonWs / 4L) * 3L - padding, nonWs);
+    }
+
+    public static long base64DecodedLength(String encoded) {
+        return inspectBase64(encoded).decodedBytes();
     }
 
     public static long estimateLegacyPayloadBytes(String payload, String type) {
         if (payload == null) return 0L;
+        long rawUtf8Bytes = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         String trimmed = payload.trim();
-        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+        if (trimmed.startsWith("{")) {
             try {
-                var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-                var node = mapper.readTree(trimmed);
+                // Enforce strict duplicate-key detection and reject trailing tokens after the JSON object.
+                var node = STRICT_LEGACY_MAPPER.readTree(payload);
                 // Strictly recognize legacy encrypted envelope ONLY when it has exact 3 string keys
                 // (ciphertext, nonce, tag) with bounded nonce (8..32B) and tag (16B); otherwise count full payload.
-                if (node.isObject() && node.size() == 3
+                if (node != null && node.isObject() && node.size() == 3
                         && node.has("ciphertext") && node.has("nonce") && node.has("tag")
                         && node.get("ciphertext").isTextual()
                         && node.get("nonce").isTextual()
                         && node.get("tag").isTextual()) {
-                    long nonceBytes = base64DecodedLength(node.get("nonce").asText());
-                    long tagBytes = base64DecodedLength(node.get("tag").asText());
-                    if (nonceBytes >= 8L && nonceBytes <= 32L && tagBytes == 16L) {
-                        long ctBytes = base64DecodedLength(node.get("ciphertext").asText());
-                        return "text".equals(type) ? ctBytes : (ctBytes * 3L) / 4L;
+                    Base64Stats nonceStats = inspectBase64(node.get("nonce").asText());
+                    Base64Stats tagStats = inspectBase64(node.get("tag").asText());
+                    if (nonceStats.decodedBytes() >= 8L && nonceStats.decodedBytes() <= 32L
+                            && tagStats.decodedBytes() == 16L) {
+                        Base64Stats ctStats = inspectBase64(node.get("ciphertext").asText());
+                        long contentBytes = "text".equals(type)
+                                ? ctStats.decodedBytes()
+                                : (ctStats.decodedBytes() * 3L) / 4L;
+                        // Compact canonical wire size for {"nonce":"...","tag":"...","ciphertext":"..."} = 37 + nonWs chars.
+                        // Any extra bytes (JSON whitespace, Base64 whitespace, \uXXXX escapes, leading/trailing spaces)
+                        // are added directly so they can never bypass the payload size limit.
+                        long canonicalWireBytes = 37L + nonceStats.nonWsChars()
+                                + tagStats.nonWsChars() + ctStats.nonWsChars();
+                        long extraBytes = Math.max(0L, rawUtf8Bytes - canonicalWireBytes);
+                        return contentBytes + extraBytes;
                     }
                 }
-                if ("files".equals(type) && node.isObject()) {
-                    long sum = 0L;
+                if ("files".equals(type) && node != null && node.isObject()) {
+                    long sumDecoded = 0L;
+                    long canonicalWireBytes = 2L; // {}
+                    int count = 0;
                     var fields = node.fields();
                     while (fields.hasNext()) {
                         var entry = fields.next();
                         if (!entry.getValue().isTextual()) {
                             throw new IllegalArgumentException("Invalid legacy file map entry");
                         }
-                        sum += base64DecodedLength(entry.getValue().asText());
+                        Base64Stats valStats = inspectBase64(entry.getValue().asText());
+                        sumDecoded += valStats.decodedBytes();
+                        long keyUtf8 = entry.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                        canonicalWireBytes += (count > 0 ? 1L : 0L) + 5L + keyUtf8 + valStats.nonWsChars();
+                        count++;
                     }
-                    return sum;
+                    long extraBytes = Math.max(0L, rawUtf8Bytes - canonicalWireBytes);
+                    return sumDecoded + extraBytes;
                 }
             } catch (IllegalArgumentException ex) {
                 if ("files".equals(type)) throw ex;
                 // Invalid Base64 in non-matching JSON object falls through to full payload UTF-8 byte count.
-            } catch (Exception ignored) {
-                // Plain text that happens to start/end with braces.
+            } catch (Exception ex) {
+                if ("files".equals(type)) {
+                    throw new IllegalArgumentException("Invalid legacy files JSON", ex);
+                }
+                // Duplicate keys, trailing tokens, or plain text starting with '{' fall through to full UTF-8 size.
             }
         }
         if ("image".equals(type)) {
-            return base64DecodedLength(trimmed);
+            Base64Stats imgStats = inspectBase64(payload);
+            long extraBytes = Math.max(0L, rawUtf8Bytes - imgStats.nonWsChars());
+            return imgStats.decodedBytes() + extraBytes;
         }
-        return payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        return rawUtf8Bytes;
     }
 
     private Long contentSize(ClipboardData data) {

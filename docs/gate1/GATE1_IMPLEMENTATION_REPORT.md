@@ -1,5 +1,7 @@
 # GATE 1 — IMPLEMENTATION REPORT (`ClipCascade` Reuse & Security Hardening)
 
+> **[SUPERSEDED]** Tài liệu này là ảnh chụp lịch sử của đợt Gate 1 ban đầu (nhánh `feat/gate1-security-hardening`) và **đã bị thay thế** bởi [`GATE1_UPDATED_STATUS.md`](GATE1_UPDATED_STATUS.md) và [`GATE1_REMEDIATION_REPORT.md`](GATE1_REMEDIATION_REPORT.md) trên nhánh `feat/gate1-remediation`. Không dùng trạng thái hoặc kết quả CI cũ trong tệp này làm nguồn chân lý hiện tại.
+
 > **Branch:** `feat/gate1-security-hardening` (tách từ `main@2f027d8`)  
 > **Phạm vi:** Các bản vá bảo mật ưu tiên cao, tương thích ngược, trực tiếp trên mã nguồn `ClipCascade` + bộ test tự động kèm Independent Cryptographic KATs.
 

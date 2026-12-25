@@ -98,10 +98,11 @@
     if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isSafeInteger(value) || value < 0) return null;
     return value;
   }
-  function isDangerousFilename(name) {
+  function isDangerousFilename(name, allowColon = false) {
     if (typeof name !== 'string' || !name || name === '.' || name === '..') return true;
     if (hasUnpairedSurrogate(name)) return true;
-    if (/[\/\\:\x00-\x1f\x7f]/.test(name) || BIDI_OVERRIDE_CHARS.test(name)) return true;
+    const forbidden = allowColon ? /[\/\\\x00-\x1f\x7f]/ : /[\/\\:\x00-\x1f\x7f]/;
+    if (forbidden.test(name) || BIDI_OVERRIDE_CHARS.test(name)) return true;
     return false;
   }
   function isSafeFilename(name) {
@@ -139,9 +140,9 @@
     }
     return out.replace(/[ .]+$/, '') || 'file';
   }
-  function sanitizeOsFilename(name, usedNames = null) {
-    if (isDangerousFilename(name)) throw new Error('Invalid file entry');
-    let candidate = name;
+  function sanitizeOsFilename(name, usedNames = null, forSend = false) {
+    if (isDangerousFilename(name, forSend)) throw new Error('Invalid file entry');
+    let candidate = forSend ? name.replace(/:/g, '_') : name;
     if (!isSafeFilename(candidate)) {
       let cleaned = candidate.replace(/[<>:"/\\|?*]/g, '_').replace(/[ .]+$/, '');
       if (!cleaned || cleaned === '.' || cleaned === '..') cleaned = 'file';
@@ -179,7 +180,7 @@
     if (!header || typeof header !== 'object' || Array.isArray(header)) throw new Error('Invalid binary header');
     return [header, data.subarray(8 + length)];
   }
-  function originalContent(payload, kind) {
+  function originalContent(payload, kind, forSend = false, onSkipped = null) {
     if (kind === 'text') {
       if (typeof payload !== 'string' || hasUnpairedSurrogate(payload)) throw new Error('Invalid text payload');
       return payload;
@@ -190,10 +191,20 @@
     if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) throw new Error('Invalid legacy files payload');
     const validated = Object.create(null);
     const used = new Set();
+    let skipped = 0;
     for (const [name, value] of Object.entries(rawMap)) {
-      if (isDangerousFilename(name)) continue;
-      const safeName = sanitizeOsFilename(name, used);
+      if (isDangerousFilename(name, forSend)) {
+        skipped++;
+        continue;
+      }
+      const safeName = sanitizeOsFilename(name, used, forSend);
       validated[safeName] = typeof value === 'string' ? fromBase64(value) : bytes(value);
+    }
+    if (skipped > 0) {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn(`Skipped ${skipped} unsafe ${skipped === 1 ? 'file' : 'files'} during ${forSend ? 'send' : 'receive'}`);
+      }
+      if (typeof onSkipped === 'function') onSkipped(skipped);
     }
     if (Object.keys(validated).length === 0) throw new Error('Invalid file entry');
     return validated;
@@ -203,14 +214,14 @@
     if (kind === 'image') return toBase64(payload);
     return JSON.stringify(Object.fromEntries(Object.entries(payload).map(([name, value]) => [name, toBase64(value)])));
   }
-  function contentParts(payload, kind) {
-    payload = originalContent(payload, kind);
+  function contentParts(payload, kind, onSkipped = null) {
+    payload = originalContent(payload, kind, true, onSkipped);
     if (kind === 'text') return [{type: kind, files: null}, [utf8(payload)]];
     if (kind === 'image') return [{type: kind, files: null}, [payload]];
     return [{type: kind, files: Object.entries(payload).map(([name, value]) => [name, value.length])}, Object.values(payload)];
   }
-  async function encodeContent(payload, kind, encrypt = null, onRawSize = () => {}, checkCurrent = () => {}) {
-    const [header, parts] = contentParts(payload, kind);
+  async function encodeContent(payload, kind, encrypt = null, onRawSize = () => {}, checkCurrent = () => {}, onSkipped = null) {
+    const [header, parts] = contentParts(payload, kind, onSkipped);
     const prefix = pack(header, new Uint8Array(0));
     const raw = new Uint8Array(prefix.length + parts.reduce((sum, part) => sum + part.length, 0));
     raw.set(prefix);
@@ -228,7 +239,7 @@
     onRawSize(raw.length);
     return encrypt ? bytes(await encrypt(raw)) : raw;
   }
-  async function decodeContent(raw, kind, decrypt = null, limit = null, original = false) {
+  async function decodeContent(raw, kind, decrypt = null, limit = null, original = false, onSkipped = null) {
     if (Number.isSafeInteger(limit) && limit >= 0 && raw.length > limit + 65536 + 64) throw new Error('Binary content exceeds receive limit');
     if (decrypt) raw = await decrypt(bytes(raw));
     const [header, content] = unpack(raw);
@@ -244,6 +255,7 @@
     const result = Object.create(null);
     const used = new Set();
     let offset = 0;
+    let skipped = 0;
     for (const entry of header.files) {
       if (!Array.isArray(entry) || entry.length !== 2) throw new Error('Invalid file entry');
       const [name, rawLen] = entry;
@@ -251,11 +263,20 @@
       if (length === null || length > content.length - offset) throw new Error('Invalid file entry');
       const slice = content.subarray(offset, offset + length);
       offset += length;
-      if (isDangerousFilename(name)) continue;
+      if (isDangerousFilename(name)) {
+        skipped++;
+        continue;
+      }
       const safeName = sanitizeOsFilename(name, used);
       result[safeName] = original ? slice : toBase64(slice);
     }
     if (offset !== content.length) throw new Error('Trailing binary content');
+    if (skipped > 0) {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn(`Skipped ${skipped} unsafe ${skipped === 1 ? 'file' : 'files'} during receive`);
+      }
+      if (typeof onSkipped === 'function') onSkipped(skipped);
+    }
     if (Object.keys(result).length === 0) throw new Error('Invalid file entry');
     return original ? result : JSON.stringify(result);
   }

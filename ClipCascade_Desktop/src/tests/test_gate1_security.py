@@ -122,26 +122,36 @@ class TestFilenameValidationEveryPath(unittest.TestCase):
                     os.path.realpath(tmp),
                 )
 
-            # 1. Sender path through real encode_content -> decode_content
+            # 1. Sender path through real encode_content -> decode_content:
+            #    - Colon ':' on sender is renamed to '_' instead of dropping the file (e.g. meeting_10:30.txt -> meeting_10_30.txt)
+            #    - Path traversal ('../evil.txt') is dropped with warning + on_skipped(1) notification
+            sender_skipped = []
             sender_batch = {
                 "good.txt": b"123",
                 "../evil.txt": b"bad1",
-                "D:evil.txt": b"bad2",
-                "file.txt:secret": b"ads",
+                "meeting_10:30.txt": b"colon_sender",
                 "CON.txt": b"con_payload",
                 "bad<name>.txt": b"angle_payload",
+                " .c": b"dot_c_payload",
                 "valid.pdf": b"456",
             }
-            encoded = binary.encode_content(sender_batch, "files")
+            with self.assertLogs(level="WARNING") as send_logs:
+                encoded = binary.encode_content(sender_batch, "files", on_skipped=sender_skipped.append)
+            self.assertEqual(sender_skipped, [1])
+            self.assertTrue(any("Skipped 1 unsafe file" in m for m in send_logs.output))
             decoded = binary.decode_content(encoded, "files")
             self.assertEqual(decoded["good.txt"], b"123")
             self.assertEqual(decoded["valid.pdf"], b"456")
+            self.assertEqual(decoded["meeting_10_30.txt"], b"colon_sender")
             self.assertEqual(decoded["_CON.txt"], b"con_payload")
             self.assertEqual(decoded["bad_name_.txt"], b"angle_payload")
-            for forbidden in ("../evil.txt", "D:evil.txt", "file.txt:secret", "CON.txt", "bad<name>.txt"):
+            self.assertEqual(decoded["_file.c"], b"dot_c_payload")
+            for forbidden in ("../evil.txt", "meeting_10:30.txt", "CON.txt", "bad<name>.txt", " .c"):
                 self.assertNotIn(forbidden, decoded)
 
-            # 2. Receiver path: raw crafted CCB1 frame with dangerous + awkward + valid entries
+            # 2. Receiver path: raw crafted CCB1 frame with dangerous (including ':') + awkward + valid entries
+            #    - On receive, ':' MUST still be rejected/skipped and logged + reported via on_skipped
+            recv_skipped = []
             crafted = binary.pack(
                 {
                     "type": "files",
@@ -149,19 +159,42 @@ class TestFilenameValidationEveryPath(unittest.TestCase):
                         ["good.txt", 3],
                         ["../escape.txt", 4],
                         ["D:drive.txt", 5],
+                        ["file.txt:ads", 4],
                         ["CON.txt", 3],
+                        [" .c", 2],
                         ["valid.pdf", 3],
                     ],
                 },
-                b"123xxxxYYYYYcon456",
+                b"123xxxxYYYYYzzzzconcc456",
             )
-            received = binary.decode_content(crafted, "files")
-            self.assertEqual(received, {"good.txt": b"123", "_CON.txt": b"con", "valid.pdf": b"456"})
+            with self.assertLogs(level="WARNING") as recv_logs:
+                received = binary.decode_content(crafted, "files", on_skipped=recv_skipped.append)
+            self.assertEqual(recv_skipped, [3])
+            self.assertTrue(any("Skipped 3 unsafe files" in m for m in recv_logs.output))
+            self.assertEqual(
+                received,
+                {"good.txt": b"123", "_CON.txt": b"con", "_file.c": b"cc", "valid.pdf": b"456"},
+            )
 
-            # 3. partition_download_batch preserves valid/sanitizable items and reports rejected dangerous items
-            accepted, rejected = partition_download_batch(sender_batch)
-            self.assertEqual(set(accepted.keys()), {"good.txt", "valid.pdf", "_CON.txt", "bad_name_.txt"})
-            self.assertEqual(set(rejected), {"../evil.txt", "D:evil.txt", "file.txt:secret"})
+            # 3. Shared cross-language sanitize_os_filename parity fixtures (including " .c" -> "_file.c")
+            for case in SHARED_FIXTURES["sanitize_parity_cases"]:
+                self.assertEqual(
+                    binary.sanitize_os_filename(case["input"]),
+                    case["expected"],
+                    msg=f"Parity mismatch for {case['input']!r}",
+                )
+
+            # 4. partition_download_batch preserves valid/sanitizable items and logs/reports rejected dangerous items
+            part_skipped = []
+            with self.assertLogs(level="WARNING") as part_logs:
+                accepted, rejected = partition_download_batch(
+                    {"good.txt": b"1", "D:evil.txt": b"2", "file.txt:ads": b"3", "CON.txt": b"4"},
+                    on_skipped=part_skipped.append,
+                )
+            self.assertEqual(part_skipped, [2])
+            self.assertTrue(any("Skipped 2 unsafe files" in m for m in part_logs.output))
+            self.assertEqual(set(accepted.keys()), {"good.txt", "_CON.txt"})
+            self.assertEqual(set(rejected), {"D:evil.txt", "file.txt:ads"})
 
 
 class TestWindowsClipboardSecurityAndRetries(unittest.TestCase):

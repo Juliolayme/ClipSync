@@ -158,7 +158,10 @@ class STOMPManager(ReconnectMixin, WSInterface):
                     messages = []
                     if plan is not None and plan[True]:
                         try:
-                            raw = binary.encode_content(payload, payload_type, self.cipher_manager if encrypted else None)
+                            raw = binary.encode_content(
+                                payload, payload_type, self.cipher_manager if encrypted else None,
+                                on_skipped=lambda n: self._notify_skipped_files(n, "sending"),
+                            )
                         except ValueError as error:
                             if str(error) != "Binary header too large":
                                 raise
@@ -170,7 +173,11 @@ class STOMPManager(ReconnectMixin, WSInterface):
                                 "x-clipcascade-recipients": ",".join(plan[True])}, None))
                     if plan is None or plan[False]:
                         echo_key = None
-                        prepared = binary.legacy_content(payload, payload_type)
+                        safe_payload = binary.original_content(
+                            payload, payload_type, for_send=True,
+                            on_skipped=lambda n: self._notify_skipped_files(n, "sending"),
+                        )
+                        prepared = binary.legacy_content(safe_payload, payload_type)
                         if encrypted:
                             envelope = self.cipher_manager.encrypt(prepared)
                             echo_key = (payload_type, "encrypted", envelope["nonce"], envelope["tag"])
@@ -195,6 +202,17 @@ class STOMPManager(ReconnectMixin, WSInterface):
                         self.clipboard_manager.previous_clipboard_hash = payload_hash
         except Exception as e:
             logging.error(f"Failed to send data: {e}")
+
+    def _notify_skipped_files(self, count: int, action: str) -> None:
+        if count <= 0:
+            return
+        msg = f"Skipped {count} unsafe {'file' if count == 1 else 'files'} while {action}."
+        logging.warning(msg)
+        try:
+            from gui.notifications import NotificationManager
+            NotificationManager(self.config).notify("ClipCascade: Files skipped", msg, preference=None)
+        except Exception:
+            pass
 
     def _receive(self, frame: any, recipient_cache=None) -> str:
         # Controls must be accepted before clipboard permissions or connection-ready checks.
@@ -222,7 +240,8 @@ class STOMPManager(ReconnectMixin, WSInterface):
                     if body["encrypted"] != bool(self.config.data["cipher_enabled"]):
                         raise ValueError("Encryption settings differ between devices")
                     payload = binary.decode_content(payload, payload_type,
-                        self.cipher_manager if body["encrypted"] else None, receive_limit(self.config))
+                        self.cipher_manager if body["encrypted"] else None, receive_limit(self.config),
+                        on_skipped=lambda n: self._notify_skipped_files(n, "receiving"))
                 elif self.config.data["cipher_enabled"]:
                     envelope = CipherManager.decode_from_json_string(payload)
                     if self._sent_echoes.consume((payload_type, "encrypted", envelope["nonce"], envelope["tag"])):
@@ -230,7 +249,10 @@ class STOMPManager(ReconnectMixin, WSInterface):
                     payload = self.cipher_manager.decrypt(**envelope)
                     del envelope
 
-                payload = binary.original_content(payload, payload_type)
+                payload = binary.original_content(
+                    payload, payload_type,
+                    on_skipped=lambda n: self._notify_skipped_files(n, "receiving"),
+                )
                 if generation != self._transfer_generation:
                     return
                 if self.clipboard_manager.has_clipboard_changed(payload, payload_type):

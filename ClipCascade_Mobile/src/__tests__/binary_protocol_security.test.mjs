@@ -82,27 +82,31 @@ test('G1-02 & G1-04: Shared unsafe filenames rejected (dangerous) or safely rena
   }
 });
 
-test('G1-04: Multi-file batch preserves valid siblings on both sender (encodeContent) and receiver (decodeContent)', async () => {
+test('G1-04 & G1-08: Multi-file batch preserves valid siblings, renames ":" on send, rejects ":" on receive, and matches sanitize parity', async () => {
+  const senderSkipped = [];
   const senderBatch = {
     'good.txt': new Uint8Array([1, 2, 3]),
     '../evil.txt': new Uint8Array([9, 9]),
-    'D:evil.txt': new Uint8Array([8, 8]),
-    'file.txt:ads': new Uint8Array([7, 7]),
+    'meeting_10:30.txt': new Uint8Array([8, 8]),
     'CON.txt': new Uint8Array([4, 5]),
     'bad<name>.txt': new Uint8Array([6]),
+    ' .c': new Uint8Array([12]),
     'valid.pdf': new Uint8Array([10, 11]),
   };
-  const encoded = await binary.encodeContent(senderBatch, 'files');
+  const encoded = await binary.encodeContent(senderBatch, 'files', null, () => {}, () => {}, n => senderSkipped.push(n));
+  assert.deepEqual(senderSkipped, [1]);
   const decoded = await binary.decodeContent(encoded, 'files', null, null, true);
   assert.deepEqual(Array.from(decoded['good.txt']), [1, 2, 3]);
   assert.deepEqual(Array.from(decoded['valid.pdf']), [10, 11]);
+  assert.deepEqual(Array.from(decoded['meeting_10_30.txt']), [8, 8]);
   assert.deepEqual(Array.from(decoded['_CON.txt']), [4, 5]);
   assert.deepEqual(Array.from(decoded['bad_name_.txt']), [6]);
+  assert.deepEqual(Array.from(decoded['_file.c']), [12]);
   assert.equal(Object.prototype.hasOwnProperty.call(decoded, '../evil.txt'), false);
-  assert.equal(Object.prototype.hasOwnProperty.call(decoded, 'D:evil.txt'), false);
-  assert.equal(Object.prototype.hasOwnProperty.call(decoded, 'file.txt:ads'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(decoded, 'meeting_10:30.txt'), false);
 
-  // Receiver path: crafted raw CCB1 frame with dangerous + awkward + valid entries
+  // Receiver path: crafted raw CCB1 frame with dangerous (including ':') + awkward + valid entries
+  const recvSkipped = [];
   const crafted = binary.pack(
     {
       type: 'files',
@@ -110,17 +114,28 @@ test('G1-04: Multi-file batch preserves valid siblings on both sender (encodeCon
         ['good.txt', 3],
         ['../escape.txt', 2],
         ['D:drive.txt', 2],
+        ['file.txt:ads', 2],
         ['CON.txt', 2],
+        [' .c', 1],
         ['valid.pdf', 2],
       ],
     },
-    new Uint8Array([1, 2, 3, 9, 9, 8, 8, 4, 5, 10, 11]),
+    new Uint8Array([1, 2, 3, 9, 9, 8, 8, 7, 7, 4, 5, 12, 10, 11]),
   );
-  const received = await binary.decodeContent(crafted, 'files', null, null, true);
-  assert.deepEqual(Object.keys(received).sort(), ['_CON.txt', 'good.txt', 'valid.pdf']);
+  const received = await binary.decodeContent(crafted, 'files', null, null, true, n => recvSkipped.push(n));
+  assert.deepEqual(recvSkipped, [3]);
+  assert.deepEqual(Object.keys(received).sort(), ['_CON.txt', '_file.c', 'good.txt', 'valid.pdf']);
   assert.deepEqual(Array.from(received['good.txt']), [1, 2, 3]);
   assert.deepEqual(Array.from(received['_CON.txt']), [4, 5]);
+  assert.deepEqual(Array.from(received['_file.c']), [12]);
   assert.deepEqual(Array.from(received['valid.pdf']), [10, 11]);
+
+  // Shared cross-language sanitize_os_filename parity fixtures (including " .c" -> "_file.c")
+  for (const item of sharedFixtures.sanitize_parity_cases) {
+    const raw = binary.pack({type: 'files', files: [[item.input, 1]]}, new Uint8Array([1]));
+    const out = await binary.decodeContent(raw, 'files', null, null, true);
+    assert.deepEqual(Object.keys(out), [item.expected], `Parity mismatch for ${JSON.stringify(item.input)}`);
+  }
 });
 
 test('G1-02: Safe filenames roundtrip on CCB1 and legacy JSON', async () => {

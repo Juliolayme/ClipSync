@@ -3,28 +3,50 @@ package com.acme.clipcascade;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import java.net.CookieManager;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.security.Principal;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.stomp.StompFrameHandler;
+import org.springframework.messaging.simp.stomp.StompHeaders;
+import org.springframework.messaging.simp.stomp.StompSession;
+import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.messaging.WebSocketStompClient;
 
 import com.acme.clipcascade.config.ClipCascadeProperties;
 import com.acme.clipcascade.config.P2PWebSocketHandler;
+import com.acme.clipcascade.constants.ServerConstants;
 import com.acme.clipcascade.controller.BinaryClipboardController;
 import com.acme.clipcascade.controller.ClipCascadeController;
 import com.acme.clipcascade.model.ClipboardData;
@@ -37,6 +59,7 @@ import ch.qos.logback.core.read.ListAppender;
 import org.slf4j.LoggerFactory;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.P2SDeliveryService;
+import com.acme.clipcascade.utils.HashingUtility;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -140,7 +163,7 @@ class SecurityHardeningTests {
 
         // G1-01: 1.5 MiB stuffed into extra key of legacy encrypted envelope MUST be rejected
         when(props.getMaxMessageSizeInBytes()).thenReturn(1048576L);
-        when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(2097152L);
+        when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(4194304L); // 4 MiB wire cap so estimateLegacyPayloadBytes is exercised
         String validNonce = Base64.getEncoder().encodeToString(new byte[12]);
         String validTag = Base64.getEncoder().encodeToString(new byte[16]);
         String extraKeyEnvelope = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
@@ -154,7 +177,60 @@ class SecurityHardeningTests {
         ClipboardData hugeNonceData = new ClipboardData(hugeNonceEnvelope, "text", Map.of("contentSizeBytes", 3));
         assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(principal, hugeNonceData, headers));
 
+        // G1-01: 1.5 MiB trailing garbage after legacy envelope MUST be rejected (FAIL_ON_TRAILING_TOKENS)
+        String trailingGarbage = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
+                + "\",\"ciphertext\":\"YWJj\"} " + "x".repeat(1572864);
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(trailingGarbage, "text", Map.of("contentSizeBytes", 3)), headers));
+
+        // G1-01: 1.5 MiB duplicate key in legacy envelope MUST be rejected (STRICT_DUPLICATE_DETECTION)
+        String dupKeyEnvelope = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
+                + "\",\"ciphertext\":\"" + "A".repeat(1572864) + "\",\"ciphertext\":\"YWJj\"}";
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(dupKeyEnvelope, "text", Map.of("contentSizeBytes", 3)), headers));
+
+        // G1-01: 1.5 MiB whitespace inside JSON envelope MUST be counted & rejected
+        String jsonWsEnvelope = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
+                + "\"," + " ".repeat(1572864) + "\"ciphertext\":\"YWJj\"}";
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(jsonWsEnvelope, "text", Map.of("contentSizeBytes", 3)), headers));
+
+        // G1-01: 1.5 MiB whitespace inside Base64 (both envelope ciphertext and raw image) MUST be counted & rejected
+        String b64WsEnvelope = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
+                + "\",\"ciphertext\":\"YW" + " ".repeat(1572864) + "Jj\"}";
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(b64WsEnvelope, "text", Map.of("contentSizeBytes", 3)), headers));
+        String b64WsImage = "YW" + " ".repeat(1572864) + "Jj";
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(b64WsImage, "image", Map.of("contentSizeBytes", 3)), headers));
+
+        // G1-01: 1.5 MiB duplicate filename in legacy files JSON MUST be rejected (STRICT_DUPLICATE_DETECTION)
+        String dupFileJson = "{\"a.txt\":\"" + "A".repeat(1572864) + "\",\"a.txt\":\"YWJj\"}";
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(dupFileJson, "files", Map.of("contentSizeBytes", 3)), headers));
+
+        // G1-01: 1.5 MiB \uXXXX escape expansion inside JSON string MUST be counted & rejected
+        // 262144 repetitions of "\\u0041" = 1,572,864 wire bytes decoding to 262,144 Base64 chars (~196 KiB < 1 MiB)
+        String escapedB64 = "\\u0041".repeat(262144);
+        String unicodeEscapeEnvelope = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
+                + "\",\"ciphertext\":\"" + escapedB64 + "\"}";
+        assertThrows(IllegalArgumentException.class, () -> controller.sendPrivateMessage(
+                principal, new ClipboardData(unicodeEscapeEnvelope, "text", Map.of("contentSizeBytes", 3)), headers));
+
         verifyNoInteractions(delivery);
+
+        // Positive control: valid compact legacy content EXACTLY at the 1 MiB limit MUST be delivered
+        String exact1MiBBase64 = Base64.getEncoder().encodeToString(new byte[1048576]);
+        String exactEncryptedText = "{\"nonce\":\"" + validNonce + "\",\"tag\":\"" + validTag
+                + "\",\"ciphertext\":\"" + exact1MiBBase64 + "\"}";
+        controller.sendPrivateMessage(
+                principal, new ClipboardData(exactEncryptedText, "text", Map.of("contentSizeBytes", 1048576)), headers);
+        controller.sendPrivateMessage(
+                principal, new ClipboardData(exact1MiBBase64, "image", Map.of("contentSizeBytes", 1048576)), headers);
+        String exactFilesJson = "{\"report.bin\":\"" + exact1MiBBase64 + "\"}";
+        controller.sendPrivateMessage(
+                principal, new ClipboardData(exactFilesJson, "files", Map.of("contentSizeBytes", 1048576)), headers);
+        verify(delivery, times(3)).send(eq("alice"), any(ClipboardData.class), eq(headers));
     }
 
     @Test
@@ -332,5 +408,144 @@ class SecurityHardeningTests {
 class ClipCascadeP2PContextTests {
     @Test
     void contextLoadsInP2PMode() {
+    }
+}
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestPropertySource(properties = {
+        "CC_SERVER_LOGGING_LEVEL=DEBUG",
+        "spring.datasource.url=jdbc:h2:mem:clipcascade_g106_debug_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
+        "app.p2p.enabled=false"
+})
+class SpringDebugLoggingLeakageTests {
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private MessageDigest shaPasswordEncoder;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Test
+    void realSpringWithDebugLoggingDoesNotLeakStompOrUpdatePasswordMarkersToRootLogger() throws Exception {
+        Logger rootLogger = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        ListAppender<ILoggingEvent> rootAppender = new ListAppender<>();
+        rootAppender.start();
+        rootLogger.addAppender(rootAppender);
+
+        String clipMarker = "G106_CLIPBOARD_SECRET_MARKER_12345";
+        String passMarker = "G106_PASSWORD_SECRET_MARKER_67890";
+
+        try {
+            // Confirm CC_SERVER_LOGGING_LEVEL=DEBUG actually took effect on org.springframework
+            Logger springLogger = (Logger) LoggerFactory.getLogger("org.springframework");
+            assertEquals(Level.DEBUG, springLogger.getEffectiveLevel(),
+                    "CC_SERVER_LOGGING_LEVEL=DEBUG must activate DEBUG on org.springframework");
+
+            CookieManager cookies = new CookieManager();
+            HttpClient client = HttpClient.newBuilder()
+                    .cookieHandler(cookies)
+                    .followRedirects(HttpClient.Redirect.NEVER)
+                    .build();
+
+            String baseUrl = "http://localhost:" + port;
+
+            // 1. Fetch login page & CSRF token
+            HttpResponse<String> loginPage = client.send(
+                    HttpRequest.newBuilder(URI.create(baseUrl + "/login")).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, loginPage.statusCode());
+            Matcher csrfMatcher = Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)\"").matcher(loginPage.body());
+            assertTrue(csrfMatcher.find(), "CSRF token must be present in /login HTML");
+            String loginCsrf = csrfMatcher.group(1);
+
+            // 2. Authenticate via real POST /login
+            String preHashedDefault = HashingUtility.preHashPassword(
+                    ServerConstants.DEFAULT_ADMIN_PASSWORD, shaPasswordEncoder);
+            String form = "username=admin&password="
+                    + URLEncoder.encode(preHashedDefault, StandardCharsets.UTF_8)
+                    + "&_csrf=" + URLEncoder.encode(loginCsrf, StandardCharsets.UTF_8);
+            HttpResponse<String> loginResp = client.send(
+                    HttpRequest.newBuilder(URI.create(baseUrl + "/login"))
+                            .header("Content-Type", "application/x-www-form-urlencoded")
+                            .POST(HttpRequest.BodyPublishers.ofString(form))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(302, loginResp.statusCode());
+            String location = loginResp.headers().firstValue("Location").orElse("");
+            assertFalse(location.contains("error"), "Login failed, redirected to: " + location);
+
+            // 3. Extract JSESSIONID cookie & authenticated CSRF token
+            HttpResponse<String> csrfResp = client.send(
+                    HttpRequest.newBuilder(URI.create(baseUrl + "/csrf-token")).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, csrfResp.statusCode());
+            JsonNode csrfJson = objectMapper.readTree(csrfResp.body());
+            String csrfHeader = csrfJson.get("headerName").asText();
+            String csrfToken = csrfJson.get("token").asText();
+
+            String cookieHeader = cookies.getCookieStore().getCookies().stream()
+                    .map(c -> c.getName() + "=" + c.getValue())
+                    .reduce((a, b) -> a + "; " + b)
+                    .orElse("");
+            assertTrue(cookieHeader.contains("JSESSIONID="), "Authenticated JSESSIONID cookie required");
+
+            // 4. Send clipMarker over real STOMP /clipsocket -> /app/cliptext
+            WebSocketStompClient stompClient = new WebSocketStompClient(new StandardWebSocketClient());
+            stompClient.setMessageConverter(new MappingJackson2MessageConverter());
+            WebSocketHttpHeaders wsHeaders = new WebSocketHttpHeaders();
+            wsHeaders.add("Cookie", cookieHeader);
+            StompSession stompSession = stompClient
+                    .connectAsync("ws://localhost:" + port + "/clipsocket", wsHeaders, new StompSessionHandlerAdapter() {})
+                    .get(10, TimeUnit.SECONDS);
+            try {
+                CountDownLatch receivedLatch = new CountDownLatch(1);
+                stompSession.subscribe("/user/queue/cliptext", new StompFrameHandler() {
+                    @Override
+                    public java.lang.reflect.Type getPayloadType(StompHeaders headers) {
+                        return Map.class;
+                    }
+
+                    @Override
+                    public void handleFrame(StompHeaders headers, Object payload) {
+                        receivedLatch.countDown();
+                    }
+                });
+                ClipboardData clipData = new ClipboardData(
+                        clipMarker, "text", Map.of("contentSizeBytes", clipMarker.length()));
+                stompSession.send("/app/cliptext", clipData);
+                assertTrue(receivedLatch.await(10, TimeUnit.SECONDS),
+                        "STOMP /app/cliptext message must be processed by real broker & controller");
+            } finally {
+                stompSession.disconnect();
+                stompClient.stop();
+            }
+
+            // 5. Send passMarker over real HTTP PUT /update-password
+            // (If logging.level.org.springframework.web=INFO is removed, RequestResponseBodyMethodProcessor
+            // logs 'Read "application/json" to [{newPassword=G106_PASSWORD_SECRET_MARKER_67890}]' to ROOT logger!)
+            String updateBody = objectMapper.writeValueAsString(Map.of("newPassword", passMarker));
+            HttpResponse<String> pwResp = client.send(
+                    HttpRequest.newBuilder(URI.create(baseUrl + "/update-password"))
+                            .header("Content-Type", "application/json")
+                            .header(csrfHeader, csrfToken)
+                            .PUT(HttpRequest.BodyPublishers.ofString(updateBody))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, pwResp.statusCode(), "PUT /update-password must succeed");
+
+            // 6. Inspect ALL events captured on the ROOT logger
+            for (ILoggingEvent ev : rootAppender.list) {
+                String msg = ev.getFormattedMessage();
+                assertFalse(msg.contains(clipMarker),
+                        "Clipboard marker leaked to ROOT logger via " + ev.getLoggerName() + ": " + msg);
+                assertFalse(msg.contains(passMarker),
+                        "Password marker leaked to ROOT logger via " + ev.getLoggerName() + ": " + msg);
+            }
+        } finally {
+            rootLogger.detachAppender(rootAppender);
+        }
     }
 }

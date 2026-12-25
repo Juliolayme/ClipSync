@@ -948,8 +948,12 @@ class P2PManager(ReconnectMixin, WSInterface):
                             nonlocal raw_size
                             raw_size = size
                         try:
-                            prepared = binary.encode_content(payload, payload_type,
-                                self.cipher_manager if encrypted else None, on_raw_size=measure_raw_size)
+                            prepared = binary.encode_content(
+                                payload, payload_type,
+                                self.cipher_manager if encrypted else None,
+                                on_raw_size=measure_raw_size,
+                                on_skipped=lambda n: self._notify_skipped_files(n, "sending"),
+                            )
                             fragments = [memoryview(prepared)[i:i + FRAGMENT_SIZE] for i in range(0, len(prepared), FRAGMENT_SIZE)]
                         except ValueError as error:
                             if str(error) != "Binary header too large":
@@ -1160,13 +1164,17 @@ class P2PManager(ReconnectMixin, WSInterface):
                 if body["encrypted"] != bool(self.config.data["cipher_enabled"]):
                     raise ValueError("Encryption settings differ between devices")
                 payload = binary.decode_content(payload, payload_type,
-                    self.cipher_manager if body["encrypted"] else None, receive_limit(self.config))
+                    self.cipher_manager if body["encrypted"] else None, receive_limit(self.config),
+                    on_skipped=lambda n: self._notify_skipped_files(n, "receiving"))
             elif self.config.data["cipher_enabled"]:
                 payload = self.cipher_manager.decrypt(
                     **CipherManager.decode_from_json_string(payload)
                 )
 
-            payload = binary.original_content(payload, payload_type)
+            payload = binary.original_content(
+                payload, payload_type,
+                on_skipped=lambda n: self._notify_skipped_files(n, "receiving"),
+            )
             if generation != self._send_generation:
                 return
             if self.clipboard_manager.has_clipboard_changed(payload, payload_type):
@@ -1181,6 +1189,17 @@ class P2PManager(ReconnectMixin, WSInterface):
         except Exception as e:
             self.reset_receiving_fragments()
             logging.error(f"Failed to receive data: {e}")
+
+    def _notify_skipped_files(self, count: int, action: str) -> None:
+        if count <= 0:
+            return
+        msg = f"Skipped {count} unsafe {'file' if count == 1 else 'files'} while {action}."
+        logging.warning(msg)
+        try:
+            from gui.notifications import NotificationManager
+            NotificationManager(self.config).notify("ClipCascade: Files skipped", msg, preference=None)
+        except Exception:
+            pass
 
     @staticmethod
     def fragment_string(s: str, fragment_size: int = FRAGMENT_SIZE, check_current=lambda: None) -> list[str]:

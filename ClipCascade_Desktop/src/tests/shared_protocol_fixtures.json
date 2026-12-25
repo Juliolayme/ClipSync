@@ -98,8 +98,15 @@
     "rtl\u202etxt.exe",
     "trailing_dot.",
     "trailing_space ",
+    " .c",
     ".",
     ".."
+  ],
+  "sanitize_parity_cases": [
+    { "input": " .c", "expected": "_file.c" },
+    { "input": "CON.txt", "expected": "_CON.txt" },
+    { "input": "bad<name>.txt", "expected": "bad_name_.txt" },
+    { "input": "trailing_dot.", "expected": "trailing_dot" }
   ],
   "safe_filenames": [
     "report.pdf",
