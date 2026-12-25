@@ -38,8 +38,8 @@
 
 ## 3. Kết quả GitHub Actions CI & Các Kiểm thử Chưa Thực thi Cục bộ
 1. **GitHub Actions CI (`.github/workflows/gate1-security.yml` trên nhánh `feat/gate1-remediation`):**
-   - Đã chạy thực tế trên `Juliolayme/ClipSync` (các run `51626314475`, `51705910503`, `51708406901` trên `ad584ca`): **4/4 jobs PASS** (`Server Full Maven Test Suite (JDK 21)`, `Mobile & Web BinaryProtocol Security`, `Desktop Security & CipherManager (ubuntu-latest)` có `pycryptodome==3.20.0`, `Desktop Security & CipherManager (windows-latest)` có `pycryptodome==3.20.0` + `pywin32`).
-   - Lượt chạy mới nhất cho các bản vá re-review (G1-01 envelope mã hóa 1 MiB/1,5 MiB, Android legacy `InboundFiles.js` + Node test, P2P Desktop off-loop notify) sẽ được ghi nhận ngay sau khi push.
+   - Đã chạy thực tế trên `Juliolayme/ClipSync` (các run `51626314475`, `51705910503`, `51708406901`, `51713758350` trên `637dbfc`): **4/4 jobs PASS** (`Server Full Maven Test Suite (JDK 21)`, `Mobile & Web BinaryProtocol Security`, `Desktop Security & CipherManager (ubuntu-latest)` có `pycryptodome==3.20.0`, `Desktop Security & CipherManager (windows-latest)` có `pycryptodome==3.20.0` + `pywin32`).
+   - Claude re-review `637dbfc` đạt **`CONDITIONAL PASS`** (không còn yêu cầu sửa code Gate 1); chờ hoàn tất kiểm thử tay trên thiết bị thật theo [`MANUAL_DEVICE_VERIFICATION_CHECKLIST.md`](MANUAL_DEVICE_VERIFICATION_CHECKLIST.md).
 2. **Server Full Maven Suite (`./mvnw -B test`):** Không chạy cục bộ do máy local chưa cài JDK 21; chạy đầy đủ trên GitHub Actions JDK 21 (không `-DskipTests`).
 3. **Real `CipherManager` (`TestRealProductionCipherManager`):** `SKIPPED` cục bộ do thiếu `pycryptodome`; chạy đầy đủ trên cả Ubuntu và Windows trong GitHub Actions (`pycryptodome==3.20.0`).
 4. **Windows Real Clipboard (`G1-03`/`G1-04`) & Android 12+ Physical Device (`P-1`):** `NOT VERIFIED` trên môi trường thật (CI chỉ chạy unit test Win32 mock và không có máy Android 12+ vật lý).

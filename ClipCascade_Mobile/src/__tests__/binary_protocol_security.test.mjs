@@ -164,4 +164,14 @@ test('G1-02 & G1-04: Android legacy files receive normalizes batch, keeps only o
   assert.deepEqual(Object.keys(normalized), ['ok.txt']);
   assert.deepEqual(Array.from(normalized['ok.txt']), [97, 98, 99]);
   assert.equal(normalized['ok.txt'].length, 3);
+
+  // Guard: verify StartForegroundService.js calls normalizeInboundPayload on BOTH STOMP and P2P receive paths
+  const sfsPath = path.resolve(__dirname, '../StartForegroundService.js');
+  const sfsSource = fs.readFileSync(sfsPath, 'utf8');
+  const callMatches = sfsSource.match(/cb\s*=\s*normalizeInboundPayload\(\s*cb\s*,\s*type_\s*,\s*isBinary\s*,/g) || [];
+  assert.equal(
+    callMatches.length,
+    2,
+    'StartForegroundService.js must call normalizeInboundPayload(cb, type_, isBinary, ...) on both STOMP and P2P receive paths',
+  );
 });

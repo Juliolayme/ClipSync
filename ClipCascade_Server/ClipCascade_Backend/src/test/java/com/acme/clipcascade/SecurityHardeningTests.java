@@ -334,7 +334,24 @@ class SecurityHardeningTests {
         controller.sendPrivateMessage(
                 principal, new ClipboardData(encVnFiles1MiB, "files", Map.of("contentSizeBytes", 1048576)), headers);
 
-        verify(delivery, times(3)).send(eq("alice"), any(ClipboardData.class), eq(headers));
+        // 3b. Exact 1 MiB encrypted files with ~60 KB JSON framing (300 files x ~195-byte names) -> MUST deliver
+        // (Fails immediately if subtracting MAX_LEGACY_FILES_FRAME_BYTES = 65536 is removed)
+        StringBuilder largeFrameFiles = new StringBuilder("{");
+        int files300Count = 300;
+        int each300 = 1048576 / files300Count;
+        for (int i = 0; i < files300Count; i++) {
+            if (i > 0) largeFrameFiles.append(", ");
+            int sz = (i == files300Count - 1) ? (1048576 - each300 * (files300Count - 1)) : each300;
+            String fname = String.format("doc_%03d_%s.bin", i, "k".repeat(183));
+            largeFrameFiles.append('"').append(fname).append("\": \"")
+                    .append(Base64.getEncoder().encodeToString(new byte[sz])).append('"');
+        }
+        largeFrameFiles.append('}');
+        String enc60KBFrame1MiB = encryptDesktopLegacyEnvelope(largeFrameFiles.toString());
+        controller.sendPrivateMessage(
+                principal, new ClipboardData(enc60KBFrame1MiB, "files", Map.of("contentSizeBytes", 1048576)), headers);
+
+        verify(delivery, times(4)).send(eq("alice"), any(ClipboardData.class), eq(headers));
         clearInvocations(delivery);
 
         // 4. 1.5 MiB encrypted envelopes for ALL THREE types (text, image, files) MUST be rejected
