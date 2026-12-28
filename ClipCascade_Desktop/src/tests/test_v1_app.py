@@ -3,6 +3,7 @@
 The clipboard, its monitor, the tray icon, the credential store and the history
 window's own process are the real ones.
 """
+import faulthandler
 import http.server
 import json
 import os
@@ -85,8 +86,11 @@ class TestApplication(unittest.TestCase):
             except BaseException as error:
                 problems.append(error)
             finally:
-                if app.stomp_manager.sys_tray is not None:
-                    app.stomp_manager.sys_tray._on_quit(None, None)
+                if getattr(app.stomp_manager, "sys_tray", None) is None:
+                    # Nothing can end run() now, so show where it is and stop.
+                    faulthandler.dump_traceback(file=sys.__stderr__, all_threads=True)
+                    os._exit(1)
+                app.stomp_manager.sys_tray._on_quit(None, None)
 
         thread = threading.Thread(target=user, daemon=True)
         thread.start()

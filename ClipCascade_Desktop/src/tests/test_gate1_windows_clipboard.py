@@ -163,3 +163,26 @@ def test_delay_rendered_images_are_synced(events):
     finally:
         process.kill()
         process.wait()
+
+
+def test_quitting_does_not_wait_for_a_program_that_stopped_responding(events, monkeypatch):
+    monkeypatch.setattr(monitor, "STOP_TIMEOUT", 1)
+    thread = monitor._clipboard_thread
+    with subprocess.Popen([sys.executable, "-u", HELPER, "silent"], stdout=subprocess.PIPE, text=True) as process:
+        try:
+            assert process.stdout.readline().strip() == "asked"
+            start = time.monotonic()
+            monitor.stop()
+            assert time.monotonic() - start < 5
+            assert thread.is_alive(), "the monitor was not held up, so nothing was tested"
+        finally:
+            process.kill()
+    thread.join(40)
+    assert not thread.is_alive(), "the monitor did not end once the program was gone"
+
+    # Starting again works.
+    received = queue.Queue()
+    monitor.on_update(lambda kind, content: received.put((kind, content)), True, True)
+    time.sleep(1)
+    source("text", "sau đó")
+    assert next_event(received, "text") == "sau đó"

@@ -53,7 +53,7 @@ jobs:
       - name: Logic tests
         run: |
           run=""; if [ "$RUNNER_OS" = "Linux" ]; then run="xvfb-run -a"; fi
-          $run python -m pytest -v -rs ClipCascade_Desktop/src/tests --ignore=ClipCascade_Desktop/src/tests/test_v1_ui.py
+          $run python -m pytest -v -rs -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true ClipCascade_Desktop/src/tests --ignore=ClipCascade_Desktop/src/tests/test_v1_ui.py
       - name: Real windows, in both languages and themes
         env:
           CLIPCASCADE_SCREENSHOTS: ${{ github.workspace }}/screens/${{ runner.os }}

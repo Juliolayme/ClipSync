@@ -9,6 +9,8 @@ import time
 from PIL import ImageGrab
 
 
+STOP_TIMEOUT = 5  # seconds
+
 _clipboard_thread = None
 _hwnd = None  # Store the window handle
 _callback_update = None
@@ -198,8 +200,8 @@ def _process_message(
 
 
 def _create_window(enable_image_monitoring=False, enable_file_monitoring=False):
-    global _hwnd
-    className = "ClipboardHook"
+    # A name for each thread: one given up on in stop() may still hold its own.
+    className = f"ClipboardHook{threading.get_ident()}"
     wc = win32gui.WNDCLASS()
     wc.lpfnWndProc = lambda hwnd, msg, wparam, lparam: _process_message(
         hwnd, msg, wparam, lparam, enable_image_monitoring, enable_file_monitoring
@@ -207,21 +209,23 @@ def _create_window(enable_image_monitoring=False, enable_file_monitoring=False):
     wc.lpszClassName = className
     wc.hInstance = win32api.GetModuleHandle(None)
     class_atom = win32gui.RegisterClass(wc)
-    _hwnd = win32gui.CreateWindow(
+    hwnd = win32gui.CreateWindow(
         class_atom, className, 0, 0, 0, 0, 0, 0, 0, wc.hInstance, None
     )
+    return hwnd, className
 
 
 def _runner(enable_image_monitoring=False, enable_file_monitoring=False):
     global _hwnd
-    _create_window(enable_image_monitoring, enable_file_monitoring)
-    ctypes.windll.user32.AddClipboardFormatListener(_hwnd)
+    hwnd, className = _create_window(enable_image_monitoring, enable_file_monitoring)
+    _hwnd = hwnd
+    ctypes.windll.user32.AddClipboardFormatListener(hwnd)
     try:
         win32gui.PumpMessages()
     finally:
-        ctypes.windll.user32.RemoveClipboardFormatListener(_hwnd)
-        win32gui.DestroyWindow(_hwnd)
-        win32gui.UnregisterClass("ClipboardHook", win32api.GetModuleHandle(None))
+        ctypes.windll.user32.RemoveClipboardFormatListener(hwnd)
+        win32gui.DestroyWindow(hwnd)
+        win32gui.UnregisterClass(className, win32api.GetModuleHandle(None))
 
 
 def _start(enable_image_monitoring=False, enable_file_monitoring=False):
@@ -241,7 +245,11 @@ def stop():
         win32gui.PostMessage(
             _hwnd, win32con.WM_QUIT, 0, 0
         )  # Send WM_QUIT to the window
-        _clipboard_thread.join()  # Wait for the thread to finish
+        # Reading waits for the program that owns the clipboard. When that
+        # program does not respond, quitting must not wait for it for ever.
+        _clipboard_thread.join(STOP_TIMEOUT)
+        if _clipboard_thread.is_alive():
+            logging.warning("The clipboard monitor is still busy; going on without it")
         _clipboard_thread = None
         _hwnd = None
         _callback_update = None

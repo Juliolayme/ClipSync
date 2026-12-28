@@ -44,6 +44,28 @@ def set_clipboard(*items, owner=0):
         win32clipboard.CloseClipboard()
 
 
+def silent_owner():
+    """Promise text, then stop responding when somebody asks for it."""
+
+    def on_message(hwnd, msg, wparam, lparam):
+        if msg == win32con.WM_RENDERFORMAT:
+            print("asked", flush=True)
+            time.sleep(60)
+            return 0
+        return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
+
+    window_class = win32gui.WNDCLASS()
+    window_class.lpfnWndProc = on_message
+    window_class.lpszClassName = "ClipCascadeSilentSource"
+    hwnd = win32gui.CreateWindow(
+        win32gui.RegisterClass(window_class), "", 0, 0, 0, 0, 0, 0, 0, 0, None)
+    win32clipboard.OpenClipboard(hwnd)
+    win32clipboard.EmptyClipboard()
+    win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, None)
+    win32clipboard.CloseClipboard()
+    win32gui.PumpMessages()
+
+
 def delayed_images():
     """For each number on stdin, promise CF_DIB and render it on WM_RENDERFORMAT."""
     current = {"red": 0}
@@ -104,6 +126,8 @@ def main():
         win32clipboard.CloseClipboard()
     elif mode == "delayed-images":
         delayed_images()
+    elif mode == "silent":
+        silent_owner()
     else:
         raise SystemExit(f"unknown mode {mode}")
 
