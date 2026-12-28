@@ -201,6 +201,16 @@ def type_over(value):
     time.sleep(0.4)
 
 
+def type_password(value):
+    """The emulator sometimes drops a letter. The dots on screen tell how many arrived."""
+    for _ in range(3):
+        type_over(value)
+        dots = next((n.text for n in read_nodes() if n.focused and n.kind == "EditText"), "")
+        if set(dots) != {"\u2022"} or len(dots) == len(value):
+            return
+        print(f"note: {len(dots)} of {len(value)} letters arrived, typing again")
+
+
 def enter(label, value):
     tap_node(reveal(label, "EditText"))
     type_over(value)
@@ -301,6 +311,10 @@ def check_layout(name, nodes):
             holder = holder.parent
         if holder and (node.box[1] <= holder.box[1] + 2 or node.box[3] >= holder.box[3] - 2):
             continue  # partly scrolled away
+        # Before Android 12, uiautomator cuts off everything below a line above
+        # the real end of the screen. Newer versions measure the same buttons.
+        if SDK < 31 and node.box[3] == area[3]:
+            continue
         if node.size[1] < smallest or node.size[0] < smallest:
             problem(f"{name}: touch target too small: {node.text or node.label or node.kind!r} {node.box}")
 
@@ -322,7 +336,11 @@ def screen(name, theme=None, layout=True):
     if layout:
         check_layout(name, nodes)
     if theme:
-        page, status_bar, navigation_bar = pixels([(6, 1100), (300, 8), (6, -8)])
+        for _ in range(3):
+            page, status_bar, navigation_bar = pixels([(6, 1100), (300, 8), (6, -8)])
+            if page == status_bar == navigation_bar:
+                break
+            time.sleep(1)  # the system bars may still be fading in
         print(f"colours: page {page}, status bar {status_bar}, navigation bar {navigation_bar}")
         for place, colour in (("page", page), ("status bar", status_bar), ("navigation bar", navigation_bar)):
             if max(abs(a - b) for a, b in zip(colour, BACKGROUND[theme])) > 3:
@@ -432,10 +450,10 @@ def sign_in(server, password, *expected, name="admin", timeout=45, with_button=F
     """Fills the form with the keyboard only: Enter moves on and signs in."""
     scroll(down=False)
     enter(text("vi", "login.server"), server)
-    for value in (name, password):
+    for value, type_it in ((name, type_over), (password, type_password)):
         shell("input", "keyevent", "66")  # Enter
         time.sleep(0.4)
-        type_over(value)
+        type_it(value)
     if with_button:
         check_keyboard()
         hide_keyboard()
@@ -698,6 +716,8 @@ class Walk:
         # A short panel: ours beside two of Android's own, all on one page.
         shell("settings", "put", "secure", "sysui_qs_tiles",
               f"{'internet' if SDK >= 31 else 'wifi'},custom({APP}/.QuickSendTileService),flashlight")
+        if SDK >= 35:  # here the panel no longer follows that setting
+            shell("cmd", "statusbar", "add-tile", f"{APP}/.QuickSendTileService")
         time.sleep(2)
         copy_elsewhere("Sent with the tile")
         tile("tile_ready")
@@ -792,7 +812,10 @@ class Walk:
         dark(False)
         if SDK >= 33:
             tap_node(reveal(t("settings.tileAdd")))
-            wait_for(t("settings.tileAdded"))
+            # Android asks, unless an earlier step has put the tile there.
+            if wait_for(t("settings.tileAdded"), "Add tile").text == "Add tile":
+                tap("Add tile", kind="Button")
+                wait_for(t("settings.tileAdded"))
         else:
             reveal(t("settings.tileManual"))
         reveal("English")
@@ -944,8 +967,8 @@ class Walk:
             if not computer.linked(20):
                 fail("The computer has no direct connection to the phone")
             screen("home-direct", "light")
-            computer.send("Thẳng từ máy tính")
             open_tab("history")
+            computer.send("Thẳng từ máy tính")
             wait_for("Thẳng từ máy tính")
             copy_elsewhere("Straight from the phone")
             open_tab("home")

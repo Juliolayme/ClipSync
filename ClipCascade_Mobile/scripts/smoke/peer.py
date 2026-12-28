@@ -113,7 +113,7 @@ def lock_name(server, username):
     for number in range(1, 61):
         token = re.search(r'name="_csrf"[^>]*value="([^"]+)"', page).group(1)
         page = session.post(server + "/login", timeout=10, data={"username": username, "password": wrong, "_csrf": token}).text
-        if "data-lock-minutes" in page:
+        if re.search(r'data-lock-minutes="\d+"', page):
             return number
     raise RuntimeError("the server never blocked the name")
 
