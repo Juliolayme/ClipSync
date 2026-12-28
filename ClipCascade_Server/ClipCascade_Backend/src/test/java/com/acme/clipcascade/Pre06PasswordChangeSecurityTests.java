@@ -1,6 +1,8 @@
 package com.acme.clipcascade;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -14,16 +16,25 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import com.acme.clipcascade.constants.RoleConstants;
 import com.acme.clipcascade.constants.ServerConstants;
@@ -40,8 +51,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * Gate 2 PRE-06 regression and security tests:
  * 1. PUT /update-password requires valid currentPassword.
  * 2. PUT /admin/update-user-password rejects self-password-change (case-insensitive).
- * 3. Independent rate limiter: 5 failed attempts in 15 minutes -> 429, separated from login BFA.
- * 4. index.html loads main.js with a version query parameter.
+ * 3. Independent atomic rate limiter: 5 attempts in 15 minutes -> 429, separated from login BFA,
+ *    and concurrent requests cannot race past 5 verifyPassword() calls.
+ * 4. Changing password invalidates ALL existing sessions and rejects login with the old password.
+ * 5. index.html loads main.js with a version query parameter and password-type change dialog.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "CC_P2P_ENABLED=false",
@@ -58,7 +71,7 @@ public class Pre06PasswordChangeSecurityTests {
     @Autowired
     private MessageDigest shaPasswordEncoder;
 
-    @Autowired
+    @MockitoSpyBean
     private UserService userService;
 
     @Autowired
@@ -83,8 +96,8 @@ public class Pre06PasswordChangeSecurityTests {
                 ServerConstants.DEFAULT_ADMIN_PASSWORD, shaPasswordEncoder);
         passwordChangeRateLimiter.setClock(Clock.systemUTC());
         passwordChangeRateLimiter.clear();
-        // Ensure admin password is reset to default before each test
         userService.updatePassword("admin", defaultAdminPreHash);
+        Mockito.clearInvocations(userService);
     }
 
     @AfterEach
@@ -96,13 +109,7 @@ public class Pre06PasswordChangeSecurityTests {
 
     private record AuthSession(HttpClient client, String csrfHeader, String csrfToken) {}
 
-    private AuthSession login(String username, String preHashedPassword) throws Exception {
-        CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
-        HttpClient client = HttpClient.newBuilder()
-                .cookieHandler(cookies)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .build();
-
+    private HttpResponse<String> attemptLogin(HttpClient client, String username, String preHashedPassword) throws Exception {
         HttpResponse<String> loginPage = client.send(
                 HttpRequest.newBuilder(URI.create(baseUrl + "/login")).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -114,12 +121,22 @@ public class Pre06PasswordChangeSecurityTests {
         String form = "username=" + URLEncoder.encode(username, StandardCharsets.UTF_8)
                 + "&password=" + URLEncoder.encode(preHashedPassword, StandardCharsets.UTF_8)
                 + "&_csrf=" + URLEncoder.encode(loginCsrf, StandardCharsets.UTF_8);
-        HttpResponse<String> loginResp = client.send(
+        return client.send(
                 HttpRequest.newBuilder(URI.create(baseUrl + "/login"))
                         .header("Content-Type", "application/x-www-form-urlencoded")
                         .POST(HttpRequest.BodyPublishers.ofString(form))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private AuthSession login(String username, String preHashedPassword) throws Exception {
+        CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        HttpClient client = HttpClient.newBuilder()
+                .cookieHandler(cookies)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+
+        HttpResponse<String> loginResp = attemptLogin(client, username, preHashedPassword);
         assertEquals(302, loginResp.statusCode());
         String location = loginResp.headers().firstValue("Location").orElse("");
         assertFalse(location.contains("error"), "Expected login success, redirected to: " + location);
@@ -169,19 +186,46 @@ public class Pre06PasswordChangeSecurityTests {
     }
 
     @Test
-    void updatePasswordSucceedsWithValidCurrentPasswordAndInvalidatesOldSession() throws Exception {
-        AuthSession session = login("admin", defaultAdminPreHash);
-        String newPreHash = HashingUtility.preHashPassword("RotatedStrongPass#2026", shaPasswordEncoder);
+    void updatePasswordSucceedsWithValidCurrentPasswordAndInvalidatesAllOldSessions() throws Exception {
+        // Log in two independent sessions for the same user
+        AuthSession session1 = login("admin", defaultAdminPreHash);
+        AuthSession session2 = login("admin", defaultAdminPreHash);
 
-        HttpResponse<String> resp = putJson(session, "/update-password", Map.of(
+        assertEquals(200, session1.client().send(
+                HttpRequest.newBuilder(URI.create(baseUrl + "/validate-session")).GET().build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(200, session2.client().send(
+                HttpRequest.newBuilder(URI.create(baseUrl + "/validate-session")).GET().build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        String newPreHash = HashingUtility.preHashPassword("RotatedStrongPass#2026", shaPasswordEncoder);
+        HttpResponse<String> resp = putJson(session1, "/update-password", Map.of(
                 "currentPassword", defaultAdminPreHash,
                 "newPassword", newPreHash));
         assertEquals(200, resp.statusCode());
 
-        assertTrue(userService.verifyPassword("admin", newPreHash));
-        assertFalse(userService.verifyPassword("admin", defaultAdminPreHash));
+        // BOTH old sessions must be rejected at /validate-session
+        HttpResponse<String> s1After = session1.client().send(
+                HttpRequest.newBuilder(URI.create(baseUrl + "/validate-session")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> s2After = session2.client().send(
+                HttpRequest.newBuilder(URI.create(baseUrl + "/validate-session")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertNotEquals(200, s1After.statusCode(), "Session 1 must be invalidated after password change");
+        assertNotEquals(200, s2After.statusCode(), "Session 2 must be invalidated after password change");
 
-        // Fresh login with new password must succeed
+        // Logging in with the OLD password must fail
+        HttpClient oldLoginClient = HttpClient.newBuilder()
+                .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+        HttpResponse<String> oldLoginResp = attemptLogin(oldLoginClient, "admin", defaultAdminPreHash);
+        String oldLocation = oldLoginResp.headers().firstValue("Location").orElse("");
+        assertTrue(oldLocation.contains("error"),
+                "Login with old password must fail with error redirect, got status="
+                        + oldLoginResp.statusCode() + " location=" + oldLocation);
+
+        // Fresh login with NEW password must succeed
         AuthSession newSession = login("admin", newPreHash);
         HttpResponse<String> checkNew = newSession.client().send(
                 HttpRequest.newBuilder(URI.create(baseUrl + "/validate-session")).GET().build(),
@@ -198,7 +242,6 @@ public class Pre06PasswordChangeSecurityTests {
         String wrongPreHash = HashingUtility.preHashPassword("WrongAttemptPass", shaPasswordEncoder);
         String newPreHash = HashingUtility.preHashPassword("AfterWindowPass#2026", shaPasswordEncoder);
 
-        // Attempts 1..4 fail with 400
         for (int i = 1; i <= 4; i++) {
             HttpResponse<String> r = putJson(session, "/update-password", Map.of(
                     "currentPassword", wrongPreHash,
@@ -206,20 +249,18 @@ public class Pre06PasswordChangeSecurityTests {
             assertEquals(400, r.statusCode(), "Attempt " + i + " should return 400");
         }
 
-        // 5th failed attempt within 15 minutes returns 429
         HttpResponse<String> r5 = putJson(session, "/update-password", Map.of(
                 "currentPassword", wrongPreHash,
                 "newPassword", newPreHash));
         assertEquals(429, r5.statusCode(), "5th failed attempt within 15m must return 429");
 
-        // Even with the CORRECT current password during the 15-minute window, still 429
         HttpResponse<String> r6 = putJson(session, "/update-password", Map.of(
                 "currentPassword", defaultAdminPreHash,
                 "newPassword", newPreHash));
         assertEquals(429, r6.statusCode(), "Subsequent attempt during 15m lockout must return 429");
         assertTrue(userService.verifyPassword("admin", defaultAdminPreHash), "Password must not change while rate-limited");
 
-        // Login brute-force counter MUST remain completely separate: fresh login with real password succeeds
+        // Login brute-force counter MUST remain completely separate
         AuthSession freshLogin = login("admin", defaultAdminPreHash);
         HttpResponse<String> whoami = freshLogin.client().send(
                 HttpRequest.newBuilder(URI.create(baseUrl + "/whoami")).GET().build(),
@@ -232,6 +273,55 @@ public class Pre06PasswordChangeSecurityTests {
                 "currentPassword", defaultAdminPreHash,
                 "newPassword", newPreHash));
         assertEquals(200, afterWindow.statusCode(), "Password change must succeed after 15m window expires");
+    }
+
+    @Test
+    void updatePasswordConcurrentRequestsCannotExceedFiveVerifyPasswordCalls() throws Exception {
+        Instant t0 = Instant.parse("2026-12-28T13:00:00Z");
+        passwordChangeRateLimiter.setClock(Clock.fixed(t0, ZoneOffset.UTC));
+        Mockito.clearInvocations(userService);
+
+        AuthSession session = login("admin", defaultAdminPreHash);
+        String wrongPreHash = HashingUtility.preHashPassword("ConcurrentWrongPass", shaPasswordEncoder);
+        String newPreHash = HashingUtility.preHashPassword("ConcurrentNewPass#2026", shaPasswordEncoder);
+
+        // 4 sequential failed attempts -> 4 verifyPassword() calls
+        for (int i = 1; i <= 4; i++) {
+            HttpResponse<String> r = putJson(session, "/update-password", Map.of(
+                    "currentPassword", wrongPreHash,
+                    "newPassword", newPreHash));
+            assertEquals(400, r.statusCode());
+        }
+
+        // Launch 8 concurrent requests simultaneously on the 5th slot
+        int burst = 8;
+        CountDownLatch ready = new CountDownLatch(burst);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(burst);
+        List<Future<Integer>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < burst; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    assertTrue(start.await(10, TimeUnit.SECONDS));
+                    return putJson(session, "/update-password", Map.of(
+                            "currentPassword", wrongPreHash,
+                            "newPassword", newPreHash)).statusCode();
+                }));
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+
+            for (Future<Integer> f : futures) {
+                int status = f.get(15, TimeUnit.SECONDS);
+                assertEquals(429, status, "All burst responses once 5th slot fails must be 429");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // Total verifyPassword("admin", ...) calls across 4 + 8 = 12 requests MUST NOT exceed 5!
+        Mockito.verify(userService, Mockito.atMost(5)).verifyPassword(eq("admin"), anyString());
     }
 
     @Test
@@ -249,7 +339,6 @@ public class Pre06PasswordChangeSecurityTests {
         assertTrue(userService.verifyPassword("admin", defaultAdminPreHash),
                 "Admin password must remain unchanged after rejected self-update");
 
-        // Create a non-admin user and verify admin CAN still reset another user's password
         String otherUser = "alice_pre06";
         if (!userService.userExists(otherUser)) {
             String aliceInit = HashingUtility.preHashPassword("AliceInit#2026", shaPasswordEncoder);
@@ -268,14 +357,17 @@ public class Pre06PasswordChangeSecurityTests {
     }
 
     @Test
-    void indexHtmlLoadsVersionedMainJsUrl() throws Exception {
+    void indexHtmlLoadsVersionedMainJsAndPasswordChangeDialog() throws Exception {
         AuthSession session = login("admin", defaultAdminPreHash);
         HttpResponse<String> indexResp = session.client().send(
                 HttpRequest.newBuilder(URI.create(baseUrl + "/index.html")).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(200, indexResp.statusCode());
+        String html = indexResp.body();
         assertTrue(
-                Pattern.compile("<script\\s+src=\"/assets/js/main\\.js\\?v=[^\"]+\"").matcher(indexResp.body()).find(),
+                Pattern.compile("<script\\s+src=\"/assets/js/main\\.js\\?v=[^\"]+\"").matcher(html).find(),
                 "index.html must include a versioned query parameter on /assets/js/main.js");
+        assertTrue(html.contains("id=\"change-password-dialog\""), "index.html must include change-password-dialog");
+        assertTrue(html.contains("id=\"change-password-confirm\""), "change-password-dialog must include confirm password input");
     }
 }

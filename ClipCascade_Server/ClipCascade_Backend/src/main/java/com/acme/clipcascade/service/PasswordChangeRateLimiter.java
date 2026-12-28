@@ -7,6 +7,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,9 @@ import org.springframework.stereotype.Service;
  * Independent sliding-window rate limiter for self-service password changes (/update-password).
  * Intentionally separated from BruteForceProtectionService so failed password-change attempts
  * cannot lock out login authentication, and login failures do not interfere here.
+ *
+ * Uses per-key atomic ConcurrentHashMap.compute() for tryAcquire(), isRateLimited(), and reset()
+ * so concurrent requests cannot race past MAX_FAILED_ATTEMPTS and reset() never swaps Deque instances.
  */
 @Service
 public class PasswordChangeRateLimiter {
@@ -23,7 +27,7 @@ public class PasswordChangeRateLimiter {
     public static final Duration WINDOW = Duration.ofMinutes(15);
 
     private volatile Clock clock;
-    private final ConcurrentHashMap<String, Deque<Instant>> failuresByUser = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Deque<Instant>> attemptsByUser = new ConcurrentHashMap<>();
 
     @Autowired
     public PasswordChangeRateLimiter() {
@@ -39,49 +43,65 @@ public class PasswordChangeRateLimiter {
     }
 
     public void clear() {
-        failuresByUser.clear();
+        attemptsByUser.clear();
     }
 
     private static String normalize(String username) {
         return (username == null) ? "" : username.trim().toLowerCase(Locale.ROOT);
     }
 
-    private void prune(Deque<Instant> timestamps, Instant cutoff) {
+    private static void prune(Deque<Instant> timestamps, Instant cutoff) {
         while (!timestamps.isEmpty() && !timestamps.peekFirst().isAfter(cutoff)) {
             timestamps.pollFirst();
         }
     }
 
+    /**
+     * Atomically prunes expired entries, rejects if MAX_FAILED_ATTEMPTS is already reached,
+     * and otherwise records this attempt BEFORE password verification (BCrypt) executes.
+     *
+     * @return true if the attempt slot was acquired; false if rate-limited (caller must return 429).
+     */
+    public boolean tryAcquire(String username) {
+        String key = normalize(username);
+        Instant now = clock.instant();
+        Instant cutoff = now.minus(WINDOW);
+        AtomicBoolean acquired = new AtomicBoolean(false);
+
+        attemptsByUser.compute(key, (k, existing) -> {
+            Deque<Instant> deque = (existing != null) ? existing : new ArrayDeque<>();
+            prune(deque, cutoff);
+            if (deque.size() < MAX_FAILED_ATTEMPTS) {
+                deque.addLast(now);
+                acquired.set(true);
+            }
+            return deque;
+        });
+        return acquired.get();
+    }
+
     public boolean isRateLimited(String username) {
         String key = normalize(username);
-        Deque<Instant> timestamps = failuresByUser.get(key);
-        if (timestamps == null) {
-            return false;
-        }
         Instant cutoff = clock.instant().minus(WINDOW);
-        synchronized (timestamps) {
-            prune(timestamps, cutoff);
-            return timestamps.size() >= MAX_FAILED_ATTEMPTS;
-        }
+        AtomicBoolean limited = new AtomicBoolean(false);
+
+        attemptsByUser.computeIfPresent(key, (k, deque) -> {
+            prune(deque, cutoff);
+            limited.set(deque.size() >= MAX_FAILED_ATTEMPTS);
+            return deque;
+        });
+        return limited.get();
     }
 
     /**
-     * Records a failed current-password verification and returns true if the user
-     * has reached or exceeded MAX_FAILED_ATTEMPTS within WINDOW.
+     * Atomically clears recorded attempts in-place inside the same per-key compute lock
+     * so concurrent tryAcquire() calls never observe a detached Deque instance.
      */
-    public boolean recordFailureAndCheckLimited(String username) {
-        String key = normalize(username);
-        Deque<Instant> timestamps = failuresByUser.computeIfAbsent(key, k -> new ArrayDeque<>());
-        Instant now = clock.instant();
-        Instant cutoff = now.minus(WINDOW);
-        synchronized (timestamps) {
-            prune(timestamps, cutoff);
-            timestamps.addLast(now);
-            return timestamps.size() >= MAX_FAILED_ATTEMPTS;
-        }
-    }
-
     public void reset(String username) {
-        failuresByUser.remove(normalize(username));
+        String key = normalize(username);
+        attemptsByUser.computeIfPresent(key, (k, deque) -> {
+            deque.clear();
+            return deque;
+        });
     }
 }

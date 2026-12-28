@@ -1289,40 +1289,85 @@ async function showDefaultPasswordWarning() {
 }
 
 function onChangePasswordClick() {
-  const currentPassword = prompt("Enter your current password:");
-  if (currentPassword === null) return;
-  if (!currentPassword) {
-    alert("Current password cannot be empty.");
-    return;
-  }
-  const newPassword = prompt("Enter your new password:");
-  if (newPassword === null) return;
-  if (!newPassword) {
-    alert("Password cannot be empty.");
-    return;
-  }
-  const hashedCurrentPassword = sha3_512(currentPassword);
-  const hashedPassword = sha3_512(newPassword);
+  const dialog = document.getElementById("change-password-dialog");
+  const form = document.getElementById("change-password-form");
+  const currentInput = document.getElementById("change-password-current");
+  const newInput = document.getElementById("change-password-new");
+  const confirmInput = document.getElementById("change-password-confirm");
+  const errorEl = document.getElementById("change-password-error");
+  const cancelBtn = document.getElementById("change-password-cancel");
 
-  $.ajax({
-    url: ENDPOINTS.updatePassword,
-    type: "PUT",
-    contentType: "application/json",
-    data: JSON.stringify({
-      currentPassword: hashedCurrentPassword,
-      newPassword: hashedPassword,
-    }),
-    success: (res) => {
-      alert(res);
-      window.location.href = "/login?expired";
-    },
-    error: (err) => {
-      const message =
-        err && err.responseText ? err.responseText : "Failed to update password";
-      alert(message);
-      console.error(err);
-    },
-  });
+  if (!dialog || typeof dialog.showModal !== "function") {
+    alert("Your browser does not support the password change dialog.");
+    return;
+  }
+
+  currentInput.value = "";
+  newInput.value = "";
+  confirmInput.value = "";
+  errorEl.textContent = "";
+  errorEl.hidden = true;
+
+  cancelBtn.onclick = () => {
+    currentInput.value = "";
+    newInput.value = "";
+    confirmInput.value = "";
+    dialog.close();
+  };
+
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const currentPassword = currentInput.value;
+    const newPassword = newInput.value;
+    const confirmPassword = confirmInput.value;
+
+    if (!currentPassword) {
+      errorEl.textContent = "Current password cannot be empty.";
+      errorEl.hidden = false;
+      return;
+    }
+    if (!newPassword) {
+      errorEl.textContent = "New password cannot be empty.";
+      errorEl.hidden = false;
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      errorEl.textContent = "New passwords do not match.";
+      errorEl.hidden = false;
+      return;
+    }
+
+    const hashedCurrentPassword = sha3_512(currentPassword);
+    const hashedPassword = sha3_512(newPassword);
+
+    $.ajax({
+      url: ENDPOINTS.updatePassword,
+      type: "PUT",
+      contentType: "application/json",
+      data: JSON.stringify({
+        currentPassword: hashedCurrentPassword,
+        newPassword: hashedPassword,
+      }),
+      success: (res) => {
+        currentInput.value = "";
+        newInput.value = "";
+        confirmInput.value = "";
+        dialog.close();
+        alert(res);
+        window.location.href = "/login?expired";
+      },
+      error: (err) => {
+        const message =
+          err && err.responseText ? err.responseText : "Failed to update password";
+        errorEl.textContent = message;
+        errorEl.hidden = false;
+        console.error(err);
+      },
+    });
+  };
+
+  dialog.showModal();
+  currentInput.focus();
 }
 
 function onLogoutClick() {

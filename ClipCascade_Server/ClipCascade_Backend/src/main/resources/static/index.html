@@ -276,6 +276,27 @@
       <button type="button" id="default-password-later" class="btn btn-default">Remind me later</button>
     </dialog>
 
+    <dialog id="change-password-dialog" aria-labelledby="change-password-title">
+      <h3 id="change-password-title">Change Password</h3>
+      <form id="change-password-form" method="dialog">
+        <div class="form-group">
+          <label for="change-password-current">Current Password</label>
+          <input type="password" id="change-password-current" autocomplete="current-password" required />
+        </div>
+        <div class="form-group">
+          <label for="change-password-new">New Password</label>
+          <input type="password" id="change-password-new" autocomplete="new-password" required />
+        </div>
+        <div class="form-group">
+          <label for="change-password-confirm">Confirm New Password</label>
+          <input type="password" id="change-password-confirm" autocomplete="new-password" required />
+        </div>
+        <p id="change-password-error" role="alert" style="color: #c0392b;" hidden></p>
+        <button type="submit" id="change-password-submit" class="btn btn-primary">Update Password</button>
+        <button type="button" id="change-password-cancel" class="btn btn-default">Cancel</button>
+      </form>
+    </dialog>
+
     <!-- =====================================================
        ===========    MODALS FOR ADMIN ACTIONS    ===========
        ===================================================== -->
@@ -413,6 +434,6 @@
     <script src="/assets/js/advance.js"></script>
     <script src="/assets/js/binary-protocol.js"></script>
     <script src="/assets/js/relay-recipients.js"></script>
-    <script src="/assets/js/main.js?v=3.5.0-pre06"></script>
+    <script src="/assets/js/main.js?v=3.5.0-pre06.1"></script>
   </body>
 </html>

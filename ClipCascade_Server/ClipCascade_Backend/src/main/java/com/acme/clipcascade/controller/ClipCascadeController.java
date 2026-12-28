@@ -694,7 +694,7 @@ public class ClipCascadeController {
             @RequestBody Map<String, String> payload) {
 
         String username = userPrincipal.getUsername();
-        if (passwordChangeRateLimiter.isRateLimited(username)) {
+        if (!passwordChangeRateLimiter.tryAcquire(username)) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body("Too many failed password change attempts. Please try again later.");
         }
@@ -704,7 +704,7 @@ public class ClipCascadeController {
 
         if (currentPassword == null || currentPassword.isEmpty()
                 || !userService.verifyPassword(username, currentPassword)) {
-            if (passwordChangeRateLimiter.recordFailureAndCheckLimited(username)) {
+            if (passwordChangeRateLimiter.isRateLimited(username)) {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                         .body("Too many failed password change attempts. Please try again later.");
             }
@@ -712,13 +712,14 @@ public class ClipCascadeController {
                     .body("Current password is incorrect");
         }
 
+        passwordChangeRateLimiter.reset(username);
+
         Users updated = facadeUserService.updatePassword(username, newPassword, sessionService);
         if (updated == null) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body("Invalid user or password");
         }
 
-        passwordChangeRateLimiter.reset(username);
         return ResponseEntity.ok("Password updated successfully");
     }
 

@@ -5,6 +5,7 @@ on:
     branches:
       - claude/sweet-knuth-5cq02b
       - feat/gate1-remediation
+      - feat/gate2-credentials
   workflow_dispatch:
 
 permissions:
