@@ -114,17 +114,39 @@ class Theme:
         The caller keeps it alive.
         """
         with io.BytesIO() as output:
-            picture.save(output, format="PNG")
+            picture.save(output, format="PNG", compress_level=1)
             return tk.PhotoImage(master=self.root, data=base64.b64encode(output.getvalue()))
 
-    def draw(self, width, height, paint):
+    def _keep(self, picture):
+        photo = self.photo(picture)
+        self._images.append(photo)
+        return photo
+
+    @staticmethod
+    def _draw(width, height, paint):
         """Draw at a larger size and shrink, which smooths the edges. `paint` gets its scale."""
         size = (width * _OVERSAMPLE, height * _OVERSAMPLE)
         picture = Image.new("RGBA", size, (0, 0, 0, 0))
         paint(ImageDraw.Draw(picture), _OVERSAMPLE)
-        photo = self.photo(picture.resize((width, height), Image.LANCZOS))
-        self._images.append(photo)
-        return photo
+        return picture.resize((width, height), Image.LANCZOS)
+
+    def _spread(self, picture):
+        """Widen the middle of a rounded shape to about the size it is shown at.
+
+        ttk fills a widget by repeating the middle of the image. Repeating a
+        few pixels thousands of times makes each redraw take so long that
+        typing stalls, on Windows most of all.
+        """
+        edge, side = picture.width // 2, picture.width
+        width, height = side + self.px(420), side + self.px(40)
+        result = Image.new("RGBA", (width, height))
+        for x, source_x, across in ((0, 0, edge), (edge, edge, width - 2 * edge), (width - edge, side - edge, edge)):
+            for y, source_y, down in ((0, 0, edge), (edge, edge, height - 2 * edge), (height - edge, side - edge, edge)):
+                part = picture.crop((
+                    source_x, source_y,
+                    source_x + (edge if across == edge else 1), source_y + (edge if down == edge else 1)))
+                result.paste(part.resize((across, down), Image.NEAREST), (x, y))
+        return result
 
     def _rounded(self, fill, outline=None, line=1):
         side = 2 * self.px(RADIUS) + 3
@@ -139,7 +161,7 @@ class Theme:
                 inner = line * zoom
                 canvas.rounded_rectangle(
                     (inner, inner, edge - inner, edge - inner), radius - inner, fill=fill)
-        return self.draw(side, side, paint)
+        return self._keep(self._spread(self._draw(side, side, paint)))
 
     def _checkbox(self, checked, outline, disabled=False):
         side = self.px(18)
@@ -155,7 +177,7 @@ class Theme:
             if checked:
                 points = [(edge * x, edge * y) for x, y in ((0.25, 0.52), (0.43, 0.70), (0.76, 0.32))]
                 canvas.line(points, fill=ON_ACCENT, width=self.px(2) * zoom, joint="curve")
-        return self.draw(side, side, paint)
+        return self._keep(self._draw(side, side, paint))
 
     def _create_styles(self):
         self._name = "clipcascade-dark" if self.dark else "clipcascade-light"
@@ -163,6 +185,8 @@ class Theme:
         style.theme_create(self._name, parent="clam")
         style.theme_use(self._name)
         px, border = self.px, self.px(RADIUS) + 1
+        # The images are larger than most widgets, so say how small they may get.
+        shape = {"border": border, "padding": 0, "sticky": "nsew", "width": 2 * border, "height": 2 * border}
 
         style.configure(
             ".", background=self.surface, foreground=self.text, font=self.body,
@@ -198,7 +222,7 @@ class Theme:
                 ("pressed", self._rounded(active, outline)),
                 ("focus", self._rounded(fill, focus_ring, line=2)),
                 ("active", self._rounded(active, outline)),
-                border=border, padding=0, sticky="nsew",
+                **shape,
             )
             style.layout(name, [(element, {"sticky": "nsew", "children": [
                 ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]}),
@@ -230,7 +254,7 @@ class Theme:
             ("disabled", self._rounded(self.surface, self.border)),
             ("invalid", self._rounded(self.inset, self.danger, line=2)),
             ("focus", self._rounded(self.inset, self.accent, line=2)),
-            border=border, padding=0, sticky="nsew",
+            **shape,
         )
         style.layout("TEntry", [("Round.field", {"sticky": "nsew", "children": [
             ("Entry.padding", {"sticky": "nsew", "children": [("Entry.textarea", {"sticky": "nsew"})]}),
@@ -303,7 +327,7 @@ class Theme:
 class Tooltip:
     """A short explanation shown while the pointer rests on a widget."""
 
-    DELAY_MS = 450
+    DELAY_MS = 700
 
     def __init__(self, theme, widgets, text):
         self.theme = theme
@@ -312,7 +336,7 @@ class Tooltip:
         self._pending = None
         for widget in widgets:
             widget.bind("<Enter>", lambda event, target=widget: self._schedule(target), add="+")
-            for sequence in ("<Leave>", "<ButtonPress>", "<Destroy>"):
+            for sequence in ("<Leave>", "<ButtonPress>", "<Key>", "<Destroy>"):
                 widget.bind(sequence, self._hide, add="+")
 
     def _schedule(self, widget):

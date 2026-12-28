@@ -217,6 +217,7 @@ class LoginForm(GuiWindow):
 
     def _build_advanced_page(self):
         theme, px, page = self.theme, self.theme.px, self.advanced_page
+        ttk.Frame(page, width=px(self.CONTENT_WIDTH)).pack()  # As wide as the first view.
         header = ttk.Frame(page)
         header.pack(fill="x", pady=(0, px(12)))
         ttk.Label(header, text=t("advanced_show"), style="Title.TLabel").pack(side="left")
