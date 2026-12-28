@@ -1289,25 +1289,37 @@ async function showDefaultPasswordWarning() {
 }
 
 function onChangePasswordClick() {
+  const currentPassword = prompt("Enter your current password:");
+  if (currentPassword === null) return;
+  if (!currentPassword) {
+    alert("Current password cannot be empty.");
+    return;
+  }
   const newPassword = prompt("Enter your new password:");
   if (newPassword === null) return;
   if (!newPassword) {
     alert("Password cannot be empty.");
     return;
   }
+  const hashedCurrentPassword = sha3_512(currentPassword);
   const hashedPassword = sha3_512(newPassword);
 
   $.ajax({
     url: ENDPOINTS.updatePassword,
     type: "PUT",
     contentType: "application/json",
-    data: JSON.stringify({ newPassword: hashedPassword }),
+    data: JSON.stringify({
+      currentPassword: hashedCurrentPassword,
+      newPassword: hashedPassword,
+    }),
     success: (res) => {
       alert(res);
       window.location.href = "/login?expired";
     },
     error: (err) => {
-      alert("Failed to update password");
+      const message =
+        err && err.responseText ? err.responseText : "Failed to update password";
+      alert(message);
       console.error(err);
     },
   });

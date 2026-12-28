@@ -169,6 +169,18 @@ public class UserService {
         return userRepo.save(newUser); // then save the new user
     }
 
+    public boolean verifyPassword(String username, String candidatePassword) {
+        if (!UserValidator.isValidUsername(username)
+                || candidatePassword == null
+                || candidatePassword.isEmpty()) {
+            return false;
+        }
+
+        return userRepo.findById(username)
+                .map(user -> bCryptPasswordEncoder.matches(candidatePassword, user.getPassword()))
+                .orElse(false);
+    }
+
     public Users updatePassword(String username, String newPassword) {
         if (!UserValidator.isValidUsername(username)
                 || !UserValidator.isValidPassword(newPassword)) {

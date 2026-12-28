@@ -38,6 +38,7 @@ import com.acme.clipcascade.service.UserInfoService;
 import com.acme.clipcascade.service.UserService;
 import com.acme.clipcascade.service.OnlineUsersService;
 import com.acme.clipcascade.service.P2SDeliveryService;
+import com.acme.clipcascade.service.PasswordChangeRateLimiter;
 import com.acme.clipcascade.service.WebSocketStatsService;
 import com.acme.clipcascade.utils.ResponseEntityUtil;
 import com.acme.clipcascade.utils.TimeUtility;
@@ -73,6 +74,7 @@ public class ClipCascadeController {
     private final WebSocketStatsService webSocketStatsService;
     private final OnlineUsersService onlineUsersService;
     private final DonationService donationService;
+    private final PasswordChangeRateLimiter passwordChangeRateLimiter;
 
     public ClipCascadeController(
             ClipCascadeProperties clipCascadeProperties,
@@ -85,7 +87,8 @@ public class ClipCascadeController {
             BruteForceProtectionService bruteForceProtectionService,
             WebSocketStatsService webSocketStatsService,
             OnlineUsersService onlineUsersService,
-            DonationService donationService) {
+            DonationService donationService,
+            PasswordChangeRateLimiter passwordChangeRateLimiter) {
 
         this.clipCascadeProperties = clipCascadeProperties;
         this.facadeUserService = facadeUserService;
@@ -98,6 +101,7 @@ public class ClipCascadeController {
         this.webSocketStatsService = webSocketStatsService;
         this.onlineUsersService = onlineUsersService;
         this.donationService = donationService;
+        this.passwordChangeRateLimiter = passwordChangeRateLimiter;
     }
 
     @PostConstruct
@@ -689,12 +693,33 @@ public class ClipCascadeController {
             @AuthenticationPrincipal UserPrincipal userPrincipal,
             @RequestBody Map<String, String> payload) {
 
-        return ResponseEntityUtil.buildResponse(
-                facadeUserService.updatePassword(
-                        userPrincipal.getUsername(),
-                        payload.get("newPassword"), sessionService) != null,
-                "Password updated successfully",
-                "Invalid user or password");
+        String username = userPrincipal.getUsername();
+        if (passwordChangeRateLimiter.isRateLimited(username)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body("Too many failed password change attempts. Please try again later.");
+        }
+
+        String currentPassword = (payload == null) ? null : payload.get("currentPassword");
+        String newPassword = (payload == null) ? null : payload.get("newPassword");
+
+        if (currentPassword == null || currentPassword.isEmpty()
+                || !userService.verifyPassword(username, currentPassword)) {
+            if (passwordChangeRateLimiter.recordFailureAndCheckLimited(username)) {
+                return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                        .body("Too many failed password change attempts. Please try again later.");
+            }
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body("Current password is incorrect");
+        }
+
+        Users updated = facadeUserService.updatePassword(username, newPassword, sessionService);
+        if (updated == null) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body("Invalid user or password");
+        }
+
+        passwordChangeRateLimiter.reset(username);
+        return ResponseEntity.ok("Password updated successfully");
     }
 
     @PutMapping("/admin/update-user-password")
@@ -703,15 +728,24 @@ public class ClipCascadeController {
             @AuthenticationPrincipal UserPrincipal userPrincipal,
             @RequestBody Map<String, String> payload) {
 
-        return ResponseEntityUtil.conditionalExecuteOrError(
-                userPrincipal.isAdmin(),
-                () -> ResponseEntityUtil.buildResponse(
-                        facadeUserService.updatePassword(
-                                payload.get("username"),
-                                payload.get("newPassword"), sessionService) != null,
-                        "Password updated successfully",
-                        "Invalid user or password"),
-                "Forbidden");
+        if (!userPrincipal.isAdmin()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Forbidden");
+        }
+
+        String targetUsername = (payload == null) ? null : payload.get("username");
+        if (targetUsername != null
+                && targetUsername.trim().equalsIgnoreCase(userPrincipal.getUsername())) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body("Admins must use /update-password to change their own password");
+        }
+
+        return ResponseEntityUtil.buildResponse(
+                facadeUserService.updatePassword(
+                        targetUsername,
+                        (payload == null) ? null : payload.get("newPassword"),
+                        sessionService) != null,
+                "Password updated successfully",
+                "Invalid user or password");
     }
 
     @PutMapping("/admin/update-username")

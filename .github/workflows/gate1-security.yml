@@ -6,6 +6,7 @@ on:
     branches:
       - feat/gate1-security-hardening
       - feat/gate1-remediation
+      - feat/gate2-credentials
   workflow_dispatch:
 
 jobs:

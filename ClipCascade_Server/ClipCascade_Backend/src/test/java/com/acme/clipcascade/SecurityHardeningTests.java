@@ -147,7 +147,7 @@ class SecurityHardeningTests {
         P2SDeliveryService delivery = mock(P2SDeliveryService.class);
 
         ClipCascadeController controller = new ClipCascadeController(
-                props, null, null, delivery, null, null, null, null, null, null, null);
+                props, null, null, delivery, null, null, null, null, null, null, null, null);
         UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
         Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
@@ -302,7 +302,7 @@ class SecurityHardeningTests {
         P2SDeliveryService delivery = mock(P2SDeliveryService.class);
 
         ClipCascadeController controller = new ClipCascadeController(
-                props, null, null, delivery, null, null, null, null, null, null, null);
+                props, null, null, delivery, null, null, null, null, null, null, null, null);
         UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
         Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
@@ -408,17 +408,20 @@ class SecurityHardeningTests {
             when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(2097152L);
             P2SDeliveryService delivery = mock(P2SDeliveryService.class);
             FacadeUserService facade = mock(FacadeUserService.class);
+            com.acme.clipcascade.service.UserService mockUserService = mock(com.acme.clipcascade.service.UserService.class);
+            when(mockUserService.verifyPassword(eq("alice"), anyString())).thenReturn(true);
             when(facade.updatePassword(eq("alice"), anyString(), any())).thenReturn(new Users("alice", "h", "USER", true));
 
             ClipCascadeController controller = new ClipCascadeController(
-                    props, facade, null, delivery, null, null, null, null, null, null, null);
+                    props, facade, mockUserService, delivery, null, null, null, null, null, null, null,
+                    new com.acme.clipcascade.service.PasswordChangeRateLimiter());
             UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
             Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
 
             String clipMarker = "CLIPCASCADE_SECRET_MARKER_12345";
             String passMarker = "SESSION_SECRET_MARKER_67890";
             controller.sendPrivateMessage(principal, new ClipboardData(clipMarker, "text", Map.of("contentSizeBytes", clipMarker.length())), SimpMessageHeaderAccessor.create());
-            controller.updatePassword(up, Map.of("newPassword", passMarker));
+            controller.updatePassword(up, Map.of("currentPassword", "CURRENT_SECRET_MARKER", "newPassword", passMarker));
 
             for (ILoggingEvent ev : appender.list) {
                 String msg = ev.getFormattedMessage();
@@ -664,8 +667,10 @@ class SpringDebugLoggingLeakageTests {
 
             // 5. Send passMarker over real HTTP PUT /update-password
             // (If logging.level.org.springframework.web=INFO is removed, RequestResponseBodyMethodProcessor
-            // logs 'Read "application/json" to [{newPassword=G106_PASSWORD_SECRET_MARKER_67890}]' to ROOT logger!)
-            String updateBody = objectMapper.writeValueAsString(Map.of("newPassword", passMarker));
+            // logs 'Read "application/json" to [{currentPassword=..., newPassword=G106_PASSWORD_SECRET_MARKER_67890}]' to ROOT logger!)
+            String updateBody = objectMapper.writeValueAsString(Map.of(
+                    "currentPassword", preHashedDefault,
+                    "newPassword", passMarker));
             HttpResponse<String> pwResp = client.send(
                     HttpRequest.newBuilder(URI.create(baseUrl + "/update-password"))
                             .header("Content-Type", "application/json")
@@ -687,6 +692,8 @@ class SpringDebugLoggingLeakageTests {
                         "Clipboard marker leaked to ROOT logger via " + ev.getLoggerName() + ": " + msg);
                 assertFalse(msg.contains(passMarker),
                         "Password marker leaked to ROOT logger via " + ev.getLoggerName() + ": " + msg);
+                assertFalse(msg.contains(preHashedDefault),
+                        "Current password hash leaked to ROOT logger via " + ev.getLoggerName() + ": " + msg);
             }
         } finally {
             rootLogger.detachAppender(rootAppender);
