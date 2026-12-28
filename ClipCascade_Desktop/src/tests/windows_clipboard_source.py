@@ -59,10 +59,7 @@ def silent_owner():
     window_class.lpszClassName = "ClipCascadeSilentSource"
     hwnd = win32gui.CreateWindow(
         win32gui.RegisterClass(window_class), "", 0, 0, 0, 0, 0, 0, 0, 0, None)
-    win32clipboard.OpenClipboard(hwnd)
-    win32clipboard.EmptyClipboard()
-    win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, None)
-    win32clipboard.CloseClipboard()
+    set_clipboard((win32con.CF_UNICODETEXT, None), owner=hwnd)
     win32gui.PumpMessages()
 
 
