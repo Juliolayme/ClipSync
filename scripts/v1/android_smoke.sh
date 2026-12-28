@@ -89,6 +89,9 @@ fi
 "$ADB" shell settings put global hide_error_dialogs 1
 timeout 120 bash -c "until '$ADB' shell dumpsys window 2>/dev/null | grep -q 'mCurrentFocus.*Launcher'; do sleep 2; done" || true
 sleep 10
+# Some minutes after the start Google Play services opens its own "Set up
+# Nearby Share" window over whatever is on screen. ClipCascade does not use it.
+"$ADB" shell pm disable-user --user 0 com.google.android.gms || true
 "$ADB" install -r "$APK"
 "$ADB" logcat -c || true
 if ! python3 -u "$SMOKE/walk.py" "$ADB" "$OUT" "${WALK[@]}"; then

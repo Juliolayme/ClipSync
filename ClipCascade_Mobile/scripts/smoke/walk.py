@@ -88,6 +88,11 @@ def read_nodes():
                 walk(child, node)
 
         walk(root, None)
+        if nodes and nodes[0].package == "com.google.android.gms":
+            print("note: closed a window of Google Play services")
+            shell("input", "keyevent", "4")
+            time.sleep(1)
+            continue
         return nodes
     raise RuntimeError("The screen could not be read")
 
