@@ -98,6 +98,16 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Desktop to Android, and Android encrypts
         run: scripts/gate1_device/android/run_on_emulator.sh ${{ matrix.api }} apks android_output.json
+      - name: Keep device logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate1-device-logs-api${{ matrix.api }}
+          path: |
+            logcat.txt
+            instrument.log
+            emulator.log
+          retention-days: 3
       - name: Android to Desktop
         run: |
           set -o pipefail

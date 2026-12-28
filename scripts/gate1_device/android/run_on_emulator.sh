@@ -30,7 +30,8 @@ fi
 # `am instrument` exits 0 even when tests fail, so the exact summary is required.
 if ! tr -d '\r' <instrument.log | grep -qx 'OK (4 tests)'; then
   echo "::error::Android device tests failed on API $API"
-  "$ADB" logcat -d -s AndroidRuntime:E TestRunner:V ClipboardPreparation:V | tail -120
+  "$ADB" logcat -d -b all >logcat.txt || true
+  grep -E "clipcascade|lowmemorykiller|am_kill|am_proc_died|am_crash|Fatal signal|F DEBUG|AndroidRuntime|TestRunner" logcat.txt | tail -150
   exit 1
 fi
 "$ADB" exec-out run-as com.clipcascade cat files/gate1_android_output.json >"$OUTPUT"
