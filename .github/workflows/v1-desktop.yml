@@ -1,0 +1,118 @@
+name: V1 Desktop
+
+on:
+  push:
+    branches: [feat/v1-app, feat/v1-desktop]
+    paths:
+      - "ClipCascade_Desktop/**"
+      - ".github/workflows/v1-desktop.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests and windows (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Missing packages or a missing display fail the tests instead of skipping them.
+      CLIPCASCADE_REAL_DEPS: "1"
+      PYTHONUTF8: "1"
+      PYTHONFAULTHANDLER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ClipCascade_Desktop/src/requirements_*.txt
+      - name: Install a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xclip tk fonts-dejavu-core
+      - name: Install the pinned packages and the test tools
+        run: |
+          python -m pip install --upgrade pip
+          if [ "$RUNNER_OS" = "Windows" ]; then list=requirements_win.txt; else list=requirements_linux_gui.txt; fi
+          pip install -r "ClipCascade_Desktop/src/$list" pytest ruff==0.17.8
+      - name: Check undefined names
+        run: python scripts/ci/check_undefined_names.py ClipCascade_Desktop/src
+      - name: Logic tests
+        run: |
+          run=""; if [ "$RUNNER_OS" = "Linux" ]; then run="xvfb-run -a"; fi
+          $run python -m pytest -v -rs ClipCascade_Desktop/src/tests --ignore=ClipCascade_Desktop/src/tests/test_v1_ui.py
+      - name: Real windows, in both languages and themes
+        env:
+          CLIPCASCADE_SCREENSHOTS: ${{ github.workspace }}/screens/${{ runner.os }}
+        run: |
+          run=""; if [ "$RUNNER_OS" = "Linux" ]; then run='xvfb-run -a -s "-screen 0 1280x900x24 -dpi 96"'; fi
+          eval "$run python -m pytest -v -s ClipCascade_Desktop/src/tests/test_v1_ui.py"
+      - name: The same windows at 150% display scaling
+        if: runner.os == 'Linux'
+        env:
+          CLIPCASCADE_SCREENSHOTS: ${{ github.workspace }}/screens/Linux-150
+        run: |
+          xvfb-run -a -s "-screen 0 1920x1350x24 -dpi 144" \
+            python -m pytest -v -s ClipCascade_Desktop/src/tests/test_v1_ui.py -k "looks or dialogs or fits"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clipcascade-desktop-screens-${{ matrix.os }}
+          path: screens
+          retention-days: 14
+          if-no-files-found: warn
+
+  windows-build:
+    name: Trial build for Windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: ClipCascade_Desktop/src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+          cache-dependency-path: ClipCascade_Desktop/src/requirements_win.txt
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller -r requirements_win.txt
+      - name: Build ClipCascade.exe
+        run: python -m PyInstaller ClipCascade_win.spec --noconfirm
+      - name: Start it and look at it
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          cp dist/ClipCascade.exe "$RUNNER_TEMP/app/"
+          python packaging/win_smoke_test.py "$RUNNER_TEMP/app/ClipCascade.exe" "$RUNNER_TEMP/screens"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipcascade-windows-trial
+          path: ClipCascade_Desktop/src/dist/ClipCascade.exe
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clipcascade-windows-trial-screen
+          path: ${{ runner.temp }}/screens
+          retention-days: 14
+          if-no-files-found: warn
