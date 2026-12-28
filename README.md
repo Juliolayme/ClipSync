@@ -167,11 +167,11 @@ To deploy the ClipCascade server on any operating system that supports Java 21 o
     http://localhost:8080
     ```
 
-    - **Default Credentials:**  
-      - **Username:** `admin`  
-      - **Password:** `admin123`  
+    - **Initial Admin Credentials:**  
+      - **Username:** `admin` (configurable via `CC_ADMIN_USERNAME`)  
+      - **Password:** Set `CC_ADMIN_INITIAL_PASSWORD` (minimum 12 characters) on first startup, or read the one-time generated bootstrap password from `database/initial_admin_password.txt` (owner-only permissions; path logged at startup and deleted automatically after the admin changes the password).  
 
-> **Important:** It is strongly recommended to change the default credentials immediately after the initial login.
+> **Important:** Legacy installations still using `admin123` will log a startup warning and have `/admin/**` endpoints blocked (clipboard sync remains available) until the admin password is changed.
 
 For guidance on setting up a **reverse proxy**, refer to the [Reverse Proxy Setup](https://github.com/Sathvik-Rao/ClipCascade?tab=readme-ov-file#-reverse-proxy-setup) section.
 
@@ -232,12 +232,12 @@ To host ClipCascade on your server using Docker, follow these steps:
     http://localhost:8080
     ```
 
-    - **Default Credentials:**  
-      - **Username:** `admin`  
-      - **Password:** `admin123`  
+    - **Initial Admin Credentials:**  
+      - **Username:** `admin` (configurable via `CC_ADMIN_USERNAME`)  
+      - **Password:** Set `CC_ADMIN_INITIAL_PASSWORD` (minimum 12 characters) on first startup, or read the one-time generated bootstrap password from `database/initial_admin_password.txt` (owner-only permissions; path logged at startup and deleted automatically after the admin changes the password).  
 
 
-> **Important:** It is strongly recommended to change the default credentials immediately after the initial login.
+> **Important:** Legacy installations still using `admin123` will log a startup warning and have `/admin/**` endpoints blocked (clipboard sync remains available) until the admin password is changed.
 
 For guidance on setting up a **reverse proxy**, refer to the [Reverse Proxy Setup](https://github.com/Sathvik-Rao/ClipCascade?tab=readme-ov-file#-reverse-proxy-setup) section.
 
@@ -646,9 +646,9 @@ cd /path/to/clipcascade/src/ && sudo python3 main.py
 #### Important Security Notice:
 **Change the default admin credentials immediately after logging in** to prevent unauthorized access.  
 
-#### Default Admin Credentials:  
-- **Username:** `admin`  
-- **Password:** `admin123`  
+#### Initial Admin Credentials:  
+- **Username:** `admin` (configurable via `CC_ADMIN_USERNAME`)  
+- **Password:** Provide `CC_ADMIN_INITIAL_PASSWORD` (at least 12 characters, never `admin123`) when initializing a new database. If omitted, ClipCascade generates a random 24-character one-time bootstrap password and writes it with owner-only permissions to `database/initial_admin_password.txt` (configurable via `CC_ADMIN_BOOTSTRAP_PASSWORD_FILE`). The file is deleted automatically once the admin changes their password.  
 
 #### Health Check Endpoint  
 - **Purpose:** Verifies if the server is running and operational.  

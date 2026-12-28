@@ -1,5 +1,7 @@
 package com.acme.clipcascade.service;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -7,16 +9,18 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.acme.clipcascade.config.ClipCascadeProperties;
 import com.acme.clipcascade.constants.RoleConstants;
-import com.acme.clipcascade.constants.ServerConstants;
 import com.acme.clipcascade.model.IpAttemptDetails;
 import com.acme.clipcascade.model.PageResponse;
 import com.acme.clipcascade.model.UserDetailsView;
 import com.acme.clipcascade.model.UserInfo;
 import com.acme.clipcascade.model.Users;
+import com.acme.clipcascade.utils.AdminBootstrapHelper;
 import com.acme.clipcascade.utils.IpAddressResolver;
 import com.acme.clipcascade.utils.PagingUtility;
 import com.acme.clipcascade.utils.TimeUtility;
@@ -24,6 +28,8 @@ import com.acme.clipcascade.utils.UserValidator;
 
 @Service
 public class FacadeUserService {
+
+    private static final Logger log = LoggerFactory.getLogger(FacadeUserService.class);
 
     private final UserService userService;
     private final UserInfoService userInfoService;
@@ -40,15 +46,52 @@ public class FacadeUserService {
     }
 
     public void insertDefaultAdminUserIfEmpty() {
-        if (userService.isTableEmpty()) {
+        if (!userService.isTableEmpty()) {
+            return;
+        }
+
+        String adminUsername = clipCascadeProperties.getAdminUsername();
+        if (!UserValidator.isValidUsername(adminUsername)) {
+            throw new IllegalStateException("CC_ADMIN_USERNAME is invalid.");
+        }
+
+        String configuredPassword = clipCascadeProperties.getAdminInitialPassword();
+        if (configuredPassword != null && !configuredPassword.isEmpty()) {
+            AdminBootstrapHelper.validateInitialPassword(configuredPassword);
             userService.doubleHashAndCreateUser(
-                    "admin",
-                    ServerConstants.DEFAULT_ADMIN_PASSWORD,
+                    adminUsername,
+                    configuredPassword,
                     RoleConstants.ADMIN,
                     true);
-
-            userInfoService.registerNewUser("admin");
+            userInfoService.registerNewUser(adminUsername);
+            log.info("Created initial admin account '{}' from CC_ADMIN_INITIAL_PASSWORD.", adminUsername);
+            return;
         }
+
+        String bootstrapPassword = AdminBootstrapHelper.generateSecurePassword();
+        Path bootstrapFile = Path.of(clipCascadeProperties.getAdminBootstrapPasswordFile());
+        try {
+            // Write bootstrap file BEFORE creating the admin user so startup fails cleanly
+            // without leaving an inaccessible user if the file cannot be persisted.
+            AdminBootstrapHelper.writeBootstrapPasswordFile(bootstrapFile, bootstrapPassword);
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "Unable to write initial admin bootstrap password file at "
+                            + bootstrapFile.toAbsolutePath().normalize()
+                            + ". Aborting startup without creating admin user.",
+                    e);
+        }
+
+        userService.doubleHashAndCreateUser(
+                adminUsername,
+                bootstrapPassword,
+                RoleConstants.ADMIN,
+                true);
+        userInfoService.registerNewUser(adminUsername);
+        log.warn("Created initial admin account '{}' with a one-time bootstrap password written to: {}. "
+                + "Log in and change this password immediately.",
+                adminUsername,
+                bootstrapFile.toAbsolutePath().normalize());
     }
 
     public Users registerUser(Users user) {
@@ -125,7 +168,12 @@ public class FacadeUserService {
 
         userInfoService.setPasswordChangeTime(username, TimeUtility.getCurrentTimeInSeconds());
 
-        return userService.updatePassword(username, newPassword);
+        Users updated = userService.updatePassword(username, newPassword);
+        if (updated != null && RoleConstants.ADMIN.equals(updated.getRole())) {
+            AdminBootstrapHelper.deleteBootstrapPasswordFileQuietly(
+                    Path.of(clipCascadeProperties.getAdminBootstrapPasswordFile()));
+        }
+        return updated;
     }
 
     public Users updateUserStatus(

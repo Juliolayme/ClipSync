@@ -9,6 +9,8 @@ import java.util.Map;
 
 import javax.imageio.ImageIO;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -63,6 +65,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 @Controller
 public class ClipCascadeController {
 
+    private static final Logger log = LoggerFactory.getLogger(ClipCascadeController.class);
+
     private final ClipCascadeProperties clipCascadeProperties;
     private final UserService userService;
     private final UserInfoService userInfoService;
@@ -112,6 +116,14 @@ public class ClipCascadeController {
 
         // make sure only one admin user exists
         Users adminUser = userService.verifyAdminExistence();
+
+        // Warn on every startup if a legacy database still uses the default admin password
+        if (userService.usesDefaultAdminPassword(adminUser.getUsername())) {
+            log.warn("SECURITY WARNING: Admin account '{}' is still using the legacy default password. "
+                    + "All /admin/** endpoints (except /admin/default-password-status) are blocked until "
+                    + "the admin password is changed via /update-password. Clipboard sync remains available.",
+                    adminUser.getUsername());
+        }
 
         // delete inactive users except admin
         facadeUserService.deleteInactiveUsers(sessionService, Collections.singleton(adminUser));

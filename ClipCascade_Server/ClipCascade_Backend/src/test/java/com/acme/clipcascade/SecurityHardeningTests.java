@@ -545,7 +545,8 @@ class SecurityHardeningTests {
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:clipcascade_p2p_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
-        "app.p2p.enabled=true"
+        "app.p2p.enabled=true",
+        "CC_ADMIN_INITIAL_PASSWORD=TestAdminInitPass#2026"
 })
 class ClipCascadeP2PContextTests {
     @Test
@@ -557,7 +558,8 @@ class ClipCascadeP2PContextTests {
 @TestPropertySource(properties = {
         "CC_SERVER_LOGGING_LEVEL=DEBUG",
         "spring.datasource.url=jdbc:h2:mem:clipcascade_g106_debug_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
-        "app.p2p.enabled=false"
+        "app.p2p.enabled=false",
+        "CC_ADMIN_INITIAL_PASSWORD=TestAdminInitPass#2026"
 })
 class SpringDebugLoggingLeakageTests {
 
@@ -605,7 +607,7 @@ class SpringDebugLoggingLeakageTests {
 
             // 2. Authenticate via real POST /login
             String preHashedDefault = HashingUtility.preHashPassword(
-                    ServerConstants.DEFAULT_ADMIN_PASSWORD, shaPasswordEncoder);
+                    "TestAdminInitPass#2026", shaPasswordEncoder);
             String form = "username=admin&password="
                     + URLEncoder.encode(preHashedDefault, StandardCharsets.UTF_8)
                     + "&_csrf=" + URLEncoder.encode(loginCsrf, StandardCharsets.UTF_8);

@@ -1,9 +1,8 @@
 # # 🌐 GitHub Repository: https://github.com/Sathvik-Rao/ClipCascade
 # # 🐳 Docker Compose configuration for deploying ClipCascade Server.
-# # ⚠️ IMPORTANT: Update the default admin credentials after the first login.
-# # 🔑 Default admin credentials:
-# #       Username: admin
-# #       Password: admin123
+# # ⚠️ IMPORTANT: Set CC_ADMIN_INITIAL_PASSWORD (>= 12 chars) on first run, or read the one-time
+# #    bootstrap password from ./cc_users/initial_admin_password.txt (deleted after password change).
+# # 🔑 Default admin username: admin (configurable via CC_ADMIN_USERNAME)
 # # Health check endpoint is available at http://localhost:8080/health
 
 services:

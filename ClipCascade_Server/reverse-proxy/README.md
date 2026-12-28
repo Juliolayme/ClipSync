@@ -39,7 +39,7 @@ The backend port is not published by the bundled proxy setups.
    aliases need a certificate you manage; use Nginx for that setup.
 4. Start **one** of the commands below. In every client, enter the final public URL,
    e.g. `https://clipboard.example.com`, not the backend URL or `/login`.
-5. Log in to the web interface as `admin` / `admin123` and change the password.
+5. Log in to the web interface as `admin` using the password from `CC_ADMIN_INITIAL_PASSWORD` (minimum 12 characters) or the one-time bootstrap file `./cc_users/initial_admin_password.txt`, and change the password immediately.
    Create user accounts there. Keep signup disabled unless you intend to offer it.
 
 Allow the server a few seconds to start; a temporary 502 immediately after

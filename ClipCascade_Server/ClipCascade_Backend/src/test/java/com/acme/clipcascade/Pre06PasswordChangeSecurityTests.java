@@ -61,6 +61,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
         "CC_BFA_CACHE_ENABLED=false",
         "CC_LOG_BRUTE_FORCE_TRACKER_ENABLED=false",
         "CC_DONATIONS_ENABLED=false",
+        "CC_ADMIN_INITIAL_PASSWORD=TestAdminInitPass#2026",
         "spring.datasource.url=jdbc:h2:mem:pre06_test;DB_CLOSE_DELAY=-1"
 })
 public class Pre06PasswordChangeSecurityTests {
@@ -93,7 +94,7 @@ public class Pre06PasswordChangeSecurityTests {
     void setUp() {
         baseUrl = "http://localhost:" + port;
         defaultAdminPreHash = HashingUtility.preHashPassword(
-                ServerConstants.DEFAULT_ADMIN_PASSWORD, shaPasswordEncoder);
+                "TestAdminInitPass#2026", shaPasswordEncoder);
         passwordChangeRateLimiter.setClock(Clock.systemUTC());
         passwordChangeRateLimiter.clear();
         userService.updatePassword("admin", defaultAdminPreHash);

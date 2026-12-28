@@ -25,6 +25,18 @@ public class ClipCascadeProperties {
     @Value("${CC_ALLOWED_ORIGINS:*}")
     private String allowedOrigins;
 
+    // Initial admin username for fresh installations (default: admin)
+    @Value("${CC_ADMIN_USERNAME:admin}")
+    private String adminUsername;
+
+    // Initial admin password for fresh installations (>= 12 chars, never logged or included in toString)
+    @Value("${CC_ADMIN_INITIAL_PASSWORD:}")
+    private String adminInitialPassword;
+
+    // File path for one-time generated bootstrap admin password when CC_ADMIN_INITIAL_PASSWORD is empty
+    @Value("${CC_ADMIN_BOOTSTRAP_PASSWORD_FILE:database/initial_admin_password.txt}")
+    private String adminBootstrapPasswordFile;
+
     // Flag to enable or disable signup form (default: false)
     @Value("${CC_SIGNUP_ENABLED:false}")
     private boolean signupEnabled;
@@ -481,6 +493,18 @@ public class ClipCascadeProperties {
 
     public int getP2pSignalingRateLimitPerSec() {
         return p2pSignalingRateLimitPerSec;
+    }
+
+    public String getAdminUsername() {
+        return adminUsername;
+    }
+
+    public String getAdminInitialPassword() {
+        return adminInitialPassword;
+    }
+
+    public String getAdminBootstrapPasswordFile() {
+        return adminBootstrapPasswordFile;
     }
 
     public int getCaptchaDifficultyPercent() {
