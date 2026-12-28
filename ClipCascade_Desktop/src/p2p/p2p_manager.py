@@ -22,6 +22,7 @@ from utils.request_manager import RequestManager
 from utils.ssl_helper import websocket_sslopt_for_config
 from utils.aioice_compat import install_stun_retry_guard
 from core.constants import *
+from i18n import t, tn
 from aiortc import (
     RTCPeerConnection,
     RTCIceServer,
@@ -150,17 +151,17 @@ class P2PManager(ReconnectMixin, WSInterface):
         with self._live_connections_lock:
             n = self.live_connections
         if not self.is_connected and (self.disconnected or n == 0):
-            return "Disconnected" if self.disconnected else "Reconnecting…"
-        stats = f"📊 Peers: {n}"
+            return t("status_disconnected" if self.disconnected else "status_reconnecting")
+        stats = tn("stats_peers", n)
         if not self.is_connected:
-            stats += " | Signaling: Reconnecting…"
+            stats += f" | {t('stats_signaling')}"
         loading = self.clipboard_manager.get_loading_status()
         if loading:
             stats += f" | {loading}"
         if self.sending_fragment_stats is not None:
-            stats += f" | Sending: {self.sending_fragment_stats}"
+            stats += " | " + t("stats_sending", progress=self.sending_fragment_stats)
         if self.receiving_fragment_stats is not None:
-            stats += f" | Receiving: {self.receiving_fragment_stats}"
+            stats += " | " + t("stats_receiving", progress=self.receiving_fragment_stats)
         return stats
 
     def get_total_timeout(self):
@@ -246,8 +247,8 @@ class P2PManager(ReconnectMixin, WSInterface):
             self.is_auto_reconnecting = True
             if self.first_conn_lost:
                 self.notification_manager.notify(
-                    title=f"{APP_NAME}: WebSocket Connection Lost ⛓️‍💥",
-                    message="Check your internet connection. Retrying...",
+                    title=t("notify_connection_lost"),
+                    message=t("notify_connection_lost_message"),
                 )
                 self.first_conn_lost = False
             self._start_reconnect()
@@ -312,8 +313,8 @@ class P2PManager(ReconnectMixin, WSInterface):
             if not self.first_conn_lost:
                 self.first_conn_lost = True
                 self.notification_manager.notify(
-                    title=f"{APP_NAME}: WebSocket Connection Restored 🔗",
-                    message="Connection re-established",
+                    title=t("notify_connection_restored"),
+                    message=t("notify_connection_restored_message"),
                 )
         except Exception as e:
             logging.error(f"Failed to open P2P signaling session: {e}")
@@ -1212,7 +1213,8 @@ class P2PManager(ReconnectMixin, WSInterface):
         def _dispatch():
             try:
                 notifier = getattr(self, "notification_manager", None) or NotificationManager(self.config)
-                notifier.notify("ClipCascade: Files skipped", msg, preference=None)
+                notifier.notify(
+                    t("notify_skipped_title"), tn(f"notify_skipped_{action}", count), preference=None)
             except Exception as err:
                 logging.error("Failed to display skipped-files notification: %s", err)
 
