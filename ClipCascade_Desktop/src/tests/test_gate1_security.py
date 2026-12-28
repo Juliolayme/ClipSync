@@ -326,12 +326,6 @@ class TestFilenameValidationEveryPath(unittest.TestCase):
 
             asyncio.run(run_in_loop())
 
-            # Regression test for p2p_manager.py ws_send() (caught on real Android 14 P2P test)
-            mgr.ws_client = mock.Mock()
-            mgr.is_connected = True
-            mgr.ws_send({"type": "OFFER", "fromPeerId": "p1", "toPeerId": "p2", "offer": {"sdp": "SECRET"}})
-            mgr.ws_client.send.assert_called_once()
-
 
 class TestWindowsClipboardSecurityAndRetries(unittest.TestCase):
     """G1-03 & G1-04: Single-session markers (all 3), fail-closed, bounded retry, image sequence check."""
@@ -409,6 +403,43 @@ class TestLogRedaction(unittest.TestCase):
             rendered = json.dumps(cfg.redacted_summary())
             self.assertNotIn(secret_clip, rendered)
             self.assertNotIn(secret_sess, rendered)
+
+    def test_p2p_ws_send_debug_logs_type_without_secret_payload(self):
+        """G1-06: P2PManager.ws_send() must log type=OFFER at DEBUG and NEVER log the secret SDP/payload."""
+        import importlib
+        import types
+
+        stubs = {}
+        for mod_name, attrs in (
+            ("aiortc", {"RTCPeerConnection": mock.MagicMock, "RTCSessionDescription": mock.MagicMock, "RTCConfiguration": mock.MagicMock, "RTCIceServer": mock.MagicMock, "RTCIceCandidate": mock.MagicMock, "RTCDataChannel": mock.MagicMock}),
+            ("websocket", {"WebSocketApp": mock.MagicMock}),
+            ("utils.cipher_manager", {"CipherManager": mock.MagicMock}),
+            ("clipboard.clipboard_manager", {"ClipboardManager": mock.MagicMock}),
+            ("utils.notification_manager", {"NotificationManager": mock.MagicMock}),
+            ("utils.request_manager", {"RequestManager": mock.MagicMock}),
+            ("utils.ssl_helper", {"websocket_sslopt_for_config": mock.MagicMock()}),
+            ("utils.aioice_compat", {"install_stun_retry_guard": mock.MagicMock()}),
+            ("gui.tray", {"TaskbarPanel": mock.MagicMock}),
+            ("cli.tray", {"TaskbarPanel": mock.MagicMock}),
+        ):
+            if mod_name not in sys.modules:
+                mod = types.ModuleType(mod_name)
+                for k, v in attrs.items():
+                    setattr(mod, k, v)
+                stubs[mod_name] = mod
+
+        with mock.patch.dict(sys.modules, stubs):
+            p2p_mod = importlib.import_module("p2p.p2p_manager")
+            mgr = p2p_mod.P2PManager.__new__(p2p_mod.P2PManager)
+            mgr.ws_client = mock.Mock()
+            mgr.is_connected = True
+
+            with self.assertLogs(level="DEBUG") as cm:
+                mgr.ws_send({"type": "OFFER", "fromPeerId": "p1", "toPeerId": "p2", "offer": {"sdp": "SECRET"}})
+
+            mgr.ws_client.send.assert_called_once()
+            self.assertTrue(any("type=OFFER" in line for line in cm.output), f"Expected type=OFFER in {cm.output}")
+            self.assertFalse(any("SECRET" in line for line in cm.output), f"Secret leaked in DEBUG log: {cm.output}")
 
 
 class TestRealProductionCipherManager(unittest.TestCase):

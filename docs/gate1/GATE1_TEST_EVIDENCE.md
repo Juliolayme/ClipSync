@@ -38,8 +38,9 @@
 
 ## 3. Kết quả GitHub Actions CI & Các Kiểm thử Chưa Thực thi Cục bộ
 1. **GitHub Actions CI (`.github/workflows/gate1-security.yml` trên nhánh `feat/gate1-remediation`):**
-   - Đã chạy thực tế trên `Juliolayme/ClipSync` (các run `51626314475`, `51705910503`, `51708406901`, `51713758350` trên `637dbfc`): **4/4 jobs PASS** (`Server Full Maven Test Suite (JDK 21)`, `Mobile & Web BinaryProtocol Security`, `Desktop Security & CipherManager (ubuntu-latest)` có `pycryptodome==3.20.0`, `Desktop Security & CipherManager (windows-latest)` có `pycryptodome==3.20.0` + `pywin32`).
-   - Claude re-review `637dbfc` đạt **`CONDITIONAL PASS`** (không còn yêu cầu sửa code Gate 1); chờ hoàn tất kiểm thử tay trên thiết bị thật theo [`MANUAL_DEVICE_VERIFICATION_CHECKLIST.md`](MANUAL_DEVICE_VERIFICATION_CHECKLIST.md).
-2. **Server Full Maven Suite (`./mvnw -B test`):** Không chạy cục bộ do máy local chưa cài JDK 21; chạy đầy đủ trên GitHub Actions JDK 21 (không `-DskipTests`).
-3. **Real `CipherManager` (`TestRealProductionCipherManager`):** `SKIPPED` cục bộ do thiếu `pycryptodome`; chạy đầy đủ trên cả Ubuntu và Windows trong GitHub Actions (`pycryptodome==3.20.0`).
-4. **Windows Real Clipboard (`G1-03`/`G1-04`) & Android 12+ Physical Device (`P-1`):** `NOT VERIFIED` trên môi trường thật (CI chỉ chạy unit test Win32 mock và không có máy Android 12+ vật lý).
+   - Đã chạy thực tế trên `Juliolayme/ClipSync` (các run `51626314475`, `51705910503`, `51708406901`, `51713758350`, `52278544887` trên `8783b40`): **4/4 jobs PASS** (`Server Full Maven Test Suite (JDK 21)`, `Mobile & Web BinaryProtocol Security`, `Desktop Security & CipherManager (ubuntu-latest)` có `pycryptodome==3.20.0`, `Desktop Security & CipherManager (windows-latest)` có `pycryptodome==3.20.0` + `pywin32`).
+   - Đã bổ sung kiểm tra tên chưa định nghĩa (`ruff check --select F821 ClipCascade_Desktop/src`) trong CI và test `assertLogs(DEBUG)` riêng cho `P2PManager.ws_send()` sau khi khắc phục lỗi `NameError` (`msg_dict`) tồn tại từ `2727d7b` đến `253f5de` (sửa ở `8783b40`).
+   - Đã chạy kiểm chứng thiết bị thật (Windows 11 + Android 14 API 34) cho `G1-03` (`WIN-01`..`WIN-03` ở mức đọc clipboard) và `P-1` (`AND-01`..`AND-04` trên cả P2S & WebRTC P2P; ghi nhận thêm nonce 16 byte vẫn giải mã được qua provider `BC` trên máy ảo API 31/34/35). Các mục GUI còn lại (`G1-04`: `WIN-05`..`WIN-07`, `AND-06`) tiếp tục theo dõi trong [`MANUAL_DEVICE_VERIFICATION_CHECKLIST.md`](MANUAL_DEVICE_VERIFICATION_CHECKLIST.md).
+2. **Server Full Maven Suite (`./mvnw -B test`):** Chạy đầy đủ trên GitHub Actions JDK 21 (không `-DskipTests`).
+3. **Real `CipherManager` (`TestRealProductionCipherManager`):** Đã chạy đầy đủ với `pycryptodome==3.20.0` trên cả Ubuntu và Windows trong GitHub Actions (và trên `venv` cục bộ).
+4. **Hạng mục ngoài phạm vi Gate 1:** `PRE-01` → `PRE-13` và `BLK-01` (`GPL-3.0`) giữ nguyên **`OPEN`**.
