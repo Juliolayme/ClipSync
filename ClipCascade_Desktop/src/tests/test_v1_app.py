@@ -135,11 +135,11 @@ class TestApplication(unittest.TestCase):
                 texts = lambda: [item["text"] for item in history.list()]
                 copy_as_another_program("chép khi đang nối")
                 wait(lambda: sent == ["chép khi đang nối"], "sending a copy")
-                wait(lambda: texts()[0] == "chép khi đang nối", "keeping a copy")
+                wait(lambda: texts()[:1] == ["chép khi đang nối"], "keeping a copy")
 
                 panel._on_disconnect(None, None)
                 copy_as_another_program("chép khi đã dừng")
-                wait(lambda: texts()[0] == "chép khi đã dừng", "keeping a copy while stopped")
+                wait(lambda: texts()[:1] == ["chép khi đã dừng"], "keeping a copy while stopped")
                 self.assertEqual(len(sent), 1)
 
                 connect()

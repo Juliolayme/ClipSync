@@ -44,6 +44,16 @@ _monitor_lock = threading.RLock()
 _monitor_owner = None
 
 
+def without_transparency(image):
+    """An RGB copy for clipboards that cannot hold transparency, on white like a page."""
+    if image.mode not in ("RGBA", "LA", "PA") and "transparency" not in image.info:
+        return image.convert("RGB")
+    image = image.convert("RGBA")
+    page = Image.new("RGB", image.size, "white")
+    page.paste(image, mask=image.getchannel("A"))
+    return page
+
+
 class ClipboardManager:
     def __init__(self, config: Config):
         self.config = config
@@ -133,6 +143,13 @@ class ClipboardManager:
 
         return True
 
+    def _tell_too_large(self):
+        limits = (self.config.data["maxsize"], self.config.data["max_clipboard_size_local_limit_bytes"])
+        limit = min(limit for limit in limits if limit is not None and limit >= 0)
+        size = f"{limit / 1048576:.3g} MB" if limit >= 1048576 else f"{limit / 1024:.3g} KB"
+        self.notification_manager.notify(
+            title=t("notify_too_large"), message=t("notify_too_large_message", limit=size))
+
     def has_clipboard_changed(self, payload, kind="text") -> bool:
         """
         Check if the clipboard content has changed by comparing the current hash
@@ -155,6 +172,13 @@ class ClipboardManager:
         own = kind == "text" and content == self._remote_text
         self._remote_text = None
         return own
+
+    @staticmethod
+    def _forget_replaced_image(kind):
+        # Something else took the place of a received image before the monitor
+        # looked. The next image is the user's own then and must be sent.
+        if kind != "image":
+            clipboard_monitor.disable_block_image_once()
 
     def _record_history(self, kind, content, source="local"):
         if self.history is not None:
@@ -182,6 +206,7 @@ class ClipboardManager:
         self._update_worker = worker
 
         def enqueue(kind, content):
+            self._forget_replaced_image(kind)
             if self._is_own_text(kind, content):
                 return
             self._record_history(kind, content)
@@ -198,6 +223,7 @@ class ClipboardManager:
 
     def _watch_for_history(self):
         def record(kind, content):
+            self._forget_replaced_image(kind)
             if not self._is_own_text(kind, content):
                 self._record_history(kind, content)
 
@@ -246,6 +272,8 @@ class ClipboardManager:
             if type_ == "text":
                 if self.is_clipboard_size_within_limit(content, type_):
                     callback(content, type_, content_size_bytes=content_size(content, type_))
+                else:
+                    self._tell_too_large()
 
             elif type_ == "image":
                 if isinstance(content, list):
@@ -265,6 +293,8 @@ class ClipboardManager:
                 check_current()
                 if self.is_content_size_within_limit(len(raw)):
                     callback(raw, type_, content_size_bytes=len(raw))
+                else:
+                    self._tell_too_large()
 
             elif type_ == "files":
                 if PLATFORM.startswith(LINUX):
@@ -281,6 +311,8 @@ class ClipboardManager:
                     # Recheck actual bytes read in case a file grew during preparation.
                     if bool(content_str) and self.is_content_size_within_limit(size):
                         callback(content_str, type_, content_size_bytes=size)
+                else:
+                    self._tell_too_large()
         except ClipboardSuperseded:
             pass
         except Exception as e:
@@ -355,7 +387,7 @@ class ClipboardManager:
         if PLATFORM == WINDOWS:
             # Save the image to a binary buffer in BMP format
             with io.BytesIO() as output:
-                image.convert("RGB").save(output, format="BMP")
+                without_transparency(image).save(output, format="BMP")
                 bmp_data = output.getvalue()[14:]  # Skip BMP header (14 bytes)
 
             if not clipboard_monitor._open_clipboard_with_retry():
@@ -372,14 +404,15 @@ class ClipboardManager:
             # small PNG. Received ones stay TIFF as before.
             format_, pb_type = ("TIFF", pasteboard.TIFF) if received else ("PNG", pasteboard.PNG)
             with io.BytesIO() as output:
-                image.convert("RGB").save(output, format=format_)
+                without_transparency(image).save(output, format=format_)
                 data = output.getvalue()
 
             clipboard_monitor.write_to_pasteboard(data, pb_type, received=received)
         elif PLATFORM.startswith(LINUX):
             # Save the image to a binary buffer in PNG format
             with io.BytesIO() as output:
-                image.convert("RGB").save(output, format="PNG")
+                keep = image.mode in ("1", "L", "LA", "P", "RGB", "RGBA")  # What PNG can hold.
+                (image if keep else image.convert("RGB")).save(output, format="PNG")
                 png_data = output.getvalue()
 
             if received:

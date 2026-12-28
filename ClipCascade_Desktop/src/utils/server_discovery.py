@@ -1,8 +1,13 @@
 """Refresh transport settings without changing the authentication session."""
 import json
+from urllib.parse import urlsplit
 
 from core.config import Config
 from core.constants import WEBSOCKET_ENDPOINT, WEBSOCKET_ENDPOINT_P2P
+
+
+class SignInNeeded(Exception):
+    """The server no longer knows this session, so trying again cannot help."""
 
 
 def discover_server(config, request_manager):
@@ -15,6 +20,8 @@ def discover_server(config, request_manager):
                      "Cache-Control": "no-cache"},
             verify=request_manager._verify(), timeout=10,
         )
+        if urlsplit(response.url).path.rstrip("/").endswith("/login"):
+            raise SignInNeeded("The server asks to sign in again")
         try:
             result = response.json()
         except json.JSONDecodeError as error:

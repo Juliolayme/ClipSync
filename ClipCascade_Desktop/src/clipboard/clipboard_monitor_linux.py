@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 import subprocess
 import threading
@@ -69,6 +70,9 @@ def _monitor_x_wl_clipboard(
     global _block_image_once
     last_error = None
     previous_clipboard: str | bytes | None = None
+    # What is already there was copied before the app started. Reporting it
+    # would send it over something newer on the other devices.
+    first_look = True
     ignore_patterns = [
         r"target .+ not available",  # xclip pattern
         r"no suitable type of content copied",  # wl-clipboard pattern
@@ -94,6 +98,7 @@ def _monitor_x_wl_clipboard(
             if error_msg != last_error:
                 logging.error(error_msg)
                 last_error = error_msg
+            first_look = False
             time.sleep(timeout)
             continue
 
@@ -116,7 +121,7 @@ def _monitor_x_wl_clipboard(
                 text = _decode_clipboard_text(text, text_mime)
                 if len(text) > 0 and text != previous_clipboard:
                     previous_clipboard = text
-                    if _callback_update:
+                    if _callback_update and not first_look:
                         _callback_update("text", text)
             else:
                 error_msg = f"Failed to retrieve text content from clipboard. {text}"
@@ -144,7 +149,9 @@ def _monitor_x_wl_clipboard(
             if success:
                 if image != previous_clipboard:
                     previous_clipboard = image
-                    if _callback_update and not _block_image_once:
+                    if first_look:
+                        pass
+                    elif _callback_update and not _block_image_once:
                         _callback_update("image", image)
                     else:
                         _block_image_once = False
@@ -179,7 +186,7 @@ def _monitor_x_wl_clipboard(
                 files = [f.strip() for f in files if len(f.strip()) > 0]
                 if files != previous_clipboard:
                     previous_clipboard = files
-                    if _callback_update:
+                    if _callback_update and not first_look:
                         _callback_update("files", files)
             else:
                 error_msg = f"Failed to retrieve files content from clipboard. {files}"
@@ -191,6 +198,7 @@ def _monitor_x_wl_clipboard(
                         logging.error(error_msg)
                     last_error = error_msg
 
+        first_look = False
         time.sleep(timeout)
 
 
@@ -395,7 +403,10 @@ def execute_command(*args) -> tuple:
 
 
 def is_x_clipboard_owner():
-    # Check if the X clipboard is owned by the current user
+    # Only next to Wayland can the clipboard be out of xclip's reach. On plain
+    # X11 a missing answer just means that nothing has been copied yet.
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        return True
     return execute_command("xclip", "-selection", "clipboard", "-t", "TARGETS", "-o")[0]
 
 

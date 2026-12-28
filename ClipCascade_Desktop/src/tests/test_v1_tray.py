@@ -1,4 +1,5 @@
 """The tray menu: order, default action, languages. Also the application's shutdown order."""
+import threading
 import types
 import unittest
 from unittest import mock
@@ -116,6 +117,16 @@ class TestTrayMenu(unittest.TestCase):
     def test_quitting_lets_go_of_the_clipboard_first(self):
         self.panel._close_history()
         self.history.service.begin_shutdown.assert_called_once_with()
+
+    def test_quitting_reaches_the_plain_x11_icon(self):
+        """Its window was sometimes never destroyed, and the app went on running without an icon."""
+        done = threading.Event()
+        icon = type("Icon", (), {"__module__": "pystray._xorg"})()
+        icon.stop, icon._display = mock.Mock(), mock.Mock(sync=done.set)
+        self.panel.__dict__.update(icon=icon, _stopped=threading.Event(), _download_lock=threading.Lock(), _save_thread=None)
+        self.panel._on_quit(None, None)
+        self.assertTrue(done.wait(5))
+        icon.stop.assert_called_once()
 
 
 if __name__ == "__main__":

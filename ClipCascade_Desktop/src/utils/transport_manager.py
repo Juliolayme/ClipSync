@@ -2,8 +2,9 @@
 import logging
 
 from i18n import t
+from utils.notification_manager import NotificationManager
 from utils.reconnect import ReconnectMixin
-from utils.server_discovery import discover_server
+from utils.server_discovery import SignInNeeded, discover_server
 
 
 class TransportManager(ReconnectMixin):
@@ -15,6 +16,7 @@ class TransportManager(ReconnectMixin):
         self.disconnected = False
         self.is_login_phase = True
         self.is_auto_reconnecting = False
+        self.sign_in_needed = False  # The session has ended, so reconnecting cannot succeed.
         self._init_reconnect()
         for manager in self.managers.values():
             manager.reconnect_handler = self._start_reconnect
@@ -26,6 +28,7 @@ class TransportManager(ReconnectMixin):
     def _connect_once(self):
         try:
             discover_server(self.config, self.request_manager)
+            self.sign_in_needed = False
             if self.disconnected:
                 return False, "Websocket disconnected"
             selected = self.managers[self.config.data["server_mode"]]
@@ -51,9 +54,24 @@ class TransportManager(ReconnectMixin):
                 self.is_auto_reconnecting = False
                 self._reconnect_attempts = 0
             return result
+        except SignInNeeded as error:
+            self._ask_to_sign_in()
+            return False, str(error)
         except Exception as error:
             logging.warning("Server discovery/connection failed: %s", error)
             return False, str(error)
+
+    def _ask_to_sign_in(self):
+        # At startup the sign-in window opens by itself.
+        if self.sign_in_needed or self.is_login_phase:
+            return
+        logging.warning("The server ended this session; the user has to sign in again")
+        self.sign_in_needed = True
+        NotificationManager(self.config).notify(
+            title=t("notify_sign_in_needed"),
+            message=t("notify_sign_in_needed_message", menu=t("tray_logout")),
+            preference=None,
+        )
 
     def disconnect(self):
         self._stop_reconnect()

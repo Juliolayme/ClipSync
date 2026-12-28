@@ -21,6 +21,7 @@ from utils.notification_manager import NotificationManager
 from utils.request_manager import RequestManager
 from utils.ssl_helper import websocket_sslopt_for_config
 from utils.aioice_compat import install_stun_retry_guard
+from utils.aiortc_compat import limit_to_dtls_1_2
 from core.constants import *
 from i18n import t, tn
 from aiortc import (
@@ -40,6 +41,7 @@ else:
 class P2PManager(ReconnectMixin, WSInterface):
     def __init__(self, config: Config, is_login_phase=True):
         install_stun_retry_guard()
+        limit_to_dtls_1_2()
         self.config = config
         self.clipboard_manager = ClipboardManager(self.config)
         self.cipher_manager = CipherManager(self.config)
@@ -643,7 +645,8 @@ class P2PManager(ReconnectMixin, WSInterface):
         """
         pc = RTCPeerConnection(
             configuration=RTCConfiguration(
-                iceServers=[RTCIceServer(urls=[self.config.data["stun_url"]])]
+                # Without a STUN server devices still find each other on one network.
+                iceServers=[RTCIceServer(urls=[self.config.data["stun_url"]])] if self.config.data["stun_url"] else []
             )
         )
 
