@@ -1,0 +1,81 @@
+name: V1 Android
+
+on:
+  push:
+    branches: [feat/v1-app, feat/v1-android]
+    paths:
+      - "ClipCascade_Mobile/**"
+      - "scripts/v1/android_smoke.sh"
+      - ".github/workflows/v1-android.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Unit tests and trial APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ClipCascade_Mobile/src/package-lock.json
+      - name: Unit tests (no dependencies needed)
+        run: node --test ClipCascade_Mobile/src/__tests__/*.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - run: npm ci
+        working-directory: ClipCascade_Mobile/src
+      # Trial builds are signed with the public debug key that ships with the
+      # template. The owner's release key stays in the release workflow.
+      - name: Build trial APK
+        working-directory: ClipCascade_Mobile/src/android
+        run: |
+          sed -e 's|^MYAPP_UPLOAD_STORE_FILE=.*|MYAPP_UPLOAD_STORE_FILE=debug.keystore|' \
+              -e 's|^MYAPP_UPLOAD_KEY_ALIAS=.*|MYAPP_UPLOAD_KEY_ALIAS=androiddebugkey|' \
+              -e 's|^MYAPP_UPLOAD_STORE_PASSWORD=.*|MYAPP_UPLOAD_STORE_PASSWORD=android|' \
+              -e 's|^MYAPP_UPLOAD_KEY_PASSWORD=.*|MYAPP_UPLOAD_KEY_PASSWORD=android|' \
+              gradle.properties.ci > gradle.properties
+          ./gradlew --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64 :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ClipCascade-trial.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipcascade-android-trial
+          path: ${{ runner.temp }}/ClipCascade-trial.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  smoke:
+    name: Open the app on Android 14
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: clipcascade-android-trial
+          path: apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch and read the screen
+        run: scripts/v1/android_smoke.sh 34 apks/ClipCascade-trial.apk screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clipcascade-android-screens
+          path: screens
+          retention-days: 7

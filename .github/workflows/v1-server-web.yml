@@ -1,0 +1,44 @@
+name: V1 server and web
+
+on:
+  push:
+    branches: [feat/v1-app, feat/v1-web]
+    paths:
+      - "ClipCascade_Server/**"
+      - "ClipCascade_Mobile/src/BinaryProtocol.js"
+      - "ClipCascade_Mobile/src/__tests__/**"
+      - ".github/workflows/v1-server-web.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-server-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server tests and jar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Tests and package
+        working-directory: ClipCascade_Server/ClipCascade_Backend
+        run: ./mvnw -B package
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Protocol and web unit tests
+        run: node --test $(find ClipCascade_Mobile/src/__tests__ ClipCascade_Server -name '*.test.mjs' -not -path '*/target/*')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipcascade-server
+          path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+          retention-days: 14
+          if-no-files-found: error
