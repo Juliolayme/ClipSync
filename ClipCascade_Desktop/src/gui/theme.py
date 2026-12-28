@@ -335,8 +335,11 @@ class Tooltip:
         self._pending = None
         for widget in widgets:
             widget.bind("<Enter>", lambda event, target=widget: self._schedule(target), add="+")
-            for sequence in ("<Leave>", "<ButtonPress>", "<Key>", "<Destroy>"):
+            for sequence in ("<Leave>", "<ButtonPress>", "<Destroy>"):
                 widget.bind(sequence, self._hide, add="+")
+            if not isinstance(widget, ttk.Label):
+                # Tk makes anything with a key binding a stop for the Tab key.
+                widget.bind("<Key>", self._hide, add="+")
 
     def _schedule(self, widget):
         self._cancel()

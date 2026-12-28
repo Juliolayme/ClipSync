@@ -195,6 +195,16 @@ class TestLoginWindow(WindowCase):
                         self.assertLessEqual(label.winfo_reqheight(), label.winfo_height(), msg=key)
             form.close()
 
+    def test_tab_goes_from_field_to_field(self):
+        """Someone types the name, presses Tab and types the password without looking."""
+        form = self.form()
+        pump(form, lambda: form.focus_get() is form.username_entry)
+        for expected in (form.password_entry, form.login_button, form.toggle_button, form.server_url_entry,
+                         form.username_entry):
+            form.focus_get().event_generate("<Tab>")
+            pump(form)
+            self.assertIs(form.focus_get(), expected)
+
     def test_first_view_is_simple(self):
         form = self.form()
         pump(form)
