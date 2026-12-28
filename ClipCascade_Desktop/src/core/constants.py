@@ -180,9 +180,10 @@ RECONNECT_WS_TIMER = 10  # seconds between failed attempts, before jitter
 RECONNECT_WS_JITTER_RATIO = 0.25  # +/-25% jitter to avoid thundering herd
 WEBSOCKET_TIMEOUT = 3000  # milliseconds
 
-# P2P signaling WebSocket keepalive (RFC 6455 ping/pong).
-P2P_WS_PING_INTERVAL_SEC = 25
-P2P_WS_PING_TIMEOUT_SEC = 20
+# Both WebSockets (utils/watched_socket.py): ask for a sign of life after this
+# much silence, and give up after this much. The server speaks every 20 s or so.
+CONNECTION_ASK_AFTER_SEC = 10
+CONNECTION_DEAD_AFTER_SEC = 30
 # Data-channel keepalive (JSON envelope with _cc_keepalive); helps idle sessions and mobile radios.
 P2P_DC_HEARTBEAT_INTERVAL_SEC = 20
 # After sleep, aiortc RTCPeerConnection.close() can block; cap wait so the asyncio
@@ -260,6 +261,29 @@ def get_program_files_directory():
             running_dir = os.path.dirname(os.path.abspath(__file__))
             parent_dir = os.path.dirname(running_dir)  # Go one folder up
             return parent_dir
+
+
+def get_user_data_directory():
+    """
+    Get the directory for data of the current user alone. The program files can
+    be shared by several accounts of the computer, so they are not the place for it.
+    """
+    if PLATFORM == MACOS:
+        return get_program_files_directory()  # Already inside the user's Library.
+    if PLATFORM == WINDOWS:
+        base = os.environ.get("LOCALAPPDATA", "")
+    else:
+        base = os.environ.get("XDG_DATA_HOME", "")
+        if not os.path.isabs(base):
+            base = os.path.join(get_user_home_directory(), ".local", "share")
+    if os.path.isabs(base):
+        folder = os.path.join(base, "ClipCascade")
+        try:
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            return folder
+        except OSError as error:
+            logging.warning("The folder for user data cannot be used (%s)", type(error).__name__)
+    return get_program_files_directory()
 
 
 def get_downloads_folder():

@@ -264,6 +264,9 @@ def cells_from_excel():
         peer.arrived.wait_for(lambda: peer.received, 10)
     assert peer.received and peer.received[0][0] == "text", (
         f"the other device got {[kind for kind, _ in peer.received]} and cannot paste the text")
+    assert peer.received[0][1] == "Tên\tSố\r\nCám\t12\r\n", peer.received
+    time.sleep(1.5)
+    assert len(peer.received) == 1, f"also sent {[kind for kind, _ in peer.received[1:]]}"
 
 
 def password_changed():
@@ -300,7 +303,8 @@ def restart():
     copy("text", "giữ lại sau khi mở lại")
     assert peer.wait_for("giữ lại sau khi mở lại", 15)
     pc.quit()
-    raw = (pc.folder / "CLIPBOARD_HISTORY").read_bytes()
+    raw = pc.history_file.read_bytes()
+    assert not (pc.folder / "CLIPBOARD_HISTORY").exists(), "the history is in the folder all accounts share"
     assert "giữ lại".encode() not in raw, "the history file can be read"
     pc.start()
     pc.wait_ready(60)
@@ -324,7 +328,7 @@ def main():
     check("History", history)
     check("Idle cost", idle_cost)
     check("Restart the app", restart)
-    check("Cells copied from Excel", cells_from_excel, known_bug="CELLS-ARRIVE-AS-PICTURE")
+    check("Cells copied from Excel", cells_from_excel)
     check("Password changed on the web", password_changed)
     check("Quit", lambda: pc.quit() or "from the tray menu")
 

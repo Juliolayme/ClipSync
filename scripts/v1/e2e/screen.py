@@ -60,8 +60,11 @@ class Screen:
         self._put("".join(path.as_uri() + "\r\n" for path in paths).encode(), "-t", "text/uri-list")
 
     def _take(self, *options):
-        done = subprocess.run(["xclip", "-selection", "clipboard", "-o", *options], env=self.env,
-                              capture_output=True, timeout=20)
+        try:
+            done = subprocess.run(["xclip", "-selection", "clipboard", "-o", *options], env=self.env,
+                                  capture_output=True, timeout=5)
+        except subprocess.TimeoutExpired:
+            return None  # xclip waits forever when a large content is replaced while it reads.
         return done.stdout if done.returncode == 0 else None
 
     def text(self):

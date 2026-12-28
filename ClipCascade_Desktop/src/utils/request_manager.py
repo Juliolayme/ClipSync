@@ -3,7 +3,7 @@ import logging
 import requests
 from core.constants import *
 from core.config import Config
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from utils import login_errors
@@ -40,16 +40,41 @@ class RequestManager:
             return self._login_failure(login_errors.REPEATED_FAILURES, count=count)
         return self._login_failure(login_errors.BAD_CREDENTIALS)
 
-    def _use_secure_address(self, requested, answered):
-        """Keep the https:// address when the server moved us from http:// on the same host."""
-        before, after = urlsplit(requested), urlsplit(answered)
-        if (before.scheme == "http" and after.scheme == "https"
-                and before.hostname == after.hostname and before.path == after.path):
-            self.config.data["server_url"] = answered[:-len(LOGIN_URL)]
-
     @staticmethod
-    def _is_login_page(url):
-        return urlsplit(url).path.rstrip("/").endswith(LOGIN_URL)
+    def _login_path(url):
+        return urlsplit(url).path.split(";")[0].rstrip("/")
+
+    @classmethod
+    def _is_login_page(cls, url):
+        return cls._login_path(url).endswith(LOGIN_URL)
+
+    def _follow_move(self, requested, answered):
+        """The login page came from `answered`. Return whether the password may be sent there.
+
+        The same place is fine, and so is the same host with https:// instead
+        of http://, which is then kept. Anything else could be someone else's.
+        """
+        before, after = urlsplit(requested), urlsplit(answered)
+        same_page = before.hostname == after.hostname and self._login_path(requested) == self._login_path(answered)
+        ports = [parts.port or {"http": 80, "https": 443}.get(parts.scheme) for parts in (before, after)]
+        if same_page and before.scheme == after.scheme and ports[0] == ports[1]:
+            return True
+        if same_page and (before.scheme, after.scheme) == ("http", "https"):
+            self.config.data["server_url"] = self._server_of(answered)
+            return True
+        return False
+
+    @classmethod
+    def _server_of(cls, login_page):
+        parts = urlsplit(login_page)
+        return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{cls._login_path(login_page)[:-len(LOGIN_URL)]}"
+
+    def _moved(self, answered):
+        """Nothing was sent. Offer the new address in the form, for the user to look at and confirm."""
+        if not self._is_login_page(answered):
+            return self._login_failure(login_errors.UNKNOWN, "(the server sends sign-ins elsewhere)")
+        self.config.data["server_url"] = address = self._server_of(answered)
+        return self._login_failure(login_errors.MOVED, address=address)
 
     def login(self) -> tuple[bool, str, dict]:
         try:
@@ -71,9 +96,9 @@ class RequestManager:
                 return self._login_failure(
                     login_errors.NOT_CLIPCASCADE, "(login page did not contain a CSRF token)")
             csrf_token = csrf_input["value"]
-            if response.url != login_url:
-                # Posting to the old address would turn into a plain GET on redirect.
-                self._use_secure_address(login_url, response.url)
+            if response.history:
+                if not self._follow_move(login_url, response.url):
+                    return self._moved(response.url)
                 login_url = self.config.data["server_url"] + LOGIN_URL
 
             # Login with the credentials
@@ -83,8 +108,15 @@ class RequestManager:
                 "_csrf": csrf_token,
             }
             response = session.post(
-                login_url, data=form_data, verify=self._verify(), timeout=LOGIN_TIMEOUT,
+                login_url, data=form_data, verify=self._verify(), timeout=LOGIN_TIMEOUT, allow_redirects=False,
             )
+            if response.status_code in (307, 308):
+                # These repeat the request, password included, at another address.
+                return self._moved(urljoin(login_url, response.headers.get("Location", "")))
+            if response.is_redirect:
+                # The usual answer to a sign-in, right or wrong. Only this page is opened, nothing is sent.
+                response = session.get(
+                    urljoin(login_url, response.headers["Location"]), verify=self._verify(), timeout=LOGIN_TIMEOUT)
             if response.status_code != 200:
                 kind = login_errors.classify_response(response.status_code)
                 if kind == login_errors.NOT_CLIPCASCADE:

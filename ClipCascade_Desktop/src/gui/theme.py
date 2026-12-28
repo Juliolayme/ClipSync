@@ -260,10 +260,13 @@ class Theme:
         ]})])
         style.configure("TEntry", padding=(px(12), px(9)), foreground=self.text)
         style.layout("TCombobox", [("Round.field", {"sticky": "nsew", "children": [
-            ("Combobox.downarrow", {"side": "right", "sticky": "ns"}),
-            ("Combobox.padding", {"sticky": "nsew", "children": [("Combobox.textarea", {"sticky": "nsew"})]}),
+            # Inside the padding, or the arrow covers the right border.
+            ("Combobox.padding", {"sticky": "nsew", "children": [
+                ("Combobox.downarrow", {"side": "right", "sticky": ""}),
+                ("Combobox.textarea", {"sticky": "nsew"}),
+            ]}),
         ]})])
-        style.configure("TCombobox", padding=(px(12), px(9)), arrowsize=px(14), arrowcolor=self.muted,
+        style.configure("TCombobox", padding=(px(12), px(9), px(8), px(9)), arrowsize=px(14), arrowcolor=self.muted,
                         background=self.inset, bordercolor=self.inset, lightcolor=self.inset,
                         darkcolor=self.inset, relief="flat")
         # A chosen value is not a text selection; keep it in the normal colours.

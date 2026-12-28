@@ -1,8 +1,34 @@
-"""Let only the current user open a file that holds login data."""
+"""Files that belong to one user of a computer that others use too."""
 import logging
 import os
 
 FILE_PERSISTENT_ACLS = 0x8
+
+
+def _has_permissions(path):
+    """False on a FAT or exFAT drive, usually a USB stick, where files have neither owner nor permissions."""
+    import win32api
+    import win32file
+
+    volume = win32file.GetVolumePathName(os.path.abspath(path))
+    return bool(win32api.GetVolumeInformation(volume)[3] & FILE_PERSISTENT_ACLS)
+
+
+def is_own_file(path):
+    """Whether the current user made this file, as far as the drive can tell."""
+    if os.name == "posix":
+        return os.stat(path).st_uid == os.getuid()
+    if not _has_permissions(path):
+        return True
+    import win32api
+    import win32security
+
+    owner = win32security.GetFileSecurity(
+        path, win32security.OWNER_SECURITY_INFORMATION).GetSecurityDescriptorOwner()
+    token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32security.TOKEN_QUERY)
+    # What an administrator makes can belong to the group of administrators.
+    return owner in (win32security.GetTokenInformation(token, win32security.TokenUser)[0],
+                     win32security.GetTokenInformation(token, win32security.TokenOwner))
 
 
 def restrict_to_current_user(path):
@@ -12,12 +38,9 @@ def restrict_to_current_user(path):
         return
     import ntsecuritycon
     import win32api
-    import win32file
     import win32security
 
-    volume = win32file.GetVolumePathName(os.path.abspath(path))
-    if not win32api.GetVolumeInformation(volume)[3] & FILE_PERSISTENT_ACLS:
-        # A FAT or exFAT drive, usually a USB stick, has no permissions at all.
+    if not _has_permissions(path):
         logging.warning("The drive of the ClipCascade folder cannot limit who opens the DATA file")
         return
     token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32security.TOKEN_QUERY)

@@ -6,6 +6,7 @@ import websocket
 import logging
 
 from core.constants import *
+from utils.watched_socket import WatchedSocket
 
 VERSIONS = "1.0,1.1"
 
@@ -37,9 +38,7 @@ class Client:
         self.errorCallback = None
 
     def _connect(self, timeout=0):
-        # Detect half-open sockets after sleep/network loss even when no
-        # clipboard traffic is being sent.
-        kwargs = {"ping_interval": 25, "ping_timeout": 20}
+        kwargs = WatchedSocket.run_options()
         if self._ws_sslopt:
             kwargs["sslopt"] = self._ws_sslopt
         thread = Thread(target=self.ws.run_forever, kwargs=kwargs)
@@ -59,6 +58,7 @@ class Client:
         if self._closed.is_set():
             ws_app.close()
             return
+        WatchedSocket.watch(ws_app)
         self.opened = True
 
     def _on_close(self, ws_app, *args):

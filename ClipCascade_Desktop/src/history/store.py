@@ -21,6 +21,10 @@ from PIL import Image
 
 MAX_ITEMS = 200  # Unpinned items.
 MAX_AGE_SEC = 30 * 24 * 60 * 60
+# After a longer time without use, either the user was away or the clock is
+# wrong. It then counts as one day, so a wrong date cannot empty the history.
+MAX_GAP_SEC = 7 * 24 * 60 * 60
+COUNTED_GAP_SEC = 24 * 60 * 60
 # One item may not crowd out the rest. Larger copies still sync as usual, but
 # are not kept: 2 MiB is about 700 pages of text, 20 MiB fits a 4K screenshot.
 MAX_TEXT_BYTES = 2 * 1024 * 1024
@@ -140,6 +144,7 @@ class HistoryStore:
         self._db = sqlite3.connect(path or ":memory:", check_same_thread=False, isolation_level=None)
         try:
             self._open_schema()
+            self._last_used = self._noted_at = None
             self._prune()
         except BaseException:
             self._db.close()
@@ -192,6 +197,8 @@ class HistoryStore:
 
             def __exit__(self, kind, value, traceback):
                 store._db.execute("ROLLBACK" if kind else "COMMIT")
+                if kind:
+                    store._last_used = store._noted_at = None  # Read them again.
 
         return Transaction()
 
@@ -232,8 +239,8 @@ class HistoryStore:
     def _add(self, kind, source, digest_input, content, preview, search, thumbnail):
         digest = self._sealer.digest(kind, digest_input)
         with self._lock:
-            now = self._clock()
             with self._transaction():
+                now = self._now()
                 existing = self._db.execute("SELECT id FROM items WHERE digest = ?", (digest,)).fetchone()
                 if existing:
                     # Keep the first source: the OS can report our own write of
@@ -257,9 +264,44 @@ class HistoryStore:
                 self._prune_rows(now)
             return row_id
 
+    def _now(self):
+        """The time, with the items corrected if the clock was changed. Call it inside a transaction.
+
+        `keep_from` moves along with the clock, so items age only while it runs
+        normally. `used_at` is what the user sees and only leaves the future.
+        """
+        now, last = self._clock(), self._last_used
+        if last is None:
+            last = self._read_last_used(now)
+        if now < last - 60:
+            back = now - last - 0.001  # A little before the copy that may be added next.
+            self._db.execute("UPDATE items SET keep_from = keep_from + ?", (back,))
+            self._db.execute("UPDATE items SET used_at = used_at + ? WHERE used_at > ?", (back, now))
+        elif now > last + MAX_GAP_SEC:
+            self._db.execute("UPDATE items SET keep_from = keep_from + ?", (now - last - COUNTED_GAP_SEC,))
+        self._last_used = now
+        if self._noted_at is None or abs(now - self._noted_at) > 3600:
+            self._db.execute("INSERT OR REPLACE INTO meta VALUES ('last_used', ?)", (now,))
+            self._noted_at = now
+        return now
+
+    def _read_last_used(self, now):
+        noted = self._db.execute("SELECT value FROM meta WHERE name = 'last_used'").fetchone()
+        newest = self._db.execute("SELECT max(used_at) FROM items").fetchone()[0]
+        if noted is not None:
+            return max(noted[0], newest or 0)  # The note may be up to an hour old.
+        # Saved by a version that did not look at the clock. Dates in the future
+        # would push out every new copy, so they become the present, in order.
+        for column in ("used_at", "keep_from"):
+            ahead = self._db.execute(
+                f"SELECT id FROM items WHERE {column} > ? ORDER BY {column} DESC", (now,)).fetchall()
+            for place, (row_id,) in enumerate(ahead):
+                self._db.execute(f"UPDATE items SET {column} = ? WHERE id = ?", (now - place / 1000, row_id))
+        return now if newest is None else min(newest, now)
+
     def _prune(self):
         with self._lock, self._transaction():
-            self._prune_rows(self._clock())
+            self._prune_rows(self._now())
 
     def _prune_rows(self, now):
         """Drop unpinned rows that are too old, too many, or too large together."""
@@ -338,12 +380,12 @@ class HistoryStore:
     # Changing ---------------------------------------------------------------
 
     def set_pinned(self, row_id, pinned):
-        with self._lock:
+        with self._lock, self._transaction():
             # A pin may have outlived the age limit. Unpinning starts a new
             # 30 days instead of removing the item under the user's hand.
             self._db.execute(
                 "UPDATE items SET pinned = ?, keep_from = ? WHERE id = ?",
-                (int(pinned), self._clock(), row_id),
+                (int(pinned), self._now(), row_id),
             )
 
     def delete(self, row_id):

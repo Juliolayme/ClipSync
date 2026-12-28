@@ -239,6 +239,10 @@ class App:
         self.folder = WORK / name / "app"
         shutil.rmtree(WORK / name, ignore_errors=True)
         (self.home / "Downloads").mkdir(parents=True)
+        # Where the app keeps what belongs to this user alone.
+        self.user_data = self.home / ("AppData/Local" if WINDOWS else ".local/share")
+        self.user_data.mkdir(parents=True)
+        self.history_file = self.user_data / "ClipCascade" / "CLIPBOARD_HISTORY"
         shutil.copytree(DESKTOP_SRC, self.folder, ignore=shutil.ignore_patterns("tests", "__pycache__", "packaging"))
         (self.folder / "DATA").write_text(json.dumps({"language": language, **(settings or {})}))
         self.notifications_file = WORK / name / "notifications.txt"
@@ -251,7 +255,9 @@ class App:
             **os.environ, "CLIPCASCADE_E2E_PROBE": str(self.port_file), "PYTHONUTF8": "1",
             "PYTHONPATH": os.pathsep.join(filter(None, (str(PROBE), os.environ.get("E2E_PYTHONPATH")))), "NO_PROXY": "127.0.0.1,localhost",
         }
-        if not WINDOWS:
+        if WINDOWS:
+            self.env["LOCALAPPDATA"] = str(self.user_data)
+        else:
             # What a user would see as a desktop notification goes to a file instead.
             tools = WORK / name / "bin"
             tools.mkdir()
@@ -263,6 +269,7 @@ class App:
                 PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
             self.env.pop("DBUS_SESSION_BUS_ADDRESS", None)
             self.env.pop("WAYLAND_DISPLAY", None)
+            self.env.pop("XDG_DATA_HOME", None)
 
     def start(self):
         self.port_file.unlink(missing_ok=True)

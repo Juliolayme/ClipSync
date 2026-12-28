@@ -30,21 +30,32 @@ class ClipCascadeServer(http.server.BaseHTTPRequestHandler):
 
     page_status = post_status = 200
     page = LOGIN_PAGE
-    redirect_to = None
+    redirect_to = post_redirect_to = None
 
     def do_GET(self):
         if self.redirect_to:
             return self.move(self.redirect_to + self.path)
         path = self.path.split("?")[0]
         text = self.page.format("Bad credentials" if self.path == "/login?error" else "")
-        self.reply(self.page_status if path == "/login" else 200, text if path == "/login" else "home")
+        is_login = path in self.page_paths
+        self.reply(self.page_status if is_login else 200, text if is_login else "home")
 
     def do_POST(self):
         length = int(self.headers["Content-Length"])
         form = requests.compat.unquote_plus(self.rfile.read(length).decode())
+        if self.posted is not None:
+            self.posted.append(form)
+        if self.post_redirect_to:
+            self.send_response(self.post_status)
+            self.send_header("Location", self.post_redirect_to + self.path)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         if self.post_status != 200:
             return self.reply(self.post_status, "")
         self.move("/" if f"password={PASSWORD}" in form else "/login?error")
+
+    posted = None
+    page_paths = ("/login",)
 
     def move(self, location):
         self.send_response(302)
@@ -190,8 +201,17 @@ class TestLogin(LoginCase):
             self.assert_kind("not_clipcascade", self.manager(url))
 
     def test_plain_http_to_an_https_port(self):
-        with server(page_status=400, page="The plain HTTP request was sent to HTTPS port") as url:
-            self.assert_kind("tls_required", self.manager(url))
+        for reply in (
+            "<center>The plain HTTP request was sent to HTTPS port</center>",  # nginx
+            "Client sent an HTTP request to an HTTPS server.\n",  # Caddy, Go
+            "Bad Request\nThis combination of host and port requires TLS.\n",  # Tomcat
+            "<p>Reason: You're speaking plain HTTP to an SSL-enabled server port.<br />\n"
+            " Instead use the HTTPS scheme to access this URL, please.</p>",  # Apache
+        ):
+            with server(page_status=400, page=reply) as url:
+                self.assert_kind("tls_required", self.manager(url))
+        with server(page_status=400, page="Bad Request") as url:
+            self.assert_kind("not_clipcascade", self.manager(url))
 
     def test_nothing_listens_there(self):
         with socket.socket() as probe:
@@ -247,15 +267,52 @@ class TestTls(LoginCase):
         self.assertEqual(manager.config.data["server_url"], secure)
 
 
+    def test_the_password_does_not_follow_to_another_host_or_page(self):
+        """127.0.0.1 and localhost are one computer here, but two hosts for the app, each with a valid certificate."""
+        posted = []
+        with server(tls=self.tls, posted=posted) as secure:
+            elsewhere = secure.replace("127.0.0.1", "localhost")
+            for new_address in (elsewhere, secure + "/clip"):
+                with server(redirect_to=new_address, posted=posted) as plain:
+                    manager = self.manager(plain, PASSWORD, ssl_ca_bundle=self.tls[0])
+                    if new_address.endswith("/clip"):
+                        with mock.patch.object(ClipCascadeServer, "page_paths", ("/login", "/clip/login")):
+                            message = self.assert_kind("moved", manager)
+                    else:
+                        message = self.assert_kind("moved", manager)
+                self.assertEqual(posted, [])
+                # The form then shows the new address, and pressing Sign in accepts it.
+                self.assertIn(new_address, message)
+                self.assertEqual(manager.config.data["server_url"], new_address)
+            manager.config.data["server_url"] = elsewhere
+            self.assertTrue(self.login(manager)[0])
+            self.assertEqual(len(posted), 1)
+
+    def test_a_downgrade_to_plain_http_stops_before_the_password(self):
+        posted = []
+        with server(posted=posted) as plain, server(tls=self.tls, redirect_to=plain, posted=posted) as secure:
+            self.assert_kind("moved", self.manager(secure, PASSWORD, ssl_ca_bundle=self.tls[0]))
+        self.assertEqual(posted, [])
+
+    def test_an_answer_that_repeats_the_request_elsewhere_is_not_followed(self):
+        """307 and 308 would send the password again, to wherever the answer points."""
+        for status in (307, 308):
+            theirs, ours = [], []
+            with server(posted=theirs) as other, \
+                    server(posted=ours, post_status=status, post_redirect_to=other) as url:
+                self.assert_kind("moved", self.manager(url, PASSWORD))
+            self.assertEqual((len(ours), theirs), (1, []))
+
+
 class TestMessages(unittest.TestCase):
     def test_every_cause_has_its_own_text_in_both_languages(self):
         kinds = [value for name, value in vars(login_errors).items()
                  if name.isupper() and isinstance(value, str)]
-        self.assertEqual(len(kinds), 18)
+        self.assertEqual(len(kinds), 19)
         self.addCleanup(i18n.set_language, "en")
         for language in i18n.LANGUAGES:
             i18n.set_language(language)
-            texts = {LoginFailure(kind, status=500, count=5, minutes=3) for kind in kinds}
+            texts = {LoginFailure(kind, status=500, count=5, minutes=3, address="https://x") for kind in kinds}
             self.assertEqual(len(texts), len(kinds))
             self.assertFalse([text for text in texts if "{" in text])
 
@@ -271,6 +328,17 @@ class TestMessages(unittest.TestCase):
             "may-chu:8080": "http://may-chu:8080",
             "[::1]:8080": "http://[::1]:8080",
             "8.8.8.8": "https://8.8.8.8",
+            "https://clip.example.com/login?error": "https://clip.example.com",
+            "https://clip.example.com/app/login/?expired#top": "https://clip.example.com/app",
+            "clip.example.com/login;jsessionid=A1?x=/login": "https://clip.example.com",
+            "https://clip.example.com/?next=/login": "https://clip.example.com",
+            "[::1]": "http://[::1]",
+            "::1": "http://[::1]",
+            "[fd00::5]/login": "http://[fd00::5]",
+            "[2606:4700::1111]": "https://[2606:4700::1111]",
+            "[2606:4700::1111]:8443/login": "https://[2606:4700::1111]:8443",
+            "2606:4700::1111": "https://[2606:4700::1111]",
+            "NAS.LOCAL:8080": "http://NAS.LOCAL:8080",
             "": "",
         }.items():
             self.assertEqual(normalize_server_url(typed), expected)

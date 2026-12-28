@@ -3,8 +3,10 @@
 The clipboard, its monitor, the tray icon, the credential store and the history
 window's own process are the real ones.
 """
+import http.server
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -29,7 +31,7 @@ except Exception as error:
 import i18n  # noqa: E402
 from core import application  # noqa: E402
 from gui import info, login, tk_owner  # noqa: E402
-from utils import secret_storage  # noqa: E402
+from utils import reconnect, secret_storage  # noqa: E402
 from utils.login_errors import LoginFailure  # noqa: E402
 
 HELPER = os.path.join(os.path.dirname(__file__), "windows_clipboard_source.py")
@@ -50,25 +52,125 @@ def wait(condition, what, seconds=30):
 
 
 class TestApplication(unittest.TestCase):
-    def test_from_sign_in_to_quit(self):
+    def new_app(self, **settings):
+        """The app in a folder of its own, with these settings saved as if by an earlier start."""
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.addCleanup(i18n.set_language, "en")
         # Quitting destroys the Tk root for good; the next test needs its own.
         self.addCleanup(setattr, tk_owner, "_gui_root", None)
-        copy_as_another_program("trước khi mở app")
-
-        patch = mock.patch.object(application, "get_program_files_directory", lambda: folder.name)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for name in ("get_program_files_directory", "get_user_data_directory"):
+            patch = mock.patch.object(application, name, lambda: folder.name)
+            patch.start()
+            self.addCleanup(patch.stop)
         # A name of its own, so a real login on this computer is never touched.
         patch = mock.patch.object(secret_storage, "SERVICE", f"ClipCascade test {uuid.uuid4().hex}")
         patch.start()
         self.addCleanup(patch.stop)
-        data_file = os.path.join(folder.name, "DATA")
-        app = application.Application(mutex_identifier="clipcascade-test.lock")
-        app.config.data.update(language="vi", cipher_enabled=False, hide_login_success_dialog=True)
+        app = application.Application(mutex_identifier=f"clipcascade-test-{uuid.uuid4().hex}.lock")
+        app.config.data.update(language="vi", cipher_enabled=False, hide_login_success_dialog=True, **settings)
         app.config.save()
+        return app, folder
+
+    def run_app(self, app, use):
+        """Run it on this thread, as main.py does, while `use(tray)` acts as the user on another. Then quit."""
+        problems = []
+
+        def user():
+            try:
+                wait(lambda: getattr(app.stomp_manager, "sys_tray", None), "the tray")
+                tray = app.stomp_manager.sys_tray
+                wait(lambda: tray.icon._running, "the tray loop")
+                use(tray)
+            except BaseException as error:
+                problems.append(error)
+            finally:
+                if app.stomp_manager.sys_tray is not None:
+                    app.stomp_manager.sys_tray._on_quit(None, None)
+
+        thread = threading.Thread(target=user, daemon=True)
+        thread.start()
+        app.run()
+        thread.join(10)
+        if problems:
+            raise problems[0]
+
+    def saved_login(self, **settings):
+        """A sign-in from an earlier start, in the file so that no credential store is asked."""
+        return dict(cookie={"JSESSIONID": "saved"}, username="lan", use_keyring=False, **settings)
+
+    def test_starting_before_the_network_is_up(self):
+        """The computer starts faster than its Wi-Fi. The saved sign-in is fine, so nobody has to type anything."""
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        app, _ = self.new_app(**self.saved_login(server_url=f"http://127.0.0.1:{port}"))
+        app.request_manager.get_metadata = lambda: None
+        sent = []
+
+        def connected():
+            app.stomp_manager.clipboard_manager.on_copy(
+                lambda payload, kind, is_current, content_size_bytes: sent.append(payload))
+            app.stomp_manager.is_connected = True
+            return True, ""
+
+        app.stomp_manager.connect = connect = mock.Mock(side_effect=connected)
+
+        class Answers(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = {"/server-mode": b'{"mode": "P2S"}', "/max-size": b'{"maxsize": 1048576}'}[self.path]
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        def use(tray):
+            texts = lambda: [item["text"] for item in app.history_service.list()]
+            self.assertEqual(tray._connection_status(), i18n.STRINGS["vi"]["status_reconnecting"])
+            time.sleep(1)
+            copy_as_another_program("chép khi chưa có mạng")
+            wait(lambda: texts() == ["chép khi chưa có mạng"], "keeping a copy without a connection")
+            connect.assert_not_called()
+
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Answers)
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            wait(lambda: app.transport_manager.is_connected, "connecting once the network is there", 20)
+            wait(lambda: tray._connection_status() == i18n.STRINGS["vi"]["status_connected"], "the status")
+            copy_as_another_program("chép khi đã nối")
+            wait(lambda: sent == ["chép khi đã nối"], "sending a copy")
+            wait(lambda: len(texts()) == 2, "keeping it")
+
+        no_window = mock.Mock(side_effect=AssertionError("asked to sign in"))
+        with mock.patch.object(application, "LoginForm", no_window), \
+                mock.patch.object(reconnect, "RECONNECT_WS_TIMER", 1):
+            self.run_app(app, use)
+        no_window.assert_not_called()
+
+    def test_a_refused_saved_sign_in_opens_the_window(self):
+        app, _ = self.new_app(**self.saved_login(server_url="http://127.0.0.1:9"))
+
+        class Closed(login.LoginForm):
+            def __init__(self, *args, **options):
+                super().__init__(*args, **options)
+                opened.append(1)
+                self.after(100, self.on_quit)
+
+        opened = []
+        answer = mock.Mock(status_code=200, url="http://127.0.0.1:9/login?expired")
+        app.request_manager.get = lambda **options: answer
+        with mock.patch.object(application, "LoginForm", Closed), self.assertRaises(SystemExit):
+            app.run()
+        self.assertEqual(opened, [1])
+
+    def test_from_sign_in_to_quit(self):
+        copy_as_another_program("trước khi mở app")
+        app, folder = self.new_app()
+        data_file = os.path.join(folder.name, "DATA")
 
         # The server: the first password is refused, the second is right.
         tries = []
@@ -120,56 +222,41 @@ class TestApplication(unittest.TestCase):
                         before_answer.append(source.read())
                     self.after(300, lambda: self._choose("file"))
 
-        asked, problems = threading.Event(), []
+        asked = threading.Event()
 
-        def use():
-            try:
-                history = app.history_service
-                panel = None
-                wait(lambda: getattr(app.stomp_manager, "sys_tray", None), "the tray")
-                panel = app.stomp_manager.sys_tray
-                wait(lambda: panel.icon._running, "the tray loop")
-                time.sleep(1)
-                sent.clear()
+        def use(panel):
+            history = app.history_service
+            time.sleep(1)
+            sent.clear()
 
-                texts = lambda: [item["text"] for item in history.list()]
-                copy_as_another_program("chép khi đang nối")
-                wait(lambda: sent == ["chép khi đang nối"], "sending a copy")
-                wait(lambda: texts()[:1] == ["chép khi đang nối"], "keeping a copy")
+            texts = lambda: [item["text"] for item in history.list()]
+            copy_as_another_program("chép khi đang nối")
+            wait(lambda: sent == ["chép khi đang nối"], "sending a copy")
+            wait(lambda: texts()[:1] == ["chép khi đang nối"], "keeping a copy")
 
-                panel._on_disconnect(None, None)
-                copy_as_another_program("chép khi đã dừng")
-                wait(lambda: texts()[:1] == ["chép khi đã dừng"], "keeping a copy while stopped")
-                self.assertEqual(len(sent), 1)
+            panel._on_disconnect(None, None)
+            copy_as_another_program("chép khi đã dừng")
+            wait(lambda: texts()[:1] == ["chép khi đã dừng"], "keeping a copy while stopped")
+            self.assertEqual(len(sent), 1)
 
-                connect()
-                item = next(item for item in history.list() if item["text"] == "chép khi đang nối")
-                self.assertTrue(app.history_panel._answer({"op": "copy", "id": item["id"]}))
-                wait(lambda: len(sent) == 2, "sending a copy made from the history")
-                self.assertEqual(sent[1], "chép khi đang nối")
-                wait(lambda: texts()[:2] == ["chép khi đang nối", "chép khi đã dừng"], "moving it to the top")
+            connect()
+            item = next(item for item in history.list() if item["text"] == "chép khi đang nối")
+            self.assertTrue(app.history_panel._answer({"op": "copy", "id": item["id"]}))
+            wait(lambda: len(sent) == 2, "sending a copy made from the history")
+            self.assertEqual(sent[1], "chép khi đang nối")
+            wait(lambda: texts()[:2] == ["chép khi đang nối", "chép khi đã dừng"], "moving it to the top")
 
-                answer = app.history_panel._answer
-                app.history_panel._answer = lambda request: (asked.set(), answer(request))[1]
-                panel._open_history()
-                self.assertTrue(asked.wait(60), "the history window did not open")
-                self.window = app.history_panel._process
-                print("history kept on disk:", history.persistent)
-                self.persistent = history.persistent
-            except BaseException as error:
-                problems.append(error)
-            finally:
-                if app.stomp_manager.sys_tray is not None:
-                    app.stomp_manager.sys_tray._on_quit(None, None)
+            answer = app.history_panel._answer
+            app.history_panel._answer = lambda request: (asked.set(), answer(request))[1]
+            panel._open_history()
+            self.assertTrue(asked.wait(60), "the history window did not open")
+            self.window = app.history_panel._process
+            print("history kept on disk:", history.persistent)
+            self.persistent = history.persistent
 
         with mock.patch.object(application, "LoginForm", SignsItselfIn), \
                 mock.patch.object(application, "CustomDialog", AnswersItself):
-            user = threading.Thread(target=lambda: (wait(lambda: app.history_service, "the app"), use()), daemon=True)
-            user.start()
-            app.run()
-        user.join(10)
-        if problems:
-            raise problems[0]
+            self.run_app(app, use)
 
         with open(data_file) as source:
             saved = json.load(source)

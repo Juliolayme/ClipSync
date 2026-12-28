@@ -20,7 +20,10 @@ def discover_server(config, request_manager):
                      "Cache-Control": "no-cache"},
             verify=request_manager._verify(), timeout=10,
         )
-        if urlsplit(response.url).path.rstrip("/").endswith("/login"):
+        answered = urlsplit(response.url)
+        # The sign-in page of a hotel or airport network says nothing about this session.
+        if (answered.path.split(";")[0].rstrip("/").endswith("/login")
+                and answered.hostname == urlsplit(data["server_url"]).hostname):
             raise SignInNeeded("The server asks to sign in again")
         try:
             result = response.json()

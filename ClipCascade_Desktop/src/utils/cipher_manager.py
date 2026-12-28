@@ -6,6 +6,7 @@ from Crypto.Cipher import AES
 from Crypto.Random import get_random_bytes
 from core.constants import *
 from core.config import Config
+from utils.unreadable_notice import WrongEncryptionKey
 
 
 class CipherManager:
@@ -49,7 +50,10 @@ class CipherManager:
         # Backwards-compatible decryption accepts both 12-byte and legacy 16-byte nonces.
         key = self.config.data["hashed_password"]
         cipher = AES.new(key, self.mode, nonce=nonce)
-        return cipher.decrypt_and_verify(ciphertext, tag)
+        try:
+            return cipher.decrypt_and_verify(ciphertext, tag)
+        except ValueError as error:
+            raise WrongEncryptionKey("The password or encryption settings differ between devices") from error
 
     @staticmethod
     def encode_to_json_string(**kwargs: bytes) -> str:

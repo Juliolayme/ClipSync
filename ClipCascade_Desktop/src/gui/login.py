@@ -268,7 +268,8 @@ class LoginForm(GuiWindow):
         self._flag("notification", "notify_connection")
         self._flag("clipboard_notifications", "notify_received", "help_notify_received")
         self._flag("download_notifications", "notify_download")
-        self._flag("update_notifications", "notify_update", "help_notify_update")
+        if UPDATE_CHECK_ENABLED:
+            self._flag("update_notifications", "notify_update", "help_notify_update")
 
         self._group("group_security")
         self._check(self.cipher_var, t("enable_encryption"), "help_encryption")

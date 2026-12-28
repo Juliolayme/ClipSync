@@ -136,6 +136,11 @@ STRINGS = {
             "There is a website at this address, but it is not a ClipCascade server. "
             "Check the address with the person who runs the server."
         ),
+        "login_error.moved": (
+            "This address leads to another one: {address}. Your password was not sent. "
+            "If that is your server, press Sign in to use it. If you are not sure, "
+            "ask the person who runs the server."
+        ),
         "login_error.server_error": (
             "The server has a problem right now (code {status}). Try again later, "
             "or tell the person who runs the server."
@@ -258,7 +263,9 @@ STRINGS = {
         "help_download_folder": "Leave this blank to choose a folder each time.",
         "help_history": (
             "The history stays on this computer and is encrypted. Up to 200 items are kept for 30 days. "
-            "Passwords copied from a password manager are not kept."
+            "Pinned items are not removed automatically. What you copy is also kept while sync is stopped.\n\n"
+            "A password is left out only if your password manager marks it as private. "
+            "Any other password you copy is kept like normal text."
         ),
         "help_hotkey": "Opens the history from any app.",
         "help_notify_received": "Shows a preview, which can also appear on your lock screen.",
@@ -335,6 +342,15 @@ STRINGS = {
         "notify_sign_in_needed": "Sign in again",
         "notify_sign_in_needed_message": "The server has ended this sign-in, for example because the password changed. "
                                          "Choose “{menu}” in the tray menu, then open ClipCascade again.",
+        "notify_unreadable": "Could not read what another device sent",
+        "notify_encryption_differs": (
+            "Encryption is on for one device and off for another. Sign out on each device, open Advanced settings "
+            "when signing in and choose the same everywhere."
+        ),
+        "notify_key_differs": (
+            "Use the same password on all devices. Sign out and in again on each, and check that key strength and "
+            "extra encryption text are the same in Advanced settings."
+        ),
         "notify_too_large": "Not sent",
         "notify_too_large_message": "What you just copied is larger than {limit}, the most that can be sent at once.",
         "notify_connection_restored": "Connected again",
@@ -372,11 +388,11 @@ STRINGS = {
         "history_no_match_title": "Nothing found",
         "history_no_match_text": "Try fewer or different words. You can type without accents.",
         "history_memory_only": (
-            "This computer has no password store ClipCascade can use, "
-            "so the history is only kept until you quit."
+            "The history cannot be saved on this computer right now, so new items are only kept until you quit."
         ),
         "history_clear_title": "Clear all history?",
         "history_clear_text": "All items on this computer are deleted, pinned ones too. This can't be undone.",
+        "history_clear_failed": "Some saved items could not be deleted. Close other programs, then try again.",
         "history_off_confirm_title": "Delete the old items too?",
         "history_off_confirm_text": (
             "New copies will no longer be kept. You can delete what is already in the list, or leave it there."
@@ -431,7 +447,7 @@ STRINGS = {
             "Dữ liệu đã lưu trước đó vẫn giữ nguyên."
         ),
         "login_not_saved_keyring": (
-            "Bạn kiểm tra kho mật khẩu của máy đã bật, đã mở khóa và cho phép ClipCascade chưa."
+            "Kiểm tra xem kho mật khẩu của máy đã bật, đã mở khóa và đã cho phép ClipCascade chưa."
         ),
         "login_not_saved_file": "Bạn kiểm tra ClipCascade có quyền ghi vào thư mục của app không.",
         "login_storage_question": (
@@ -514,6 +530,11 @@ STRINGS = {
         "login_error.not_clipcascade": (
             "Địa chỉ này có trang web nhưng không phải máy chủ ClipCascade. "
             "Hỏi lại địa chỉ với người quản lý máy chủ."
+        ),
+        "login_error.moved": (
+            "Địa chỉ này dẫn sang một địa chỉ khác: {address}. Mật khẩu của bạn chưa được gửi đi. "
+            "Nếu đó đúng là máy chủ của bạn, bấm Đăng nhập để dùng địa chỉ mới. "
+            "Nếu không chắc, bạn hỏi người quản lý máy chủ."
         ),
         "login_error.server_error": (
             "Máy chủ đang gặp sự cố (mã {status}). Thử lại sau, hoặc báo cho người quản lý máy chủ."
@@ -619,7 +640,7 @@ STRINGS = {
             "Máy có thể hỏi bạn mở khóa kho hoặc cho phép truy cập."
         ),
         "help_ca_bundle": (
-            "Chỉ cần khi máy chủ dùng chứng chỉ riêng. Chọn tệp chứng chỉ (PEM) mà bạn được đưa.\n\n"
+            "Chỉ cần khi máy chủ dùng chứng chỉ riêng. Chọn tệp chứng chỉ (PEM) do người quản lý máy chủ đưa.\n\n"
             "Máy chủ thông thường thì để trống."
         ),
         "help_size_limit": (
@@ -636,7 +657,9 @@ STRINGS = {
         "help_download_folder": "Để trống nếu bạn muốn chọn thư mục mỗi lần lưu.",
         "help_history": (
             "Lịch sử chỉ nằm trên máy này và được mã hóa. App giữ tối đa 200 mục trong 30 ngày. "
-            "Mật khẩu chép từ trình quản lý mật khẩu không được lưu."
+            "Mục đã ghim không tự xóa. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép.\n\n"
+            "App chỉ bỏ qua mật khẩu khi trình quản lý mật khẩu đánh dấu đó là nội dung riêng tư. "
+            "Mật khẩu chép từ nơi khác vẫn được lưu như chữ thường."
         ),
         "help_hotkey": "Mở lịch sử từ bất kỳ ứng dụng nào.",
         "help_notify_received": "Thông báo có đoạn xem trước, có thể hiện cả trên màn hình khóa.",
@@ -646,7 +669,7 @@ STRINGS = {
         "update_title": "Có bản cập nhật",
         "update_message": "Đã có ClipCascade {latest}. Bạn đang dùng {current}.",
         "update_open_page": "Mở trang tải về?",
-        "update_use_tray": "Bạn mở trang tải về từ menu ở khay.",
+        "update_use_tray": "Bạn mở trang tải về từ menu ở khay hệ thống.",
 
         # Menu ở khay
         "tray_history": "Lịch sử sao chép…",
@@ -713,6 +736,15 @@ STRINGS = {
         "notify_sign_in_needed": "Bạn cần đăng nhập lại",
         "notify_sign_in_needed_message": "Máy chủ đã kết thúc lần đăng nhập này, ví dụ vì mật khẩu vừa đổi. "
                                          "Bạn chọn “{menu}” trong menu ở khay rồi mở lại ClipCascade.",
+        "notify_unreadable": "Không đọc được nội dung từ thiết bị khác",
+        "notify_encryption_differs": (
+            "Có máy bật mã hóa, có máy tắt. Trên từng thiết bị, bạn đăng xuất, mở Cài đặt nâng cao "
+            "khi đăng nhập lại và chọn giống nhau."
+        ),
+        "notify_key_differs": (
+            "Mọi thiết bị cần dùng cùng mật khẩu. Bạn đăng xuất rồi đăng nhập lại trên từng máy, và kiểm tra độ mạnh "
+            "của khóa cùng chuỗi mã hóa thêm trong Cài đặt nâng cao có giống nhau không."
+        ),
         "notify_too_large": "Chưa gửi được",
         "notify_too_large_message": "Nội dung bạn vừa chép lớn hơn {limit}, mức tối đa cho mỗi lần gửi.",
         "notify_connection_restored": "Đã kết nối lại",
@@ -750,11 +782,11 @@ STRINGS = {
         "history_no_match_title": "Không tìm thấy",
         "history_no_match_text": "Thử ít từ hơn hoặc từ khác. Bạn có thể gõ không dấu.",
         "history_memory_only": (
-            "Máy này không có kho mật khẩu mà ClipCascade dùng được, "
-            "nên lịch sử chỉ giữ đến khi bạn thoát app."
+            "Lúc này app chưa lưu được lịch sử trên máy, nên mục mới chỉ giữ đến khi bạn thoát app."
         ),
         "history_clear_title": "Xóa tất cả lịch sử?",
         "history_clear_text": "Mọi mục trên máy này sẽ bị xóa, kể cả mục đã ghim. Bạn không lấy lại được.",
+        "history_clear_failed": "Chưa xóa được hết các mục đã lưu. Bạn đóng bớt chương trình khác rồi thử lại.",
         "history_off_confirm_title": "Xóa luôn các mục cũ?",
         "history_off_confirm_text": (
             "Từ giờ nội dung mới không được lưu nữa. Bạn có thể xóa các mục đang có hoặc để lại."

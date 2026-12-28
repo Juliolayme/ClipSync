@@ -115,6 +115,22 @@ def test_image_and_file_list(events, tmp_path):
     assert list(next_event(events, "files")) == names
 
 
+def test_cells_are_text_and_pictures_stay_pictures(events):
+    """Excel puts copied cells on the clipboard as text and as a picture of the cells."""
+    cells = "Tên\tSố\r\nCám\t12\r\n"
+    source("cells", cells, "60")
+    assert next_event(events, "text") == cells
+    drain(events)
+    source("cells", " \r\n", "61")  # A picture with blank text beside it.
+    assert next_event(events, "image").convert("RGB").getpixel((5, 5)) == (61, 100, 200)
+
+
+def test_marked_cells_are_blocked(events):
+    """The text must not get past the markers by another way."""
+    source("marked-cells", "SECRET-cells", "62")
+    assert_blocked(events, "SECRET-cells")
+
+
 def test_clipboard_briefly_held_by_another_application(events):
     """WIN-05: the owner reopens the clipboard just when the monitor reads it."""
     with subprocess.Popen([sys.executable, HELPER, "busy", "busy-text"]) as process:

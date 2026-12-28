@@ -174,6 +174,8 @@ class TestLoginWindow(WindowCase):
             self.inspect(form, f"login-{name}", form.theme)
             form._show_error(LoginFailure("certificate"))
             self.inspect(form, f"login-error-{name}", form.theme)
+            form._show_error(LoginFailure("moved", address="https://clip.example.com"))
+            self.inspect(form, f"login-moved-{name}", form.theme)
             form._show_error("")
             form._toggle_extra_config()
             self.inspect(form, f"login-advanced-{name}", form.theme)
@@ -188,7 +190,8 @@ class TestLoginWindow(WindowCase):
             form = self.form()
             for key in i18n.STRINGS[language]:
                 if key.startswith("login_error."):
-                    form._show_error(i18n.t(key, status=500, count=5, minutes=12))
+                    form._show_error(i18n.t(
+                        key, status=500, count=5, minutes=12, address="https://clipcascade.example.com:8443/app"))
                     pump(form)
                     for label in (form.error_label, form.login_button, form.status_label):
                         self.assertLessEqual(label.winfo_reqwidth(), label.winfo_width(), msg=key)
@@ -204,6 +207,60 @@ class TestLoginWindow(WindowCase):
             form.focus_get().event_generate("<Tab>")
             pump(form)
             self.assertIs(form.focus_get(), expected)
+
+    def test_drop_downs_have_their_whole_border(self):
+        for dark in (False, True):
+            self.look("vi", dark)
+            form = self.form()
+            form._toggle_extra_config()
+            for box in (form.clipboard_limit_unit_box, form.language_box):
+                box.focus_set()  # Scrolls it into view.
+                form.back_button.focus_set()
+                pump(form)
+                x, y, width, height = box.winfo_rootx(), box.winfo_rooty(), box.winfo_width(), box.winfo_height()
+                options = {} if sys.platform in ("win32", "darwin") else {"xdisplay": ""}
+                form.lift()
+                pump(form)
+                picture = ImageGrab.grab((x, y, x + width, y + height), **options).convert("RGB")
+                middle = height // 2
+                border = bytes.fromhex(form.theme.border[1:])
+                for edge in (0, width - 1):  # Smoothing the corners shifts the colour by a shade or two.
+                    shown = picture.getpixel((edge, middle))
+                    self.assertLess(max(abs(a - b) for a, b in zip(shown, border)), 6, msg=(edge, shown))
+                muted = tuple(bytes.fromhex(form.theme.muted[1:]))
+                self.assertIn(muted, [picture.getpixel((column, row)) for row in range(height)
+                                      for column in range(width - form.theme.px(28), width - 4)], "no arrow")
+            form.close()
+
+    def test_no_choice_about_updates_while_the_app_does_not_look_for_them(self):
+        def labels(form):
+            return [widget.cget("text") for widget in descendants(form) if isinstance(widget, ttk.Checkbutton)]
+
+        for enabled in (False, True):
+            with mock.patch("gui.login.UPDATE_CHECK_ENABLED", enabled):
+                form = self.form()
+                self.assertEqual(i18n.t("notify_update") in labels(form), enabled)
+                form.close()
+
+    def test_a_server_that_moved_shows_the_new_address_and_waits(self):
+        tries = []
+
+        def submit():
+            tries.append(self.config.data["server_url"])
+            if len(tries) == 1:
+                self.config.data["server_url"] = "https://new.example.com"
+                return LoginFailure("moved", address="https://new.example.com")
+
+        form = self.form(on_submit=submit, server_url="http://old.example.com", username="lan")
+        form.password_var.set("x")
+        form.login_button.invoke()
+        pump(form, lambda: tries and not form.busy)
+        self.assertEqual(form.server_url_entry.get(), "https://new.example.com")
+        self.assertIn("https://new.example.com", form.error_var.get())
+        self.assertEqual(tries, ["http://old.example.com"])
+        form.login_button.invoke()
+        pump(get_gui_root(), lambda: not form.winfo_exists())
+        self.assertEqual(tries, ["http://old.example.com", "https://new.example.com"])
 
     def test_first_view_is_simple(self):
         form = self.form()
@@ -394,6 +451,141 @@ class TestHistoryWindow(WindowCase):
         self.assertTrue(self.rows(window)[0].startswith("Hợp đồng"))
         window.search_var.set("")
         pump(window.root, lambda: len(window.list.items) == 4)
+
+    # The app on the other end of the pipe, answering only when told to.
+
+    def slow_app(self):
+        from gui.history_window import HistoryWindow
+
+        class Connection:
+            def __init__(self):
+                self.requests, self.inbox = [], []
+
+            def send(self, request):
+                self.requests.append(request)
+
+            def poll(self):
+                return bool(self.inbox)
+
+            def recv(self):
+                return self.inbox.pop(0)
+
+            def close(self):
+                pass
+
+            def asked(self, operation):
+                return [request for request in self.requests if request["op"] == operation]
+
+            def answer(self, request, *texts, **more):
+                items = [{"id": text, "kind": "text", "text": text, "source": "local", "used_at": time.time(),
+                          "pinned": False, "has_thumbnail": False} for text in texts]
+                self.inbox.append({"reply": request["seq"], "value": {
+                    "items": items, "enabled": True, "persistent": True, **more}})
+
+        app = Connection()
+        root = tk.Tk()
+        window = HistoryWindow(app, root)
+        self.addCleanup(window.close)
+        app.answer(app.requests[0], "top", "shopping list", "shop")
+        pump(root, lambda: window.list.items)
+        return window, app
+
+    def type(self, window, text):
+        for character in text:
+            window.search_entry.insert("end", character)
+        window.search_entry.icursor("end")
+
+    def test_enter_and_delete_right_after_typing_wait_for_what_was_typed(self):
+        for key, operation in (("<Return>", "copy"), ("<Delete>", "delete")):
+            window, app = self.slow_app()
+            self.type(window, "shop")
+            self.key(window, key)  # Before the search has even been sent.
+            pump(window.root)
+            self.assertEqual(app.asked(operation), [], "acted on the list from before the search")
+            search = app.asked("list")[-1]
+            self.assertEqual((search["query"], len(app.asked("list"))), ("shop", 2))
+            app.answer(search, "shopping list", "shop")
+            pump(window.root, lambda: app.asked(operation))
+            self.assertEqual([request["id"] for request in app.asked(operation)], ["shopping list"])
+
+            # The search has been sent this time, but not answered.
+            self.type(window, " x")
+            pump(window.root, lambda: app.asked("list")[-1]["query"] == "shop x")
+            self.key(window, "<Down>")
+            self.key(window, key)
+            pump(window.root)
+            self.assertEqual(len(app.asked(operation)), 1)
+            app.answer(app.asked("list")[-1], "one", "two")
+            pump(window.root, lambda: len(app.asked(operation)) == 2)
+            self.assertEqual(app.asked(operation)[-1]["id"], "two")
+            window.close()
+
+    def test_enter_after_a_search_without_results_copies_nothing(self):
+        window, app = self.slow_app()
+        self.type(window, "xyz")
+        self.key(window, "<Return>")
+        app.answer(app.asked("list")[-1])
+        pump(window.root, lambda: not window.list.items)
+        pump(window.root)
+        self.assertEqual(app.asked("copy"), [])
+
+    def test_typing_on_takes_back_an_enter_that_is_still_waiting(self):
+        window, app = self.slow_app()
+        self.type(window, "shop")
+        self.key(window, "<Return>")
+        self.type(window, "ping")
+        app.answer(app.asked("list")[-1], "shop")
+        pump(window.root, lambda: app.asked("list")[-1]["query"] == "shopping")
+        app.answer(app.asked("list")[-1], "shopping list")
+        pump(window.root, lambda: self.rows(window) == ["shopping list"])
+        self.assertEqual(app.asked("copy"), [])
+
+    def test_an_answer_to_an_older_search_is_ignored(self):
+        window, app = self.slow_app()
+        for text in ("s", "h"):
+            self.type(window, text)
+            pump(window.root, lambda: app.asked("list")[-1]["query"] == window.search_var.get())
+        older, newer = app.asked("list")[-2:]
+        app.answer(older, "old answer")
+        pump(window.root)
+        self.assertEqual(self.rows(window), ["top", "shopping list", "shop"])
+        app.answer(newer, "new answer")
+        pump(window.root, lambda: self.rows(window) == ["new answer"])
+        app.answer(older, "old answer")
+        pump(window.root)
+        self.assertEqual(self.rows(window), ["new answer"])
+
+    def test_another_search_starts_at_its_first_result(self):
+        """The item that was selected before may be further down, out of sight."""
+        window, app = self.slow_app()
+        self.type(window, "shop")
+        pump(window.root, lambda: len(app.asked("list")) == 2)
+        app.answer(app.asked("list")[-1], "shop")
+        pump(window.root, lambda: self.rows(window) == ["shop"])
+        window.search_var.set("")
+        pump(window.root, lambda: len(app.asked("list")) == 3)
+        app.answer(app.asked("list")[-1], "top", "shopping list", "shop")
+        pump(window.root, lambda: len(window.list.items) == 3)
+        self.assertEqual(window.list.selected_item["text"], "top")
+        # A new copy meanwhile does not move the selection.
+        self.key(window, "<Down>")
+        app.inbox.append({"event": "changed"})
+        pump(window.root, lambda: len(app.asked("list")) == 4)
+        app.answer(app.asked("list")[-1], "new", "top", "shopping list", "shop")
+        pump(window.root, lambda: len(window.list.items) == 4)
+        self.assertEqual(window.list.selected_item["text"], "shopping list")
+
+    def test_saved_items_that_cannot_be_shown_can_still_be_cleared(self):
+        window, app = self.slow_app()
+        for saved in (True, False):
+            app.inbox.append({"event": "changed"})
+            pump(window.root, lambda: app.requests[-1]["seq"] in window._callbacks)
+            app.answer(app.requests[-1], saved=saved, persistent=False)
+            pump(window.root, lambda: not window.list.items and not window._callbacks)
+            self.assertEqual(window.clear_button.instate(["!disabled"]), saved)
+        window._clear()
+        app.inbox.append({"reply": app.asked("clear")[0]["seq"], "value": False})
+        pump(window.root, lambda: window.status_label.cget("text") == i18n.t("history_clear_failed"))
 
     def test_enter_copies_the_selected_item_and_closes(self):
         window = self.open(self.TEXTS)

@@ -2,6 +2,7 @@
 import logging
 
 from i18n import t
+from utils import login_errors
 from utils.notification_manager import NotificationManager
 from utils.reconnect import ReconnectMixin
 from utils.server_discovery import SignInNeeded, discover_server
@@ -17,6 +18,7 @@ class TransportManager(ReconnectMixin):
         self.is_login_phase = True
         self.is_auto_reconnecting = False
         self.sign_in_needed = False  # The session has ended, so reconnecting cannot succeed.
+        self._last_error = None
         self._init_reconnect()
         for manager in self.managers.values():
             manager.reconnect_handler = self._start_reconnect
@@ -25,7 +27,28 @@ class TransportManager(ReconnectMixin):
     def is_connected(self):
         return self.active is not None and self.active.is_connected
 
+    @property
+    def retrying_can_help(self):
+        """After a failed connection: whether the network or the server may simply not be up yet.
+
+        False if the server refused the saved sign-in, or a setting of this
+        computer is unusable. Both need the sign-in window.
+        """
+        error = self._last_error
+        if isinstance(error, SignInNeeded):
+            return False
+        if getattr(getattr(error, "response", None), "status_code", None) in (401, 403):
+            return False
+        return error is None or login_errors.classify_exception(error, self.config.data["server_url"]) not in (
+            login_errors.INVALID_ADDRESS, login_errors.CA_FILE)
+
+    def keep_trying(self):
+        """Go on in the background as after a lost connection, without the sign-in window."""
+        self.is_login_phase = False
+        self._start_reconnect()
+
     def _connect_once(self):
+        self._last_error = None
         try:
             discover_server(self.config, self.request_manager)
             self.sign_in_needed = False
@@ -55,9 +78,11 @@ class TransportManager(ReconnectMixin):
                 self._reconnect_attempts = 0
             return result
         except SignInNeeded as error:
+            self._last_error = error
             self._ask_to_sign_in()
             return False, str(error)
         except Exception as error:
+            self._last_error = error
             logging.warning("Server discovery/connection failed: %s", error)
             return False, str(error)
 

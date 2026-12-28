@@ -92,7 +92,8 @@ class Application:
         if USE_CLI:
             return
         self.history_service = HistoryService(
-            self.config, os.path.join(get_program_files_directory(), HISTORY_FILE_NAME))
+            self.config, os.path.join(get_user_data_directory(), HISTORY_FILE_NAME),
+            old_path=os.path.join(get_program_files_directory(), HISTORY_FILE_NAME))
         clipboards = [manager.clipboard_manager for manager in (self.stomp_manager, self.p2p_manager)]
         for clipboard in clipboards:
             clipboard.history = self.history_service
@@ -213,6 +214,13 @@ class Application:
             if ws_conn_successful:
                 self._get_ws_manager().is_login_phase = False
                 return False  # Reused saved login; keep its current storage.
+            if self._get_ws_manager().retrying_can_help:
+                # The computer often starts before its network does. That says
+                # nothing about the saved login, so go on without a window.
+                logging.warning("Not connected yet: %s", msg)
+                self.stomp_manager.clipboard_manager.watch_before_connecting()
+                self._get_ws_manager().keep_trying()
+                return False
 
         # enable login form
         used_saved_credentials = False
