@@ -11,6 +11,9 @@ _clipboard_thread = None
 
 _block_image_once = False
 
+# KeePassXC, Bitwarden and others add this next to a copied password.
+PASSWORD_HINT = "x-kde-passwordManagerHint"
+
 _is_gdk_running = False
 _run_poll = threading.Event()
 _wl_watch_proc = None
@@ -20,6 +23,12 @@ def _on_clipboard_changed(
     clipboard, event=None, enable_image_monitoring=False, enable_file_monitoring=False
 ):
     global _block_image_once
+
+    from gi.repository import Gdk
+
+    if clipboard.wait_is_target_available(Gdk.atom_intern(PASSWORD_HINT, False)):
+        logging.info("Skipping sensitive clipboard content marked by a password manager")
+        return
 
     # Files
     if enable_file_monitoring:
@@ -346,6 +355,9 @@ def _decode_clipboard_text(content, mime):
 
 
 def convert_mime_to_generic_type(mime_list, enable_image_monitoring=True, enable_file_monitoring=True):
+    if PASSWORD_HINT in mime_list:
+        return "unknown"  # Marked sensitive: neither synced nor kept in the history.
+
     if enable_file_monitoring and "text/uri-list" in mime_list:
         return "files"
 
@@ -490,6 +502,11 @@ def wait():
 def enable_block_image_once():
     global _block_image_once
     _block_image_once = True
+
+
+def disable_block_image_once():
+    global _block_image_once
+    _block_image_once = False
 
 
 def on_update(callback, enable_image_monitoring=False, enable_file_monitoring=False):

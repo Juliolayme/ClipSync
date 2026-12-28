@@ -239,6 +239,11 @@ def enable_block_image_once():
     _block_image_once = True
 
 
+def disable_block_image_once():
+    global _block_image_once
+    _block_image_once = False
+
+
 def on_update(callback, enable_image_monitoring=False, enable_file_monitoring=False):
     global _callback_update
     _callback_update = callback

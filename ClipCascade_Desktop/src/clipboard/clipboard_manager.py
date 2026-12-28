@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import threading
 from contextlib import contextmanager
 import xxhash
 
@@ -12,6 +13,7 @@ from clipboard.file_utils import encode_files, local_file_paths
 from clipboard.update_worker import ClipboardUpdateWorker, ClipboardSuperseded
 from core.constants import *
 from core.config import Config
+from i18n import t
 from utils.notification_manager import NotificationManager
 from utils.transfer_limits import content_size
 from utils import binary_protocol as binary
@@ -36,9 +38,17 @@ elif PLATFORM.startswith(LINUX):
     import subprocess
 
 
+# Both transports share the one monitor of the platform module. The owner is
+# the manager whose callback the monitor currently has.
+_monitor_lock = threading.RLock()
+_monitor_owner = None
+
+
 class ClipboardManager:
     def __init__(self, config: Config):
         self.config = config
+        self.history = None  # type= history.service.HistoryService
+        self._history_only = False
         self.notification_manager = NotificationManager(config)
         self.previous_clipboard_hash = 0
         self.sys_tray: TaskbarPanel = None
@@ -140,6 +150,26 @@ class ClipboardManager:
             return True
         return False
 
+    def _is_own_text(self, kind, content):
+        """An OS notification for our own received text write, reported once."""
+        own = kind == "text" and content == self._remote_text
+        self._remote_text = None
+        return own
+
+    def _record_history(self, kind, content, source="local"):
+        if self.history is not None:
+            self.history.record(kind, content, source)
+
+    def _start_monitor(self, callback):
+        global _monitor_owner
+        _monitor_owner = self
+        # A monitor that is already running only gets the new callback.
+        clipboard_monitor.on_update(
+            callback=callback,
+            enable_image_monitoring=self.config.data["enable_image_sharing"],
+            enable_file_monitoring=self.config.data["enable_file_sharing"],
+        )
+
     def on_copy(self, copy_callback, on_change=None, can_send_content=None):
         self._can_send_content = can_send_content
         if self._update_worker is not None:
@@ -152,10 +182,9 @@ class ClipboardManager:
         self._update_worker = worker
 
         def enqueue(kind, content):
-            if kind == "text" and content == self._remote_text:
-                self._remote_text = None
-                return  # An OS notification for our own received text write.
-            self._remote_text = None
+            if self._is_own_text(kind, content):
+                return
+            self._record_history(kind, content)
             worker.invalidate()
             if on_change:
                 on_change()
@@ -163,11 +192,27 @@ class ClipboardManager:
             if self.config.data.get("send_clipboard", True):
                 worker.submit(kind, content)
 
-        clipboard_monitor.on_update(
-            callback=enqueue,
-            enable_image_monitoring=self.config.data["enable_image_sharing"],
-            enable_file_monitoring=self.config.data["enable_file_sharing"],
-        )
+        with _monitor_lock:
+            self._history_only = False
+            self._start_monitor(enqueue)
+
+    def _watch_for_history(self):
+        def record(kind, content):
+            if not self._is_own_text(kind, content):
+                self._record_history(kind, content)
+
+        self._history_only = True
+        self._start_monitor(record)
+
+    def update_history_monitor(self):
+        """While sync is stopped, watch the clipboard only if history is on."""
+        with _monitor_lock:
+            if not self._history_only or _monitor_owner is not self:
+                return
+            if self.history.enabled:
+                self._watch_for_history()
+            else:
+                clipboard_monitor.stop()
 
     def get_loading_status(self):
         loading = self._attachment_loading
@@ -210,7 +255,7 @@ class ClipboardManager:
                         )
 
                     content = Image.open(content[0])
-                with self._loading_attachment("Loading image…", check_current):
+                with self._loading_attachment(t("loading_image"), check_current):
                     if isinstance(content, bytes):
                         raw = content
                     else:
@@ -230,7 +275,7 @@ class ClipboardManager:
                     if self._can_send_content and not self._can_send_content(size):
                         logging.info("No connected peer accepts this file's content size")
                         return
-                    with self._loading_attachment("Loading files…", check_current):
+                    with self._loading_attachment(t("loading_files"), check_current):
                         content_str, size = encode_files(content, check_current, with_size=True, raw=True)
                     check_current()
                     # Recheck actual bytes read in case a file grew during preparation.
@@ -253,6 +298,7 @@ class ClipboardManager:
                 txt = content
                 if self.is_clipboard_size_within_limit(txt, type_):
                     if is_current() and self.paste(txt, type_):
+                        self._record_history(type_, txt, "remote")
                         self.notification_manager.notify_clipboard_received(txt, type_)
             elif type_ == "image":
                 raw = binary.original_content(content, type_)
@@ -260,6 +306,7 @@ class ClipboardManager:
                 img.load()
                 if self.is_content_size_within_limit(len(raw)):
                     if is_current() and self.paste(img, type_):
+                        self._record_history(type_, raw, "remote")
                         self.notification_manager.notify_clipboard_received(img, type_)
             elif type_ == "files":
                 file_objects = {name: io.BytesIO(value) for name, value in
@@ -290,6 +337,80 @@ class ClipboardManager:
                 logging.error(f"Failed to execute command: {e}")
                 raise
 
+    def _write_text(self, text):
+        if PLATFORM == MACOS:
+            clipboard_monitor.write_to_pasteboard(text, pasteboard.String)
+        elif PLATFORM == WINDOWS:
+            pyperclip.copy(text)
+        elif PLATFORM.startswith(LINUX):
+            if XMODE and self.is_x_clipboard_owner:
+                ClipboardManager.execute_command(
+                    "xclip", "-selection", "clipboard", input_data=text.encode("utf-8"),
+                )
+            else:
+                ClipboardManager.execute_command("wl-copy", input_data=text.encode("utf-8"))
+
+    def _write_image(self, image, received):
+        """Put an image on the clipboard; only a received one must not be sent back."""
+        if PLATFORM == WINDOWS:
+            # Save the image to a binary buffer in BMP format
+            with io.BytesIO() as output:
+                image.convert("RGB").save(output, format="BMP")
+                bmp_data = output.getvalue()[14:]  # Skip BMP header (14 bytes)
+
+            if not clipboard_monitor._open_clipboard_with_retry():
+                raise RuntimeError("Clipboard is in use by another application")
+            try:
+                win32clipboard.EmptyClipboard()
+                if received:
+                    clipboard_monitor.enable_block_image_once()  # Block image copy to prevent deadlock
+                win32clipboard.SetClipboardData(win32clipboard.CF_DIB, bmp_data)
+            finally:
+                win32clipboard.CloseClipboard()
+        elif PLATFORM == MACOS:
+            # A re-copied image goes out to other devices again, so keep it as
+            # small PNG. Received ones stay TIFF as before.
+            format_, pb_type = ("TIFF", pasteboard.TIFF) if received else ("PNG", pasteboard.PNG)
+            with io.BytesIO() as output:
+                image.convert("RGB").save(output, format=format_)
+                data = output.getvalue()
+
+            clipboard_monitor.write_to_pasteboard(data, pb_type, received=received)
+        elif PLATFORM.startswith(LINUX):
+            # Save the image to a binary buffer in PNG format
+            with io.BytesIO() as output:
+                image.convert("RGB").save(output, format="PNG")
+                png_data = output.getvalue()
+
+            if received:
+                clipboard_monitor.enable_block_image_once()  # Block image copy to prevent deadlock
+            if XMODE and self.is_x_clipboard_owner:
+                ClipboardManager.execute_command(
+                    "xclip", "-selection", "clipboard", "-t", "image/png", input_data=png_data,
+                )
+            else:
+                ClipboardManager.execute_command(
+                    "wl-copy", "--type", "image/png", input_data=png_data,
+                )
+
+    def forget_received(self):
+        """Drop leftover echo marks, so the next clipboard change counts as the user's own."""
+        self._remote_text = None
+        clipboard_monitor.disable_block_image_once()
+
+    def copy_from_history(self, kind, content):
+        """Put a saved item back on the clipboard as if the user had just copied it.
+
+        The monitor then reports it like any local copy, which also sends it on.
+        """
+        self.forget_received()
+        if kind == "text":
+            self._write_text(content)
+        else:
+            image = Image.open(io.BytesIO(content))
+            image.load()
+            self._write_image(image, received=False)
+
     def paste(self, payload: any, payload_type: str = "text") -> bool:
         """Apply received content, returning whether it was accepted locally."""
         if not self.config.data.get("receive_clipboard", True):
@@ -301,66 +422,10 @@ class ClipboardManager:
 
             if payload_type == "text":
                 self._remote_text = payload
-                if PLATFORM == MACOS:
-                    clipboard_monitor.write_to_pasteboard(payload, pasteboard.String)
-                elif PLATFORM == WINDOWS:
-                    pyperclip.copy(payload)
-                elif PLATFORM.startswith(LINUX):
-                    if XMODE and self.is_x_clipboard_owner:
-                        ClipboardManager.execute_command(
-                            "xclip",
-                            "-selection",
-                            "clipboard",
-                            input_data=payload.encode("utf-8"),
-                        )
-                    else:
-                        ClipboardManager.execute_command(
-                            "wl-copy",
-                            input_data=payload.encode("utf-8"),
-                        )
+                self._write_text(payload)
 
             elif payload_type == "image":
-                if PLATFORM == WINDOWS:
-                    # Save the image to a binary buffer in BMP format
-                    with io.BytesIO() as output:
-                        payload.convert("RGB").save(output, format="BMP")
-                        bmp_data = output.getvalue()[14:]  # Skip BMP header (14 bytes)
-
-                    win32clipboard.OpenClipboard()
-                    win32clipboard.EmptyClipboard()
-                    clipboard_monitor.enable_block_image_once()  # Block image copy to prevent deadlock
-                    win32clipboard.SetClipboardData(win32clipboard.CF_DIB, bmp_data)
-                    win32clipboard.CloseClipboard()
-                elif PLATFORM == MACOS:
-                    # Save the image to a binary buffer in TIFF format
-                    with io.BytesIO() as output:
-                        payload.convert("RGB").save(output, format="TIFF")
-                        tiff_data = output.getvalue()
-
-                    clipboard_monitor.write_to_pasteboard(tiff_data, pasteboard.TIFF)
-                elif PLATFORM.startswith(LINUX):
-                    # Save the image to a binary buffer in PNG format
-                    with io.BytesIO() as output:
-                        payload.convert("RGB").save(output, format="PNG")
-                        png_data = output.getvalue()
-
-                    clipboard_monitor.enable_block_image_once()  # Block image copy to prevent deadlock
-                    if XMODE and self.is_x_clipboard_owner:
-                        ClipboardManager.execute_command(
-                            "xclip",
-                            "-selection",
-                            "clipboard",
-                            "-t",
-                            "image/png",
-                            input_data=png_data,
-                        )
-                    else:
-                        ClipboardManager.execute_command(
-                            "wl-copy",
-                            "--type",
-                            "image/png",
-                            input_data=png_data,
-                        )
+                self._write_image(payload, received=True)
 
             elif payload_type == "files":
                 if (
@@ -387,7 +452,16 @@ class ClipboardManager:
             self._update_worker.stop()
             self._update_worker = None
         self.reset_files_download()
-        clipboard_monitor.stop()
+        with _monitor_lock:
+            closing = self.history is None or self.history.closing
+            if not closing and _monitor_owner is not self:
+                return  # Never started, or the other transport has taken it over.
+            self._history_only = not closing
+            if not closing and self.history.enabled:
+                # Stopping sync does not stop the history.
+                self._watch_for_history()
+            else:
+                clipboard_monitor.stop()
 
     @staticmethod
     def calculate_cumulative_file_size(files: tuple | list | dict) -> int:
