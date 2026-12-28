@@ -16,6 +16,7 @@ from utils.transfer_limits import (LIMIT_HEADER, SIZE_FIELD, receive_limit_heade
 from utils.notification_manager import NotificationManager
 from utils.request_manager import RequestManager
 from utils.ssl_helper import websocket_sslopt_for_config
+from utils.unreadable_notice import EncryptionDiffers, UnreadableNotice, open_envelope
 from core.constants import *
 from i18n import t, tn
 
@@ -34,6 +35,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
         self.clipboard_manager = ClipboardManager(self.config)
         self.cipher_manager = CipherManager(self.config)
         self.notification_manager = NotificationManager(self.config)
+        self._unreadable = UnreadableNotice(self.notification_manager)
         self.sys_tray: TaskbarPanel = None
         self.first_conn_lost = True
         self.is_login_phase = is_login_phase
@@ -70,6 +72,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
             if self.client is not None:
                 self.client.disconnect()
             cache = self._relay_recipients = RelayRecipients()
+            self._unreadable.reset()
             client = Client(
                 self.config.data["websocket_url"],
                 headers={
@@ -249,12 +252,11 @@ class STOMPManager(ReconnectMixin, WSInterface):
                 payload_type = body.get("type", "text")
                 if is_binary:
                     if body["encrypted"] != bool(self.config.data["cipher_enabled"]):
-                        raise ValueError("Encryption settings differ between devices")
+                        raise EncryptionDiffers("Encryption settings differ between devices")
                     payload = binary.decode_content(payload, payload_type,
                         self.cipher_manager if body["encrypted"] else None, receive_limit(self.config),
                         on_skipped=lambda n: self._notify_skipped_files(n, "receiving"))
-                elif self.config.data["cipher_enabled"]:
-                    envelope = CipherManager.decode_from_json_string(payload)
+                elif envelope := open_envelope(payload, bool(self.config.data["cipher_enabled"])):
                     if self._sent_echoes.consume((payload_type, "encrypted", envelope["nonce"], envelope["tag"])):
                         return
                     payload = self.cipher_manager.decrypt(**envelope)
@@ -274,12 +276,9 @@ class STOMPManager(ReconnectMixin, WSInterface):
                         content=payload, type_=payload_type,
                         is_current=lambda: generation == self._transfer_generation
                     )
-        except json.decoder.JSONDecodeError:
-            logging.error(
-                "If cipher is enabled, please make sure it is enabled on all devices"
-            )
         except Exception as e:
-            logging.error(f"Failed to receive data: {e}")
+            if not self._unreadable.tell(e):
+                logging.error(f"Failed to receive data: {e}")
 
     def disconnect(self):
         self._relay_recipients.reset()

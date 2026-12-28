@@ -51,8 +51,11 @@ class ItemList(tk.Canvas):
 
     # Contents ---------------------------------------------------------------
 
-    def show(self, items, message=None):
-        selected_id = self.selected_item["id"] if self.selected_item else None
+    def show(self, items, message=None, from_start=False):
+        """Replace the rows. `from_start` is for the answer to another search."""
+        if from_start:
+            self.selected = self.offset = 0
+        selected_id = self.selected_item["id"] if self.selected_item and not from_start else None
         self.items, self.message = items, message
         ids = {item["id"] for item in items}
         self._fitted = {key: value for key, value in self._fitted.items() if key[0] in ids}
@@ -62,10 +65,6 @@ class ItemList(tk.Canvas):
             (index for index, item in enumerate(items) if item["id"] == selected_id),
             min(self.selected, max(0, len(items) - 1)))
         self._scroll_to(self.offset)
-
-    def select_first(self):
-        self.selected = 0
-        self.offset = 0
 
     @property
     def selected_item(self):
@@ -246,11 +245,14 @@ class HistoryWindow:
         self._sequence = 0
         self._callbacks = {}
         self._latest_list = None
+        self._shown_query = ""
+        self._waiting = []  # Keys pressed before the list for the typed search has arrived.
         self._loading = set()
         self._timers = set()
         self._search_timer = self._status_timer = None
         self._closing = False
         self._total = None
+        self._can_clear = False
         self.enabled = self.persistent = True
         self.prompt = None
 
@@ -346,10 +348,10 @@ class HistoryWindow:
             "<Escape>": self._on_escape,
             "<Return>": self._on_return,
             "<KP_Enter>": self._on_return,
-            "<Up>": lambda: self.list.move_selection(-1),
-            "<Down>": lambda: self.list.move_selection(1),
-            "<Prior>": lambda: self.list.move_selection(-self.list.page_rows),
-            "<Next>": lambda: self.list.move_selection(self.list.page_rows),
+            "<Up>": lambda: self._on_current_list(lambda: self.list.move_selection(-1)),
+            "<Down>": lambda: self._on_current_list(lambda: self.list.move_selection(1)),
+            "<Prior>": lambda: self._on_current_list(lambda: self.list.move_selection(-self.list.page_rows)),
+            "<Next>": lambda: self._on_current_list(lambda: self.list.move_selection(self.list.page_rows)),
             f"<{command}-f>": self._focus_search,
             f"<{command}-F>": self._focus_search,
         }.items():
@@ -378,16 +380,30 @@ class HistoryWindow:
         if self.prompt is not None:
             if isinstance(focused, ttk.Button):
                 focused.invoke()
-        elif self.list.selected_item:
-            self._copy(self.list.selected_item)
+        else:
+            self._on_current_list(lambda: self._with_selected(self._copy))
 
     def _on_delete_key(self, _event):
         entry = self.search_entry
         if entry.selection_present() or entry.index("insert") < entry.index("end"):
             return None
-        if self.list.selected_item and self.prompt is None:
-            self._delete(self.list.selected_item)
+        if self.prompt is None:
+            self._on_current_list(lambda: self._with_selected(self._delete))
         return "break"
+
+    def _with_selected(self, action):
+        if self.list.selected_item and self.prompt is None:
+            action(self.list.selected_item)
+
+    def _on_current_list(self, action):
+        """Act on the list for what is typed now, not on the one still shown from before."""
+        if self._search_timer is not None:
+            self._cancel(self._search_timer)
+            self._search()
+        if self._latest_list in self._callbacks:
+            self._waiting.append(action)
+        else:
+            action()
 
     def _focus_search(self):
         self.search_entry.focus_set()
@@ -433,8 +449,11 @@ class HistoryWindow:
             "list", lambda value: self._show_list(sequence, query, value), query=query)
 
     def _show_list(self, sequence, query, value):
-        if sequence != self._latest_list or value is None:
+        if sequence != self._latest_list:
             return  # A newer search is on its way.
+        waiting, self._waiting = self._waiting, []
+        if value is None:
+            return
         self.enabled, self.persistent = value["enabled"], value["persistent"]
         self.enabled_var.set(self.enabled)
         items = value["items"]
@@ -445,10 +464,15 @@ class HistoryWindow:
         else:
             message = (t("history_empty_title"), t("history_empty_text"))
         self._total = len(items)
-        self.clear_button.state(["!disabled" if items or query.strip() else "disabled"])
-        self.list.show(items, message)
+        # Saved items that cannot be shown now, for example while the password store is locked.
+        self._can_clear = bool(items or query.strip() or value.get("saved"))
+        self.clear_button.state(["!disabled" if self._can_clear else "disabled"])
+        self.list.show(items, message, from_start=query != self._shown_query)
+        self._shown_query = query
         if self._status_timer is None:
             self._show_status()
+        for action in waiting:
+            action()
 
     def _load_thumbnail(self, item_id):
         if item_id in self._loading:
@@ -489,6 +513,7 @@ class HistoryWindow:
 
     def _on_search(self, *_):
         self._show_search_label()
+        self._waiting.clear()  # Those keys were meant for the previous search.
         if self._search_timer is not None:
             self._cancel(self._search_timer)
         self._search_timer = self._after(SEARCH_DELAY_MS, self._search)
@@ -501,7 +526,6 @@ class HistoryWindow:
 
     def _search(self):
         self._search_timer = None
-        self.list.select_first()
         self.refresh()
 
     def _copy(self, item):
@@ -527,18 +551,25 @@ class HistoryWindow:
             if not done:
                 self._flash(t("preferences_not_saved"), self.theme.danger)
                 self.refresh()
-            elif not enabled and (self._total or self.search_var.get().strip()):
+            elif not enabled and self._can_clear:
                 self._ask(
                     t("history_off_confirm_title"), t("history_off_confirm_text"),
                     keep=t("history_off_keep"), confirm=t("history_off_delete"),
-                    action=lambda: self._request("clear"))
+                    action=self._clear)
 
         self._request("enable", saved, enabled=enabled)
 
     def _ask_clear(self):
         self._ask(
             t("history_clear_title"), t("history_clear_text"),
-            keep=t("cancel"), confirm=t("history_clear_all"), action=lambda: self._request("clear"))
+            keep=t("cancel"), confirm=t("history_clear_all"), action=self._clear)
+
+    def _clear(self):
+        def cleared(done):
+            if not done:
+                self._flash(t("history_clear_failed"), self.theme.danger)
+
+        self._request("clear", cleared)
 
     def _ask(self, title, text, keep, confirm, action):
         """Ask inside the window; the safe answer has the focus."""

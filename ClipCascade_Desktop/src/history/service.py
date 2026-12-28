@@ -4,7 +4,7 @@ import os
 import queue
 import threading
 
-from history.key import open_history
+from history.key import delete_files, open_history, saved_files
 from history.store import LOCAL, REMOTE, MAX_TEXT_BYTES
 
 _QUEUE_SIZE = 32  # Copies waiting to be saved. More than this means a burst nobody will look up.
@@ -13,9 +13,11 @@ _QUEUE_SIZE = 32  # Copies waiting to be saved. More than this means a burst nob
 class HistoryService:
     """Owns the store. One worker opens it and writes; readers go through the lock in the store."""
 
-    def __init__(self, config, path, open_store=open_history):
+    def __init__(self, config, path, open_store=open_history, old_path=None):
+        """`old_path` is where earlier versions kept the file."""
         self.config = config
         self.path = path
+        self.old_path = old_path if old_path != path else None
         self._open_store = open_store
         self._jobs = queue.Queue(maxsize=_QUEUE_SIZE)
         self._store = None
@@ -110,9 +112,19 @@ class HistoryService:
         """Open the store on first use. None after closing, or when off with nothing saved."""
         with self._store_lock:
             if self._store is None and not self._closing:
-                if self.config.data.get("history_enabled", True) or os.path.exists(self.path):
-                    self._store, self._persistent = self._open_store(self.path)
+                if self.config.data.get("history_enabled", True) or self.has_saved_files:
+                    options = {"old_path": self.old_path} if self.old_path else {}
+                    self._store, self._persistent = self._open_store(self.path, **options)
             return self._store
+
+    def _saved_files(self):
+        """What is on disk besides the open store."""
+        return saved_files(self.path, self.old_path, in_use=self._store is not None and self._persistent)
+
+    @property
+    def has_saved_files(self):
+        """Whether there are saved items the list cannot show, for example while the key is locked."""
+        return bool(self._saved_files())
 
     def list(self, query=""):
         store = self.store()
@@ -139,11 +151,14 @@ class HistoryService:
             self._changed()
 
     def clear(self):
+        """Delete every item, also in files that cannot be opened now. Returns False if one is left."""
         self._drop_pending()
         store = self.store()
         if store is not None:
             store.clear()
-            self._changed()
+        deleted = delete_files(self._saved_files())
+        self._changed()
+        return deleted
 
     def set_enabled(self, enabled):
         """Save the switch. Returns False if it could not be saved."""

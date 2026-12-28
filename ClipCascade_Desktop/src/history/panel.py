@@ -110,6 +110,7 @@ class HistoryPanel:
             return {
                 "items": service.list(request.get("query", "")),
                 "enabled": service.enabled, "persistent": service.persistent,
+                "saved": service.has_saved_files,
             }
         if operation == "thumbnail":
             return service.thumbnail(item_id)

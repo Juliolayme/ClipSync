@@ -81,6 +81,21 @@ def _is_sensitive_clipboard():
         return True
 
 
+def _read_text_beside_image():
+    """
+    Spreadsheets offer copied cells as text and as a picture of the cells; the text
+    is what people paste elsewhere. A picture with no text, or a blank one, stays a picture.
+    """
+    if not win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
+        return None
+    try:
+        text = win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT)
+    except Exception as exc:
+        logging.info("Could not read the text beside a picture (%s); using the picture", type(exc).__name__)
+        return None
+    return text if text and text.strip() else None
+
+
 def _get_clipboard_sequence_number():
     return ctypes.windll.user32.GetClipboardSequenceNumber()
 
@@ -105,10 +120,16 @@ def _get_clipboard_content(enable_image_monitoring=False, enable_file_monitoring
             logging.info("Skipping sensitive clipboard content marked excluded by source application")
             return (None, None)
 
+        text_beside_image = None
         has_hdrop = enable_file_monitoring and win32clipboard.IsClipboardFormatAvailable(win32con.CF_HDROP)
         has_bitmap = enable_image_monitoring and win32clipboard.IsClipboardFormatAvailable(win32con.CF_BITMAP)
 
         if has_bitmap and not has_hdrop:
+            text_beside_image = _read_text_beside_image()
+
+        if text_beside_image is not None:
+            clipboard_type, clipboard_content = "text", text_beside_image
+        elif has_bitmap and not has_hdrop:
             # ImageGrab.grabclipboard() opens the clipboard itself; record sequence number
             # while we hold the lock to detect any concurrent swap before/during image capture.
             seq_before = _get_clipboard_sequence_number()

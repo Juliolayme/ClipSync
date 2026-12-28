@@ -39,9 +39,10 @@ def _on_clipboard_changed(
                 _callback_update("files", uris)
             return
 
-    # Text
+    # Text, also when it comes with a picture of itself. Blank text gives way to a picture.
     text = clipboard.wait_for_text()
-    if text is not None and len(text) > 0:
+    if text is not None and len(text) > 0 and (
+            text.strip() or not enable_image_monitoring or not clipboard.wait_is_image_available()):
         if _callback_update:
             _callback_update("text", text)
         return
@@ -108,15 +109,11 @@ def _monitor_x_wl_clipboard(
         type_ = convert_mime_to_generic_type(mime_list, enable_image_monitoring, enable_file_monitoring)
         image_mime = "image/png" if "image/png" in mime_list else next((m for m in mime_list if m.startswith("image/")), None)
         text_mime = next((m for m in TEXT_MIMES if m in mime_list), None)
+        type_, text_read = _prefer_text(type_, text_mime, x_mode)
 
         # Text
         if type_ == "text":
-            if x_mode:
-                success, text = execute_command(
-                    "xclip", "-selection", "clipboard", "-t", text_mime, "-o"
-                )
-            else:
-                success, text = execute_command("wl-paste", "-t", text_mime, "-n")
+            success, text = text_read or _read_text(text_mime, x_mode)
             if success:
                 text = _decode_clipboard_text(text, text_mime)
                 if len(text) > 0 and text != previous_clipboard:
@@ -258,10 +255,11 @@ def _monitor_wl_watch(enable_image_monitoring=False, enable_file_monitoring=Fals
             type_ = convert_mime_to_generic_type(mime_list, enable_image_monitoring, enable_file_monitoring)
             image_mime = "image/png" if "image/png" in mime_list else next((m for m in mime_list if m.startswith("image/")), None)
             text_mime = next((m for m in TEXT_MIMES if m in mime_list), None)
+            type_, text_read = _prefer_text(type_, text_mime, x_mode=False)
 
             # Text
             if type_ == "text":
-                success, text = execute_command("wl-paste", "-t", text_mime, "-n")
+                success, text = text_read or _read_text(text_mime, x_mode=False)
                 if success:
                     text = _decode_clipboard_text(text, text_mime)
                     if len(text) > 0 and text != previous_clipboard:
@@ -350,6 +348,27 @@ TEXT_MIMES = (
     "UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "STRING",
     "TEXT", "COMPOUND_TEXT",
 )
+
+
+def _read_text(mime, x_mode):
+    if x_mode:
+        return execute_command("xclip", "-selection", "clipboard", "-t", mime, "-o")
+    return execute_command("wl-paste", "-t", mime, "-n")
+
+
+def _prefer_text(type_, text_mime, x_mode):
+    """
+    Spreadsheets offer copied cells as text and as a picture of the cells; the text
+    is what people paste elsewhere. A picture with no text, or a blank one, stays a picture.
+
+    Returns the type to use, and the answer of _read_text if it was needed to find out.
+    """
+    if type_ != "image" or text_mime is None:
+        return type_, None
+    answer = _read_text(text_mime, x_mode)
+    if answer[0] and _decode_clipboard_text(answer[1], text_mime).strip():
+        return "text", answer
+    return "image", None
 
 
 def _decode_clipboard_text(content, mime):
@@ -451,14 +470,19 @@ def _runner(enable_image_monitoring=False, enable_file_monitoring=False):
         if "x11" in str(type(Gdk.Display.get_default())).lower():  # X11
             logging.info("Starting GTK clipboard monitoring for X11 display server.")
             clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-            clipboard.connect(
+            watching = clipboard.connect(
                 "owner-change",
                 lambda clip, event: _on_clipboard_changed(
                     clip, event, enable_image_monitoring, enable_file_monitoring
                 ),
             )
             _is_gdk_running = True
-            Gtk.main()
+            try:
+                Gtk.main()
+            finally:
+                # GTK keeps one clipboard object. Left connected, every later
+                # start would report each copy once more.
+                clipboard.disconnect(watching)
         else:
             logging.warning(
                 f"Unsupported display server detected ${str(type(Gdk.Display.get_default())).lower()}. Starting polling mode for {detect_linux_display_server()} server as fallback."

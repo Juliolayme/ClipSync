@@ -1,5 +1,7 @@
 """Problems found by the end-to-end check in which sync stopped and the app said nothing."""
 import io
+import json
+import time
 import types
 import unittest
 from unittest import mock
@@ -24,7 +26,13 @@ import i18n  # noqa: E402
 from clipboard import clipboard_manager  # noqa: E402
 from core.config import Config  # noqa: E402
 from gui.tray import TaskbarPanel  # noqa: E402
-from utils import transport_manager  # noqa: E402
+from p2p import p2p_manager  # noqa: E402
+from p2p.p2p_manager import P2PManager  # noqa: E402
+from stomp_ws import stomp_manager  # noqa: E402
+from stomp_ws.stomp_manager import STOMPManager  # noqa: E402
+from utils import binary_protocol, transport_manager  # noqa: E402
+from utils.cipher_manager import CipherManager  # noqa: E402
+from utils.transfer_limits import SIZE_FIELD  # noqa: E402
 
 LIMIT = 1024 * 1024
 
@@ -90,6 +98,30 @@ class TestEndedSession(unittest.TestCase):
         self.assertFalse(self.manager.connect()[0])
         self.notify.assert_not_called()
 
+    def test_the_sign_in_page_of_a_hotel_network_is_not_a_refusal(self):
+        self.manager.is_login_phase = False
+        self.stomp.is_connected = False
+        for host in ("wifi.hotel.example", "server"):
+            with mock.patch.object(self.server, "get", return_value=requests_answer(f"http://{host}/login", "<form>")):
+                self.assertFalse(self.manager.connect()[0])
+            self.assertEqual(self.manager.sign_in_needed, host == "server")
+            self.assertEqual(self.manager.retrying_can_help, host != "server")
+
+    def test_what_a_failed_start_says_about_the_saved_sign_in(self):
+        def answer(status):
+            response = requests_answer("http://server/server-mode", "")
+            response.status_code = status
+            return requests.HTTPError(response=response)
+
+        for problem, retry in (
+            (requests.ConnectionError(), True), (requests.Timeout(), True), (answer(502), True), (answer(503), True),
+            (requests.exceptions.SSLError(), True), (answer(401), False), (answer(403), False),
+            (requests.exceptions.InvalidURL(), False), (FileNotFoundError(2, "certificate file"), False),
+        ):
+            with mock.patch.object(self.server, "get", side_effect=problem):
+                self.assertFalse(self.manager.connect()[0])
+            self.assertEqual(self.manager.retrying_can_help, retry, msg=repr(problem))
+
     def test_another_problem_is_not_blamed_on_the_session(self):
         self.manager.is_login_phase = False
         self.stomp.is_connected = False
@@ -97,6 +129,95 @@ class TestEndedSession(unittest.TestCase):
             self.assertFalse(self.manager.connect()[0])
         self.assertEqual(self.status(), i18n.t("status_reconnecting"))
         self.notify.assert_not_called()
+
+
+class TestDifferentEncryption(unittest.TestCase):
+    """Two devices of one account with other passwords or settings. Without a word, sync just looks broken."""
+
+    KEYS = {"sent": b"a" * 32, "other": b"b" * 32}
+
+    def setUp(self):
+        self.addCleanup(i18n.set_language, "en")
+        i18n.set_language("vi")
+
+    def manager(self, kind, **config):
+        settings = Config(file_name="unused")
+        settings.data.update(config)
+        manager = {"relay": STOMPManager, "p2p": P2PManager}[kind](settings)
+        if kind == "p2p":
+            self.addCleanup(manager.loop.call_soon_threadsafe, manager.loop.stop)
+        manager.is_connected = True
+        manager.clipboard_manager = mock.Mock()
+        self.told = []
+        manager.notification_manager.notify = lambda **notice: self.told.append(notice)
+        return manager
+
+    def message(self, text, binary, encrypted):
+        cipher = CipherManager(Config(file_name="unused"))
+        cipher.config.data["hashed_password"] = self.KEYS["sent"]
+        if binary:
+            raw = binary_protocol.encode_content(text, "text", cipher if encrypted else None)
+            metadata = {"id": "1", "index": 0, "totalFragments": 1, "isFragmented": False,
+                        SIZE_FIELD: len(text.encode())}
+            return binary_protocol.encode_frame(raw, "text", metadata, encrypted)
+        payload = CipherManager.encode_to_json_string(**cipher.encrypt(text)) if encrypted else text
+        return json.dumps({"payload": payload, "type": "text"})
+
+    def receive(self, manager, message):
+        if isinstance(manager, P2PManager):
+            manager._receive(message, "peer")
+        else:
+            manager._receive(types.SimpleNamespace(body=message))
+        time.sleep(0.05)  # The notification has a thread of its own.
+
+    def check(self, expected, sender_encrypts, **config):
+        for kind in ("relay", "p2p"):
+            for binary in (True, False):
+                manager = self.manager(kind, **config)
+                for text in ("một", "hai", '{"looks": "like JSON"}', "12"):
+                    self.receive(manager, self.message(text, binary, sender_encrypts))
+                manager.clipboard_manager.content_to_clipboard.assert_not_called()
+                self.assertEqual(
+                    [notice["message"] for notice in self.told], [i18n.t(expected)], msg=(kind, binary))
+                self.assertIsNone(self.told[0]["preference"])
+                # A new connection may say it once more.
+                manager._unreadable.reset()
+                self.receive(manager, self.message("ba", binary, sender_encrypts))
+                self.assertEqual(len(self.told), 2)
+
+    def test_only_this_device_encrypts(self):
+        self.check("notify_encryption_differs", False, cipher_enabled=True, hashed_password=self.KEYS["sent"])
+
+    def test_only_the_other_device_encrypts(self):
+        self.check("notify_encryption_differs", True, cipher_enabled=False)
+
+    def test_another_password(self):
+        self.check("notify_key_differs", True, cipher_enabled=True, hashed_password=self.KEYS["other"])
+
+    def test_nothing_is_said_when_they_agree(self):
+        for kind in ("relay", "p2p"):
+            for encrypted in (True, False):
+                for binary in (True, False):
+                    manager = self.manager(kind, cipher_enabled=encrypted, hashed_password=self.KEYS["sent"])
+                    for text in ("một", '{"nonce": 1, "ciphertext": "x"}', "12"):
+                        self.receive(manager, self.message(text, binary, encrypted))
+                        self.assertEqual(
+                            manager.clipboard_manager.content_to_clipboard.call_args.kwargs["content"], text)
+                    self.assertEqual(self.told, [])
+
+    def test_each_connection_starts_fresh(self):
+        manager = self.manager("relay")
+        manager._unreadable.reset = mock.Mock()
+        manager.is_connected = False
+        with mock.patch.object(stomp_manager, "Client", side_effect=OSError("no network")):
+            manager._connect_once()
+        manager._unreadable.reset.assert_called_once()
+        manager = self.manager("p2p")
+        manager._unreadable.reset = mock.Mock()
+        manager.ws_client = mock.Mock()
+        with mock.patch.object(p2p_manager, "WatchedSocket"):
+            manager._on_ws_open(manager.ws_client)
+        manager._unreadable.reset.assert_called_once()
 
 
 class TestTooLarge(unittest.TestCase):

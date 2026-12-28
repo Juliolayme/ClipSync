@@ -24,6 +24,44 @@ class TestClipboardTool(unittest.TestCase):
                     self.assertEqual(monitor.is_x_clipboard_owner(), answer[0])
 
 
+class TestCells(unittest.TestCase):
+    """LibreOffice and Excel offer copied cells as text and as a picture of the cells."""
+
+    def reported(self, monitor_function, text, picture=b"png"):
+        seen, targets = [], b"TARGETS\nUTF8_STRING\nimage/png\n"
+
+        def execute(*command):
+            if "TARGETS" in command or "-l" in command:
+                return True, targets
+            if "image/png" in command:
+                return True, picture
+            return (True, text.encode()) if text is not None else (False, "Error: target UTF8_STRING not available")
+
+        looks = iter([True, True, False])
+        process = mock.Mock(**{"poll.return_value": None, "stdout.readline.side_effect": [b"\n", b""]})
+        with mock.patch.object(monitor, "execute_command", side_effect=execute), \
+                mock.patch.object(monitor, "_run_poll", mock.Mock(is_set=lambda: next(looks, False))), \
+                mock.patch.object(monitor.time, "sleep"), \
+                mock.patch.object(monitor.subprocess, "Popen", return_value=process), \
+                mock.patch.object(monitor, "_callback_update", lambda *event: seen.append(event)):
+            monitor_function()
+        return seen
+
+    def test_text_wins_over_the_picture_of_it(self):
+        for run in (lambda: self.poll(True), lambda: self.poll(False), lambda: monitor._monitor_wl_watch(True, True)):
+            self.assertEqual(self.reported(run, "Tên\tSố\nCám\t12"), [("text", "Tên\tSố\nCám\t12")])
+            self.assertEqual(self.reported(run, " \n"), [("image", b"png")])
+            self.assertEqual(self.reported(run, None), [("image", b"png")])
+
+    @staticmethod
+    def poll(x_mode):
+        """Start with an empty clipboard, or the first content counts as older than the app."""
+        answers, empty = monitor.execute_command, [EMPTY]
+        with mock.patch.object(
+                monitor, "execute_command", side_effect=lambda *command: empty.pop() if empty else answers(*command)):
+            monitor._monitor_x_wl_clipboard(x_mode, True, True)
+
+
 class TestStarting(unittest.TestCase):
     def reported(self, *contents):
         """What the polling monitor reports when these are found one after another; None is an empty clipboard."""

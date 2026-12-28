@@ -230,6 +230,21 @@ class ClipboardManager:
         self._history_only = True
         self._start_monitor(record)
 
+    def watch_before_connecting(self):
+        """Keep the history from the start when the server cannot be reached yet."""
+        if self.history is None:
+            return
+        with _monitor_lock:
+            if self.history.enabled:
+                self._watch_for_history()
+            else:
+                self._claim_for_history()
+
+    def _claim_for_history(self):
+        """Without a monitor, but ready to start one when the user turns the history on."""
+        global _monitor_owner
+        self._history_only, _monitor_owner = True, self
+
     def update_history_monitor(self):
         """While sync is stopped, watch the clipboard only if history is on."""
         with _monitor_lock:

@@ -20,6 +20,8 @@ from clipboard.clipboard_manager import ClipboardManager
 from utils.notification_manager import NotificationManager
 from utils.request_manager import RequestManager
 from utils.ssl_helper import websocket_sslopt_for_config
+from utils.watched_socket import WatchedSocket
+from utils.unreadable_notice import EncryptionDiffers, UnreadableNotice, open_envelope
 from utils.aioice_compat import install_stun_retry_guard
 from utils.aiortc_compat import limit_to_dtls_1_2
 from core.constants import *
@@ -46,6 +48,7 @@ class P2PManager(ReconnectMixin, WSInterface):
         self.clipboard_manager = ClipboardManager(self.config)
         self.cipher_manager = CipherManager(self.config)
         self.notification_manager = NotificationManager(self.config)
+        self._unreadable = UnreadableNotice(self.notification_manager)
         self.sys_tray: TaskbarPanel = None
         self.first_conn_lost = True
         self.is_login_phase = is_login_phase
@@ -198,10 +201,7 @@ class P2PManager(ReconnectMixin, WSInterface):
                 on_close=self._on_ws_close,
             )
 
-            ws_run_kw = {
-                "ping_interval": P2P_WS_PING_INTERVAL_SEC,
-                "ping_timeout": P2P_WS_PING_TIMEOUT_SEC,
-            }
+            ws_run_kw = {}
             ws_sslopt = websocket_sslopt_for_config(self.config)
             if ws_sslopt:
                 ws_run_kw["sslopt"] = ws_sslopt
@@ -308,9 +308,11 @@ class P2PManager(ReconnectMixin, WSInterface):
 
             if ws is not self.ws_client or self.disconnected:
                 return
+            WatchedSocket.watch(ws)
             self.is_connected = True
             self.is_auto_reconnecting = False
             self._reconnect_attempts = 0
+            self._unreadable.reset()
             self.loop.call_soon_threadsafe(self._restart_dc_heartbeat)
             if not self.first_conn_lost:
                 self.first_conn_lost = True
@@ -1179,14 +1181,12 @@ class P2PManager(ReconnectMixin, WSInterface):
             self.reset_receiving_fragments()
             if is_binary:
                 if body["encrypted"] != bool(self.config.data["cipher_enabled"]):
-                    raise ValueError("Encryption settings differ between devices")
+                    raise EncryptionDiffers("Encryption settings differ between devices")
                 payload = binary.decode_content(payload, payload_type,
                     self.cipher_manager if body["encrypted"] else None, receive_limit(self.config),
                     on_skipped=lambda n: self._notify_skipped_files(n, "receiving"))
-            elif self.config.data["cipher_enabled"]:
-                payload = self.cipher_manager.decrypt(
-                    **CipherManager.decode_from_json_string(payload)
-                )
+            elif envelope := open_envelope(payload, bool(self.config.data["cipher_enabled"])):
+                payload = self.cipher_manager.decrypt(**envelope)
 
             payload = binary.original_content(
                 payload, payload_type,
@@ -1200,12 +1200,10 @@ class P2PManager(ReconnectMixin, WSInterface):
                     content=payload, type_=payload_type,
                     is_current=lambda: generation == self._send_generation
                 )
-        except json.decoder.JSONDecodeError:
-            self.reset_receiving_fragments()
-            logging.error("If cipher is enabled, please make sure it is enabled on all devices")
         except Exception as e:
             self.reset_receiving_fragments()
-            logging.error(f"Failed to receive data: {e}")
+            if not self._unreadable.tell(e):
+                logging.error(f"Failed to receive data: {e}")
 
     def _notify_skipped_files(self, count: int, action: str) -> None:
         if count <= 0:

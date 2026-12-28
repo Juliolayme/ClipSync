@@ -6,6 +6,7 @@ looks like a wrong password and can only be guessed from repeated failures.
 """
 import errno
 import ipaddress
+import re
 import socket
 import ssl
 from urllib.parse import urlsplit
@@ -29,12 +30,22 @@ NO_TLS = "no_tls"
 TLS_REQUIRED = "tls_required"
 CA_FILE = "ca_file"
 NOT_CLIPCASCADE = "not_clipcascade"
+MOVED = "moved"
 SERVER_ERROR = "server_error"
 SYNC_FAILED = "sync_failed"
 UNKNOWN = "unknown"
 
 # Tries in a row after which the message mentions a possible lock.
 REPEATED_FAILURES_LIMIT = 5
+
+
+# What web servers answer when plain HTTP reaches their HTTPS port.
+_HTTPS_ONLY_REPLIES = (
+    "sent to https port",  # nginx
+    "http request to an https server",  # Caddy and others written in Go
+    "host and port requires tls",  # Tomcat
+    "plain http to an ssl-enabled server port",  # Apache
+)
 
 
 class LoginFailure(str):
@@ -125,8 +136,8 @@ def lock_minutes(page):
 def classify_response(status_code, text=""):
     if status_code == 429:
         return TOO_MANY_ATTEMPTS
-    if status_code == 400 and "https port" in text.lower():
-        return TLS_REQUIRED  # The usual reply of nginx to plain HTTP.
+    if status_code == 400 and any(reply in text.lower() for reply in _HTTPS_ONLY_REPLIES):
+        return TLS_REQUIRED
     if status_code >= 500:
         return SERVER_ERROR
     return NOT_CLIPCASCADE
@@ -134,14 +145,27 @@ def classify_response(status_code, text=""):
 
 def normalize_server_url(text):
     """Accept what people type or paste: no scheme, a trailing slash, or the login page itself."""
-    url = text.strip().rstrip("/")
+    # The browser's address bar can add "?error", "#top" or ";jsessionid=…".
+    url = re.split("[?#;]", text.strip(), maxsplit=1)[0].rstrip("/")
     if url.lower().endswith("/login"):
         url = url[:-len("/login")].rstrip("/")
     if url and "://" not in url:
-        host = url.split("/")[0].rsplit(":", 1)[0].strip("[]")
+        if _ip_version(url) == 6:
+            url = f"[{url}]"
         try:
-            local = not ipaddress.ip_address(host).is_global
+            host = urlsplit("//" + url).hostname or ""
         except ValueError:
-            local = "." not in host or host.lower().endswith((".local", ".lan", ".home.arpa"))
+            return url  # Not an address; signing in says so.
+        if _ip_version(host):
+            local = not ipaddress.ip_address(host).is_global
+        else:
+            local = "." not in host or host.endswith((".local", ".lan", ".home.arpa"))
         url = ("http://" if local else "https://") + url
     return url
+
+
+def _ip_version(host):
+    try:
+        return ipaddress.ip_address(host).version
+    except ValueError:
+        return None

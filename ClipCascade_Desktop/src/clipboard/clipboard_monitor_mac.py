@@ -87,15 +87,18 @@ def _poll(session):
         # Use one change counter for the entire clipboard. Per-format diff
         # cursors can get out of step when the clipboard changes during a read,
         # causing a file's text representation to be sent on a later poll.
-        event = None
+        event = blank_text = None
         pb = session['reader']
         for kind in session['kinds']:
             value = pb.get_file_urls() if kind == 'files' else pb.get_contents(
                 type={'text': pasteboard.String, 'png': pasteboard.PNG, 'tiff': pasteboard.TIFF}[kind],
             )
-            if value:
+            if value and kind == 'text' and not value.strip():
+                blank_text = (kind, value)  # Only if there is no picture with it.
+            elif value:
                 event = ('image' if kind in ('png', 'tiff') else kind, value)
                 break
+        event = event or blank_text
 
         # Discard a mixed snapshot and retry the latest version next poll.
         if session['board'].changeCount() != change_count:

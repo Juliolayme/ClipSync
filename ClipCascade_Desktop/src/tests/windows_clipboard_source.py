@@ -86,6 +86,11 @@ def main():
         set_clipboard(text, (register("CanUploadToCloudClipboard"), b"\1"))
     elif mode == "image":
         set_clipboard((win32con.CF_DIB, dib(int(args[0]))))
+    elif mode == "cells":  # Like a spreadsheet: the text and a picture of it.
+        set_clipboard(text, (win32con.CF_DIB, dib(int(args[1]))))
+    elif mode == "marked-cells":
+        set_clipboard(text, (win32con.CF_DIB, dib(int(args[1]))),
+                      (register("CanIncludeInClipboardHistory"), struct.pack("<I", 0)))
     elif mode == "files":
         set_clipboard((win32con.CF_HDROP, drop_files(args)))
     elif mode == "busy":

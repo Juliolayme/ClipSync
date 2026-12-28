@@ -1,5 +1,6 @@
 """F1 and F2: rules, encryption and recording of the clipboard history."""
 import hashlib
+import importlib
 import io
 import os
 import sqlite3
@@ -66,6 +67,12 @@ class StoreCase(unittest.TestCase):
         self.stores.append(store)
         return store
 
+    def pass_days(self, days, store):
+        """The computer is used every day; a longer jump would look like a wrong clock."""
+        for _ in range(days):
+            self.clock.now += DAY
+            store.list()
+
     def texts(self, store, query=""):
         return [item.get("text", "image") for item in store.list(query)]
 
@@ -124,13 +131,13 @@ class TestRules(StoreCase):
         self.clock.now += 40 * DAY
         store.set_pinned(kept, False)
         self.assertEqual(self.texts(store), ["ghim lại"])
-        self.clock.now += 31 * DAY
+        self.pass_days(31, store)
         self.assertEqual(self.texts(store), [])
 
     def test_items_expire_after_thirty_days(self):
         store = self.open()
         store.add_text("cũ")
-        self.clock.now += 29 * DAY
+        self.pass_days(29, store)
         store.add_text("mới")
         self.assertEqual(self.texts(store), ["mới", "cũ"])
         self.clock.now += 2 * DAY
@@ -213,6 +220,61 @@ class TestRules(StoreCase):
         self.assertEqual(store.count(), 60)
 
 
+class TestWrongClock(StoreCase):
+    """The date of a computer can be wrong for a while: an empty battery, a wrong setting."""
+
+    def test_a_clock_far_ahead_removes_nothing_and_leaves_no_trace(self):
+        store = self.open()
+        store.add_text("cũ")
+        self.pass_days(20, store)
+        store.add_text("mới")
+        store.close()
+        self.clock.now += 40 * DAY
+        store = self.open()
+        self.assertEqual(self.texts(store), ["mới", "cũ"])
+        store.add_text("chép khi sai ngày")
+        self.clock.now -= 40 * DAY
+        store.add_text("chép khi đúng lại")
+        self.assertEqual(self.texts(store), ["chép khi đúng lại", "chép khi sai ngày", "mới", "cũ"])
+        self.assertLessEqual(max(item["used_at"] for item in store.list()), self.clock.now)
+        # Ages go on from where they were.
+        self.pass_days(12, store)
+        self.assertEqual(self.texts(store), ["chép khi đúng lại", "chép khi sai ngày", "mới"])
+
+    def test_a_clock_far_behind_and_then_right_removes_nothing(self):
+        store = self.open()
+        store.add_text("trước")
+        self.clock.now -= 4000 * DAY
+        store.add_text("chép ở năm cũ")
+        self.assertEqual(self.texts(store), ["chép ở năm cũ", "trước"])
+        store.close()
+        self.clock.now += 4000 * DAY
+        store = self.open()
+        store.add_text("sau")
+        self.assertEqual(self.texts(store), ["sau", "chép ở năm cũ", "trước"])
+
+    def test_new_copies_are_kept_in_a_full_history_with_dates_in_the_future(self):
+        """As left behind by a version that did not look at the clock."""
+        with mock.patch.object(store_module, "MAX_ITEMS", 5):
+            store = self.open()
+            for number in range(5):
+                store.add_text(f"mục {number}")
+            store._db.execute("UPDATE items SET used_at = used_at + ?, keep_from = keep_from + ?", (40 * DAY,) * 2)
+            store._db.execute("DELETE FROM meta WHERE name = 'last_used'")
+            store.close()
+            store = self.open()
+            store.add_text("mới")
+            self.assertEqual(self.texts(store), ["mới", "mục 4", "mục 3", "mục 2", "mục 1"])
+
+    def test_a_long_absence_does_not_stop_items_from_ageing(self):
+        store = self.open()
+        store.add_text("trước kỳ nghỉ")
+        self.clock.now += 60 * DAY
+        self.assertEqual(self.texts(store), ["trước kỳ nghỉ"])
+        self.pass_days(30, store)
+        self.assertEqual(self.texts(store), [])
+
+
 class TestEncryption(StoreCase):
     SECRET = "Mật khẩu wifi nhà: CLIPCASCADE_SECRET_12345"
 
@@ -282,7 +344,7 @@ class TestEncryption(StoreCase):
         self.assertNotIn("SECRET", "".join(logs.output))
 
 
-class TestKey(StoreCase):
+class KeyCase(StoreCase):
     def setUp(self):
         super().setUp()
         self.credentials = FakeCredentialStore()
@@ -305,6 +367,8 @@ class TestKey(StoreCase):
     def names(self):
         return sorted(os.listdir(self.folder))
 
+
+class TestKey(KeyCase):
     def test_key_is_created_once_and_kept_outside_the_file(self):
         store, persistent = self.open()
         self.assertTrue(persistent)
@@ -384,6 +448,153 @@ class TestKey(StoreCase):
             _, persistent = self.open()
         self.assertFalse(persistent)
         self.assertEqual((self.names(), self.disk()), (["history"], before))
+
+
+class TestClearing(KeyCase):
+    """"Clear all" means everything on the disk, also what cannot be opened right now."""
+
+    def start(self, **options):
+        service = HistoryService(MemoryConfig(), self.path, **options)
+        self.addCleanup(service.close)
+        return service
+
+    def test_while_the_credential_store_is_locked(self):
+        store, _ = self.open()
+        store.add_text("bí mật cũ")
+        store.close()
+        open(self.path + "-journal", "wb").close()
+        self.credentials.error = RuntimeError("locked")
+        service = self.start()
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(service.list(), [])
+        self.assertTrue(service.has_saved_files, "the window must offer Clear all although the list is empty")
+        self.assertTrue(service.clear())
+        self.assertEqual(self.names(), [])
+        service.close()
+        self.credentials.error = None
+        self.assertEqual(self.texts(self.open()[0]), [])
+
+    def test_files_that_were_set_aside(self):
+        for ending in (".unreadable-20260101-120000", ".unreadable-20260101-120000-journal", ".unreadable-x-1"):
+            open(self.path + ending, "wb").close()
+        other = os.path.join(self.folder, "history-of-another-program")
+        open(other, "wb").close()
+        service = self.start()
+        service.store().add_text("đang mở")
+        self.assertTrue(service.has_saved_files)
+        self.assertTrue(service.clear())
+        self.assertEqual(self.names(), ["history", os.path.basename(other)])
+        self.assertFalse(service.has_saved_files)
+        self.assertEqual(self.texts(service), [])
+        service.store().add_text("vẫn lưu được")
+        self.assertEqual(self.texts(service), ["vẫn lưu được"])
+
+    def test_a_file_that_cannot_be_deleted_is_reported(self):
+        open(self.path + ".unreadable-1", "wb").close()
+        service = self.start()
+        service.store()
+        with mock.patch.object(history_key.os, "remove", side_effect=PermissionError()), self.assertLogs(level="ERROR"):
+            self.assertFalse(service.clear())
+
+
+class TestFolderOfEarlierVersions(KeyCase):
+    """The file used to be in the program folder, which several accounts of a computer can share."""
+
+    def setUp(self):
+        super().setUp()
+        self.shared = tempfile.TemporaryDirectory()
+        self.addCleanup(self.shared.cleanup)
+        self.old_path = os.path.join(self.shared.name, "history")
+
+    def save_in_old_folder(self, *texts, credentials=None):
+        with mock.patch.object(self, "credentials", credentials or self.credentials):
+            store, persistent = history_key.open_history(self.old_path, clock=self.clock)
+        self.assertTrue(persistent)
+        for text in texts:
+            store.add_text(text)
+        store.close()
+
+    def open_new(self):
+        store, persistent = history_key.open_history(self.path, clock=self.clock, old_path=self.old_path)
+        self.stores.append(store)
+        return store, persistent
+
+    def test_the_file_moves_over_once(self):
+        self.save_in_old_folder("từ bản trước")
+        store, persistent = self.open_new()
+        self.assertEqual((persistent, self.texts(store)), (True, ["từ bản trước"]))
+        self.assertEqual((self.names(), os.listdir(self.shared.name)), (["history"], []))
+        store.close()
+        self.assertEqual(self.texts(self.open_new()[0]), ["từ bản trước"])
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+
+    def test_the_file_of_another_account_stays_where_it_is(self):
+        someone = FakeCredentialStore()
+        self.save_in_old_folder("của người khác", credentials=someone)
+        with open(self.old_path, "rb") as source:
+            before = source.read()
+        for _ in range(2):  # Without a key of our own, then with one.
+            store, persistent = self.open_new()
+            self.assertEqual((persistent, self.texts(store)), (True, []))
+            store.close()
+            os.remove(self.path)
+        with open(self.old_path, "rb") as source:
+            self.assertEqual(source.read(), before)
+        with mock.patch.object(history_key, "is_own_file", return_value=False):
+            self.assertEqual(history_key.saved_files(self.path, self.old_path), [])
+        self.assertEqual(os.listdir(self.shared.name), ["history"])
+
+    def test_a_file_set_aside_for_another_account_comes_back(self):
+        """Earlier versions did that each time the other account opened the app."""
+        self.save_in_old_folder("của tôi")
+        with self.assertLogs(level="WARNING"):
+            self.save_in_old_folder("của người khác", credentials=FakeCredentialStore())
+        store, _ = self.open_new()
+        self.assertEqual(self.texts(store), ["của tôi"])
+        self.assertEqual(os.listdir(self.shared.name), ["history"])
+
+    def test_clearing_reaches_the_old_folder(self):
+        self.save_in_old_folder("cũ")
+        open(self.old_path + ".unreadable-1", "wb").close()
+        self.credentials.error = RuntimeError("locked")
+        service = HistoryService(MemoryConfig(), self.path, old_path=self.old_path)
+        self.addCleanup(service.close)
+        with self.assertLogs(level="WARNING"):
+            self.assertTrue(service.clear())
+        self.assertEqual(os.listdir(self.shared.name), [])
+
+    def test_a_copy_that_fails_keeps_the_old_file(self):
+        self.save_in_old_folder("cũ")
+        with mock.patch.object(history_key.shutil, "copyfile", side_effect=OSError("disk full")), \
+                self.assertLogs(level="WARNING"):
+            self.assertFalse(self.open_new()[1])
+        self.assertEqual(self.texts(self.open_new()[0]), ["cũ"])
+
+    def test_two_accounts_have_two_folders(self):
+        from core import constants
+
+        variable = {constants.WINDOWS: "LOCALAPPDATA"}.get(constants.PLATFORM, "XDG_DATA_HOME")
+        folders = set()
+        for account in ("lan", "minh"):
+            with mock.patch.dict(os.environ, {variable: os.path.join(self.folder, account)}):
+                folders.add(constants.get_user_data_directory())
+        if constants.PLATFORM == constants.MACOS:
+            self.assertEqual(folders, {constants.get_program_files_directory()})
+        else:
+            self.assertEqual(folders, {os.path.join(self.folder, name, "ClipCascade") for name in ("lan", "minh")})
+            self.assertTrue(all(map(os.path.isdir, folders)))
+
+    def test_ownership(self):
+        from utils.private_file import is_own_file
+
+        self.save_in_old_folder("của tôi")
+        self.assertTrue(is_own_file(self.old_path))
+        if os.name == "posix":
+            with mock.patch("os.getuid", return_value=os.getuid() + 1):
+                self.assertFalse(is_own_file(self.old_path))
+        else:
+            self.assertFalse(is_own_file(os.path.join(os.environ["WINDIR"], "win.ini")))
 
 
 class ServiceCase(StoreCase):
@@ -672,13 +883,31 @@ class TestClipboardManager(ServiceCase):
 class TestSensitiveContent(unittest.TestCase):
     """What a password manager marks reaches neither sync nor the history."""
 
+    def test_macos_cells_are_text_and_pictures_stay_pictures(self):
+        board = types.SimpleNamespace(count=1, text=None, picture=None, types=lambda: ())
+        board.changeCount = lambda: board.count
+        monitor, calls = self.load_mac_monitor(board)
+        received = []
+        monitor.on_update(lambda kind, content: received.append((kind, content)), enable_image_monitoring=True)
+        self.addCleanup(monitor.stop)
+        for text, picture, expected in (
+            ("Tên\tSố", b"cells", ("text", "Tên\tSố")), (None, b"photo", ("image", b"photo")),
+            (" \n", b"photo 2", ("image", b"photo 2")), ("  ", None, ("text", "  ")),
+        ):
+            board.count, board.text, board.picture = board.count + 1, text, picture
+            function, args = calls.pop()
+            function(*args)
+            time.sleep(0.05)
+            self.assertEqual(received[-1:], [expected])
+
     def load_mac_monitor(self, board):
         calls = []
         modules = {
             "pasteboard": types.SimpleNamespace(
                 Pasteboard=lambda: types.SimpleNamespace(
                     get_file_urls=lambda: None,
-                    get_contents=lambda type: board.text if type == "string" else None,
+                    get_contents=lambda type: board.text if type == "string" else (
+                        getattr(board, "picture", None) if type == "png" else None),
                     set_contents=lambda data, type: None),
                 String="string", PNG="png", TIFF="tiff"),
             "AppKit": types.SimpleNamespace(
@@ -688,8 +917,8 @@ class TestSensitiveContent(unittest.TestCase):
         }
         with mock.patch.dict(sys.modules, modules):
             sys.modules.pop("clipboard.clipboard_monitor_mac", None)
-            from clipboard import clipboard_monitor_mac
-        return clipboard_monitor_mac, calls
+            # Not "from clipboard import": that would return the module of an earlier test.
+            return importlib.import_module("clipboard.clipboard_monitor_mac"), calls
 
     def test_macos_markers(self):
         class Board:
@@ -748,7 +977,16 @@ class TestSensitiveContent(unittest.TestCase):
             self.assertEqual(received, [])
             clipboard.wait_is_target_available.side_effect = lambda atom: False
             monitor._on_clipboard_changed(clipboard)
-        self.assertEqual(received, [("text", "nội dung")])
+            self.assertEqual(received, [("text", "nội dung")])
+
+            # A picture copied with blank text is a picture; blank text alone is still text.
+            received.clear()
+            clipboard.wait_for_text.return_value = " "
+            clipboard.wait_for_image.return_value.save_to_bufferv.return_value = (True, b"png")
+            for has_picture, expected in ((True, ("image", b"png")), (False, ("text", " "))):
+                clipboard.wait_is_image_available.return_value = has_picture
+                monitor._on_clipboard_changed(clipboard, enable_image_monitoring=True)
+                self.assertEqual(received[-1:], [expected])
 
 
 class TestWindowProcess(ServiceCase):

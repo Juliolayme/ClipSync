@@ -27,7 +27,9 @@ OTHER_FILES = [
 # Reviewed literals that are not interface text.
 ALLOWED = {
     "No local limit",  # Stored in DATA by earlier versions; shown through t("no_limit").
-    "https port",  # Looked for in a web server's reply.
+    # Looked for in a web server's reply.
+    "sent to https port", "http request to an https server", "host and port requires tls",
+    "plain http to an ssl-enabled server port",
     "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run",
 }
 
@@ -57,6 +59,26 @@ class TestStrings(unittest.TestCase):
                 self.assertIn(f"{stem}.one", i18n.STRINGS["en"])
                 self.assertIn(f"{stem}.other", i18n.STRINGS["en"])
                 self.assertIn("count", fields(i18n.STRINGS["en"][f"{stem}.other"]) + ["count"])
+
+    def test_windows_takes_every_notification_whole(self):
+        """Windows cuts or refuses more than 255 characters of text and 63 of title."""
+        for language, strings in i18n.STRINGS.items():
+            for key, text in strings.items():
+                if key.startswith("notify_"):
+                    length = len(text.replace("{menu}", strings["tray_logout"]).encode("utf-16-le")) // 2
+                    is_title = f"{key}_message" in strings or key == "notify_unreadable"
+                    self.assertLessEqual(length, 63 if is_title else 255, msg=f"{language} {key}")
+
+    def test_the_history_help_promises_only_what_is_true(self):
+        for language, words in (
+            ("en", ("only if your password manager marks", "Pinned items are not removed", "while sync is stopped")),
+            ("vi", ("chỉ bỏ qua mật khẩu khi trình quản lý mật khẩu đánh dấu", "đã ghim không tự xóa",
+                    "Khi đã dừng đồng bộ, app vẫn lưu")),
+        ):
+            for word in words:
+                self.assertIn(word, i18n.STRINGS[language]["help_history"])
+            # Said for a locked store, a newer file and a full disk alike.
+            self.assertNotRegex(i18n.STRINGS[language]["history_memory_only"], "password|mật khẩu")
 
     def test_no_emoji(self):
         emoji = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")
