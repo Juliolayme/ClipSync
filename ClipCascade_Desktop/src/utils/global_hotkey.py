@@ -46,7 +46,7 @@ class GlobalHotkey:
         if sys.platform != "win32" or not self.text:
             return False
         try:
-            modifiers, key = parse_hotkey(self.text)
+            modifiers, key = parse_hotkey(str(self.text))
         except ValueError as error:
             logging.warning("The history shortcut is not usable: %s", error)
             return False

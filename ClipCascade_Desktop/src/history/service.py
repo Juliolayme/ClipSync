@@ -77,7 +77,7 @@ class HistoryService:
     def _run(self):
         try:
             if self.enabled:
-                self.store()  # An OS unlock prompt belongs here, not on a click.
+                self.store()  # An OS unlock prompt belongs here, not on the first click.
         except Exception:
             logging.exception("Clipboard history could not be opened")
         while True:

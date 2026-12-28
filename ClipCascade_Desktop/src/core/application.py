@@ -87,8 +87,8 @@ class Application:
         # The terminal interface has no translation yet.
         i18n.set_language("en" if USE_CLI else self.config.data["language"])
 
-    def start_history(self):
-        """Keep copies for the history window. The terminal interface has no such window."""
+    def prepare_history(self):
+        """Connect the history to the clipboard. The terminal interface has no history window."""
         if USE_CLI:
             return
         self.history_service = HistoryService(
@@ -109,7 +109,6 @@ class Application:
 
         self.history_panel = HistoryPanel(self.history_service, copy)
         self.history_service.on_switched = switched
-        self.history_service.start()
 
     def stop_history(self):
         if self.history_hotkey is not None:
@@ -407,8 +406,12 @@ class Application:
             self.load_saved_config()
             if UPDATE_CHECK_ENABLED:
                 self.update_checker.start()
-            self.start_history()  # Connecting starts the clipboard monitor.
+            self.prepare_history()  # Connecting starts the clipboard monitor.
             manual_login = self.authenticate_and_connect()
+            if self.history_service is not None:
+                # Copies made meanwhile are waiting. Only now may the computer
+                # ask to unlock its credential store.
+                self.history_service.start()
             if not self.config.save(commit_storage=manual_login):
                 uses_keyring = (
                     self.config.data["use_keyring"] if manual_login else self.config.credentials_use_keyring
