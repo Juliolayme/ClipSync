@@ -327,7 +327,7 @@ class P2PManager(ReconnectMixin, WSInterface):
                 return
 
             message = json.dumps(data)
-            logging.debug("P2P signaling send: type=%s size=%d", msg_dict.get("type"), len(message))
+            logging.debug("P2P signaling send: type=%s size=%d", data.get("type") if isinstance(data, dict) else type(data).__name__, len(message))
             self.ws_client.send(message)
         except Exception as e:
             logging.error(f"Failed to send websocket message: {e}")

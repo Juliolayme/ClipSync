@@ -326,6 +326,12 @@ class TestFilenameValidationEveryPath(unittest.TestCase):
 
             asyncio.run(run_in_loop())
 
+            # Regression test for p2p_manager.py ws_send() (caught on real Android 14 P2P test)
+            mgr.ws_client = mock.Mock()
+            mgr.is_connected = True
+            mgr.ws_send({"type": "OFFER", "fromPeerId": "p1", "toPeerId": "p2", "offer": {"sdp": "SECRET"}})
+            mgr.ws_client.send.assert_called_once()
+
 
 class TestWindowsClipboardSecurityAndRetries(unittest.TestCase):
     """G1-03 & G1-04: Single-session markers (all 3), fail-closed, bounded retry, image sequence check."""
