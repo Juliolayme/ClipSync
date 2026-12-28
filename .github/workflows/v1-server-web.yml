@@ -20,7 +20,7 @@ jobs:
   server:
     name: Server tests and jar
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -42,3 +42,31 @@ jobs:
           path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
           retention-days: 14
           if-no-files-found: error
+      - name: Pages in Chrome, both languages and themes
+        run: |
+          jar="$PWD/ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar"
+          out="$PWD/web-check"
+          mkdir -p "$out"
+          # A throwaway password for a server that only lives during this step.
+          export CC_ADMIN_INITIAL_PASSWORD="$(openssl rand -hex 16)" ADMIN_PASSWORD
+          ADMIN_PASSWORD="$CC_ADMIN_INITIAL_PASSWORD"
+          start() { # name port, then settings
+            mkdir -p "$RUNNER_TEMP/$1"
+            (cd "$RUNNER_TEMP/$1" && exec env CC_PORT="$2" \
+              "CC_SERVER_DB_URL=jdbc:h2:mem:$1;DB_CLOSE_DELAY=-1;MODE=PostgreSQL" "${@:3}" \
+              java -jar "$jar" > "$out/$1.log" 2>&1) &
+            curl -sf --retry 60 --retry-delay 1 --retry-all-errors -o /dev/null "http://localhost:$2/health"
+          }
+          start relay 8080 CC_SIGNUP_ENABLED=true
+          start direct 8081 CC_P2P_ENABLED=true CC_P2P_STUN_URL=
+          result=0
+          BASE_URL=http://localhost:8080 node ClipCascade_Server/web-tests/browser-check.mjs "$out/screenshots" || result=1
+          P2P=true BASE_URL=http://localhost:8081 node ClipCascade_Server/web-tests/browser-check.mjs "$out/screenshots-p2p" || result=1
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: web-screenshots
+          path: web-check
+          retention-days: 14
+          if-no-files-found: ignore
