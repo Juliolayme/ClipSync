@@ -1,0 +1,104 @@
+name: V1 end to end
+
+# Real server jar, real desktop apps, real clipboards. Run one part by hand with
+# E2E_JAR and CC_ADMIN_INITIAL_PASSWORD set: python scripts/v1/e2e/relay_check.py
+
+on:
+  push:
+    branches: [feat/v1-app, feat/v1-e2e]
+    paths:
+      - "ClipCascade_Desktop/**"
+      - "ClipCascade_Server/**"
+      - "scripts/v1/e2e/**"
+      - ".github/workflows/v1-e2e.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  jar:
+    name: Server jar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: ./mvnw -B -q -DskipTests package
+        working-directory: ClipCascade_Server/ClipCascade_Backend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-server
+          path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+          retention-days: 1
+          if-no-files-found: error
+
+  desktops:
+    name: ${{ matrix.check }}
+    needs: jar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: relay
+            os: ubuntu-latest
+          - check: p2p
+            os: ubuntu-latest
+          - check: windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ClipCascade_Desktop/src/requirements_*.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-server
+          path: e2e-server
+      - name: Install a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xclip tk fonts-dejavu-core
+      - name: Install the app's own packages
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then list=requirements_win.txt; else list=requirements_linux_gui.txt; fi
+          pip install -q -r "ClipCascade_Desktop/src/$list"
+          python -m pip list 2>/dev/null | grep -i -E "aiortc|aioice|cryptography|pyopenssl|pystray|xlib"
+      - name: Tests of the parts this check has covered
+        # V1 Desktop runs them on feat/v1-app.
+        if: github.ref_name == 'feat/v1-e2e' && matrix.check != 'p2p'
+        working-directory: ClipCascade_Desktop/src/tests
+        env:
+          CLIPCASCADE_REAL_DEPS: "1"
+        run: |
+          run=""; if [ "$RUNNER_OS" = "Linux" ]; then run="xvfb-run -a"; fi
+          $run python -m unittest test_v1_direct_mode test_v1_user_is_told test_v1_linux_clipboard test_v1_history \
+            test_v1_tray test_v1_i18n test_v1_app test_v1_ui.TestLoginWindow
+      - name: Use the apps like two people would
+        run: |
+          # A throwaway password for a server that only lives during this step.
+          export CC_ADMIN_INITIAL_PASSWORD="$(openssl rand -hex 16)"
+          export E2E_JAR="$PWD/e2e-server/ClipCascade-Server-JRE_21.jar" E2E_WORK="$PWD/e2e-work"
+          if [ "$RUNNER_OS" = "Windows" ]; then E2E_JAR="$(cygpath -w "$E2E_JAR")" E2E_WORK="$(cygpath -w "$E2E_WORK")"; fi
+          python -u scripts/v1/e2e/${{ matrix.check }}_check.py

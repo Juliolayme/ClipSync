@@ -1,0 +1,353 @@
+"""Two real desktop apps on one account through the real server, in relay mode."""
+import sys
+import time
+
+import linux_checks as checks
+from harness import App, Network, Report, Server, picture, print_logs, same_picture, wait
+from screen import Screen, sign_in
+
+ACCOUNT, PASSWORD, NEW_PASSWORD = "lan", "Mat-khau-2026", "Mat-khau-moi-2027"
+HISTORY_TITLES = ("Clipboard history", "Lịch sử sao chép")
+
+report = Report("Relay mode, two Linux desktops")
+server = Server(18080)
+networks = {}
+
+
+def computer(name, language, **settings):
+    app = App(name, language, settings, Screen())
+    networks[name] = Network(server.port)
+    return app
+
+
+an = computer("an", "vi")
+binh = computer("binh", "en")
+stranger = computer("stranger", "en")
+plain = computer("plain", "en", cipher_enabled=False)
+apps = [an, binh, stranger, plain]
+
+
+def first_start():
+    seconds = server.start()
+    server.add_user(ACCOUNT, PASSWORD)
+    server.add_user("minh", PASSWORD)
+    return f"server up in {seconds:.1f} s"
+
+
+def sign_in_on_two_computers():
+    an.start()
+    sign_in(an, PASSWORD, networks["an"].url, ACCOUNT)
+    binh.start()
+    sign_in(binh, "sai-mat-khau", networks["binh"].url, ACCOUNT)
+    wait(lambda: "Login failed: bad_credentials" in binh.log(), "the refusal", 15)
+    time.sleep(0.5)
+    assert binh.screen.window("ClipCascade"), "the window closed after a wrong password"
+    sign_in(binh, PASSWORD)  # The rejected password is selected, so typing replaces it.
+    an.wait_ready()
+    binh.wait_ready()
+    return "typed into the sign-in window; a wrong password first on one of them"
+
+
+def histories():
+    """Both lists hold the same copies and say where each came from."""
+    text, back = f"lịch sử {time.time()}", f"history {time.time()}"
+    checks.arrives(an, binh, text)
+    checks.settle(an.screen, binh.screen)
+    checks.arrives(binh, an, back)
+    checks.settle(an.screen, binh.screen)
+    content = picture(77)
+    an.screen.copy_image(content)
+    wait(lambda: same_picture(binh.screen.image(), content), "the picture", 15)
+    checks.settle(an.screen, binh.screen)
+    for app, sources in ((an, ["local", "remote", "local"]), (binh, ["remote", "local", "remote"])):
+        shown = [(item["kind"], item.get("text"), item["source"]) for item in app.history()[:3]]
+        expected = list(zip(("image", "text", "text"), (None, back, text), sources))
+        assert shown == expected, f"{app.name} shows {shown}"
+    assert [item["text"] for item in binh.history("lich su")][0] == text, "searching without accents"
+    return "text and image, with the right source on each side"
+
+
+def open_history(app, rows=True):
+    """Seconds until the window is there, and until it shows its rows."""
+    started = time.monotonic()
+    app.ask("click", key="history")
+    window = wait(lambda: next(filter(None, map(app.screen.window, HISTORY_TITLES)), None),
+                  "the history window", 20, 0.01)
+    visible = time.monotonic() - started
+    if rows:
+        wait(lambda: app.screen.colors(window, 20, 70, 300, 200) > 6, "rows in the window", 20, 0.01)
+    return visible, time.monotonic() - started
+
+
+def close_history(app):
+    app.screen.key("Escape")
+    wait(lambda: not any(map(app.screen.window, HISTORY_TITLES)), "the history window to close", 10)
+
+
+def copy_again_from_history():
+    old = f"tim lai {time.time()}"
+    checks.arrives(an, binh, old)
+    checks.settle(an.screen, binh.screen)
+    checks.arrives(binh, an, "nội dung mới hơn")
+    checks.settle(an.screen, binh.screen)
+    before = len(binh.screen.changes)
+    open_history(an)
+    time.sleep(0.4)
+    an.screen.type(old)
+    time.sleep(0.6)
+    an.screen.key("Return")
+    wait(lambda: binh.screen.text() == old, "the old text on the other computer", 10)
+    wait(lambda: not any(map(an.screen.window, HISTORY_TITLES)), "the window to close by itself", 10)
+    checks.settle(an.screen, binh.screen)
+    assert an.screen.text() == old
+    assert len(binh.screen.changes) - before == 1, "it arrived more than once"
+    # The same for something received, sent back to where it came from.
+    open_history(an)
+    time.sleep(0.4)
+    an.screen.type("noi dung moi hon")
+    time.sleep(0.6)
+    an.screen.key("Return")
+    wait(lambda: binh.screen.text() == "nội dung mới hơn", "a received text copied again", 10)
+    return "searched, pressed Enter; it was sent on"
+
+
+def history_window_with_200():
+    assert an.ask("fill_history", count=200) >= 200
+    times = []
+    for _ in range(3):
+        times.append(open_history(an))
+        close_history(an)
+        time.sleep(0.5)
+    return "; ".join(f"window {visible:.2f} s, rows {shown:.2f} s" for visible, shown in times)
+
+
+def another_account():
+    stranger.start()
+    sign_in(stranger, PASSWORD, networks["stranger"].url, "minh")
+    stranger.wait_ready()
+    before = len(stranger.screen.changes)
+    checks.arrives(an, binh, "chỉ dành cho Lan")
+    content = picture(88)
+    binh.screen.copy_image(content)
+    wait(lambda: same_picture(an.screen.image(), content), "the picture", 15)
+    mine = len(an.screen.changes), len(binh.screen.changes)
+    time.sleep(2)
+    assert len(stranger.screen.changes) == before and not stranger.history(), "another account received something"
+    stranger.screen.copy("của Minh")
+    time.sleep(2)
+    assert (len(an.screen.changes), len(binh.screen.changes)) == mine, "another account's copy arrived"
+    stranger.quit()
+
+
+def without_encryption():
+    """The third computer has encryption switched off; the other two have it on."""
+    plain.start()
+    sign_in(plain, PASSWORD, networks["plain"].url, ACCOUNT)
+    plain.wait_ready()
+    time.sleep(1)
+    before = len(plain.screen.changes)
+    checks.arrives(an, binh, "vẫn chạy giữa hai máy có mã hóa")
+    mine = len(an.screen.changes), len(binh.screen.changes)
+    plain.screen.copy("không mã hóa")
+    time.sleep(2)
+    assert len(plain.screen.changes) == before + 1, "something unreadable reached the clipboard"
+    assert (len(an.screen.changes), len(binh.screen.changes)) == mine, "unencrypted text was accepted"
+    checks.settle(an.screen, binh.screen)
+    checks.arrives(binh, an, "và vẫn chạy sau đó")
+    return "the two encrypted computers keep working; nothing unreadable reaches a clipboard"
+
+
+def mismatch_message():
+    told = [line for app in (an, binh, plain) for line in app.notifications()]
+    assert any("ncrypt" in line or "ã hóa" in line for line in told), "nobody is told why it does not sync"
+    return told[-1]
+
+
+def network_lost():
+    for name in ("an", "binh"):
+        networks[name].down()
+    wait(lambda: not an.ask("status")["connected"], "noticing the loss", 10)
+    state = an.ask("status")["state"]
+    time.sleep(12)
+    for name in ("an", "binh"):
+        networks[name].up()
+    started = time.monotonic()
+    an.wait_ready(40)
+    binh.wait_ready(40)
+    seconds = time.monotonic() - started
+    time.sleep(1)
+    checks.arrives(an, binh, "có mạng lại rồi")
+    checks.settle(an.screen, binh.screen)
+    checks.arrives(binh, an, "network is back")
+    return f"menu said {state!r}; both back {seconds:.0f} s after the network; notifications: {an.notifications()[-2:]}"
+
+
+def idle_while_the_other_is_cut_off():
+    """Saves a minute: the next check needs one computer to be cut off for that long."""
+    networks["an"].freeze()  # As when a laptop leaves the Wi-Fi.
+    networks["an"].frozen_at = time.monotonic()
+    return checks.idle_cost(binh)
+
+
+def silent_loss():
+    """The connection is dead but nobody was told. The app asks every 25 s and waits 20 s for an answer."""
+    started = networks["an"].frozen_at
+    try:
+        wait(lambda: not an.ask("status")["connected"], "noticing a dead connection",
+             started + 150 - time.monotonic(), 0.5)
+    finally:
+        networks["an"].thaw()
+    noticed = time.monotonic() - started
+    started = time.monotonic()
+    an.wait_ready(40)
+    time.sleep(1)
+    checks.arrives(binh, an, "sau khi mất mạng âm thầm")
+    assert noticed < 60, f"the app said it was connected for {noticed:.0f} s, then came back by itself"
+    return f"noticed after {noticed:.0f} s, back {time.monotonic() - started:.0f} s after the network returned"
+
+
+def app_restart():
+    text = "trước khi khởi động lại"
+    checks.arrives(an, binh, text)
+    binh.quit()
+    an.screen.copy("mới hơn, chép khi máy kia tắt")
+    time.sleep(0.5)
+    binh.start()
+    binh.wait_ready(20)
+    assert "Login successful" not in binh.log(), "it asked the server for a new sign-in"
+    time.sleep(1.5)
+    assert an.screen.text() == "mới hơn, chép khi máy kia tắt", "starting the app sent its old clipboard to the others"
+    checks.arrives(an, binh, "sau khi khởi động lại")
+    history = binh.ask("history")
+    kept = [item["text"] for item in history["items"] if item["kind"] == "text"]
+    if history["persistent"]:
+        assert text in kept, "the history is gone"
+        return "still signed in, history kept"
+    assert text not in kept, "an old copy came back as a new one"
+    assert not (binh.folder / "CLIPBOARD_HISTORY").exists(), "something was written to disk"
+    return "still signed in; without a keyring the history starts empty and nothing is on disk"
+
+
+def restart_server(patience=45):
+    server.stop()
+    wait(lambda: not an.ask("status")["connected"], "noticing that the server is gone", 15)
+    time.sleep(2)
+    server.start()
+    started = time.monotonic()
+    an.wait_ready(patience)
+    binh.wait_ready(patience)
+    seconds = time.monotonic() - started
+    time.sleep(1)
+    checks.arrives(an, binh, f"máy chủ đã chạy lại {time.time()}")
+    checks.settle(an.screen, binh.screen)
+    checks.arrives(binh, an, f"server is back {time.time()}")
+    return f"both back {seconds:.0f} s after the server"
+
+
+def sign_in_again(app, password):
+    if app.process.poll() is None:
+        app.quit("logout")
+    app.start()
+    sign_in(app, password)
+    app.wait_ready()
+
+
+def told_to_sign_in(app, before):
+    words = ("sign in", "đăng nhập")
+    status = app.ask("status")
+    shown = app.notifications()[before:]
+    assert any(word in line.lower() for line in shown + status["menu"][:2] for word in words), (
+        f"status {status['state']!r}, notifications {shown}: nothing says to sign in again")
+    return f"status {status['state']!r}, notifications {shown}"
+
+
+def sign_in_after_server_restart():
+    for app in (an, binh):
+        sign_in_again(app, PASSWORD)
+    checks.arrives(an, binh, "đăng nhập lại xong")
+    return "signed out from the menu, opened the app and typed only the password"
+
+
+before_password = {}
+
+
+def password_changed():
+    for app in (an, binh):
+        before_password[app.name] = len(app.notifications())
+    server.change_password(ACCOUNT, PASSWORD, NEW_PASSWORD)
+    for app in (an, binh):
+        wait(lambda: not app.ask("status")["connected"], f"{app.name}'s old session to be cut", 10)
+    time.sleep(12)  # Longer than one retry.
+    changes = len(binh.screen.changes)
+    an.screen.copy("không được đi đâu cả")
+    time.sleep(2)
+    assert not an.ask("status")["connected"] and len(binh.screen.changes) == changes, "an old session still syncs"
+    return "both old sessions cut at once and not let back in"
+
+
+def sign_in_with_new_password():
+    for app in (an, binh):
+        sign_in_again(app, NEW_PASSWORD)
+    checks.arrives(an, binh, "mật khẩu mới chạy rồi")
+
+
+def main():
+    pair = an, binh
+    only = sys.argv[1:]  # Parts of titles, to repeat a few checks by hand.
+
+    def check(title, run, known_bug=None):
+        if not only or any(part in title for part in only):
+            report.check(title, run, known_bug)
+
+    report.need("The server starts with a fresh database", first_start)
+    report.need("Sign in on two computers", sign_in_on_two_computers)
+    check("Text both ways", lambda: checks.texts(*pair))
+    check("Empty and blank text", lambda: checks.empty_and_blank(*pair))
+    check("Image both ways", lambda: checks.images(*pair))
+    check("Transparent image", lambda: checks.transparent_image(*pair))
+    check("Image copied right after a received image was replaced", lambda: checks.image_after_replaced_image(*pair))
+    check("File both ways", lambda: checks.files(*pair, lambda app: app.folder / "downloads"))
+    check("One copy, one update", lambda: checks.one_copy_one_update(*pair, lambda app: networks[app.name].sent))
+    check("Rapid copies", lambda: checks.rapid_copies(*pair))
+    check("Sync delay", lambda: checks.latency(*pair))
+    if not only:
+        report.note("Two copies at the same moment", checks.at_the_same_moment(*pair))
+    check("History on both computers", histories)
+    check("Copy again from the history window", copy_again_from_history)
+    check("Text at the server's limit", lambda: checks.limits(*pair))
+    check("Text over the server's limit", lambda: checks.over_the_limit(*pair))
+    check("Text over the limit: the user is told", lambda: checks.over_the_limit_message(*pair))
+    check("History window with 200 items", history_window_with_200)
+    check("Idle cost", idle_while_the_other_is_cut_off)
+    check("Connection dies silently", silent_loss, known_bug="DEAD-LINK-2-MINUTES")
+    check("Another account sees nothing", another_account)
+    check("One computer without encryption", without_encryption)
+    check("One computer without encryption: the user is told", mismatch_message, known_bug="MISMATCH-NOT-TOLD")
+    plain.kill()
+    check("Network lost for 12 s", network_lost)
+    check("Restart the app", app_restart)
+    before = len(an.notifications())
+    check("Server restart, default settings", lambda: restart_server(20), known_bug="RESTART-SIGNS-OUT")
+    check("Server restart, default settings: the user is told", lambda: told_to_sign_in(an, before))
+    server.stop()
+    server.start(CC_SESSION_PERSISTENCE_ENABLED="true")
+    check("Sign in again after that", sign_in_after_server_restart)
+    check("Server restart with saved sessions", restart_server)
+    check("Password changed on the web cuts old sessions", password_changed)
+    check("Password changed on the web: the user is told", lambda: told_to_sign_in(an, before_password["an"]))
+    check("Sign in with the new password", sign_in_with_new_password)
+    check("Quit", lambda: [app.quit() for app in pair] and "from the tray menu")
+    report.note("Quits that needed a push", f"{App.stuck_quits} of {App.quits} (LINUX-TRAY-STUCK, only without AppIndicator)")
+
+
+try:
+    main()
+finally:
+    for app in apps:
+        app.kill()
+        app.screen.close()
+    server.stop()
+    code = report.finish()
+    if code:
+        print_logs([an, binh, plain], [server])
+sys.exit(code)

@@ -1,0 +1,371 @@
+"""Shared parts of the end-to-end check: the real server, real desktop apps and a user's hands."""
+import hashlib
+import io
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+import requests
+from PIL import Image
+
+REPO = Path(__file__).resolve().parents[3]
+DESKTOP_SRC = REPO / "ClipCascade_Desktop" / "src"
+PROBE = Path(__file__).resolve().parent / "probe"
+WORK = Path(os.environ.get("E2E_WORK", REPO / "e2e-work")).resolve()
+WINDOWS = sys.platform == "win32"
+ADMIN_PASSWORD = os.environ["CC_ADMIN_INITIAL_PASSWORD"]
+
+
+def wait(condition, what, seconds=20, step=0.02):
+    deadline = time.monotonic() + seconds
+    while True:
+        value = condition()
+        if value:
+            return value
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"timed out after {seconds:g} s: {what}")
+        time.sleep(step)
+
+
+def sha3(password):
+    """What the web page and the apps send in place of the password."""
+    return hashlib.sha3_512(password.encode()).hexdigest()
+
+
+# Results --------------------------------------------------------------------
+
+class Report:
+    """Every check runs, whatever happened to the ones before it."""
+
+    def __init__(self, name):
+        self.name = name
+        self.rows = []
+
+    def need(self, title, run):
+        """Nothing after this makes sense without it."""
+        self.check(title, run)
+        if self.rows[-1][0] != "PASS":
+            raise SystemExit("cannot go on")
+
+    def check(self, title, run, known_bug=None):
+        started = time.monotonic()
+        try:
+            detail = run() or ""
+            result = "PASS" if known_bug is None else "FIXED?"
+        except Exception as error:
+            detail = f"{error}" if isinstance(error, AssertionError) else f"{type(error).__name__}: {error}"
+            if not isinstance(error, AssertionError):
+                traceback.print_exc()
+            result = "FAIL" if known_bug is None else "KNOWN BUG"
+            if known_bug:
+                detail = f"{known_bug}: {detail}"
+        self.rows.append((result, title, str(detail)))
+        print(f"[{result}] {title} ({time.monotonic() - started:.1f} s) {detail}", flush=True)
+
+    def note(self, title, text):
+        self.rows.append(("INFO", title, str(text)))
+        print(f"[INFO] {title}: {text}", flush=True)
+
+    def finish(self):
+        print(f"\n=== {self.name} ===")
+        for result, title, detail in self.rows:
+            print(f"{result:<9} | {title} | {detail}")
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as target:
+                target.write(f"## {self.name}\n\n| | Check | Detail |\n|---|---|---|\n")
+                for row in self.rows:
+                    target.write("| " + " | ".join(cell.replace("|", "\\|").replace("\n", " ") for cell in row) + " |\n")
+        # A known bug that no longer shows up must be taken off the list, so it counts too.
+        failed = [title for result, title, _ in self.rows if result in ("FAIL", "FIXED?")]
+        print("Failed:", failed or "none")
+        return 1 if failed else 0
+
+
+# Server ---------------------------------------------------------------------
+
+class Server:
+    def __init__(self, port, **settings):
+        self.port = port
+        self.settings = settings
+        self.folder = WORK / f"server-{port}"
+        shutil.rmtree(self.folder, ignore_errors=True)
+        self.folder.mkdir(parents=True)
+        self.url = f"http://127.0.0.1:{port}"
+        self.process = None
+
+    def start(self, **settings):
+        self.settings.update(settings)
+        command = os.environ.get("E2E_SERVER_COMMAND")  # A stand-in for working on this check without the jar.
+        command = command.split() if command else ["java", "-jar", os.environ["E2E_JAR"]]
+        with open(self.folder / "server.log", "ab") as log:
+            self.process = subprocess.Popen(
+                command, cwd=self.folder, stdout=log, stderr=log,
+                env={**os.environ, "CC_PORT": str(self.port), **self.settings})
+
+        def healthy():
+            assert self.process.poll() is None, "the server stopped:\n" + self.log()[-3000:]
+            try:
+                return requests.get(self.url + "/health", timeout=2).ok
+            except requests.RequestException:
+                return False
+
+        started = time.monotonic()
+        wait(healthy, "the server to start", 90, 0.2)
+        return time.monotonic() - started
+
+    def stop(self):
+        if self.process is not None and self.process.poll() is None:
+            self.process.terminate()
+            self.process.wait(30)
+
+    def log(self):
+        return (self.folder / "server.log").read_text(encoding="utf-8", errors="replace")
+
+    def web(self, username, password):
+        """A signed-in browser: cookies and the token its requests carry."""
+        session = requests.Session()
+        session.trust_env = False
+        page = session.get(self.url + "/login", timeout=10).text
+        token = page.split('name="_csrf"', 1)[1].split('value="', 1)[1].split('"', 1)[0]
+        answer = session.post(self.url + "/login", timeout=20, data={
+            "username": username, "password": sha3(password), "_csrf": token})
+        assert answer.ok and "/login" not in answer.url, f"web sign-in of {username} was refused ({answer.url})"
+        session.headers["X-CSRF-TOKEN"] = session.get(self.url + "/csrf-token", timeout=10).json()["token"]
+        return session
+
+    def add_user(self, username, password):
+        answer = self.web("admin", ADMIN_PASSWORD).post(self.url + "/admin/register-user", timeout=20, json={
+            "username": username, "password": sha3(password), "role": "USER"})
+        assert answer.ok, f"{answer.status_code} {answer.text}"
+
+    def change_password(self, username, old, new):
+        answer = self.web(username, old).put(self.url + "/update-password", timeout=20, json={
+            "currentPassword": sha3(old), "newPassword": sha3(new)})
+        assert answer.ok, f"{answer.status_code} {answer.text}"
+
+
+class Network:
+    """The path from one computer to the server. It can break without touching either end."""
+
+    def __init__(self, target_port):
+        self.target_port = target_port
+        self.sent = 0  # Bytes from the app to the server.
+        self._pairs = set()
+        self._listener = None
+        self._open = threading.Event()
+        self._open.set()
+        self.port = 0
+        self.up()
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.port}"
+
+    def up(self):
+        self._listener = socket.create_server(("127.0.0.1", self.port))
+        self.port = self._listener.getsockname()[1]
+        threading.Thread(target=self._accept, args=(self._listener,), daemon=True).start()
+
+    def down(self):
+        """Every connection breaks and new ones are refused."""
+        self._listener.shutdown(socket.SHUT_RDWR) if not WINDOWS else None
+        self._listener.close()
+        for pair in list(self._pairs):
+            self._drop(pair)
+
+    def freeze(self):
+        """Like walking out of Wi-Fi range: nothing arrives and nobody is told."""
+        self._open.clear()
+
+    def thaw(self):
+        self._open.set()
+
+    def _drop(self, pair):
+        self._pairs.discard(pair)
+        for end in pair:
+            try:
+                end.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            end.close()
+
+    def _accept(self, listener):
+        while True:
+            try:
+                app, _ = listener.accept()
+            except OSError:
+                return
+            try:
+                server = socket.create_connection(("127.0.0.1", self.target_port), timeout=5)
+            except OSError:
+                app.close()
+                continue
+            server.settimeout(None)
+            pair = (app, server)
+            self._pairs.add(pair)
+            threading.Thread(target=self._copy, args=(pair, app, server, True), daemon=True).start()
+            threading.Thread(target=self._copy, args=(pair, server, app, False), daemon=True).start()
+
+    def _copy(self, pair, source, target, upstream):
+        try:
+            while data := source.recv(65536):
+                self._open.wait()
+                if upstream:
+                    self.sent += len(data)
+                target.sendall(data)
+        except OSError:
+            pass
+        self._drop(pair)
+
+
+# Desktop app ----------------------------------------------------------------
+
+class App:
+    """One computer: its own display, home folder and copy of the app, started as `python main.py`."""
+
+    quits = stuck_quits = 0
+
+    def __init__(self, name, language="en", settings=None, screen=None):
+        self.name = name
+        self.home = WORK / name / "home"
+        self.folder = WORK / name / "app"
+        shutil.rmtree(WORK / name, ignore_errors=True)
+        (self.home / "Downloads").mkdir(parents=True)
+        shutil.copytree(DESKTOP_SRC, self.folder, ignore=shutil.ignore_patterns("tests", "__pycache__", "packaging"))
+        (self.folder / "DATA").write_text(json.dumps({"language": language, **(settings or {})}))
+        self.notifications_file = WORK / name / "notifications.txt"
+        self.notifications_file.touch()
+        self.port_file = WORK / name / "probe.port"
+        self.process = None
+        self.screen = screen
+        self.env = {
+            **os.environ, "CLIPCASCADE_E2E_PROBE": str(self.port_file), "PYTHONUTF8": "1",
+            "PYTHONPATH": os.pathsep.join(filter(None, (str(PROBE), os.environ.get("E2E_PYTHONPATH")))), "NO_PROXY": "127.0.0.1,localhost",
+        }
+        if not WINDOWS:
+            # What a user would see as a desktop notification goes to a file instead.
+            tools = WORK / name / "bin"
+            tools.mkdir()
+            notify = tools / "notify-send"
+            notify.write_text(f'#!/bin/sh\nprintf "%s: %s\\n" "$1" "$2" >> "{self.notifications_file}"\n')
+            notify.chmod(0o755)
+            self.env.update(
+                HOME=str(self.home), DISPLAY=screen.name, XDG_SESSION_TYPE="x11", PYSTRAY_BACKEND="xorg",
+                PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
+            self.env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+            self.env.pop("WAYLAND_DISPLAY", None)
+
+    def start(self):
+        self.port_file.unlink(missing_ok=True)
+        with open(WORK / self.name / "output.txt", "ab") as output:
+            self.process = subprocess.Popen(
+                [sys.executable, "main.py"], cwd=self.folder, env=self.env, stdout=output, stderr=output)
+        wait(self.port_file.exists, f"{self.name} to start", 30)
+        return self
+
+    def ask(self, operation, **values):
+        with socket.create_connection(("127.0.0.1", int(self.port_file.read_text())), timeout=60) as connection:
+            with connection.makefile("rw", encoding="utf-8") as stream:
+                stream.write(json.dumps({"op": operation, **values}) + "\n")
+                stream.flush()
+                answer = json.loads(stream.readline())
+        if "error" in answer:
+            raise RuntimeError(f"{self.name}: {answer['error']}")
+        return answer["value"]
+
+    def ready(self):
+        assert self.process.poll() is None, f"{self.name} ended with code {self.process.returncode}\n" + self.log()
+        status = self.ask("status")
+        return status if status["connected"] and status["tray"] else None
+
+    def wait_ready(self, seconds=40):
+        return wait(self.ready, f"{self.name} to be connected", seconds, 0.1)
+
+    def quit(self, key="quit"):
+        self.ask("click", key=key)
+        App.quits += 1
+        try:
+            code = self.process.wait(12)
+        except subprocess.TimeoutExpired:
+            if self._stuck_in_x11_tray():
+                # Not what the check is about: the sign-out itself is done, only the icon's loop goes on.
+                App.stuck_quits += 1
+                self.kill()
+                return
+            raise AssertionError(f"{self.name} was still running 12 s after {key!r}\n{self.output()[-4000:]}") from None
+        assert code == 0, f"{self.name} ended with code {code}"
+
+    def _stuck_in_x11_tray(self):
+        """pystray's plain X11 icon can miss the request to stop: python-xlib loses a flush between threads."""
+        if WINDOWS:
+            return False
+        before = len(self.output())
+        self.process.send_signal(signal.SIGUSR1)
+        time.sleep(0.5)
+        main_thread = self.output()[before:].split("Current thread", 1)[-1]
+        return "pystray/_xorg.py" in main_thread and "next_event" in main_thread and "TrayShutdown" not in main_thread
+
+    def kill(self):
+        if self.process is not None and self.process.poll() is None:
+            self.process.kill()
+            self.process.wait(10)
+
+    def log(self):
+        path = self.folder / "clipcascade_log.log"
+        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+    def output(self):
+        path = WORK / self.name / "output.txt"
+        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+    def notifications(self):
+        return self.notifications_file.read_text(encoding="utf-8").splitlines()
+
+    def history(self, query=""):
+        return self.ask("history", query=query)["items"]
+
+
+# Test content ---------------------------------------------------------------
+
+def picture(red, size=(64, 48), mode="RGB", noise=False):
+    """PNG bytes; noise makes a picture that does not compress."""
+    if noise:
+        image = Image.frombytes("RGB", size, os.urandom(size[0] * size[1] * 3))
+    else:
+        image = Image.new("RGB", size, (red, 90, 160))
+        image.putpixel((3, 5), (255, 255, 255))
+    if mode == "RGBA":
+        image = image.convert("RGBA")
+        image.putpixel((0, 0), (0, 0, 0, 0))
+    with io.BytesIO() as output:
+        image.save(output, format="PNG")
+        return output.getvalue()
+
+
+def pixels(data, mode="RGB"):
+    image = Image.open(io.BytesIO(data))
+    return image.size, image.convert(mode).tobytes()
+
+
+def same_picture(first, second):
+    return bool(first) and bool(second) and pixels(first) == pixels(second)
+
+
+def print_logs(apps, servers):
+    """Without the X11 tray's complaints that this display has no tray area."""
+    for app in apps:
+        print(f"\n--- {app.name}: app log (last lines) ---\n" + "\n".join(
+            line for line in app.log().splitlines() if line.startswith("20") and "dock icon" not in line)[-6000:])
+        print(f"--- {app.name}: output ---\n" + app.output()[-3000:])
+        print(f"--- {app.name}: notifications ---\n" + "\n".join(app.notifications()))
+    for server in servers:
+        print(f"\n--- server {server.port} (last lines) ---\n" + server.log()[-3000:])
