@@ -1,5 +1,6 @@
 // React Native's cookie jar handles both anonymous and rotated login cookies.
 // A reused session does not have to produce another Set-Cookie response header.
+// `reason` is what LoginErrors.js turns into advice; `message` is for support.
 export async function authenticateSession({
   fetchRequest,
   serverUrl,
@@ -12,13 +13,14 @@ export async function authenticateSession({
     credentials: 'include',
   });
   if (!page.ok) {
-    return { ok: false, message: `Failed to fetch login page: ${page.status}` };
+    return { ok: false, reason: 'page', status: page.status, message: `Failed to fetch login page: ${page.status}` };
   }
 
   const csrfToken = parseCsrfToken(await page.text());
   if (!csrfToken) {
     return {
       ok: false,
+      reason: 'notClipCascade',
       message:
         'No CSRF token found. Check the server URL and proxy login page.',
     };
@@ -36,11 +38,13 @@ export async function authenticateSession({
   });
   const body = await response.text();
   if (body.toLowerCase().includes('bad credentials')) {
-    return { ok: false, message: 'Incorrect username or password.' };
+    return { ok: false, reason: 'credentials', message: 'Incorrect username or password.' };
   }
   if (!response.ok) {
     return {
       ok: false,
+      reason: 'submit',
+      status: response.status,
       message:
         response.status === 403
           ? 'Login rejected (403). Check session cookies and reverse-proxy HTTPS settings.'
@@ -56,6 +60,7 @@ export async function authenticateSession({
   if (!session.ok || (await session.text()) !== 'OK') {
     return {
       ok: false,
+      reason: 'unverified',
       message:
         'Login could not be verified. Check credentials, session cookies, and reverse-proxy settings.',
     };

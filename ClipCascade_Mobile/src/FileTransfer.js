@@ -42,6 +42,7 @@ export async function encodeFiles(content, bridge, checkCurrent = () => {}, onSi
 }
 
 // Consume before attempting delivery: failures are reported, never replayed.
+// `send` and `onError` also get the share itself, which says where it came from.
 export async function deliverPendingShare(bridge, ready, send, onError, onBeginShare = () => {}) {
   // A connection opening during the native read must not revive a rejected share.
   const wasReady = ready();
@@ -55,11 +56,11 @@ export async function deliverPendingShare(bridge, ready, send, onError, onBeginS
       throw new Error('Share not sent: no connection is ready or another send is in progress. Wait until connected, then share it again.');
     }
     onBeginShare(share.clipboardBaselineRevision);
-    if ((await send(share.content, share.type)) === false) {
+    if ((await send(share.content, share.type, share)) === false) {
       throw new Error('Share was interrupted. Share it again.');
     }
   } catch (error) {
-    await onError(error);
+    await onError(error, share, wasReady && ready());
   }
   return true;
 }

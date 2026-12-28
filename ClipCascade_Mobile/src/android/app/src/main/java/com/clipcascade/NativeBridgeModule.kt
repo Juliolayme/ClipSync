@@ -633,13 +633,26 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
 
     @ReactMethod
     fun copyBase64ImageToClipboardUsingCache(base64String: String, promise: Promise) {
-        val generation = clipboardReadGeneration.get()
+        copyImageToClipboard(clipboardReadGeneration.get(), promise) { Base64.decode(base64String, Base64.DEFAULT) }
+    }
+
+    @ReactMethod
+    fun copyHistoryImageToClipboard(id: String, promise: Promise) {
+        // Decrypting and decoding a large picture must not block other calls.
+        clipboardReads.execute {
+            copyImageToClipboard(clipboardReadGeneration.get(), promise) {
+                HistoryStore.readImage(reactApplicationContext, id)
+            }
+        }
+    }
+
+    private fun copyImageToClipboard(generation: Long, promise: Promise, load: () -> ByteArray) {
         try {
             // Clear existing cached images to prevent accumulation
             clearImageCacheInternal()
 
             // Validate and convert to png
-            val imageBytes = convertAnySupportedImageToPng(Base64.decode(base64String, Base64.DEFAULT))
+            val imageBytes = convertAnySupportedImageToPng(load())
             if (imageBytes == null) {
                 promise.reject("INVALID_IMAGE", "The provided bytes do not represent a valid image.")
                 return

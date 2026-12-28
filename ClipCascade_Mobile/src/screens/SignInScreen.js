@@ -1,0 +1,112 @@
+import {useEffect, useRef, useState} from 'react';
+import {NativeModules, findNodeHandle} from 'react-native';
+import {Banner, Body, Button, Field, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
+import {
+  BackgroundSettings, ClipboardSettings, NotificationSettings, SecuritySettings,
+} from '../components/settings';
+import {useT} from '../I18n';
+
+export default function SignInScreen({form, onChange, password, onPassword, busy, failure, onSubmit, settings}) {
+  const t = useT();
+  const [advanced, setAdvanced] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const passwordRef = useRef(null);
+  const usernameRef = useRef(null);
+
+  // The native side masks the last typed letter too and keeps the keyboard
+  // from learning the password, whether it is shown or hidden.
+  const applyVisibility = () => {
+    const tag = findNodeHandle(passwordRef.current);
+    if (tag != null) {
+      NativeModules.NativeBridgeModule.setPasswordVisibility(tag, visible).catch(() => {});
+    }
+  };
+  useEffect(applyVisibility, [visible]);
+
+  const missing = failure?.reason === 'missing';
+  return (
+    <Screen>
+      <Heading>{t('login.title')}</Heading>
+      <Body muted>{t('login.intro')}</Body>
+      <Field
+        label={t('login.server')}
+        help={t('login.serverHelp')}
+        value={form.server_url}
+        onChangeText={value => onChange('server_url', value.trim())}
+        editable={!busy}
+        error={missing && !form.server_url ? t('login.error.missing') : ''}
+        placeholder="192.168.1.10:8080"
+        keyboardType="url"
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => usernameRef.current?.focus()}
+      />
+      <Field
+        inputRef={usernameRef}
+        label={t('login.username')}
+        value={form.username}
+        onChangeText={value => onChange('username', value)}
+        editable={!busy}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="username"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
+      />
+      <Field
+        inputRef={passwordRef}
+        label={t('login.password')}
+        value={password}
+        onChangeText={onPassword}
+        onLayout={applyVisibility}
+        editable={!busy}
+        // Keep password keyboard semantics even when native code reveals the text.
+        secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        autoComplete="off"
+        importantForAutofill="no"
+        returnKeyType="go"
+        onSubmitEditing={onSubmit}
+        trailing={
+          <IconButton
+            icon={visible ? 'hide' : 'show'}
+            label={visible ? t('login.hide') : t('login.show')}
+            onPress={() => setVisible(value => !value)}
+          />
+        }
+      />
+      {failure && (
+        <Banner tone="danger">
+          <Body>{t(`login.error.${failure.reason}`)}</Body>
+          {!!failure.technical && <Small selectable>{failure.technical}</Small>}
+        </Banner>
+      )}
+      <Button
+        kind="accent"
+        label={busy ? t('login.busy') : t('login.submit')}
+        busy={busy}
+        onPress={onSubmit}
+      />
+      <TextButton
+        label={t('login.advanced')}
+        icon={advanced ? 'down' : 'chevron'}
+        onPress={() => setAdvanced(value => !value)}
+        accessibilityState={{expanded: advanced}}
+      />
+      {advanced && (
+        <>
+          <Small>{t('login.advancedHelp')}</Small>
+          <SecuritySettings settings={settings} />
+          <ClipboardSettings settings={settings} />
+          <NotificationSettings settings={settings} />
+          <BackgroundSettings settings={settings} />
+        </>
+      )}
+    </Screen>
+  );
+}

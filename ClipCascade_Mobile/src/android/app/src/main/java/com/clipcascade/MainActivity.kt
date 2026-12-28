@@ -3,7 +3,14 @@ package com.clipcascade
 
 import android.content.Intent
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.view.View
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.ReactActivityDelegate
@@ -48,6 +55,8 @@ class MainActivity : ReactActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        keepClearOfSystemBars()
+        applySystemBarColors()
         intent?.let {
             if (savedInstanceState == null) handleIntent(it) else clearShareIntent(it)
         }
@@ -62,6 +71,46 @@ class MainActivity : ReactActivity() {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error scheduling job", e)
+        }
+    }
+
+    // From Android 15 on, apps draw behind the system bars and the keyboard.
+    // Older versions already keep the content clear of them.
+    private fun keepClearOfSystemBars() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(android.R.id.content)) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    @Suppress("DEPRECATION") // Still needed below Android 15.
+    private fun applySystemBarColors() {
+        val background = ContextCompat.getColor(this, R.color.background)
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        window.decorView.setBackgroundColor(background)
+        window.statusBarColor = background
+        window.navigationBarColor = background
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySystemBarColors()
+        // The language can change here or in the system's app settings.
+        try {
+            reactInstanceManager.currentReactContext
+                ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                ?.emit("LANGUAGE_CHANGED", null)
+        } catch (e: Exception) {
+            Log.d(TAG, "JavaScript is not ready for a language change", e)
         }
     }
 

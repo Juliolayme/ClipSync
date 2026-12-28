@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stands in for "another app" in the emulator check. Never shipped. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.clipcascade.cliphelper">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <application android:label="Clip helper">
+        <activity android:name=".ClipHelper" android:exported="true" android:launchMode="singleTask" />
+    </application>
+</manifest>

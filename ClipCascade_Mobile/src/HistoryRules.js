@@ -1,0 +1,125 @@
+// Rules of the copy history, kept apart from storage and screens. The same
+// rules are described for all platforms in docs/v1/DESIGN.md.
+// Pure and CommonJS so the plain `node --test` suite can load it.
+//
+// entry: {id, type: 'text'|'image', at, pinned, source: 'local'|'remote',
+//         text, length, hash, bytes, width, height}
+// `text` is the whole text up to INLINE_TEXT characters; a longer text keeps
+// its beginning here and the rest in its own encrypted file.
+
+const MAX_UNPINNED = 200;
+const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const INLINE_TEXT = 10000;
+const MAX_TEXT = 1000000;
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+// 200 large pictures would fill a phone, so files share one budget.
+const MAX_STORED_BYTES = 200 * 1024 * 1024;
+
+const normalizeSearch = value =>
+  String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+// Pinned entries stay on top; inside each group the newest comes first.
+const sortEntries = entries =>
+  [...entries].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
+
+function searchEntries(entries, query) {
+  const needle = normalizeSearch(query);
+  if (!needle) return entries;
+  return entries.filter(entry => entry.type === 'text' && normalizeSearch(entry.text).includes(needle));
+}
+
+const sameContent = (a, b) =>
+  a.type === b.type &&
+  (a.hash || b.hash ? a.hash === b.hash : a.length === b.length && a.text === b.text);
+
+// Drops what is too old, too much or too large. Pinned entries always stay.
+function pruneEntries(entries, now) {
+  let kept = 0;
+  let bytes = entries.reduce((sum, entry) => sum + (entry.pinned ? entry.bytes || 0 : 0), 0);
+  const result = [];
+  const removed = [];
+  for (const entry of sortEntries(entries)) {
+    if (entry.pinned) {
+      result.push(entry);
+      continue;
+    }
+    const size = entry.bytes || 0;
+    const fits = kept < MAX_UNPINNED && now - entry.at <= MAX_AGE_MS
+      && (!size || bytes + size <= MAX_STORED_BYTES);
+    if (fits) {
+      kept += 1;
+      bytes += size;
+      result.push(entry);
+    } else {
+      removed.push(entry.id);
+    }
+  }
+  return {entries: result, removed};
+}
+
+// Copying something already in the list moves it to the top instead of adding
+// it twice. `removed` lists entries whose files can be deleted.
+function addEntry(entries, entry, now) {
+  const existing = entries.find(item => sameContent(item, entry));
+  const added = existing
+    ? {...existing, at: now, source: entry.source}
+    : {...entry, at: now, pinned: false};
+  const others = entries.filter(item => item !== existing);
+  const pruned = pruneEntries([added, ...others], now);
+  return {
+    entries: pruned.entries,
+    removed: existing ? [entry.id, ...pruned.removed] : pruned.removed,
+    id: added.id,
+  };
+}
+
+// Copied again from the list: same entry, now the newest.
+const touchEntry = (entries, id, now) =>
+  sortEntries(entries.map(entry => (entry.id === id ? {...entry, at: now} : entry)));
+
+const togglePin = (entries, id) =>
+  sortEntries(entries.map(entry => (entry.id === id ? {...entry, pinned: !entry.pinned} : entry)));
+
+const removeEntry = (entries, id) => entries.filter(entry => entry.id !== id);
+
+// Nothing the phone marked as sensitive is ever kept.
+function canRecord({type, sensitive, length = 0, bytes = 0}) {
+  if (sensitive) return false;
+  if (type === 'text') return length > 0 && length <= MAX_TEXT;
+  if (type === 'image') return bytes <= MAX_IMAGE_BYTES;
+  return false;
+}
+
+// A damaged entry must not hide the others.
+function parseEntries(json) {
+  if (!json) return [];
+  const saved = JSON.parse(json);
+  if (!Array.isArray(saved.entries)) throw new Error('Unreadable history');
+  return saved.entries.filter(entry =>
+    entry && typeof entry.id === 'string' && /^[a-z0-9-]+$/.test(entry.id)
+    && (entry.type === 'image' || (entry.type === 'text' && typeof entry.text === 'string'))
+    && Number.isFinite(entry.at));
+}
+
+const serializeEntries = entries => JSON.stringify({version: 1, entries});
+
+function timeAgo(at, now) {
+  const minutes = Math.max(0, Math.floor((now - at) / 60000));
+  if (minutes < 1) return {unit: 'now', count: 0};
+  if (minutes < 60) return {unit: 'minutes', count: minutes};
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return {unit: 'hours', count: hours};
+  return {unit: 'days', count: Math.floor(hours / 24)};
+}
+
+module.exports = {
+  MAX_UNPINNED, MAX_AGE_MS, INLINE_TEXT, MAX_TEXT, MAX_IMAGE_BYTES, MAX_STORED_BYTES,
+  normalizeSearch, sortEntries, searchEntries, pruneEntries, addEntry, touchEntry,
+  togglePin, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
+};
