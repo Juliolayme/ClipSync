@@ -623,6 +623,7 @@ export default function App() {
     let result;
     let probe;
     for (let attempt = 1; attempt <= MAX_LOGIN_ATTEMPTS; attempt++) {
+      probe = undefined;
       result = await attemptSignIn(values, passwordHash, password);
       if (!result.failure || !isWorthRetrying(result.failure)) break;
       probe = await NativeModules.ServerTlsModule.probe(values.server_url);

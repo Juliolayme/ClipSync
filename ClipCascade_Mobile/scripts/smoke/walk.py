@@ -141,14 +141,16 @@ def wait_for(*wanted, timeout=30, kind=None):
 
 
 def wait_all(*wanted, timeout=30):
-    """For texts that are only on screen together for a moment."""
+    """For texts that are on screen only for a moment, together or one after the other."""
     end = time.time() + timeout
+    missing = set(wanted)
     while True:
         nodes = read_nodes()
-        if all(find(nodes, item) for item in wanted):
+        missing -= {item for item in missing if find(nodes, item)}
+        if not missing:
             return nodes
         if time.time() > end:
-            fail(f"Not on screen together after {timeout} s: {' + '.join(wanted)}")
+            fail(f"Never on screen within {timeout} s: {' + '.join(missing)}")
 
 
 def wait_until(condition, what, timeout=30):
@@ -194,21 +196,19 @@ def reveal(wanted, kind=None):
 
 
 def type_over(value):
+    """Replaces what is in the box that has the focus. A slow emulator sometimes
+    drops letters, so this looks at what arrived; a password shows as dots."""
     # Ctrl+A, then the new text replaces the old one. Before Android 12 there
     # is no such command: go to the end and delete backwards.
     clear = "input keycombination 113 29" if SDK >= 31 else "input keyevent 123" + " 67" * 80
-    adb("shell", f"{clear}; " + shlex.join(["input", "text", value.replace(" ", "%s")]))
-    time.sleep(0.4)
-
-
-def type_password(value):
-    """The emulator sometimes drops a letter. The dots on screen tell how many arrived."""
-    for _ in range(3):
-        type_over(value)
-        dots = next((n.text for n in read_nodes() if n.focused and n.kind == "EditText"), "")
-        if set(dots) != {"\u2022"} or len(dots) == len(value):
+    for _ in range(4):
+        adb("shell", f"{clear}; " + shlex.join(["input", "text", value.replace(" ", "%s")]))
+        time.sleep(0.4)
+        box = next((n for n in read_nodes() if n.focused and n.kind == "EditText"), None)
+        if box and box.text in (value, "\u2022" * len(value)):
             return
-        print(f"note: {len(dots)} of {len(value)} letters arrived, typing again")
+        print(f"note: {len(box.text) if box else 'none'} of {len(value)} letters arrived, typing again")
+    fail("Could not type into the box")
 
 
 def enter(label, value):
@@ -450,10 +450,10 @@ def sign_in(server, password, *expected, name="admin", timeout=45, with_button=F
     """Fills the form with the keyboard only: Enter moves on and signs in."""
     scroll(down=False)
     enter(text("vi", "login.server"), server)
-    for value, type_it in ((name, type_over), (password, type_password)):
+    for value in (name, password):
         shell("input", "keyevent", "66")  # Enter
         time.sleep(0.4)
-        type_it(value)
+        type_over(value)
     if with_button:
         check_keyboard()
         hide_keyboard()
@@ -495,7 +495,8 @@ def unprotected_address_is_questioned():
 def too_many_attempts(port):
     from peer import lock_name
 
-    print("wrong tries until the server blocked the name:", lock_name(f"http://localhost:{port}", "nguoi-la"))
+    # The server counts for each address. It sees the emulator as 127.0.0.1 too.
+    print("wrong tries until the server blocked the name:", lock_name(f"http://127.0.0.1:{port}", "nguoi-la"))
     shown = sign_in(f"10.0.2.2:{port}", "wrong-password", *(t("login.error.locked", minutes=n) for n in range(1, 61)), name="nguoi-la")
     print("ok:", repr(shown.text))
     hide_keyboard()
