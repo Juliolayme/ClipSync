@@ -21,6 +21,7 @@
   let user = { username: "", role: "USER" };
   let isAdmin = false;
   let failed = false;
+  let leaving = false;
   let usesDefaultPassword = false;
   let usersTable = null;
 
@@ -74,7 +75,15 @@
     sync.start();
     loadFooter();
   }
-  const goToLogin = (reason) => { window.location.href = `/login?${reason}`; };
+  async function goToLogin(reason) {
+    if (leaving) return;
+    leaving = true;
+    sync.stop();
+    // The first request of a revoked session is always redirected to "/login?expired". Spend that
+    // one here, so that the next page can say what really happened.
+    await fetch("/login", { cache: "no-store" }).catch(() => {});
+    window.location.href = `/login?${reason}`;
+  }
 
   async function loadFooter() {
     // Both are extras, so the page works the same without them.
@@ -120,6 +129,7 @@
   }
   let shownStatus = "";
   function renderStatus(state = sync.state) {
+    if (leaving) return;
     const view = describeStatus(state);
     const card = byId("status-card");
     card.dataset.tone = view.tone;

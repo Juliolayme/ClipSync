@@ -25,7 +25,7 @@ const chrome = spawn(process.env.CHROME || 'google-chrome', [
   // Without this first switch, direct connections depend on the machine's mDNS service.
   '--disable-features=WebRtcHideLocalIpsWithMdns', '--headless=new', '--remote-debugging-pipe', '--no-sandbox', '--no-first-run', '--disable-gpu', '--hide-scrollbars',
   `--user-data-dir=${mkdtempSync(path.join(tmpdir(), 'chrome-'))}`, 'about:blank',
-], {stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe']});
+], {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
 chrome.on('exit', code => { if (!closing) { console.error(`Chrome stopped with code ${code}`); process.exit(1); } });
 let closing = false;
 let nextId = 0;
@@ -82,7 +82,7 @@ class Page {
   }
   async waitFor(expression, what = expression) {
     for (const end = Date.now() + 15000; Date.now() < end; await sleep(100)) {
-      try { if (await this.evaluate(`Boolean(${expression})`)) return; } catch (error) { /* The page may be changing. */ }
+      try { if (await this.evaluate(`document.readyState === 'complete' && Boolean(${expression})`)) return; } catch (error) { /* The page may be changing. */ }
     }
     const text = await this.evaluate('location.href + "\\n" + document.body.innerText.slice(0, 1500)').catch(String);
     await this.save('failed').catch(() => {});
@@ -326,8 +326,14 @@ async function main() {
     await first.waitFor(`document.querySelector('#change-password-dialog [data-form-error]').textContent.includes('Mật khẩu hiện tại chưa đúng')`);
     await change(password);
     await first.waitFor(`location.pathname + location.search === '/login?changed'`);
+    same((await first.text('[role=status]')).includes('Đã đổi mật khẩu'), true, 'message after the change');
     // The other signed-in pages notice by themselves that their session ended.
     await second.waitFor(`location.pathname === '/login'`, 'the second page to be signed out');
+    await signIn(first, name, newPassword);
+    await first.waitFor(connected);
+    await first.click('#logout-all-devices-link');
+    await first.click('dialog[role=alertdialog] .btn-danger-fill');
+    await first.waitFor(`location.pathname + location.search === '/login?everywhere'`);
     await signIn(first, name, newPassword);
     await first.waitFor(connected);
   });
