@@ -36,7 +36,7 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 1. Chép `ClipCascade.apk` sang điện thoại rồi mở. Cho phép cài ứng dụng từ nguồn này khi được hỏi.
 2. Nếu máy báo xung đột với bản đã cài, hãy gỡ bản ClipCascade cũ trước.
 3. Điền địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ máy chủ. Không dùng `localhost` trên điện thoại.
-4. Đăng nhập cùng tên và mật khẩu như trên máy tính, rồi bấm bắt đầu đồng bộ và cho phép thông báo.
+4. Đăng nhập cùng tên và mật khẩu như trên máy tính, bấm **Bật đồng bộ** và cho phép thông báo.
 
 ## 5. Dùng hằng ngày
 
