@@ -1,49 +1,36 @@
+/* Light or dark. Follows the system until the user picks one. Loaded before first paint. */
 (function () {
   "use strict";
-
   const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
   const root = document.documentElement;
   const storageKey = "clipcascade-theme";
   let savedTheme = null;
 
   try {
-    const storedTheme = window.localStorage.getItem(storageKey);
-    if (storedTheme === "dark" || storedTheme === "light") {
-      savedTheme = storedTheme;
-    }
+    const stored = window.localStorage.getItem(storageKey);
+    if (stored === "dark" || stored === "light") savedTheme = stored;
   } catch (error) {
     // Theme switching should still work when browser storage is unavailable.
   }
 
-  function applyTheme(dark) {
-    root.setAttribute("data-bs-theme", dark ? "dark" : "light");
-    root.style.colorScheme = dark ? "dark" : "light";
-    const toggle = document.getElementById("theme-toggle");
-    if (toggle) {
+  const isDark = () => (savedTheme ? savedTheme === "dark" : systemTheme.matches);
+
+  function applyTheme() {
+    const dark = isDark();
+    root.dataset.theme = dark ? "dark" : "light";
+    for (const toggle of document.querySelectorAll("[data-theme-toggle]")) {
       toggle.setAttribute("aria-checked", String(dark));
-      toggle.title = dark ? "Switch to light mode" : "Switch to dark mode";
+      toggle.querySelector("use").setAttribute("href", `/assets/images/icons.svg#${dark ? "sun" : "moon"}`);
     }
   }
 
-  // Follow the browser/OS preference until the user explicitly chooses a theme.
-  applyTheme(savedTheme ? savedTheme === "dark" : systemTheme.matches);
-  function followSystem(event) {
-    if (!savedTheme) {
-      applyTheme(event.matches);
-    }
-  }
-  if (systemTheme.addEventListener) {
-    systemTheme.addEventListener("change", followSystem);
-  } else {
-    systemTheme.addListener(followSystem);
-  }
-
-  document.addEventListener("DOMContentLoaded", function () {
-    const toggle = document.getElementById("theme-toggle");
-    if (toggle) {
-      toggle.addEventListener("click", function () {
-        savedTheme = root.getAttribute("data-bs-theme") === "dark" ? "light" : "dark";
-        applyTheme(savedTheme === "dark");
+  applyTheme();
+  systemTheme.addEventListener("change", applyTheme);
+  document.addEventListener("DOMContentLoaded", () => {
+    for (const toggle of document.querySelectorAll("[data-theme-toggle]")) {
+      toggle.addEventListener("click", () => {
+        savedTheme = isDark() ? "light" : "dark";
+        applyTheme();
         try {
           window.localStorage.setItem(storageKey, savedTheme);
         } catch (error) {
@@ -51,6 +38,6 @@
         }
       });
     }
-    applyTheme(root.getAttribute("data-bs-theme") === "dark");
+    applyTheme();
   });
 })();
