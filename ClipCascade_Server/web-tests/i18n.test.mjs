@@ -63,7 +63,6 @@ test('the English text written in the pages matches the strings file', () => {
 test('every key used in the scripts exists, and no string is left over', () => {
   const groups = new Set(Object.keys(strings.en).map(key => key.split('.')[0]));
   const used = new Set(pages.flatMap(({html}) => [...html.matchAll(/data-i18n="([^"]*)"/g)].map(match => match[1]).concat(attributeKeys(html))));
-  const prefixes = [];
   for (const {name, code} of ownScripts) {
     for (const [, key] of code.matchAll(/["':]([a-z][A-Za-z]*\.[A-Za-z][A-Za-z0-9.]*)(?=["';])/g)) {
       if (!groups.has(key.split('.')[0])) continue;
@@ -71,10 +70,27 @@ test('every key used in the scripts exists, and no string is left over', () => {
       for (const found of known) assert.ok(found in strings.en, `${name} uses unknown key ${key}`);
       known.forEach(found => used.add(found));
     }
-    for (const [, prefix] of code.matchAll(/`([a-z][A-Za-z]*\.)\$\{/g)) prefixes.push(prefix);
+    // A key put together from parts would hide unused and misspelled ones from this test.
+    for (const [text, group] of code.matchAll(/`([a-z][A-Za-z]*)\.\$\{/g)) assert.ok(!groups.has(group), `${name} builds a key: ${text}`);
   }
-  const unused = Object.keys(strings.en).filter(key => !used.has(key) && !prefixes.some(prefix => key.startsWith(prefix)));
+  const unused = Object.keys(strings.en).filter(key => !used.has(key));
   assert.deepEqual(unused, []);
+});
+
+test('every search box has its own name', () => {
+  const names = ownScripts.flatMap(({code}) => [...code.matchAll(/searchKey: "([^"]+)"/g)].map(match => match[1]));
+  assert.equal(names.length, ownScripts.reduce((sum, {code}) => sum + [...code.matchAll(/(?<!function )createDataTable\(/g)].length, 0));
+  assert.deepEqual(names, [...new Set(names)]);
+  assert.ok(!names.includes('common.search'));
+});
+
+test('no message sends people to a button that is not there', () => {
+  // "Tải lại" / "Refresh" is only on the lists of users.
+  const allowed = ['common.refresh', 'users.errorDelete'];
+  for (const [key, text] of Object.entries(strings.vi)) {
+    if (/tải lại/i.test(text)) assert.ok(allowed.includes(key), `${key}: ${text}`);
+  }
+  for (const [key, text] of Object.entries(strings.en)) if (/refresh/i.test(text)) assert.ok(allowed.includes(key), `${key}: ${text}`);
 });
 
 test('scripts use no browser pop-ups and never build HTML from data', () => {

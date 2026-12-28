@@ -193,9 +193,11 @@ on every client because both inputs participate in key derivation.
 - Default HTTP inactivity timeout is `525960m`, configurable by the operator.
   Do not assume a live socket refreshes HTTP session activity. Check
   `/validate-session` when resuming or troubleshooting a connection.
-- With session persistence disabled (default), a server restart loses in-memory
-  sessions. JDBC persistence can retain unexpired sessions across restart; sockets
-  always need reconnecting. Disabling persistence clears its stored sessions.
+- Sessions are stored in the database (default), so unexpired ones survive a server
+  restart; sockets always need reconnecting. With session persistence disabled, a
+  restart loses them. Disabling persistence clears its stored sessions.
+- A stored session that never signs in lasts one day. `/health`, `/ping` and
+  `/assets/**` neither use nor create a session.
 
 ### Signup sequence
 
@@ -269,6 +271,7 @@ All routes here require a logged-in user, including the configuration endpoints.
 | --- | --- | --- |
 | GET | `/whoami` | `{"username":"alice","role":"USER"}`. |
 | GET | `/validate-session` | Plain text `OK`. |
+| GET | `/connected-devices` | `{"count":2}`: open sync connections of the authenticated username, without those opened with the caller's own session; `Cache-Control: no-store`. |
 | GET | `/csrf-token` | JSON containing `token`, `headerName`, and `parameterName`. |
 | GET | `/server-mode` | `{"mode":"P2P"}` or `{"mode":"P2S"}`. |
 | GET | `/stun-url` | `{"url":"..."}`; empty string in P2S mode. |
@@ -1265,7 +1268,7 @@ Client-relevant server settings (defaults from this tree):
 | `CC_MAX_WS_CONNECTIONS_PER_USER` | `-1` | P2P per-user connection cap; `-1` unlimited |
 | `CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC` | `-1` | P2P token bucket; nonpositive disables |
 | `CC_SESSION_TIMEOUT` | `525960m` | HTTP session inactivity timeout |
-| `CC_SESSION_PERSISTENCE_ENABLED` | `false` | Opt-in JDBC sessions, H2/PostgreSQL |
+| `CC_SESSION_PERSISTENCE_ENABLED` | `true` | JDBC sessions that survive a restart, H2/PostgreSQL |
 | `CC_SIGNUP_ENABLED` | `false` | Public registration and captcha |
 | `CC_CAPTCHA_DIFFICULTY_PERCENT` | `100` | Captcha presentation difficulty, clamped to 0–100 |
 | `CC_MAX_USER_ACCOUNTS` | `-1` | Regular user account cap, excluding the administrator. `-1` is unlimited. |

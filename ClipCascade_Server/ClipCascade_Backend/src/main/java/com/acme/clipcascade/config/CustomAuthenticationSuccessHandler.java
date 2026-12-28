@@ -1,6 +1,7 @@
 package com.acme.clipcascade.config;
 
 import java.io.IOException;
+import java.time.Duration;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -17,13 +18,19 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
 
     private final BruteForceProtectionService bruteForceProtectionService;
     private final FacadeUserService facadeUserService;
+    private final int sessionSeconds;
 
     public CustomAuthenticationSuccessHandler(
             BruteForceProtectionService bruteForceProtectionService,
-            FacadeUserService facadeUserService) {
+            FacadeUserService facadeUserService,
+            Duration sessionTimeout) {
 
         this.bruteForceProtectionService = bruteForceProtectionService;
         this.facadeUserService = facadeUserService;
+        // As for the server's own sessions, zero or less means no limit.
+        this.sessionSeconds = sessionTimeout.isPositive()
+                ? (int) Math.min(Integer.MAX_VALUE, Math.max(1, sessionTimeout.toSeconds()))
+                : -1;
     }
 
     @Override
@@ -38,6 +45,8 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
         // save ip details to the database
         facadeUserService.setLoginDetails(authentication.getName(), ipDetails);
 
+        // Sessions in the database are short until someone signs in.
+        request.getSession().setMaxInactiveInterval(sessionSeconds);
         request.getSession().removeAttribute(ServerConstants.DEFAULT_PASSWORD_PROMPT_SHOWN);
 
         // Redirect to the home page

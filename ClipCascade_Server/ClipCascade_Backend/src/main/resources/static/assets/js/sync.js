@@ -1,5 +1,7 @@
 /*
- * Keeps this page connected to the user's other devices and sends text to them.
+ * Connects this page to the user's other devices, and sends text to them. A connected page counts
+ * as a device and receives everything, so the connection is only open while text is being sent
+ * or while someone watches the message log.
  * Knows nothing about the page itself: it reports state and messages through callbacks.
  *
  * Server modes: "P2S" sends through the server (STOMP), "P2P" connects devices directly (WebRTC).
@@ -11,8 +13,9 @@ const { getJson } = window.ClipCascadeApi;
 /*
  * phase:   connecting | connected | reconnecting | stopped
  * others:  devices connected to this account besides this page, or null when unknown
+ * refused: the server turned the last connection away because the account has too many
  */
-const state = { phase: "stopped", mode: "P2S", url: "", maxSizeMiB: null, others: null, retrySeconds: 0 };
+const state = { phase: "stopped", mode: "P2S", url: "", maxSizeMiB: null, others: null, retrySeconds: 0, refused: false };
 let onState = () => {};
 let onMessage = () => {};
 let onSessionEnded = () => {};
@@ -20,7 +23,48 @@ let onSessionEnded = () => {};
 function update(changes) {
   Object.assign(state, changes);
   onState({ ...state });
+  for (const check of [...waiters]) check();
 }
+
+/** code: offline | refused | cancelled | tooLarge */
+class SendError extends Error {
+  constructor(code, details = {}) {
+    super(`Text was not sent: ${code}`);
+    Object.assign(this, { code }, details);
+  }
+}
+const waiters = new Set();
+/** Resolves once ready() is true. Rejects when the connection is stopped or refused, or after the timeout. */
+function until(ready, timeout) {
+  return new Promise((resolve, reject) => {
+    const finish = (settle, value) => {
+      clearTimeout(timer);
+      waiters.delete(check);
+      settle(value);
+    };
+    const check = () => {
+      if (ready()) finish(resolve);
+      else if (state.refused) finish(reject, new SendError("refused"));
+      else if (state.phase === "stopped") finish(reject, new SendError("cancelled"));
+    };
+    const timer = setTimeout(() => finish(reject, new SendError("offline")), timeout);
+    waiters.add(check);
+    check();
+  });
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const CONNECT_TIMEOUT_MS = 15000;
+const PEER_TIMEOUT_MS = 10000;
+const LATE_PEER_MS = 3000; // How long devices that are slower than the first one get.
+const STALL_TIMEOUT_MS = 30000;
+const LINGER_MS = 5000; // Lets the last bytes leave, and a second text use the same connection.
+const STABLE_MS = 10000; // A connection that lasted this long was not turned away.
+
+let watching = false; // The message log is open.
+let sending = 0;
+let lingerTimer = null;
+let connectedAt = 0;
 
 let stompClient = null;
 let clipboardSendGeneration = 0;
@@ -54,23 +98,44 @@ let reconnectAttempts = 0;
 
 /* ---- Connecting and reconnecting ---- */
 function start() {
-  if (monitoringRequested) return;
-  monitoringRequested = true;
-  reconnectAttempts = 0;
-  const generation = ++monitoringGeneration;
-  update({ phase: "connecting", others: null });
-  connectMonitoring(generation);
+  if (monitoringRequested) {
+    if (reconnectTimer === null) return;
+    // Someone is waiting, so try now instead of at the end of the pause.
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  } else {
+    monitoringRequested = true;
+    reconnectAttempts = 0;
+    ++monitoringGeneration;
+  }
+  update({ phase: "connecting", others: null, refused: false });
+  connectMonitoring(monitoringGeneration);
+}
+
+/** Connects while the message log is open. */
+function watch(on) {
+  watching = on;
+  clearTimeout(lingerTimer);
+  if (!on) release();
+  else if (!monitoringRequested) start();
+}
+
+function release() {
+  if (monitoringRequested && !watching && sending === 0) lingerTimer = setTimeout(stop, LINGER_MS);
 }
 
 function stop() {
+  watching = false;
   monitoringRequested = false;
   ++monitoringGeneration;
+  connectedAt = 0;
+  clearTimeout(lingerTimer);
   clearTimeout(reconnectTimer);
   clearTimeout(connectionTimer);
   reconnectTimer = connectionTimer = null;
   disconnectStomp();
   disconnectP2P();
-  update({ phase: "stopped", others: null });
+  update({ phase: "stopped", others: null, refused: false });
 }
 
 async function connectMonitoring(generation) {
@@ -89,8 +154,7 @@ async function connectMonitoring(generation) {
     else await connectP2P(generation);
   } catch (error) {
     if (!current()) return;
-    // A sign-in page answered with HTTP 200 fails to parse as JSON.
-    if (error.sessionEnded || error.status === 403 || error instanceof SyntaxError) endSession();
+    if (error.sessionEnded || error.status === 403) endSession();
     else scheduleMonitoringReconnect(generation);
   }
 }
@@ -139,6 +203,10 @@ function defaultUrl(mode) {
 
 function scheduleMonitoringReconnect(generation) {
   if (!monitoringRequested || generation !== monitoringGeneration || reconnectTimer !== null) return;
+  // Only a connection that lasted ends the slowing down. A server that accepts a page and then
+  // turns it away would otherwise be asked again every second.
+  if (connectedAt && Date.now() - connectedAt >= STABLE_MS) reconnectAttempts = 0;
+  connectedAt = 0;
   const retrySeconds = Math.min(2 ** Math.min(reconnectAttempts++, 5), 30);
   update({ phase: "reconnecting", others: null, retrySeconds });
   reconnectTimer = setTimeout(() => {
@@ -152,15 +220,36 @@ function endSession() {
   onSessionEnded();
 }
 
+/**
+ * Connects if needed and sends text to every other device.
+ * Resolves to how many devices it was sent to (delivered), how many cannot take this much text
+ * (skipped) and how many could not be reached (failed). Throws a SendError when nothing was sent
+ * for any other reason than that no device is connected.
+ */
 async function sendText(text) {
-  if (state.phase !== "connected") throw new Error("Not connected");
-  const result = await (state.mode === "P2S" ? sendTextToServerStomp(text) : sendTextToPeers(text));
-  return result || { skipped: 0 };
+  sending++;
+  clearTimeout(lingerTimer);
+  try {
+    start();
+    await until(() => state.phase === "connected", CONNECT_TIMEOUT_MS);
+    if (state.maxSizeMiB !== null && new TextEncoder().encode(text).length > state.maxSizeMiB * 1048576) {
+      throw new SendError("tooLarge", { maxSizeMiB: state.maxSizeMiB });
+    }
+    // The list of devices follows right after connecting. Without it the server is asked directly.
+    await until(() => state.phase === "connected" && state.others !== null, 3000).catch((error) => {
+      if (error.code !== "offline" || state.phase !== "connected") throw error;
+    });
+    if (state.others === 0) return { delivered: 0, skipped: 0, failed: 0 };
+    return await (state.mode === "P2S" ? sendTextToServerStomp(text) : sendTextToPeers(text));
+  } finally {
+    sending--;
+    release();
+  }
 }
 
 function reportMessage(message) {
   // Peer keep-alives are connection traffic, not clipboard entries.
-  if (message && message._cc_keepalive === true) return;
+  if (!watching || (message && message._cc_keepalive === true)) return;
   onMessage(message || {});
 }
 
@@ -184,13 +273,13 @@ function connectStomp(generation) {
   const current = () => monitoringRequested && generation === monitoringGeneration && stompClient === client;
   client.onConnect = () => {
     if (!current()) return;
-    reconnectAttempts = 0;
-    update({ phase: "connected", others: null });
+    connectedAt = Date.now();
+    update({ phase: "connected", others: null, refused: false });
     client.subscribe("/user/queue/cliptext", (res) => {
       if (!current()) return;
       const binary = res.headers["content-type"]?.split(";")[0] === ClipCascadeBinary.CONTENT_TYPE;
       if (binary) {
-        displayBinaryMessage(ClipCascadeBinary.decodeFrame(res.binaryBody)).catch(error => console.warn("Invalid binary clipboard", error));
+        if (watching) displayBinaryMessage(ClipCascadeBinary.decodeFrame(res.binaryBody)).catch(error => console.warn("Invalid binary clipboard", error));
       } else {
         const message = JSON.parse(res.body);
         if (client._ccRecipients.accept(message)) {
@@ -251,13 +340,19 @@ async function binaryRelayRecipients(client) {
 async function sendTextToServerStomp(textVal) {
   const generation = ++clipboardSendGeneration;
   const client = stompClient;
-  if (!client?.connected) throw new Error("Not connected");
+  if (!client?.connected) throw new SendError("offline");
   const message = textClipboardMessage(textVal);
   const plan = await binaryRelayRecipients(client);
-  if (generation !== clipboardSendGeneration || client !== stompClient || !client.connected) return;
+  const check = () => {
+    if (generation !== clipboardSendGeneration || client !== stompClient || !client.connected) throw new SendError("cancelled");
+  };
+  check();
+  // The list holds this page too.
+  const others = plan ? plan.binary.length + plan.legacy.length - 1 : null;
+  if (others === 0) return { delivered: 0, skipped: 0, failed: 0 };
   if (plan?.binary.length) {
     const raw = await ClipCascadeBinary.encodeContent(textVal, 'text');
-    if (generation !== clipboardSendGeneration || client !== stompClient || !client.connected) return;
+    check();
     client.publish({destination: '/app/clipbinary',
       headers: {'content-type': ClipCascadeBinary.CONTENT_TYPE, 'x-clipcascade-recipients': plan.binary.join(',')},
       binaryBody: ClipCascadeBinary.encodeFrame(raw, 'text', message.metadata)});
@@ -267,14 +362,14 @@ async function sendTextToServerStomp(textVal) {
     headers: plan ? {'x-clipcascade-recipients': plan.legacy.join(',')} : {},
     body: JSON.stringify(message),
   });
+  // Without a list the server sends the text to every device it knows, and does not say how many.
+  return { delivered: others ?? 1, skipped: 0, failed: 0 };
 }
 
 async function displayBinaryMessage(message) {
   let payload;
   if (message.metadata?.isFragmented === true) {
-    // Log each wire fragment immediately; monitoring does not reassemble transfers.
-    payload = JSON.stringify({format: 'ccb1', encrypted: message.encrypted,
-      encoding: 'base64', data: ClipCascadeBinary.toBase64(message.payload)});
+    payload = ""; // The log only counts the parts of a large item and does not put them together.
   } else if (message.encrypted) {
     const raw = message.payload;
     const n = raw[0];
@@ -297,18 +392,21 @@ async function connectP2P(generation) {
   connectionTimer = setTimeout(() => {
     if (current()) socket.close();
   }, 15000);
-  socket.onopen = () => {
-    if (!current()) return;
-    clearTimeout(connectionTimer);
-    connectionTimer = null;
-    reconnectAttempts = 0;
-    update({ phase: "connected", others: 0 });
-  };
   socket.onmessage = (evt) => {
-    if (current()) handleSignalingMessage(JSON.parse(evt.data));
-  };
-  socket.onclose = () => {
     if (!current()) return;
+    const message = JSON.parse(evt.data);
+    // The server gives every accepted connection an id. One over the limit opens and is closed.
+    if (message.type === "ASSIGNED_ID" && state.phase !== "connected") {
+      clearTimeout(connectionTimer);
+      connectionTimer = null;
+      connectedAt = Date.now();
+      update({ phase: "connected", others: null, refused: false });
+    }
+    handleSignalingMessage(message);
+  };
+  socket.onclose = (event) => {
+    if (!current()) return;
+    if (event?.code === 1008 && state.phase !== "connected") update({ refused: true });
     clearTimeout(connectionTimer);
     connectionTimer = null;
     p2pSignalingWebSocket = null;
@@ -519,6 +617,7 @@ function setupDataChannel(peerId, channel) {
   channel.binaryType = "arraybuffer";
   channel.onopen = () => {
     if (dataChannels[peerId] !== channel) return;
+    channel._ccOpenedAt = Date.now();
     cancelPeerConnectionDeadline(peerId);
     clearTimeout(peerRetryTimers.get(peerId));
     peerRetryTimers.delete(peerId);
@@ -551,10 +650,11 @@ function setupDataChannel(peerId, channel) {
     let msgObj;
     try {
       if (typeof event.data !== 'string') {
-        displayBinaryMessage(ClipCascadeBinary.decodeFrame(event.data))
+        if (watching) displayBinaryMessage(ClipCascadeBinary.decodeFrame(event.data))
           .catch(error => console.warn('Invalid binary clipboard', error));
         return;
       }
+      if (!watching && event.data.length > 4096) return; // A clipboard item, not a keep-alive.
       msgObj = JSON.parse(event.data);
     } catch (e) {
       console.warn("Received invalid data from peer:", e);
@@ -662,9 +762,33 @@ function textClipboardMessage(textVal) {
   };
 }
 
+/** Waits for the direct connections to the other devices. Slow ones get a little longer than the first. */
+async function waitForPeers(check) {
+  let deadline = Date.now() + PEER_TIMEOUT_MS;
+  let first = true;
+  for (;;) {
+    check();
+    const peers = [...roomPeers].filter((peerId) => peerId !== myPeerId);
+    const ready = peers.filter((peerId) => {
+      const channel = dataChannels[peerId];
+      // Devices say what they can receive right after the channel opens. Older apps never do.
+      return channel?.readyState === "open"
+        && (peerReceiveLimits.has(peerId) || Date.now() - channel._ccOpenedAt > 1500);
+    });
+    if (ready.length === peers.length || Date.now() >= deadline) return peers;
+    if (ready.length && first) {
+      first = false;
+      deadline = Math.min(deadline, Date.now() + LATE_PEER_MS);
+    }
+    await sleep(50);
+  }
+}
+
 async function sendTextToPeers(textVal) {
   const generation = ++clipboardSendGeneration;
-  const recipients = Object.entries(dataChannels);
+  const check = () => {
+    if (generation !== clipboardSendGeneration) throw new SendError("cancelled");
+  };
   const msg = textClipboardMessage(textVal);
   // Preserve the legacy P2P metadata contract as well as the new size field.
   Object.assign(msg.metadata, {
@@ -680,47 +804,53 @@ async function sendTextToPeers(textVal) {
   });
   const strMsg = JSON.stringify(msg);
   const binaryRaw = await ClipCascadeBinary.encodeContent(textVal, "text");
-  if (generation !== clipboardSendGeneration) return;
-  let skipped = 0;
-  for (const [pid, ch] of recipients) {
-    if (generation !== clipboardSendGeneration) return;
-    if (ch === dataChannels[pid] && ch.readyState === "open") {
-      const limit = peerReceiveLimits.get(pid);
-      if (Number.isSafeInteger(limit) && msg.metadata.contentSizeBytes > limit) {
-        skipped++;
-        continue;
+  const result = { delivered: 0, skipped: 0, failed: 0 };
+  for (const pid of await waitForPeers(check)) {
+    check();
+    const ch = dataChannels[pid];
+    const limit = peerReceiveLimits.get(pid);
+    if (Number.isSafeInteger(limit) && msg.metadata.contentSizeBytes > limit) {
+      result.skipped++;
+      continue;
+    }
+    /** Waits until no more than this many bytes are still on their way out. */
+    const drain = async (bytes) => {
+      for (const deadline = Date.now() + STALL_TIMEOUT_MS; ;) {
+        check();
+        if (!ch || ch !== dataChannels[pid] || ch.readyState !== "open") throw new Error("Data channel closed");
+        if (ch.bufferedAmount <= bytes) return;
+        if (Date.now() > deadline) throw new Error("Data channel stalled");
+        await sleep(20);
       }
-      try {
-        if (ch._ccBinary) {
-          const parts = ClipCascadeBinary.fragments(binaryRaw);
-          for (let index = 0; index < parts.length; index++) {
-            const frame = ClipCascadeBinary.encodeFrame(parts[index], 'text', {...msg.metadata,
-              combinedRawPayloadSizeInBytes: binaryRaw.length, index, totalFragments: parts.length, isFragmented: parts.length > 1});
-            const deadline = Date.now() + 30000;
-            while (ch.bufferedAmount + frame.length > 1024 * 1024) {
-              if (generation !== clipboardSendGeneration) return;
-              if (ch.readyState !== 'open' || Date.now() > deadline) throw new Error('Data channel stalled');
-              await new Promise(resolve => setTimeout(resolve, 20));
-            }
-            if (generation !== clipboardSendGeneration) return;
-            if (ch !== dataChannels[pid] || ch.readyState !== 'open') break;
-            ch.send(frame);
-          }
-        } else ch.send(strMsg);
-      } catch (error) {
-        console.warn("Could not send text to peer:", pid, error);
-      }
+    };
+    try {
+      await drain(1024 * 1024);
+      if (ch._ccBinary) {
+        const parts = ClipCascadeBinary.fragments(binaryRaw);
+        for (let index = 0; index < parts.length; index++) {
+          const frame = ClipCascadeBinary.encodeFrame(parts[index], 'text', {...msg.metadata,
+            combinedRawPayloadSizeInBytes: binaryRaw.length, index, totalFragments: parts.length, isFragmented: parts.length > 1});
+          await drain(Math.max(0, 1024 * 1024 - frame.length));
+          ch.send(frame);
+        }
+      } else ch.send(strMsg);
+      await drain(0);
+      result.delivered++;
+    } catch (error) {
+      if (error instanceof SendError) throw error;
+      console.warn("Could not send text to peer:", pid, error);
+      result.failed++;
     }
   }
-  return { skipped };
+  return result;
 }
 
 window.ClipCascadeSync = {
-  start,
+  watch,
   stop,
   sendText,
   get state() { return { ...state }; },
-  setUrl(url) { if (!monitoringRequested) update({ url }); },
+  setUrl(url) { if (!monitoringRequested) state.url = url; },
   listen(handlers) {
     onState = handlers.onState;
     onMessage = handlers.onMessage;

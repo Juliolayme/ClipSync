@@ -6,7 +6,8 @@
  *   BASE_URL=http://localhost:8080 ADMIN_PASSWORD=... node browser-check.mjs <output folder>
  *
  * The server must have an empty database and CC_SIGNUP_ENABLED=true. With P2P=true it only checks
- * that text travels directly between two pages, for a server started with CC_P2P_ENABLED=true.
+ * that text travels directly between two pages, for a server started with CC_P2P_ENABLED=true and
+ * CC_MAX_WS_CONNECTIONS_PER_USER=2.
  */
 import {spawn} from 'node:child_process';
 import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs';
@@ -107,6 +108,12 @@ class Page {
       input.dispatchEvent(new Event('input', {bubbles: true})); })()`);
   }
   click(selector) { return this.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`); }
+  /** What a screen reader calls it. */
+  async spokenName(selector) {
+    const {result} = await this.call('Runtime.evaluate', {expression: `document.querySelector(${JSON.stringify(selector)})`});
+    const {nodes} = await this.call('Accessibility.getPartialAXTree', {objectId: result.objectId, fetchRelatives: false});
+    return nodes[0].name.value;
+  }
   text(selector) { return this.evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent`); }
   async save(name, wholePage = true) {
     const {cssContentSize} = await this.call('Page.getLayoutMetrics');
@@ -167,8 +174,28 @@ async function signIn(page, username, password) {
   await page.fill('password', password);
   await page.click('#loginForm [type=submit]');
 }
-const connected = `document.getElementById('status-card').dataset.tone && window.ClipCascadeSync.state.phase === 'connected' && window.ClipCascadeSync.state.others !== null`;
-const others = count => `window.ClipCascadeSync.state.others === ${count}`;
+const ready = `document.getElementById('status-card').dataset.tone && window.ClipCascadeDevices.state.phase === 'ready'`;
+const others = count => `${ready} && window.ClipCascadeDevices.state.count === ${count}`;
+const linked = `window.ClipCascadeSync.state.phase === 'connected' && window.ClipCascadeSync.state.others !== null`;
+const apart = `window.ClipCascadeSync.state.phase === 'stopped'`;
+/** With its message log open a page is connected like any other device. */
+async function openLog(page) {
+  await page.evaluate(`document.getElementById('advanced-details').open = true`);
+  await page.waitFor(linked);
+}
+const received = (page, text) => page.waitFor(`document.querySelector('#message-log pre')?.textContent === ${JSON.stringify(text)}`, `the text ${text}`);
+async function sendText(page, text) {
+  await page.fill('ws_text', text);
+  await page.click('#send');
+  await page.waitFor(`!document.getElementById('send-result').hidden && !document.getElementById('send').disabled`, 'the result of sending');
+  return page.evaluate(`[document.getElementById('send-result').className.replace(/.*notice-/, ''), document.getElementById('ws_text').value].join('|')`);
+}
+/** Holds back the answer to one kind of request, as on a slow line. The server is done at once. */
+const slowAnswer = (page, method) => page.evaluate(`(() => { const real = window.fetch;
+  window.fetch = async (url, options) => { const answer = await real(url, options);
+    if (options?.method === ${JSON.stringify(method)}) await new Promise(resolve => setTimeout(resolve, 4000));
+    return answer; }; })()`);
+const focused = page => page.evaluate(`document.activeElement.closest('#account-menu') ? 'menu' : document.activeElement.closest('#users-body') ? 'users' : document.activeElement.tagName`);
 const phone = {language: 'vi', theme: 'light', width: 390};
 
 async function main() {
@@ -219,7 +246,8 @@ async function main() {
     await admin.goto('/login');
     await admin.look(phone);
     await signIn(admin, 'admin', adminPassword);
-    await admin.waitFor(connected);
+    await admin.waitFor(ready);
+    same(await admin.spokenName('#account-menu summary'), 'Tài khoản admin', 'name of the account menu');
     await admin.evaluate(`location.hash = '#users'`);
     await admin.waitFor(`!document.querySelector('#users-table .empty').hidden`);
     for (const user of [name, trap, 'bich.tran']) {
@@ -253,9 +281,11 @@ async function main() {
     await admin.fill('edit-user-enabled', 'false');
     await admin.click('#edit-user-dialog [type=submit]');
     await admin.waitFor(`${row('bich.moi')}?.querySelector('.badge:not(.badge-ok)')`, 'renamed and disabled user');
-    await admin.evaluate(`${row('bich.moi')}.querySelector('.btn-danger').click()`);
+    // Focused first, as a real press does. The browser gives the focus back to this button.
+    await admin.evaluate(`(button => { button.focus(); button.click(); })(${row('bich.moi')}.querySelector('.btn-danger'))`);
     await admin.click('dialog[role=alertdialog] .btn-danger-fill');
     await admin.waitFor(`document.querySelectorAll('#users-body tr').length === 2`, 'two users left');
+    same(await focused(admin), 'users', 'focus after deleting');
     await signIn(guest, name, 'wrong');
     await guest.waitFor(`location.search === '?error'`);
     await admin.goto('/#advanced');
@@ -272,49 +302,57 @@ async function main() {
     await first.goto('/login');
     await first.look(phone);
     await signIn(first, name, password);
-    await first.waitFor(`${connected} && ${others(0)}`);
+    await first.waitFor(others(0));
     same(await first.text('#status-title'), 'Chưa có thiết bị nào kết nối', 'status');
     same(await first.evaluate(`document.getElementById('main-tabs').hidden`), true, 'administrator tabs hidden');
-    await shoot(first, 'home-empty', '/', {ready: connected});
+    same(await first.evaluate(apart), true, 'the page does not connect by itself');
+    await shoot(first, 'home-empty', '/', {ready});
+  });
+  await step('nobody to send to: the text stays', async () => {
+    await signIn(second, name, password);
+    await second.waitFor(others(0));
+    await first.goto('/');
+    await first.waitFor(others(0));
+    same(await sendText(first, 'có ai không'), 'warn|có ai không', 'result and text box');
+    same(await second.evaluate(apart), true, 'an open page is not a device');
   });
   await step('text travels between two connections of the same user', async () => {
-    await signIn(second, name, password);
-    await second.waitFor(`${connected} && ${others(1)}`);
-    await first.goto('/');
-    await first.waitFor(`${connected} && ${others(1)}`);
+    await openLog(second);
+    await first.waitFor(others(1));
     const text = `Xin chào ${trap}`;
-    await first.fill('ws_text', text);
-    await first.click('#send');
-    await second.waitFor(`document.querySelector('#message-log pre')?.textContent === ${JSON.stringify(text)}`, 'the sent text');
-    await first.waitFor(`document.getElementById('send-result').classList.contains('notice-ok')`);
+    same(await sendText(first, text), 'ok|', 'result and text box');
+    await received(second, text);
+    same(await second.evaluate(`document.querySelectorAll('#message-log li').length`), 1, 'messages for one text');
+    await first.waitFor(apart, 'the page to disconnect after sending');
     same(await second.evaluate(`document.querySelectorAll('#message-log img').length`), 0, 'images made from text');
     same(await admin.evaluate(`document.querySelectorAll('main img').length`), 0, 'images made from user names');
-    await first.fill('ws_text', 'x'.repeat(1100000));
-    await first.click('#send');
-    await first.waitFor(`document.getElementById('send-result').classList.contains('notice-danger')`, 'message about the size');
+    same((await sendText(first, 'x'.repeat(1100000))).slice(0, 8), 'danger|x', 'result of sending too much');
   });
   await step('dashboard with devices', async () => {
     const third = await Page.open('third');
     await signIn(third, name, password);
-    await third.waitFor(`${connected} && ${others(2)}`);
-    await shoot(first, 'home', '/', {ready: `${connected} && ${others(2)}`});
-    await shoot(first, 'home-advanced', '/', {ready: connected, act: async page => {
-      await page.click('#advanced-details summary');
-      const before = await page.evaluate(`document.querySelectorAll('#message-log li').length`);
-      await third.fill('ws_text', 'Địa chỉ giao hàng: 12 Nguyễn Trãi, Hà Nội');
-      await third.click('#send');
-      await page.waitFor(`document.querySelectorAll('#message-log li').length > ${before}`);
+    await third.waitFor(others(1));
+    await openLog(third);
+    await shoot(first, 'home', '/', {ready: others(2)});
+    await shoot(first, 'home-advanced', '/', {ready, act: async page => {
+      await openLog(page);
+      const text = `Địa chỉ giao hàng: ${page.step}`;
+      await sendText(third, text);
+      await received(page, text);
     }});
-    await shoot(first, 'account-menu', '/', {wholePage: false, ready: connected, act: page => page.click('#account-menu summary')});
-    await shoot(first, 'password-dialog', '/', {wholePage: false, ready: connected, act: page => page.click('#change-password-link')});
+    await shoot(first, 'account-menu', '/', {wholePage: false, ready, act: page => page.click('#account-menu summary')});
+    await shoot(first, 'password-dialog', '/', {wholePage: false, ready, act: page => page.click('#change-password-link')});
   });
   await step('disconnecting and connecting again', async () => {
     await first.goto('/');
-    await first.waitFor(connected);
-    await first.evaluate(`document.getElementById('disconnect').click()`);
-    same(await first.evaluate(`document.getElementById('status-card').dataset.tone`), 'off', 'status after disconnecting');
-    await first.click('#status-action');
-    await first.waitFor(connected);
+    await openLog(first);
+    same(await first.text('#connection-state'), 'Đã kết nối', 'state of the connection');
+    await first.click('#disconnect');
+    same(await first.text('#connection-state'), 'Chưa kết nối', 'state after disconnecting');
+    await first.click('#connect');
+    await first.waitFor(linked);
+    await first.click('#advanced-details summary');
+    await first.waitFor(apart, 'the page to disconnect after closing the log');
   });
   await step('changing the password', async () => {
     first.expected.push(/status of 400/);
@@ -324,22 +362,36 @@ async function main() {
       await first.fill('change-password-confirm', newPassword);
       await first.click('#change-password-dialog [type=submit]');
     };
+    await openLog(first);
+    await first.click('#account-menu summary');
+    await first.click('#change-password-link');
+    await first.click('#change-password-dialog [data-close]');
+    await sleep(200);
+    same(await focused(first), 'menu', 'focus after cancelling');
     await first.click('#change-password-link');
     await change('wrong');
     await first.waitFor(`document.querySelector('#change-password-dialog [data-form-error]').textContent.includes('Mật khẩu hiện tại chưa đúng')`);
+    await first.waitFor(linked, 'the log to go on after a refused change');
+    // The page's own connection is cut before the answer arrives. It must not call that an ended session.
+    await slowAnswer(first, 'PUT');
     await change(password);
-    await first.waitFor(`location.pathname + location.search === '/login?changed'`);
+    await first.waitFor(`location.pathname === '/login'`);
+    same(await first.evaluate('location.search'), '?changed', 'reason shown on the sign-in page');
     same((await first.text('[role=status]')).includes('Đã đổi mật khẩu'), true, 'message after the change');
     // The other signed-in pages notice by themselves that their session ended.
     await second.waitFor(`location.pathname === '/login'`, 'the second page to be signed out');
     await signIn(first, name, newPassword);
-    await first.waitFor(connected);
+    await first.waitFor(ready);
+    await openLog(first);
+    await slowAnswer(first, 'DELETE');
     await first.click('#logout-all-devices-link');
     await first.click('dialog[role=alertdialog] .btn-danger-fill');
-    await first.waitFor(`location.pathname + location.search === '/login?everywhere'`);
+    await first.waitFor(`location.pathname === '/login'`);
+    same(await first.evaluate('location.search'), '?everywhere', 'reason shown on the sign-in page');
     await signIn(first, name, newPassword);
-    await first.waitFor(connected);
+    await first.waitFor(ready);
   });
+  await step('changing the username', () => renameAdmin(admin));
   await step('signing out', async () => {
     await first.click('#logout-link');
     await first.waitFor(`location.pathname === '/logout'`);
@@ -348,19 +400,45 @@ async function main() {
   });
 }
 
+async function renameAdmin(admin) {
+  await admin.goto('/');
+  await admin.waitFor(ready);
+  await openLog(admin);
+  await slowAnswer(admin, 'PUT');
+  await admin.click('#change-username-link');
+  await admin.fill('change-username-new', 'quan.tri');
+  await admin.click('#change-username-dialog [type=submit]');
+  await admin.waitFor(`location.pathname === '/login'`);
+  same(await admin.evaluate('location.search'), '?renamed', 'reason shown on the sign-in page');
+}
+
 async function mainP2P() {
   const [first, second] = [await Page.open('first'), await Page.open('second')];
   await step('text travels directly between two connections (P2P)', async () => {
     for (const page of [first, second]) {
       await signIn(page, 'admin', adminPassword);
-      await page.waitFor(connected);
+      await page.waitFor(others(0));
     }
-    for (const page of [first, second]) await page.waitFor(others(1));
-    same(await first.text('#max-message-size'), 'No server limit', 'size limit');
-    // The page does not say when the direct channel opens, so keep sending until one arrives.
-    await first.evaluate(`window.trySend = setInterval(() => window.ClipCascadeSync.sendText('Trực tiếp'), 500); 1`);
-    await second.waitFor(`document.querySelector('#message-log pre')?.textContent === 'Trực tiếp'`, 'the sent text');
-    await first.evaluate(`clearInterval(window.trySend)`);
+    same(await sendText(first, 'Một mình'), 'warn|Một mình', 'result with nobody else');
+    await openLog(second);
+    same(await second.text('#max-message-size'), 'No server limit', 'size limit');
+    await first.waitFor(apart);
+    await first.waitFor(others(1));
+    same(await sendText(first, 'Trực tiếp'), 'ok|', 'result and text box');
+    await received(second, 'Trực tiếp');
+    const long = 'Dài '.repeat(20000);
+    same(await sendText(first, long), 'ok|', 'result of a long text');
+    await second.waitFor(`document.querySelector('#message-log li').textContent.includes('7 of 7 parts')`, 'one row for all parts');
+    same(await second.evaluate(`document.querySelectorAll('#message-log li').length`), 2, 'messages for two texts');
+    await first.waitFor(apart);
+  });
+  await step('a page over the connection limit says so and keeps the text (P2P)', async () => {
+    const third = await Page.open('third');
+    await signIn(third, 'admin', adminPassword);
+    await third.waitFor(others(1));
+    await openLog(third);
+    same(await sendText(first, 'Hết chỗ'), 'danger|Hết chỗ', 'result and text box');
+    same((await first.text('#send-result')).includes('accepts no more connections'), true, 'the reason');
   });
 }
 

@@ -3,10 +3,11 @@
   "use strict";
   const { t, tn, apply } = window.ClipCascadeI18n;
   const {
-    icon, setIcon, el, toast, showNotice, confirmDialog, openFormDialog, UserMessage, handleSubmit, setFieldError, copyText, downloadBlob,
+    setIcon, el, toast, showNotice, confirmDialog, openFormDialog, UserMessage, handleSubmit, setFieldError, copyText,
   } = window.ClipCascadeUI;
-  const { getJson, getPage, send } = window.ClipCascadeApi;
+  const { getJson, getPage, send, whenSessionEnds } = window.ClipCascadeApi;
   const sync = window.ClipCascadeSync;
+  const devices = window.ClipCascadeDevices;
   const byId = (id) => document.getElementById(id);
 
   /*
@@ -15,15 +16,15 @@
    * runs the server. Fill in https addresses to show the links.
    */
   const DOWNLOAD_URLS = { windows: "", android: "" };
-  const LOG_LIMIT = 50;
-  const PREVIEW_LENGTH = 2000;
 
   let user = { username: "", role: "USER" };
   let isAdmin = false;
   let failed = false;
   let leaving = false;
+  let changingAccount = false;
   let usesDefaultPassword = false;
   let usersTable = null;
+  let log = null;
 
   /* ---- Pages inside the page: #, #users, #advanced ---- */
   const views = {
@@ -43,6 +44,7 @@
       else link.removeAttribute("aria-current");
     }
     document.title = t(views[hash].title);
+    updateLogWatch();
     views[hash].open?.();
     if (moveFocus) {
       byId(views[hash].id).querySelector("h1").focus({ preventScroll: true });
@@ -57,10 +59,6 @@
     try {
       user = await getJson("/whoami");
     } catch (error) {
-      if (error.sessionEnded || error instanceof SyntaxError) {
-        goToLogin("expired");
-        return;
-      }
       console.warn("Could not load the account:", error);
       failed = true;
       renderStatus();
@@ -72,17 +70,38 @@
     renderNames();
     if (isAdmin) await checkDefaultPassword();
     showView(false);
-    sync.start();
+    devices.start();
     loadFooter();
   }
   async function goToLogin(reason) {
     if (leaving) return;
     leaving = true;
+    devices.stop();
     sync.stop();
     // The first request of a revoked session is always redirected to "/login?expired". Spend that
     // one here, so that the next page can say what really happened.
     await fetch("/login", { cache: "no-store" }).catch(() => {});
     window.location.href = `/login?${reason}`;
+  }
+  /**
+   * For changes after which the server ends this session. Everything that could notice the end
+   * first is stopped, so that the sign-in page can say what the person did.
+   */
+  async function changeAccount(method, url, json, reason) {
+    const wasWatching = watchingLog;
+    changingAccount = true;
+    devices.stop();
+    sync.stop();
+    try {
+      await send(method, url, json, { throwWhenEnded: true });
+    } catch (error) {
+      if (error.sessionEnded) return goToLogin("expired");
+      changingAccount = false;
+      devices.start();
+      if (wasWatching) sync.watch(true);
+      throw error;
+    }
+    return goToLogin(reason);
   }
 
   async function loadFooter() {
@@ -110,27 +129,20 @@
   }
 
   /* ---- Status card ---- */
-  function describeStatus(state) {
-    if (failed) return { tone: "danger", icon: "alert", title: "status.failed", body: t("status.failedBody"), action: "status.retry" };
-    switch (state.phase) {
-      case "connecting":
-        return { tone: "info", icon: "sync", busy: true, title: "status.connecting", body: t("status.connectingBody") };
-      case "reconnecting":
-        return { tone: "warn", icon: "sync", busy: true, title: "status.reconnecting", body: tn("status.reconnectingBody", state.retrySeconds) };
-      case "connected":
-        if (state.others === null) return { tone: "ok", icon: "check", title: "status.connected", body: t("status.connectedBody") };
-        if (state.others === 0) return { tone: "info", icon: "devices", title: "status.noDevice", body: t("status.noDeviceBody") };
-        if (state.others === 1) return { tone: "ok", icon: "check", title: "status.oneDevice", body: t("status.oneDeviceBody"), note: true };
-        return { tone: "ok", icon: "check", title: "status.syncing", body: t("status.syncingBody", { count: state.others }), note: true };
-      default:
-        if (!user.username) return { tone: "info", icon: "sync", busy: true, title: "status.connecting", body: t("status.connectingBody") };
-        return { tone: "off", icon: "pause", title: "status.stopped", body: t("status.stoppedBody"), action: "status.connect" };
+  function describeStatus({ phase, count, retrySeconds }) {
+    if (failed) return { tone: "danger", icon: "alert", title: "status.failed", body: t("status.failedBody"), retry: true };
+    if (phase === "retrying") {
+      return { tone: "warn", icon: "sync", busy: true, title: "status.reconnecting", body: tn("status.reconnectingBody", retrySeconds) };
     }
+    if (count === null) return { tone: "info", icon: "sync", busy: true, title: "status.connecting", body: t("status.connectingBody") };
+    if (count === 0) return { tone: "info", icon: "devices", title: "status.noDevice", body: t("status.noDeviceBody") };
+    if (count === 1) return { tone: "ok", icon: "check", title: "status.oneDevice", body: t("status.oneDeviceBody"), note: true };
+    return { tone: "ok", icon: "check", title: "status.syncing", body: t("status.syncingBody", { count }), note: true };
   }
   let shownStatus = "";
-  function renderStatus(state = sync.state) {
-    if (leaving) return;
-    const view = describeStatus(state);
+  function renderStatus() {
+    if (leaving || changingAccount) return;
+    const view = describeStatus(devices.state);
     const card = byId("status-card");
     card.dataset.tone = view.tone;
     card.dataset.busy = String(Boolean(view.busy));
@@ -143,34 +155,59 @@
       byId("status-body").textContent = view.body;
     }
     byId("status-note").hidden = !view.note;
-    byId("status-action").hidden = !view.action;
-    if (view.action) byId("status-action").textContent = t(view.action);
+    byId("status-action").hidden = !view.retry;
+  }
+  function initStatus() {
+    whenSessionEnds(() => { if (!changingAccount) goToLogin("expired"); });
+    devices.listen(renderStatus);
+    byId("status-action").addEventListener("click", start);
+  }
 
+  /* ---- Advanced: this page's own connection and the message log ---- */
+  let watchingLog = false;
+  /** The log needs a connection, and the other devices then see a device more. So only while it is on screen. */
+  function updateLogWatch() {
+    const watch = byId("advanced-details").open && !byId("home-view").hidden;
+    if (watch === watchingLog) return;
+    watchingLog = watch;
+    sync.watch(watch);
+  }
+  function describeConnection({ phase, retrySeconds, refused }) {
+    if (phase === "connected") return t("adv.stateConnected");
+    if (phase === "connecting") return t("adv.stateConnecting");
+    if (phase === "reconnecting") return t(refused ? "adv.stateRefused" : "adv.stateReconnecting", { count: retrySeconds });
+    return t("adv.stateStopped");
+  }
+  function renderConnection(state = sync.state) {
     const running = state.phase !== "stopped";
+    byId("connection-state").textContent = describeConnection(state);
     byId("connect").disabled = running;
     byId("disconnect").disabled = !running;
     byId("broker-url").disabled = running;
     if (running || !byId("broker-url").value) byId("broker-url").value = state.url;
-    byId("server-mode").textContent = t(state.mode === "P2P" ? "adv.modeP2P" : "adv.modeP2S");
+    byId("server-mode").textContent = state.url ? t(state.mode === "P2P" ? "adv.modeP2P" : "adv.modeP2S") : "-";
     byId("max-message-size").textContent = state.maxSizeMiB === null
       ? (state.mode === "P2P" ? t("adv.noLimit") : "-")
       : t("adv.maxSizeValue", { size: formatNumber(state.maxSizeMiB) });
   }
   const formatNumber = (value) => new Intl.NumberFormat(window.ClipCascadeI18n.locale).format(value);
+  const renderLogHint = () => { byId("log-hint").textContent = t("adv.logHint", { max: window.ClipCascadeLog.MAX_ENTRIES }); };
 
-  function initStatus() {
+  function initAdvanced() {
+    log = window.ClipCascadeLog.createMessageLog({ list: byId("message-log"), empty: byId("log-empty"), clear: byId("log-clear") });
     sync.listen({
-      onState: renderStatus,
-      onMessage: (message) => logMessage(message, false),
-      onSessionEnded: () => goToLogin("expired"),
+      onState: renderConnection,
+      onMessage: (message) => log.add(message, false),
+      onSessionEnded: () => { if (!changingAccount) goToLogin("expired"); },
     });
-    byId("status-action").addEventListener("click", () => (failed ? start() : connect()));
-    byId("connect").addEventListener("click", connect);
+    byId("advanced-details").addEventListener("toggle", updateLogWatch);
+    byId("connect").addEventListener("click", () => {
+      sync.setUrl(byId("broker-url").value.trim());
+      sync.watch(true);
+    });
     byId("disconnect").addEventListener("click", () => sync.stop());
-  }
-  function connect() {
-    sync.setUrl(byId("broker-url").value.trim());
-    sync.start();
+    renderConnection();
+    renderLogHint();
   }
 
   /* ---- Add a device ---- */
@@ -200,83 +237,42 @@
     });
     handleSubmit(form, async () => {
       const text = input.value;
-      const state = sync.state;
       result.hidden = true;
       if (!text.trim()) {
         setFieldError(input, t("send.empty"));
         input.focus();
         return;
       }
-      if (state.phase !== "connected") {
-        showNotice(result, t("send.offline"));
-        return;
-      }
-      if (state.maxSizeMiB !== null && new TextEncoder().encode(text).length > state.maxSizeMiB * 1048576) {
-        showNotice(result, t("send.tooLarge", { size: formatNumber(state.maxSizeMiB) }));
-        return;
-      }
+      const button = byId("send");
+      button.textContent = t("send.sending");
       try {
-        const { skipped } = await sync.sendText(text);
-        logMessage({ payload: text, type: "text" }, true);
-        if (state.others === 0) showNotice(result, t("send.nobody"), "warn");
-        else if (skipped) showNotice(result, tn("send.skipped", skipped), "warn");
-        else {
-          showNotice(result, t("send.done"), "ok");
-          input.value = "";
-        }
+        const sent = await sync.sendText(text);
+        if (sent.delivered && watchingLog) log.add({ payload: text, type: "text" }, true);
+        const [message, tone] = describeSent(sent);
+        showNotice(result, message, tone);
+        // Text that did not reach every device stays, so it can be changed and sent again.
+        if (tone === "ok" && input.value === text) input.value = "";
       } catch (error) {
         console.warn("Send failed:", error);
-        showNotice(result, t("send.failed"));
+        showNotice(result, describeSendError(error));
+      } finally {
+        button.textContent = t("send.submit");
       }
     });
   }
 
-  /* ---- Message log (Advanced) ---- */
-  const log = [];
-  /** Encrypted items arrive as JSON with the ciphertext; only the user's devices hold the key. */
-  function isEncrypted(payload) {
-    if (typeof payload !== "string" || !payload.startsWith("{")) return false;
-    try {
-      const data = JSON.parse(payload);
-      return Boolean(data && typeof data === "object" && (data.encrypted === true || (data.ciphertext !== undefined && data.nonce && data.tag)));
-    } catch (error) {
-      return false;
-    }
+  function describeSent({ delivered, skipped, failed: missed }) {
+    if (delivered && skipped) return [tn("send.skipped", skipped), "warn"];
+    if (delivered && missed) return [tn("send.missed", missed), "warn"];
+    if (delivered) return [t("send.done"), "ok"];
+    if (missed) return [t("send.unreachable"), "danger"];
+    if (skipped) return [t("send.tooLargeForDevices"), "danger"];
+    return [t("send.nobody"), "warn"];
   }
-  function logMessage(message, sent) {
-    const payload = typeof message.payload === "string" ? message.payload : JSON.stringify(message.payload ?? "");
-    log.unshift({ time: new Date(), sent, payload, type: String(message.type || "text"), metadata: message.metadata });
-    log.length = Math.min(log.length, LOG_LIMIT);
-    renderLog();
-  }
-  function renderLog() {
-    const time = new Intl.DateTimeFormat(window.ClipCascadeI18n.locale, { timeStyle: "medium" });
-    byId("log-hint").textContent = t("adv.logHint", { max: LOG_LIMIT });
-    byId("log-empty").hidden = log.length > 0;
-    byId("log-clear").hidden = log.length === 0;
-    byId("message-log").replaceChildren(...log.map((entry) => {
-      const encrypted = isEncrypted(entry.payload);
-      const preview = entry.payload.length > PREVIEW_LENGTH ? `${entry.payload.slice(0, PREVIEW_LENGTH)}…` : entry.payload;
-      return el("li", {},
-        el("div", { class: "meta" },
-          el("span", {}, time.format(entry.time)),
-          el("span", {}, t(entry.sent ? "adv.sent" : "adv.received")),
-          el("span", {}, t("adv.type", { type: entry.type })),
-          encrypted ? el("span", { class: "badge" }, t("adv.encrypted")) : null),
-        el("pre", { tabindex: "0", title: entry.metadata ? JSON.stringify(entry.metadata) : null }, preview),
-        el("div", { class: "actions" },
-          el("button", { type: "button", class: "btn btn-icon btn-quiet", title: t("common.copy"), "aria-label": t("common.copy"), onclick: () => copyText(entry.payload) }, icon("copy")),
-          el("button", { type: "button", class: "btn btn-icon btn-quiet", title: t("adv.download"), "aria-label": t("adv.download"), onclick: () => downloadEntry(entry) }, icon("download"))));
-    }));
-  }
-  function downloadEntry(entry) {
-    try {
-      const name = entry.time.toISOString().replace(/[-:.]/g, "");
-      downloadBlob(new Blob([entry.payload], { type: "text/plain;charset=utf-8" }), `${name}.txt`);
-    } catch (error) {
-      console.warn("Could not start the download:", error);
-      toast(t("adv.downloadFailed"), "danger");
-    }
+  function describeSendError(error) {
+    if (error.code === "tooLarge") return t("send.tooLarge", { size: formatNumber(error.maxSizeMiB) });
+    if (error.code === "refused") return t("send.refused");
+    return t(error.code === "offline" ? "send.offline" : "send.failed");
   }
 
   /* ---- Account ---- */
@@ -294,39 +290,34 @@
   function openChangePassword() {
     openFormDialog(byId("change-password-dialog"), async (data) => {
       try {
-        await send("PUT", "/update-password", {
+        await changeAccount("PUT", "/update-password", {
           currentPassword: sha3_512(data.get("current")),
           newPassword: sha3_512(data.get("new")),
-        });
+        }, "changed");
       } catch (error) {
-        if (error.sessionEnded) return goToLogin("expired");
         if (error.status === 429) throw new UserMessage(t("password.errorTooMany"));
         if (/current password/i.test(error.text || "")) throw new UserMessage(t("password.errorCurrent"));
         console.warn("Could not change the password:", error);
         throw new UserMessage(t("password.errorOther"));
       }
-      goToLogin("changed");
     });
   }
 
   function openChangeUsername() {
     openFormDialog(byId("change-username-dialog"), async (data) => {
       try {
-        await send("PUT", "/admin/update-username", { oldUsername: user.username, newUsername: data.get("username") });
+        await changeAccount("PUT", "/admin/update-username", { oldUsername: user.username, newUsername: data.get("username") }, "renamed");
       } catch (error) {
-        if (error.sessionEnded) return goToLogin("expired");
         console.warn("Could not change the username:", error);
         throw new UserMessage(adminError(error, "username.error"));
       }
-      goToLogin("expired");
     });
   }
 
   async function signOutEverywhere() {
     if (!(await confirmDialog({ title: t("signOutAll.heading"), body: t("signOutAll.body"), action: t("common.signOut"), danger: true }))) return;
     try {
-      await send("DELETE", "/logout-session");
-      goToLogin("everywhere");
+      await changeAccount("DELETE", "/logout-session", undefined, "everywhere");
     } catch (error) {
       console.warn("Could not sign out everywhere:", error);
       toast(t("signOutAll.failed"), "danger");
@@ -345,7 +336,12 @@
     menu.addEventListener("focusout", (event) => {
       if (event.relatedTarget && !menu.contains(event.relatedTarget)) closeMenu();
     });
-    const onMenu = (id, action) => byId(id).addEventListener("click", () => { closeMenu(); action(); });
+    // The menu button takes the focus first, so that it gets it back when the dialog closes.
+    const onMenu = (id, action) => byId(id).addEventListener("click", () => {
+      closeMenu();
+      menu.querySelector("summary").focus();
+      action();
+    });
     onMenu("change-password-link", openChangePassword);
     onMenu("change-username-link", openChangeUsername);
     onMenu("logout-all-devices-link", signOutEverywhere);
@@ -377,21 +373,21 @@
           { key: "username", label: "common.username" },
           { key: "enabled", label: "users.enabled", type: "badge" },
         ],
-        sort: "username", emptyKey: "users.empty",
+        sort: "username", searchKey: "users.searchLabel", emptyKey: "users.empty",
         load: (params) => getPage("/admin/users/page", params),
         rowActions: (row) => [
-          userButton("edit", row, () => openEditUser(row)),
-          userButton("signOut", row, () => signOutUser(row.username)),
-          userButton("delete", row, () => deleteUser(row.username), "btn-danger"),
+          userButton("users.edit", "users.editNamed", row, () => openEditUser(row)),
+          userButton("users.signOut", "users.signOutNamed", row, () => signOutUser(row.username)),
+          userButton("users.delete", "users.deleteNamed", row, () => deleteUser(row.username), "btn-danger"),
         ],
       });
     }
     usersTable.reload();
   }
-  function userButton(action, row, onclick, extraClass = "") {
+  function userButton(key, namedKey, row, onclick, extraClass = "") {
     return el("button", {
-      type: "button", class: `btn btn-sm ${extraClass}`, "aria-label": t(`users.${action}Named`, { name: row.username }), onclick,
-    }, t(`users.${action}`));
+      type: "button", class: `btn btn-sm ${extraClass}`, "aria-label": t(namedKey, { name: row.username }), onclick,
+    }, t(key));
   }
 
   function openAddUser() {
@@ -460,8 +456,7 @@
   async function signOutEveryone() {
     if (!(await confirmDialog({ title: t("users.confirmEveryone"), body: t("users.confirmEveryoneBody"), action: t("users.signOutEveryone"), danger: true }))) return;
     try {
-      await send("DELETE", "/admin/logout-all-sessions");
-      goToLogin("everywhere");
+      await changeAccount("DELETE", "/admin/logout-all-sessions", undefined, "everywhere");
     } catch (error) {
       console.warn("Could not sign everyone out:", error);
       toast(t("users.errorEveryone"), "danger");
@@ -475,17 +470,18 @@
       byId("main").focus();
     });
     initStatus();
+    initAdvanced();
     initAddDevice();
     initSend();
     initAccount();
     byId("add-user").addEventListener("click", openAddUser);
     byId("sign-out-everyone").addEventListener("click", signOutEveryone);
-    byId("log-clear").addEventListener("click", () => { log.length = 0; renderLog(); });
-    renderLog();
     document.addEventListener("clipcascade:language", () => {
       renderNames();
       renderStatus();
-      renderLog();
+      renderConnection();
+      renderLogHint();
+      log.render();
       byId("send-result").hidden = true;
       document.title = t(views[currentHash()].title);
     });

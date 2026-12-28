@@ -655,17 +655,16 @@ cd /path/to/clipcascade/src/ && sudo python3 main.py
 - **Endpoint:** `/health`  
 - **Response:** Returns `OK` with a status code `200` when the server is up and running.
 
-#### Built-in Update Checker
-- The server features a built-in update checker, prominently displayed on the homepage, keeping you informed about the latest enhancements and security fixes. This ensures your server stays up to date.
+#### Server Version
+- The version of the running server is shown at the bottom of the dashboard. The dashboard no longer shows an update notice, because that notice compared this server with the releases of the original project, which are a different build. Ask the person who provides your build about updates.
 
-  <img src="https://github.com/user-attachments/assets/8184e4ad-d711-4fda-9382-eb3a252bc07b" alt="server_update" />
-  
 #### Web Dashboard and Administration
 
 - Web pages follow your system's light/dark theme until you use the theme toggle. Your manual choice is saved in browser local storage and restored across page loads when storage is available.
 - Use your browser's install or **Add to Home Screen** option, where supported, to open the web dashboard as an app.
-- The Admin Panel user list and the Advanced section's User Details, Online Users, and BFA tracker tables support searching, sorting, and pagination. Select **Advanced** to open these tools within the dashboard. Advanced tables also have resizable columns. Online Users shows active WebSocket connections in both P2S and P2P modes.
-- Administrators can revoke sessions for an individual user or use **Revoke All Sessions**. Editing or deleting an account, or changing its password, also revokes its sessions and disconnects its active WebSocket connections on this server without a restart. Deleted or renamed usernames remain reserved until the server restarts.
+- The dashboard shows how many of your devices are connected. It does not connect as a device itself, except while it sends text or while **Advanced** is open to show the messages passing through.
+- Administrators see two more pages. **Users** lists the accounts. **Server** shows the connected users (**Connected now**), **User details** and **Wrong password protection**. These tables support searching, sorting, and pagination, and the wide ones have resizable columns. **Connected now** counts active WebSocket connections in both P2S and P2P modes.
+- On the **Users** page, administrators can sign out an individual user with **Sign out**, or everybody with **Sign everyone out**. Editing or deleting an account, or changing its password, also revokes its sessions and disconnects its active WebSocket connections on this server without a restart. Deleted or renamed usernames remain reserved until the server restarts.
 
 #### Environment Variables:
 
@@ -803,7 +802,7 @@ Specifies the duration before user sessions expire, using minute-based formattin
 <br><br>
 <strong>Default:</strong> <code>525960m</code> (~1 year).
 <br><br>
-Sessions are lost on server restart unless <code>CC_SESSION_PERSISTENCE_ENABLED</code> is enabled.
+Sessions survive a server restart unless <code>CC_SESSION_PERSISTENCE_ENABLED</code> is set to <code>false</code>.
 </td>
 <td>525960m</td>
 </tr>
@@ -907,7 +906,7 @@ Specifies the username for the database connection.
 Defines the password used for encrypting the user database.
 <br><br>
 <strong>Note:</strong><br>
-- (H2) Change the default password to secure values in the format <code>&lt;file password&gt; &lt;user password&gt;</code> before the first server start, especially when <code>CC_SESSION_PERSISTENCE_ENABLED</code> is enabled, since login sessions are stored in the database.<br>
+- (H2) Change the default password to secure values in the format <code>&lt;file password&gt; &lt;user password&gt;</code> before the first server start, since login sessions are stored in the database.<br>
 - Keep the same value across restarts, upgrades, and migrations when reusing the database. Changing this variable alone does not update the existing database's password.
 </td>
 <td>QjuGlhE3uwylBBANMkX1 o2MdEoFgbU5XkFvTftky</td>
@@ -1071,11 +1070,11 @@ Defines the STOMP broker password for external message handling.
 <tr>
   <td>CC_SESSION_PERSISTENCE_ENABLED</td>
   <td>
-    Keeps login sessions across server restarts in the existing H2 or PostgreSQL database. Requires persistent database storage (the <code>/database</code> volume for Docker's default H2 setup).
+    Keeps login sessions across server restarts in the existing H2 or PostgreSQL database, so nobody has to sign in again. An existing database gets the tables it needs at the next start; people sign in once more after that upgrade. Requires persistent database storage (the <code>/database</code> volume for Docker's default H2 setup).
     <br><br>
-    Sessions still follow <code>CC_SESSION_TIMEOUT</code>. Starting the server with persistence disabled deletes previously saved sessions.
+    Sessions still follow <code>CC_SESSION_TIMEOUT</code>, and still end on sign-out, password change, and when an administrator signs a user out. Expired ones are removed automatically. Set to <code>false</code> to keep sessions in memory only; starting the server that way deletes previously saved sessions.
   </td>
-  <td>false</td>
+  <td>true</td>
 </tr>
 
 <!-- 36 -->
@@ -1129,7 +1128,7 @@ Connection status notifications appear on the main login screen, outside advance
 Device preferences save as you change them, without requiring a successful login: notification settings, local clipboard size limit, send/receive clipboard, image/file sharing, password-storage preference, the default download folder on desktop and Android, and Android startup/periodic checks. Server address, credentials, encryption settings, and custom CA configuration are saved after successful login.
 
 - **Local clipboard size limit**: If the app crashes or stops unexpectedly, it may be due to receiving clipboard content exceeding the platform's maximum size limit. Set a local limit to test a suitable threshold for your device; it applies to incoming and outgoing clipboard content alongside server and platform limits. The local limit measures the original content size, excluding encoding and encryption overhead. On the desktop login window and Android, choose **Bytes**, **KiB**, **MiB**, or **GiB**. Decimal values such as `1.5 MiB` are supported and rounded to the nearest byte; 1 KiB = 1024 bytes. Leave the value blank or select **No local limit** to remove the local limit. The Linux CLI accepts an integer byte count, or a blank value for no local limit. The server's `CC_MAX_MESSAGE_SIZE_IN_BYTES` setting can also set a limit below 1 MiB.
-- **Store Password Locally (not recommended)**: Enable this option if you frequently encounter session logouts. While the app stores session cookies for an extended period, a server restart may prompt a re-login unless the server enables session persistence. If re-entering the password becomes tedious, you can use this option to store your password locally for convenience. Disabling this option immediately clears the saved password.
+- **Store Password Locally (not recommended)**: Enable this option if you frequently encounter session logouts. While the app stores session cookies for an extended period, a server restart prompts a re-login if the server has session persistence switched off. If re-entering the password becomes tedious, you can use this option to store your password locally for convenience. Disabling this option immediately clears the saved password.
    > Note: This option will only work if encryption is disabled, as encryption requires the raw password to generate a password hash.
 - **Send Clipboard**: Share clipboard changes from this device. Enabled by default. Disable it to stop sending while still receiving updates if **Receive Clipboard** is enabled.
 - **Receive Clipboard**: Apply clipboard updates from other devices. Enabled by default. Disable it to stop receiving while still sharing local changes if **Send Clipboard** is enabled. Both options are available on desktop and Android; enable both for two-way sync or disable both to pause clipboard syncing on this device.
@@ -1342,7 +1341,7 @@ and the [API guide](ClipCascade_Server/API.md) before applying route-specific ru
 
 1. **Login:** Use your credentials to log into ClipCascade.
 2. **Sync:** Copy any text or content to your clipboard, and it will automatically sync across your connected devices.
-3. **Monitor:** Open the web-based monitoring page to see your clipboard history in real-time.
+3. **Monitor:** Open the server address in a browser to see how many devices are connected. **Advanced** shows the messages that pass while it is open.
 
 ## 🌍 Contributing
 

@@ -153,6 +153,8 @@ select.input {
 }
 .notice > .icon { margin-top: 1px; color: var(--link); }
 .notice > div { flex: 1; min-width: 0; }
+.notice > .btn { align-self: center; }
+.toolbar + .notice { margin-bottom: 12px; }
 .notice p + p, .notice p + .btn { margin-top: 6px; }
 .notice-ok { background: var(--ok-soft); } .notice-ok > .icon { color: var(--ok); }
 .notice-warn { background: var(--warn-soft); } .notice-warn > .icon { color: var(--warn); }
@@ -341,7 +343,10 @@ html[data-theme="dark"] .toast { background: #33415a; }
   .tabs a { flex: 1; display: flex; align-items: center; justify-content: center; padding: 8px; }
   .menu { order: 3; }
   .menu > summary { width: 48px; padding: 0; }
-  .menu > summary span, .menu > summary .icon + span + .icon { display: none; }
+  /* Only the picture. Screen readers still hear the name. */
+  .menu > summary { position: relative; }
+  .menu > summary #user-name { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .menu > summary .icon ~ .icon { display: none; }
   .page { padding: 16px 16px 32px; }
   .card { padding: 16px; }
   details.card > summary { margin: -16px; padding: 14px 16px; min-height: 52px; }

@@ -264,7 +264,7 @@ Desktop test, `127.0.0.1` can avoid IPv4/IPv6 localhost differences.
 | Handshake 403 | Check allowed origin, session authorization, and access policy. Do not strip Origin as a blanket workaround. |
 | 502 / 504 | Check upstream protocol, address, port, Docker network, and server readiness. |
 | Drop after a regular interval | Check proxy timeouts, heartbeat traffic, network changes, and session expiry. |
-| Breaks after a server restart | Default sessions are in memory. Log in again, or opt into `CC_SESSION_PERSISTENCE_ENABLED=true` with durable database storage. |
+| Breaks after a server restart | Check that `CC_SESSION_PERSISTENCE_ENABLED` is not `false` and that the database is on durable storage. Otherwise sessions are lost and everyone logs in again. |
 | P2P is connected but cannot transfer | Test WebRTC/NAT reachability; switch to P2S to isolate that from proxy problems. |
 
 View logs with the **same files** used to start your stack, for example:
