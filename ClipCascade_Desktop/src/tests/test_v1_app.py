@@ -3,6 +3,7 @@
 The clipboard, its monitor, the tray icon, the credential store and the history
 window's own process are the real ones.
 """
+import json
 import os
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+import uuid
 from unittest import mock
 
 import v1_support
@@ -26,7 +28,8 @@ except Exception as error:
 
 import i18n  # noqa: E402
 from core import application  # noqa: E402
-from gui import login, tk_owner  # noqa: E402
+from gui import info, login, tk_owner  # noqa: E402
+from utils import secret_storage  # noqa: E402
 from utils.login_errors import LoginFailure  # noqa: E402
 
 HELPER = os.path.join(os.path.dirname(__file__), "windows_clipboard_source.py")
@@ -58,6 +61,11 @@ class TestApplication(unittest.TestCase):
         patch = mock.patch.object(application, "get_program_files_directory", lambda: folder.name)
         patch.start()
         self.addCleanup(patch.stop)
+        # A name of its own, so a real login on this computer is never touched.
+        patch = mock.patch.object(secret_storage, "SERVICE", f"ClipCascade test {uuid.uuid4().hex}")
+        patch.start()
+        self.addCleanup(patch.stop)
+        data_file = os.path.join(folder.name, "DATA")
         app = application.Application(mutex_identifier="clipcascade-test.lock")
         app.config.data.update(language="vi", cipher_enabled=False, hide_login_success_dialog=True)
         app.config.save()
@@ -98,6 +106,19 @@ class TestApplication(unittest.TestCase):
                 if message:
                     errors_shown.append(message)
                     self.after(100, self.login_button.invoke)
+
+        questions, before_answer = [], []
+
+        class AnswersItself(info.CustomDialog):
+            """Presses "Save in a file" in the only dialog that has several buttons."""
+
+            def __init__(self, message, **options):
+                super().__init__(message, **options)
+                if options.get("actions"):
+                    questions.append(message)
+                    with open(data_file) as source:
+                        before_answer.append(source.read())
+                    self.after(300, lambda: self._choose("file"))
 
         asked, problems = threading.Event(), []
 
@@ -141,7 +162,8 @@ class TestApplication(unittest.TestCase):
                 if app.stomp_manager.sys_tray is not None:
                     app.stomp_manager.sys_tray._on_quit(None, None)
 
-        with mock.patch.object(application, "LoginForm", SignsItselfIn):
+        with mock.patch.object(application, "LoginForm", SignsItselfIn), \
+                mock.patch.object(application, "CustomDialog", AnswersItself):
             user = threading.Thread(target=lambda: (wait(lambda: app.history_service, "the app"), use()), daemon=True)
             user.start()
             app.run()
@@ -149,6 +171,19 @@ class TestApplication(unittest.TestCase):
         if problems:
             raise problems[0]
 
+        with open(data_file) as source:
+            saved = json.load(source)
+        if sys.platform == "win32":
+            # Kept in Credential Manager without a question.
+            self.assertEqual(questions, [])
+            self.addCleanup(secret_storage.delete_password, secret_storage.backend(), saved["secret_ref"])
+            self.assertIn("JSESSIONID", secret_storage.get_password(saved["secret_ref"]))
+            self.assertNotIn("JSESSIONID", json.dumps(saved))
+        else:
+            # The Linux runner has no keyring: ask first, then use the file.
+            self.assertEqual(questions, [i18n.STRINGS["vi"]["login_storage_question"]])
+            self.assertNotIn("JSESSIONID", before_answer[0])
+            self.assertEqual(saved["cookie"], {"JSESSIONID": "x"})
         self.assertEqual(tries, ["lan", "lan"])
         self.assertEqual(errors_shown, [i18n.STRINGS["vi"]["login_error.bad_credentials"]])
         self.assertFalse(self.window.is_alive(), "the history window outlived the app")

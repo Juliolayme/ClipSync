@@ -56,6 +56,32 @@ STRINGS = {
             "Check that your computer's password store is on, unlocked, and allows ClipCascade."
         ),
         "login_not_saved_file": "Check that ClipCascade is allowed to write to its own folder.",
+        "login_storage_question": (
+            "You are connected, but this computer's password store could not be used, "
+            "so your sign-in is not saved.\n\n"
+            "Check that the store is on, unlocked and allows ClipCascade, then try again. "
+            "Without saving, you sign in again next time.\n\n"
+            "You can also keep it in a file in the ClipCascade folder. That file is not encrypted: "
+            "a program you run on this computer could read it and use your account."
+        ),
+        "do_not_save": "Don't save",
+        "save_in_file": "Save in a file",
+        "login_moved": (
+            "Your saved sign-in used to be in an unencrypted file in the ClipCascade folder. "
+            "It is now in this computer's password store. You do not need to do anything.\n\n"
+            "To change this, sign out and open Advanced settings in the sign-in window."
+        ),
+        "login_stays_refused": (
+            "ClipCascade could not move your saved sign-in to this computer's password store. "
+            "It stays in an unencrypted file in the ClipCascade folder and keeps working. "
+            "ClipCascade will not ask again.\n\n"
+            "To move it later, sign out, then turn on the password store under Advanced settings in the sign-in window."
+        ),
+        "login_stays_unavailable": (
+            "This computer has no password store that ClipCascade can use now, "
+            "so your saved sign-in stays in an unencrypted file in the ClipCascade folder. "
+            "It keeps working. ClipCascade moves it by itself once a password store is available."
+        ),
         "unexpected_error": (
             "ClipCascade ran into a problem and has to close. Open it again to continue.\n\n"
             "Details: {error}\nMore is written in the log file in the ClipCascade folder."
@@ -208,8 +234,10 @@ STRINGS = {
         ),
         "help_keyring": (
             "Keeps your saved sign-in in Windows Credential Manager, macOS Keychain or the Linux keyring "
-            "instead of in the ClipCascade folder.\n\n"
-            "Takes effect the next time you sign in with your password. "
+            "(recommended).\n\n"
+            "If you turn this off, your sign-in is kept in a file in the ClipCascade folder that is not encrypted: "
+            "any program you run could read it. "
+            "Turning it off takes effect the next time you sign in with your password.\n\n"
             "Your computer may ask you to unlock the store or allow access."
         ),
         "help_ca_bundle": (
@@ -400,6 +428,32 @@ STRINGS = {
             "Bạn kiểm tra kho mật khẩu của máy đã bật, đã mở khóa và cho phép ClipCascade chưa."
         ),
         "login_not_saved_file": "Bạn kiểm tra ClipCascade có quyền ghi vào thư mục của app không.",
+        "login_storage_question": (
+            "Bạn đã kết nối, nhưng app không dùng được kho mật khẩu của máy "
+            "nên chưa lưu thông tin đăng nhập.\n\n"
+            "Bạn kiểm tra kho đã bật, đã mở khóa và cho phép ClipCascade chưa, rồi thử lại. "
+            "Nếu không lưu, lần sau bạn đăng nhập lại.\n\n"
+            "Bạn cũng có thể lưu vào một tệp trong thư mục ClipCascade. Tệp này không được mã hóa: "
+            "chương trình khác chạy trên máy có thể đọc và dùng tài khoản của bạn."
+        ),
+        "do_not_save": "Không lưu",
+        "save_in_file": "Lưu vào tệp",
+        "login_moved": (
+            "Trước đây thông tin đăng nhập nằm trong một tệp không mã hóa ở thư mục ClipCascade. "
+            "App vừa chuyển sang kho mật khẩu của máy. Bạn không cần làm gì thêm.\n\n"
+            "Muốn đổi lại, bạn đăng xuất rồi mở Cài đặt nâng cao ở cửa sổ đăng nhập."
+        ),
+        "login_stays_refused": (
+            "ClipCascade chưa chuyển được thông tin đăng nhập sang kho mật khẩu của máy. "
+            "Thông tin này vẫn nằm trong một tệp không mã hóa ở thư mục ClipCascade và vẫn dùng được. "
+            "App sẽ không hỏi lại.\n\n"
+            "Muốn chuyển sau này, bạn đăng xuất rồi bật kho mật khẩu trong Cài đặt nâng cao ở cửa sổ đăng nhập."
+        ),
+        "login_stays_unavailable": (
+            "Lúc này máy không có kho mật khẩu nào ClipCascade dùng được, "
+            "nên thông tin đăng nhập vẫn nằm trong một tệp không mã hóa ở thư mục ClipCascade. "
+            "Bạn vẫn dùng app như thường. Khi máy có kho mật khẩu, app sẽ tự chuyển sang."
+        ),
         "unexpected_error": (
             "ClipCascade gặp sự cố và phải đóng lại. Bạn mở lại app để dùng tiếp.\n\n"
             "Chi tiết: {error}\nThông tin thêm có trong tệp nhật ký ở thư mục ClipCascade."
@@ -552,8 +606,10 @@ STRINGS = {
         ),
         "help_keyring": (
             "Cất thông tin đăng nhập trong Windows Credential Manager, macOS Keychain hoặc kho khóa của Linux "
-            "thay vì trong thư mục ClipCascade.\n\n"
-            "Có hiệu lực từ lần sau bạn đăng nhập bằng mật khẩu. "
+            "(nên bật).\n\n"
+            "Nếu tắt, thông tin đăng nhập nằm trong một tệp không mã hóa ở thư mục ClipCascade: "
+            "chương trình khác trên máy có thể đọc được. "
+            "Việc tắt có hiệu lực từ lần sau bạn đăng nhập bằng mật khẩu.\n\n"
             "Máy có thể hỏi bạn mở khóa kho hoặc cho phép truy cập."
         ),
         "help_ca_bundle": (

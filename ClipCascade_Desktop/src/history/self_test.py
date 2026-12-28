@@ -1,4 +1,4 @@
-"""Check, inside a packaged build, that the history window and its encryption work.
+"""Check, inside a packaged build, that the history window, its encryption and saving a login work.
 
 Run with --self-test-history REPORT. It uses a temporary file and a key of its
 own, never the user's history, and writes its result to REPORT because the
@@ -31,6 +31,7 @@ def run_self_test(report_path):
     report = {"ok": False}
     try:
         with tempfile.TemporaryDirectory() as folder:
+            _check_login(os.path.join(folder, "DATA"), report)
             _check(os.path.join(folder, "history"), report)
     except Exception as error:
         report["error"] = f"{type(error).__name__}: {error}"
@@ -42,6 +43,23 @@ def run_self_test(report_path):
     with open(report_path, "w", encoding="utf-8") as output:
         json.dump(report, output)
     return 0 if report["ok"] else 1
+
+
+def _check_login(path, report):
+    """Save a made-up login in the credential store, then in a private file."""
+    from core.config import Config
+
+    secret_storage.SERVICE = "ClipCascade self-test"  # Only in this process; never the user's login.
+    cookie = {"JSESSIONID": "self-test", "long": "x" * 2000}
+    for name, use_keyring in (("login_in_store", True), ("login_in_file", False)):
+        config = Config(file_name=path)
+        config.load()
+        config.data.update(cookie=cookie, use_keyring=use_keyring)
+        saved = config.save(commit_storage=True)
+        again = Config(file_name=path)
+        report[name] = saved and again.load() and again.data["cookie"] == cookie
+        with open(path, encoding="utf-8") as source:
+            report[name] = report[name] and ("JSESSIONID" in source.read()) != use_keyring
 
 
 def _check(path, report):
@@ -73,4 +91,4 @@ def _check(path, report):
     report["window_closes"] = not panel.is_open
     service.close()
     report["ok"] = all(report[name] for name in (
-        "persistent", "encrypted", "window", "window_stays_open", "window_closes"))
+        "login_in_store", "login_in_file", "persistent", "encrypted", "window", "window_stays_open", "window_closes"))

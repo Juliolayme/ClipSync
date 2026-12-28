@@ -138,7 +138,7 @@ class LoginForm:
 
         use_keyring = LoginForm.str_to_bool(
             input(
-                f"Use OS credential storage [{LoginForm.bool_to_str(self.config.data['use_keyring'])}]: "
+                f"Keep the saved login in this computer's password store (n: in an unencrypted file instead) [{LoginForm.bool_to_str(self.config.data['use_keyring'])}]: "
             ) or LoginForm.bool_to_str(self.config.data["use_keyring"])
         )
         if not self.config.save_preferences({"use_keyring": use_keyring}):
