@@ -29,7 +29,7 @@ import {discoverServer} from './ServerDiscovery';
 import {normalizeServerAddress} from './ServerAddress';
 import {authenticateSession} from './LoginSession';
 import {loginFailureReason, isWorthRetrying} from './LoginErrors';
-import {formatClipboardLimit, parseClipboardLimit} from './ClipboardLimit';
+import {NO_LOCAL_LIMIT, formatClipboardLimit, parseClipboardLimit} from './ClipboardLimit';
 import {APP_VERSION} from './AppVersion';
 import {openInitialDownloadNotification} from './DownloadNotifications';
 import {
@@ -216,6 +216,12 @@ const parseCsrfToken = html => {
   return '';
 };
 
+// An empty limit means no limit, so say that instead of an empty box.
+const limitDraft = (bytes, display) => {
+  const draft = formatClipboardLimit(bytes, display);
+  return draft.amount === '' ? {amount: '', unit: NO_LOCAL_LIMIT} : draft;
+};
+
 const isNetworkError = error =>
   error?.name === 'AbortError' || /Network request/.test(error?.message || '');
 
@@ -308,7 +314,7 @@ export default function App() {
 
   const [data, setData] = useState(DEFAULTS);
   const [historyEnabled, setHistoryEnabled] = useState(true);
-  const [clipboardLimitDraft, setClipboardLimitDraft] = useState(() => formatClipboardLimit(''));
+  const [clipboardLimitDraft, setClipboardLimitDraft] = useState(limitDraft(''));
   const [clipboardLimitError, setClipboardLimitError] = useState(false);
   const [donateUrl, setDonateUrl] = useState('');
 
@@ -744,7 +750,7 @@ export default function App() {
         setData(saved);
         setHistoryEnabled((await getDataFromAsyncStorage('history_enabled')) !== 'false');
         const clipboardLimitDisplay = await getDataFromAsyncStorage('clipboard_limit_display');
-        setClipboardLimitDraft(formatClipboardLimit(saved.max_clipboard_size_local_limit_bytes, clipboardLimitDisplay));
+        setClipboardLimitDraft(limitDraft(saved.max_clipboard_size_local_limit_bytes, clipboardLimitDisplay));
         setDownloadDirectory((await getDownloadDirectory()) || '');
         await NativeModules.ServerTlsModule.configure(saved.server_url, saved.ssl_ca_bundle);
 
