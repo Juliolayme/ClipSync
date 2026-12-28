@@ -15,8 +15,12 @@ import com.reactnativeaesgcmcrypto.AesGcmCryptoModule
 import com.reactnativepbkdf2.Pbkdf2Module
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.GeneralSecurityException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -147,8 +151,16 @@ class Gate1CryptoInteropTest {
             if (decrypt(legacy).contentEquals(bytes(legacy.getString("plaintext")))) "DECRYPTED" else "WRONG_PLAINTEXT"
         } catch (rejected: Rejected) { "REJECTED ${rejected.details.take(300)}" }
 
+        // Which provider the platform picks for each nonce length, to explain the outcome above.
+        fun provider(nonceBytes: Int): String = try {
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE, SecretKeySpec(bytes(key), "AES"), GCMParameterSpec(128, ByteArray(nonceBytes)))
+            }.provider.name
+        } catch (error: GeneralSecurityException) { error.toString() }
+
         File(app.filesDir, "gate1_android_output.json").writeText(JSONObject()
             .put("sdk", Build.VERSION.SDK_INT).put("encrypted", encrypted)
+            .put("provider12", provider(12)).put("provider16", provider(16))
             .put("legacy16_library", outcome { libraryDecrypt(it) })
             .put("legacy16_native", outcome { nativeDecrypt(it) }).toString())
     }

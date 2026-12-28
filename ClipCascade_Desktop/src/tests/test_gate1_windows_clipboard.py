@@ -138,6 +138,10 @@ def test_delay_rendered_images_are_synced(events):
                 lost.append(red)
                 continue
             assert kind == "image" and image.convert("RGB").getpixel((5, 5)) == (red, 100, 200)
+            # The monitor waits 0.5 s before reading. An earlier render means something
+            # else asked for the image, so its render-while-reading path was not tested.
+            rendered = process.stdout.readline().split()
+            assert rendered[0] == "rendered" and float(rendered[1]) >= 0.45, rendered
             drain(events)
         assert not lost, f"{len(lost)} of 5 delay-rendered images were dropped"
     finally:

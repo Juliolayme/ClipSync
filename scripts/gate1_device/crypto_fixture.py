@@ -95,6 +95,7 @@ def verify(fixture_path, android_path):
         raise SystemExit(f"missing or unexpected cases: {seen ^ wanted}")
     print(f"Android API {result['sdk']}: legacy 16-byte nonce via library = {result['legacy16_library']}")
     print(f"Android API {result['sdk']}: legacy 16-byte nonce via native  = {result['legacy16_native']}")
+    print(f"Android API {result['sdk']}: provider for 12-byte nonce = {result['provider12']}, 16-byte = {result['provider16']}")
 
 
 if __name__ == "__main__":

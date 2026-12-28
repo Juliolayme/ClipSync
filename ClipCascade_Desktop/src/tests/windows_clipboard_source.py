@@ -52,6 +52,7 @@ def delayed_images():
     def on_message(hwnd, msg, wparam, lparam):
         if msg == win32con.WM_RENDERFORMAT and wparam == win32con.CF_DIB:
             win32clipboard.SetClipboardData(win32con.CF_DIB, dib(current["red"]))
+            print(f"rendered {time.monotonic() - current['set_at']:.3f}", flush=True)
             return 0
         return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
 
@@ -62,7 +63,7 @@ def delayed_images():
     threading.Thread(target=lambda: [requests.put(int(line)) for line in sys.stdin], daemon=True).start()
     while True:
         try:
-            current["red"] = requests.get_nowait()
+            current.update(red=requests.get_nowait(), set_at=time.monotonic())
         except queue.Empty:
             pass
         else:
