@@ -1,0 +1,132 @@
+import {useState} from 'react';
+import {ActivityIndicator, StyleSheet, View} from 'react-native';
+import {Banner, Body, Button, Card, Heading, Screen, Small, TextButton} from '../components/ui';
+import {directStatus, syncDetail, syncState} from '../SyncStatus';
+import {useT} from '../I18n';
+import {useTheme} from '../theme';
+
+const TONES = {
+  connected: 'ok', connecting: 'warn', reconnecting: 'warn', starting: 'warn', stopping: 'warn', stopped: 'muted',
+};
+
+function Problem({message, onSignIn}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const detail = syncDetail(message);
+  if (!detail) return null;
+  if (!detail.technical) return <Body muted style={styles.gap}>{t(`sync.detail.${detail.kind}`)}</Body>;
+  return (
+    <Banner tone="warn">
+      <Body>{t(`sync.detail.${detail.kind}`)}</Body>
+      {detail.kind === 'signInExpired' && <TextButton label={t('sync.signInAgain')} onPress={onSignIn} />}
+      <TextButton
+        label={t('common.details')}
+        icon={open ? 'down' : 'chevron'}
+        accessibilityState={{expanded: open}}
+        onPress={() => setOpen(value => !value)}
+      />
+      {open && <Small selectable>{detail.technical}</Small>}
+    </Banner>
+  );
+}
+
+function DirectConnections({message}) {
+  const t = useT();
+  const status = directStatus(message);
+  if (!status) return null;
+  return (
+    <View style={styles.gap}>
+      <Body muted>{t('sync.directPeers', {count: status.peers})}</Body>
+      {!!status.loading && (
+        <Body muted>{t(status.loading === 'files' ? 'sync.detail.loadingFiles' : 'sync.detail.loadingImage')}</Body>
+      )}
+      {!!status.sending && <Body muted>{t('sync.directSending', {progress: status.sending})}</Body>}
+      {!!status.receiving && <Body muted>{t('sync.directReceiving', {progress: status.receiving})}</Body>}
+    </View>
+  );
+}
+
+export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, files, account, update}) {
+  const t = useT();
+  const theme = useTheme();
+  const state = syncState(sync);
+  const color = theme[TONES[state]];
+  const running = sync.running === 'true';
+  const text = {
+    connected: 'sync.connectedText',
+    connecting: 'sync.connectingText',
+    reconnecting: 'sync.reconnectingText',
+    stopped: 'sync.stoppedText',
+  }[state] || 'sync.changingText';
+
+  return (
+    <Screen>
+      <Heading>ClipCascade</Heading>
+      <Small>{t('sync.account', account)}</Small>
+
+      <Card>
+        <View style={styles.status} accessible accessibilityLiveRegion="polite">
+          <View style={[styles.dot, {backgroundColor: color}]} />
+          <Heading style={{color}}>{t(`sync.${state}`)}</Heading>
+        </View>
+        <Body muted>{t(text)}</Body>
+        <Problem message={sync.message} onSignIn={onSignIn} />
+        {running && <DirectConnections message={sync.direct} />}
+        {running && <Problem message={directStatus(sync.direct)?.problem} onSignIn={onSignIn} />}
+        {/* Only one accent button: starting comes first, then sending. */}
+        <Button
+          kind={running ? 'plain' : 'accent'}
+          label={sync.changing ? t('common.wait') : running ? t('sync.stop') : t('sync.start')}
+          busy={sync.changing}
+          onPress={onToggle}
+        />
+      </Card>
+
+      {update.available && (
+        <Banner title={t('update.title')} action={<TextButton label={t('update.open')} onPress={update.onOpen} />}>
+          {t('update.text', update)}
+        </Banner>
+      )}
+
+      {files.visible && (
+        <Card title={t('files.title')}>
+          {files.available && <Body>{t('files.available', {count: files.count})}</Body>}
+          {files.available && (
+            <Button
+              label={files.choosing ? t('files.choosing') : files.saving ? t('files.saving') : t('files.save')}
+              busy={files.choosing || files.saving}
+              onPress={files.onSave}
+            />
+          )}
+          {files.saving && !files.available && <ActivityIndicator color={theme.link} style={styles.gap} />}
+          {!!files.status && <Body muted style={styles.gap} accessibilityLiveRegion="polite">{files.status}</Body>}
+        </Card>
+      )}
+
+      <Card title={t('send.title')}>
+        <Body muted>{running ? t('send.text') : t('sync.stoppedText')}</Body>
+        {running && (
+          <Button
+            kind="accent"
+            label={sending ? t('send.busy') : t('send.action')}
+            busy={sending}
+            disabled={state !== 'connected'}
+            onPress={onSend}
+          />
+        )}
+      </Card>
+
+      <Card title={t('send.hintTitle')}>
+        <Body muted>{t('send.hintShare')}</Body>
+        <Body muted style={styles.gap}>{t('send.hintSelect')}</Body>
+        <Body muted style={styles.gap}>{t('send.hintTile')}</Body>
+      </Card>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  status: {flexDirection: 'row', alignItems: 'center'},
+  dot: {width: 10, height: 10, borderRadius: 5, marginRight: 8},
+  gap: {marginTop: 8},
+});
