@@ -1,439 +1,318 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <!-- Apply the saved or system theme before the page is painted. -->
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="home.title">ClipCascade</title>
+    <!-- Language and theme are applied before the page is painted. -->
     <script src="/assets/js/theme.js"></script>
+    <script src="/assets/js/strings.js"></script>
+    <script src="/assets/js/i18n.js"></script>
+    <link rel="stylesheet" href="/assets/css/app.css" />
+    <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
     <link rel="manifest" href="/assets/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
     <meta name="theme-color" content="#2866c4" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="ClipCascade" />
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ClipCascade</title>
-
-    <!-- Locally bundled Bootstrap CSS -->
-    <link rel="stylesheet" href="/assets/css/bootstrap@3.3.7.min.css" />
-
-    <!-- Favicon -->
-    <link rel="icon" type="image/png" href="/assets/images/logo.png" />
-
-    <!-- Your custom CSS (external) -->
-    <link rel="stylesheet" href="/assets/css/style.css" />
-    <link rel="stylesheet" href="/assets/css/theme.css" />
-    <link rel="stylesheet" href="/assets/css/responsive.css" />
   </head>
-  <body class="dashboard-page">
-    <!-- =======================================
-       ===========  NAVIGATION BAR  ===========
-       ======================================= -->
-    <nav class="navbar navbar-inverse navbar-static-top">
-      <div class="container-fluid">
-        <div class="navbar-header">
-          <a href="#" class="navbar-brand">ClipCascade</a>
-          <button type="button" id="navigation-toggle" class="btn btn-default navigation-toggle"
-            aria-controls="account-navigation" aria-expanded="false">Menu</button>
-          <span
-            id="max-message-size"
-            class="navbar-text"
-            style="margin-left: 15px"
-          >
-            Max Message Size: Loading...
-          </span>
-          <span id="username" class="navbar-text" style="margin-left: 15px">
-            Hi, <span id="user-name">User</span>
-          </span>
-        </div>
-        <ul id="account-navigation" class="nav navbar-nav navbar-right">
-          <li class="theme-nav-item"><button type="button" id="theme-toggle" class="theme-toggle" role="switch"
-        aria-label="Dark mode" aria-checked="false" title="Switch to dark mode">
-        <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
-        </svg>
-        <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z" />
-        </svg>
-      </button></li>
-          <!-- Update Link (ONLY SHOW IF ADMIN and new version is available) -->
-          <li>
-            <a
-              href="https://github.com/Sathvik-Rao/ClipCascade/releases"
-              id="update-link"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Update
-            </a>
-          </li>
-          <!-- Advanced (ONLY SHOW IF ADMIN) -->
-          <li>
-            <a href="#advanced" id="advance-link">Advanced</a>
-          </li>
-          <!-- Change Username (ONLY SHOW IF ADMIN) -->
-          <li>
-            <a href="#" id="change-username-link">Change Username</a>
-          </li>
-          <!-- Change Password -->
-          <li>
-            <a href="#" id="change-password-link">Change Password</a>
-          </li>
-          <!-- Logoff -->
-          <li>
-            <a href="#" id="logout-link">Logoff</a>
-          </li>
-          <!-- LOGOFF FROM ALL DEVICES -->
-          <li>
-            <a href="#" id="logout-all-devices-link">Logoff from All Devices</a>
-          </li>
-        </ul>
+  <body>
+    <a class="skip-link" href="#main" id="skip-link" data-i18n="app.skip">Skip to content</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#logo" /></svg></span>ClipCascade</a>
+        <!-- Administrators only -->
+        <nav class="tabs" id="main-tabs" data-i18n-attr="aria-label:nav.main" aria-label="Pages" hidden>
+          <a href="#" data-i18n="nav.devices">Devices</a>
+          <a href="#users" data-i18n="nav.users">Users</a>
+          <a href="#advanced" data-i18n="nav.server">Server</a>
+        </nav>
+        <div class="controls">
+        <div data-language-switch data-i18n-attr="aria-label:controls.language" aria-label="Language"></div>
+        <button type="button" class="btn btn-icon btn-quiet" data-theme-toggle role="switch" aria-checked="false"
+          data-i18n-attr="aria-label:controls.darkMode;title:controls.darkMode" aria-label="Dark mode"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#moon" /></svg></button>
       </div>
-    </nav>
+        <details class="menu" id="account-menu">
+          <summary class="btn" data-i18n-attr="aria-label:nav.account" aria-label="Account"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#user" /></svg><span id="user-name"></span><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg></summary>
+          <div class="menu-panel">
+            <p class="muted small" id="account-name"></p>
+            <button type="button" id="change-password-link" data-i18n="nav.changePassword">Change password</button>
+            <button type="button" id="change-username-link" data-i18n="nav.changeUsername" hidden>Change username</button>
+            <button type="button" id="logout-all-devices-link" data-i18n="nav.signOutAll">Sign out on every device</button>
+            <a href="/logout" id="logout-link" data-i18n="common.signOut">Sign out</a>
+          </div>
+        </details>
+      </div>
+    </header>
 
-    <!-- Main Container -->
-    <div id="dashboard-view" class="container">
-      <div id="default-password-warning" class="alert alert-warning" role="status" hidden>
-        <strong>Your server is using the default admin password.</strong>
-        <button type="button" id="default-password-warning-change" class="btn btn-warning btn-sm">
-          Change password
-        </button>
-      </div>
+    <main class="page" id="main" tabindex="-1">
       <noscript>
-        <h2 style="color: #f00">
-          Seems your browser doesn't support JavaScript!
-          <br />
-          WebSocket relies on JavaScript being enabled. Please enable JavaScript
-          and reload this page!
-        </h2>
+        <p class="notice notice-warn">This page needs JavaScript. / Trang này cần bật JavaScript.</p>
       </noscript>
+      <div id="default-password-warning" class="notice notice-danger" role="alert" hidden>
+        <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#alert" /></svg>
+        <div>
+          <p><strong data-i18n="defaultPassword.heading">Change the default password</strong></p>
+          <p data-i18n="defaultPassword.blocked">The Users and Server pages stay locked until you change it.</p>
+          <button type="button" id="default-password-warning-change" class="btn btn-sm" data-i18n="nav.changePassword">Change password</button>
+        </div>
+      </div>
 
-      <!-- =================================================
-         ===========    USER (HOME) SECTION    ===========
-         ================================================= -->
-      <div id="user-section">
-        <h2>Monitoring</h2>
-        <hr />
+      <section id="home-view" class="view" aria-labelledby="home-title">
+        <h1 id="home-title" class="visually-hidden" tabindex="-1" data-i18n="home.heading">Your devices</h1>
 
-        <div class="row">
-          <div class="col-md-6">
-            <form class="form">
-              <div class="form-group">
-                <label for="broker-url">WebSocket URL:</label>
-                <input
-                  type="text"
-                  id="broker-url"
-                  class="form-control"
-                  placeholder="Enter WebSocket/Signaling URL"
-                />
-              </div>
-              <div class="form-group">
-                <button id="connect" class="btn btn-default" type="button">
-                  Connect
-                </button>
-                <button
-                  id="disconnect"
-                  class="btn btn-default"
-                  type="button"
-                  disabled
-                >
-                  Disconnect
-                </button>
-              </div>
-            </form>
-            <div id="status-message" class="alert" style="display: none"></div>
+        <div class="card status" id="status-card" data-tone="info">
+          <span class="status-mark"><svg class="icon" aria-hidden="true" id="status-icon"><use href="/assets/images/icons.svg#sync" /></svg></span>
+          <div class="status-text">
+            <div role="status">
+              <h2 id="status-title">Connecting…</h2>
+              <p id="status-body"></p>
+            </div>
+            <p id="status-note" class="small" data-i18n="status.countNote" hidden>Other open ClipCascade web pages count as devices too. All your devices need the same encryption setting.</p>
           </div>
-          <div class="col-md-6">
-            <form class="form-inline">
-              <div class="form-group">
-                <label for="ws_text">
-                  Broadcast cliptext to all devices
-                  <br />
-                  <small>
-                    <strong>Note:</strong> This will only function when
-                    encryption is disabled on the remote devices, as the server
-                    does not possess the encryption key.
-                  </small>
-                </label>
-                <input
-                  type="text"
-                  id="ws_text"
-                  class="form-control"
-                  placeholder="Enter some text"
-                />
-              </div>
-              <button id="send" class="btn btn-default" type="button">
-                Send
-              </button>
-            </form>
-          </div>
+          <button type="button" id="status-action" class="btn" hidden></button>
         </div>
 
-        <div class="row" style="margin-top: 30px">
-          <div class="col-md-12">
-            <div class="table-wrapper">
-              <table
-                id="conversation"
-                class="table table-striped"
-                style="display: none"
-              >
-                <thead>
-                  <tr>
-                    <th>Channel</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody id="channel"></tbody>
-              </table>
+        <div class="grid">
+          <section class="card" aria-labelledby="add-title">
+            <div class="card-title"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#devices" /></svg><h2 id="add-title" data-i18n="add.heading">Add a device</h2></div>
+            <div class="field">
+              <label for="server-address" data-i18n="add.address">Server address</label>
+              <div class="input-group">
+                <input type="text" id="server-address" class="input mono" readonly aria-describedby="server-address-hint" />
+                <button type="button" id="copy-address" class="btn"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#copy" /></svg><span data-i18n="common.copy">Copy</span></button>
+              </div>
+              <p class="hint" id="server-address-hint" data-i18n="add.addressHint">Type this address into the ClipCascade app.</p>
+            </div>
+            <div id="local-address-warning" class="notice notice-warn field" hidden>
+              <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#alert" /></svg>
+              <div data-i18n="add.localWarning">This address only works on this computer. For other devices, use this computer's network address, for example http://192.168.1.10:8080.</div>
+            </div>
+            <div class="platforms">
+            <div>
+              <h3><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#computer" /></svg><span data-i18n="add.windows">Windows</span></h3>
+              <ol class="steps">
+                <li id="install-windows"><span data-i18n="add.stepInstall">Install the ClipCascade app. Get the installer from the person who runs this server.</span></li>
+                <li data-i18n="add.stepAddress">Open the app and type the server address above.</li>
+                <li data-sign-in-step></li>
+              </ol>
+            </div>
+            <div>
+              <h3><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#phone" /></svg><span data-i18n="add.android">Android</span></h3>
+              <ol class="steps">
+                <li id="install-android"><span data-i18n="add.stepInstall">Install the ClipCascade app. Get the installer from the person who runs this server.</span></li>
+                <li data-i18n="add.stepAddress">Open the app and type the server address above.</li>
+                <li data-sign-in-step></li>
+                <li data-i18n="add.stepAndroidNotify">Allow notifications when asked, so the app can keep running.</li>
+              </ol>
+            </div>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="send-title">
+            <div class="card-title"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#send" /></svg><h2 id="send-title" data-i18n="send.heading">Send text from this browser</h2></div>
+            <form id="send-form" class="stack">
+              <div class="notice">
+                <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#info" /></svg>
+                <div>
+                  <p data-i18n="send.note">Only devices with encryption turned off receive this text. Encryption is on by default in the apps, and this page does not have your key.</p>
+                  <p data-i18n="send.secretNote">Do not send passwords from here.</p>
+                </div>
+              </div>
+              <div class="field">
+                <label for="ws_text" data-i18n="send.label">Text to send</label>
+                <textarea id="ws_text" class="input" rows="4" data-i18n-attr="placeholder:send.placeholder" placeholder="Type or paste text here"></textarea>
+              </div>
+              <button type="submit" id="send" class="btn btn-primary btn-block" data-i18n="send.submit">Send</button>
+              <div id="send-result" class="notice" role="status" hidden></div>
+            </form>
+          </section>
+        </div>
+
+        <details class="card" id="advanced-details">
+          <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><h2 data-i18n="adv.heading">Advanced</h2></summary>
+          <div class="details-body">
+            <div class="field">
+              <label for="broker-url" data-i18n="adv.url">WebSocket URL</label>
+              <input type="text" id="broker-url" class="input mono" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="broker-url-hint" />
+              <p class="hint" id="broker-url-hint" data-i18n="adv.urlHint">Disconnect first to change it.</p>
+            </div>
+            <div class="actions field">
+              <button type="button" id="connect" class="btn" data-i18n="adv.connect">Connect</button>
+              <button type="button" id="disconnect" class="btn" data-i18n="adv.disconnect" disabled>Disconnect</button>
+            </div>
+            <dl class="facts">
+              <dt data-i18n="adv.mode">How devices connect</dt>
+              <dd id="server-mode"></dd>
+              <dt data-i18n="adv.maxSize">Largest item</dt>
+              <dd id="max-message-size"></dd>
+            </dl>
+            <div class="field">
+              <div class="page-title">
+                <div>
+                  <h3 id="log-title" data-i18n="adv.log">Messages seen by this page</h3>
+                  <p class="hint" id="log-hint"></p>
+                </div>
+                <button type="button" id="log-clear" class="btn btn-sm" data-i18n="adv.clear" hidden>Clear</button>
+              </div>
+              <ul class="log" id="message-log" aria-labelledby="log-title"></ul>
+              <p class="empty" id="log-empty" data-i18n="adv.logEmpty">Nothing yet.</p>
             </div>
           </div>
+        </details>
+      </section>
+
+      <section id="users-view" class="view" aria-labelledby="users-title" hidden>
+        <div class="page-title">
+          <h1 id="users-title" tabindex="-1" data-i18n="users.heading">Users</h1>
         </div>
+        <p id="users-locked" class="notice notice-warn" data-i18n="server.locked" hidden>This page is locked until you change the default administrator password.</p>
+        <div class="card" id="users-card">
+          <div class="actions">
+            <button type="button" id="add-user" class="btn btn-primary"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#plus" /></svg><span data-i18n="users.add">Add user</span></button>
+            <button type="button" id="sign-out-everyone" class="btn" data-i18n="users.signOutEveryone">Sign everyone out</button>
+          </div>
+          <div class="field" id="users-table"></div>
+          <p class="hint" data-i18n="users.note">Changing or deleting a user signs them out right away. A deleted or old username can be used again after the server restarts.</p>
+        </div>
+      </section>
+
+      <section id="advanced-view" class="view" aria-labelledby="advanced-title" hidden>
+        <div class="page-title">
+          <div>
+            <h1 id="advanced-title" tabindex="-1" data-i18n="server.heading">Server</h1>
+            <p class="muted" data-i18n="server.intro">For the person who runs this server.</p>
+          </div>
+        </div>
+        <div id="advanced-status" class="notice" role="status" hidden></div>
+        <div id="advanced-tools" class="view"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        <span data-i18n="footer.basedOn">Based on ClipCascade by Sathvik Rao</span>
+        <a href="https://github.com/Sathvik-Rao/ClipCascade" target="_blank" rel="noopener noreferrer" data-i18n="footer.original">Original project</a>
+        <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener noreferrer" data-i18n="footer.license">Free software, GPL-3.0</a>
+        <a href="/help" target="_blank" rel="noopener noreferrer" data-i18n="footer.help">Help (in English)</a>
+        <a href="/donate" id="donate-link" target="_blank" rel="noopener noreferrer" data-i18n="footer.donate" hidden>Donate to the original project</a>
+        <span id="server-version" class="push"></span>
       </div>
-      <!-- /#user-section -->
-
-      <!-- ================================================
-         ===========    ADMIN SECTION     ===============
-         ================================================ -->
-      <div id="admin-section">
-        <h2>Admin Panel</h2>
-        <hr />
-        <p>
-          <strong>Note:</strong> After editing or deleting a user, the server
-          will automatically revoke their login sessions and disconnect their
-          active WebSocket connections on this server. No restart is needed for
-          this. Deleted or renamed usernames remain reserved until the server
-          restarts. Usernames still assigned to an existing account cannot be
-          reused, even after a restart.
-        </p>
-
-        <div class="admin-toolbar">
-          <button id="load-users-btn" class="btn btn-primary">
-            Load Users
-          </button>
-          <button
-            id="open-add-user-modal-btn"
-            class="btn btn-success"
-            style="margin-left: 10px"
-          >
-            Add New User
-          </button>
-          <button id="revoke-all-sessions-btn" class="btn btn-warning" style="margin-left: 10px">
-            Revoke All Sessions
-          </button>
-          <input
-            id="admin-users-search"
-            type="text"
-            class="form-control admin-search-input"
-            placeholder="Search users..."
-            style="margin-left: 10px"
-          />
-        </div>
-
-        <div class="table-wrapper">
-          <table
-            id="users-table"
-            class="table table-bordered table-striped"
-            style="margin-top: 20px"
-          >
-            <thead>
-              <tr>
-                <th data-key="username" class="sortable" style="width: 250px">Username<span class="sort-indicator"></span></th>
-                <th data-key="enabled" class="sortable" style="width: 120px">Enabled<span class="sort-indicator"></span></th>
-                <th data-key="actions" data-sortable="false" style="width: 320px">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="users-tbody">
-              <!-- Populated dynamically -->
-            </tbody>
-          </table>
-        </div>
-        <div id="admin-users-pager" class="admin-pager"></div>
-      </div>
-      <!-- /#admin-section -->
-    </div>
-    <!-- /.container -->
-
-    <section id="advanced-view" class="container" aria-labelledby="advanced-title" hidden>
-      <header class="advanced-header">
-        <a href="/" id="advanced-back" class="btn btn-default">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round"
-            stroke-linejoin="round" aria-hidden="true">
-            <path d="m12 5-7 7 7 7M5 12h14" />
-          </svg>
-          Back
-        </a>
-        <h2 id="advanced-title" tabindex="-1">Advanced</h2>
-      </header>
-      <p id="advanced-status" role="status"></p>
-      <div id="advanced-tools"></div>
-    </section>
+    </footer>
 
     <dialog id="default-password-dialog" aria-labelledby="default-password-title">
-      <h3 id="default-password-title">Change the default admin password</h3>
-      <p>Anyone who can reach this server can sign in as administrator with the published password.</p>
-      <p>Change it before making your server accessible to others.</p>
-      <button type="button" id="default-password-change" class="btn btn-primary">Change password</button>
-      <button type="button" id="default-password-later" class="btn btn-default">Remind me later</button>
+      <h2 id="default-password-title" data-i18n="defaultPassword.heading">Change the default password</h2>
+      <p data-i18n="defaultPassword.body">This server still uses the public default administrator password. Anyone who can reach it can take control.</p>
+      <div class="actions actions-end">
+        <button type="button" id="default-password-later" class="btn" data-i18n="defaultPassword.later">Later</button>
+        <button type="button" id="default-password-change" class="btn btn-primary" data-i18n="nav.changePassword">Change password</button>
+      </div>
     </dialog>
 
     <dialog id="change-password-dialog" aria-labelledby="change-password-title">
-      <h3 id="change-password-title">Change Password</h3>
-      <form id="change-password-form" method="dialog">
-        <div class="form-group">
-          <label for="change-password-current">Current Password</label>
-          <input type="password" id="change-password-current" autocomplete="current-password" required />
+      <h2 id="change-password-title" data-i18n="password.heading">Change password</h2>
+      <p data-i18n="password.body">You will be signed out on every device. Sign in again on each one with the new password.</p>
+      <form method="dialog">
+        <div class="field">
+          <label for="change-password-current" data-i18n="password.current">Current password</label>
+          <input type="password" id="change-password-current" name="current" class="input" autocomplete="current-password" required />
         </div>
-        <div class="form-group">
-          <label for="change-password-new">New Password</label>
-          <input type="password" id="change-password-new" autocomplete="new-password" required />
+        <div class="field">
+          <label for="change-password-new" data-i18n="password.new">New password</label>
+          <input type="password" id="change-password-new" name="new" class="input" autocomplete="new-password" required />
         </div>
-        <div class="form-group">
-          <label for="change-password-confirm">Confirm New Password</label>
-          <input type="password" id="change-password-confirm" autocomplete="new-password" required />
+        <div class="field">
+          <label for="change-password-confirm" data-i18n="password.confirm">Type the new password again</label>
+          <input type="password" id="change-password-confirm" name="confirm" class="input" autocomplete="new-password" required data-match="change-password-new" />
         </div>
-        <p id="change-password-error" role="alert" style="color: #c0392b;" hidden></p>
-        <button type="submit" id="change-password-submit" class="btn btn-primary">Update Password</button>
-        <button type="button" id="change-password-cancel" class="btn btn-default">Cancel</button>
+        <div class="notice" role="alert" data-form-error hidden></div>
+        <div class="actions actions-end">
+          <button type="button" class="btn" data-close data-i18n="common.cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" data-i18n="password.heading">Change password</button>
+        </div>
       </form>
     </dialog>
 
-    <!-- =====================================================
-       ===========    MODALS FOR ADMIN ACTIONS    ===========
-       ===================================================== -->
-    <!-- ==========  Modal for Adding a New User  ========== -->
-    <div id="add-user-modal" class="modal">
-      <div class="modal-content">
-        <span class="modal-close" onclick="hideAddUserModal()">&times;</span>
-        <h3>Add New User</h3>
-        <form id="add-user-form">
-          <div class="form-group">
-            <label>Username</label>
-            <input
-              type="text"
-              class="form-control"
-              id="add-username-input"
-              autocapitalize="none"
-              autocorrect="off"
-              spellcheck="false"
-              required
-            />
-          </div>
-          <div class="form-group">
-            <label>Password</label>
-            <input
-              type="password"
-              class="form-control"
-              id="add-password-input"
-              required
-            />
-          </div>
-          <div class="form-group">
-            <label>Enabled</label>
-            <select class="form-control" id="add-enabled-select">
-              <option value="true">Enabled</option>
-              <option value="false">Disabled</option>
-            </select>
-          </div>
-          <button
-            type="submit"
-            class="btn btn-primary"
-            style="margin-top: 10px"
-          >
-            Submit
-          </button>
-        </form>
-      </div>
-    </div>
+    <dialog id="change-username-dialog" aria-labelledby="change-username-title">
+      <h2 id="change-username-title" data-i18n="username.heading">Change username</h2>
+      <p data-i18n="username.body">You will be signed out on every device. Sign in again with the new name.</p>
+      <form method="dialog">
+        <div class="field">
+          <label for="change-username-new" data-i18n="username.new">New username</label>
+          <input type="text" id="change-username-new" name="username" class="input" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-rule="username" required />
+        </div>
+        <div class="notice" role="alert" data-form-error hidden></div>
+        <div class="actions actions-end">
+          <button type="button" class="btn" data-close data-i18n="common.cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" data-i18n="username.heading">Change username</button>
+        </div>
+      </form>
+    </dialog>
 
-    <!-- ==========  Modal for Editing a User  ========== -->
-    <div id="edit-user-modal" class="modal">
-      <div class="modal-content">
-        <span class="modal-close" onclick="hideEditUserModal()">&times;</span>
-        <h3>Edit User</h3>
-        <form id="edit-user-form">
-          <input type="hidden" id="edit-user-old-username" />
-          <div class="form-group">
-            <label>New Username</label>
-            <input
-              type="text"
-              class="form-control"
-              id="edit-user-new-username"
-              autocapitalize="none"
-              autocorrect="off"
-              spellcheck="false"
-            />
-          </div>
-          <div class="form-group">
-            <label>New Password</label>
-            <input
-              type="password"
-              class="form-control"
-              id="edit-user-new-password"
-            />
-          </div>
-          <div class="form-group">
-            <label>Enabled</label>
-            <select class="form-control" id="edit-user-enabled">
-              <option value="true">Enabled</option>
-              <option value="false">Disabled</option>
-            </select>
-          </div>
-          <button
-            type="submit"
-            class="btn btn-primary"
-            style="margin-top: 10px"
-          >
-            Save
-          </button>
-        </form>
-      </div>
-    </div>
+    <dialog id="add-user-dialog" aria-labelledby="add-user-title">
+      <h2 id="add-user-title" data-i18n="users.addHeading">Add user</h2>
+      <form method="dialog">
+        <div class="field">
+          <label for="add-username-input" data-i18n="common.username">Username</label>
+          <input type="text" id="add-username-input" name="username" class="input" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-rule="username" required />
+        </div>
+        <div class="field">
+          <label for="add-password-input" data-i18n="common.password">Password</label>
+          <input type="password" id="add-password-input" name="password" class="input" autocomplete="new-password" required />
+        </div>
+        <div class="field">
+          <label for="add-enabled-select" data-i18n="users.enabled">Can sign in</label>
+          <select id="add-enabled-select" name="enabled" class="input">
+            <option value="true" data-i18n="users.yes">Yes</option>
+            <option value="false" data-i18n="users.no">No</option>
+          </select>
+        </div>
+        <div class="notice" role="alert" data-form-error hidden></div>
+        <div class="actions actions-end">
+          <button type="button" class="btn" data-close data-i18n="common.cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" data-i18n="users.add">Add user</button>
+        </div>
+      </form>
+    </dialog>
 
-    <!-- ================================================
-         ===========    Footer SECTION    ===============
-         ================================================ -->
-    <footer class="footer">
-      <ul class="list-inline footer-links">
-        <li>
-          <a
-            href="/help"
-            id="help-link"
-            target="_blank"
-            rel="noopener noreferrer"
-            >Help</a
-          >
-        </li>
-        <li>
-          <a
-            href="https://github.com/Sathvik-Rao/ClipCascade"
-            id="github-link"
-            target="_blank"
-            rel="noopener noreferrer"
-            >GitHub</a
-          >
-        </li>
-        <li>
-          <a
-            href="/donate"
-            id="donate-link"
-            target="_blank"
-            rel="noopener noreferrer"
-            >Donate</a
-          >
-        </li>
-      </ul>
-      <span id="server-version" aria-live="polite"></span>
-    </footer>
+    <dialog id="edit-user-dialog" aria-labelledby="edit-user-title">
+      <h2 id="edit-user-title">Edit user</h2>
+      <p data-i18n="users.editBody">Saving signs this user out on every device.</p>
+      <form method="dialog">
+        <div class="field">
+          <label for="edit-user-new-username" data-i18n="users.newName">New username</label>
+          <input type="text" id="edit-user-new-username" name="username" class="input" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-rule="username" aria-describedby="edit-user-new-username-hint" />
+          <p class="hint" id="edit-user-new-username-hint" data-i18n="users.newNameHint">Leave empty to keep the current name.</p>
+        </div>
+        <div class="field">
+          <label for="edit-user-new-password" data-i18n="users.newPassword">New password</label>
+          <input type="password" id="edit-user-new-password" name="password" class="input" autocomplete="new-password" aria-describedby="edit-user-new-password-hint" />
+          <p class="hint" id="edit-user-new-password-hint" data-i18n="users.newPasswordHint">Leave empty to keep the current password.</p>
+        </div>
+        <div class="field">
+          <label for="edit-user-enabled" data-i18n="users.enabled">Can sign in</label>
+          <select id="edit-user-enabled" name="enabled" class="input">
+            <option value="true" data-i18n="users.yes">Yes</option>
+            <option value="false" data-i18n="users.no">No</option>
+          </select>
+        </div>
+        <div class="notice" role="alert" data-form-error hidden></div>
+        <div class="actions actions-end">
+          <button type="button" class="btn" data-close data-i18n="common.cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" data-i18n="common.save">Save</button>
+        </div>
+      </form>
+    </dialog>
 
-    <!-- ========================================
-       ===========    JAVASCRIPT    ===========
-       ======================================== -->
-    <script src="/assets/js/jquery-3.1.1.min.js"></script>
     <script src="/assets/js/stomp.umd.min.js"></script>
     <script src="/assets/js/sha3.min.js"></script>
-    <script src="/assets/js/advance.js"></script>
     <script src="/assets/js/binary-protocol.js"></script>
     <script src="/assets/js/relay-recipients.js"></script>
-    <script src="/assets/js/main.js?v=3.5.0-pre06.1"></script>
+    <script src="/assets/js/ui.js"></script>
+    <script src="/assets/js/api.js"></script>
+    <script src="/assets/js/sync.js"></script>
+    <script src="/assets/js/data-table.js"></script>
+    <script src="/assets/js/advance.js"></script>
+    <script src="/assets/js/main.js?v=3.5.0-v1.1"></script>
   </body>
 </html>

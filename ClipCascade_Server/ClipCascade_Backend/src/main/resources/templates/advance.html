@@ -1,166 +1,57 @@
 <div xmlns:th="https://www.thymeleaf.org" th:fragment="tools">
-  <!-- 1) User Details -->
-  <div class="section-container">
-    <h2>User Details</h2>
-    <div class="table-toolbar">
-      <button class="btn btn-primary" type="button" data-action="getUserDetails">Get</button>
-      <input
-        type="text"
-        class="form-control search-input"
-        id="user-details-search"
-        placeholder="Search users..."
-      />
+  <!-- The tables are built by advance.js. -->
+  <section class="card">
+    <div class="page-title">
+      <h2 id="online-users-title" data-i18n="server.online">Connected now</h2>
+      <span id="online-users-summary" class="muted"></span>
     </div>
-    <div class="table-wrapper">
-      <table
-        class="table table-bordered table-striped"
-        data-table-id="userDetails"
-      >
-        <thead>
-          <tr>
-            <th data-key="username" style="width: 200px">Username<span class="sort-indicator"></span></th>
-            <th data-key="enabled" style="width: 120px">Enabled<span class="sort-indicator"></span></th>
-            <th data-key="markedForDeletion" style="width: 160px">Marked for Deletion<span class="sort-indicator"></span></th>
-            <th data-key="firstSignup" data-type="date" style="width: 180px">First Signup<span class="sort-indicator"></span></th>
-            <th data-key="lastLogin" data-type="date" style="width: 180px">Last Login<span class="sort-indicator"></span></th>
-            <th data-key="firstSignupIp" style="width: 140px">Signup IP<span class="sort-indicator"></span></th>
-            <th data-key="lastLoginIp" style="width: 140px">Last Login IP<span class="sort-indicator"></span></th>
-            <th data-key="failedLoginAttempts" data-type="number" style="width: 160px">Failed Login Attempts<span class="sort-indicator"></span></th>
-            <th data-key="lockoutTime" style="width: 140px">Lockout Time<span class="sort-indicator"></span></th>
-            <th data-key="passwordChangedAt" data-type="date" style="width: 200px">Password Changed At<span class="sort-indicator"></span></th>
-            <th data-key="email" style="width: 220px">Email<span class="sort-indicator"></span></th>
-            <th data-key="otp" style="width: 120px">OTP<span class="sort-indicator"></span></th>
-            <th data-key="phone" style="width: 140px">Phone<span class="sort-indicator"></span></th>
-            <th data-key="firstName" style="width: 150px">First Name<span class="sort-indicator"></span></th>
-            <th data-key="lastName" style="width: 150px">Last Name<span class="sort-indicator"></span></th>
-            <th data-key="notes" style="width: 200px">Notes<span class="sort-indicator"></span></th>
-          </tr>
-        </thead>
-        <tbody id="user-details-tbody"></tbody>
-      </table>
-    </div>
-    <div class="table-pager" id="user-details-pager"></div>
-  </div>
+    <div id="online-users"></div>
+  </section>
 
-  <!-- 2) WebSocket Stats -->
-  <div class="section-container">
-    <h2>WebSocket Stats</h2>
-    <button class="btn btn-primary advance-output-button" type="button" data-action="getWebsocketStats">
-      Get
-    </button>
-    <div id="websocket-stats-output"></div>
-  </div>
+  <section class="card">
+    <div class="card-title"><h2 id="user-details-title" data-i18n="server.details">User details</h2></div>
+    <div id="user-details"></div>
+  </section>
 
-  <!-- 3) Online Users (live WebSocket connections) -->
-  <div class="section-container">
-    <h2>Online Users</h2>
-    <div class="table-toolbar">
-      <button class="btn btn-primary" type="button" data-action="getOnlineUsers">Get</button>
-      <input
-        type="text"
-        class="form-control search-input"
-        id="online-users-search"
-        placeholder="Search users..."
-      />
-      <span id="online-users-summary" class="page-info"></span>
+  <section class="card">
+    <div class="page-title">
+      <div>
+        <h2 id="bfa-snapshot-title" data-i18n="server.protection">Wrong password protection</h2>
+        <p class="muted" data-i18n="server.protectionNote">Accounts and addresses that recently typed a wrong password.</p>
+      </div>
+      <button type="button" id="bfa-download" class="btn"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#download" /></svg><span data-i18n="server.download">Download</span></button>
     </div>
-    <div class="table-wrapper">
-      <table
-        class="table table-bordered table-striped"
-        data-table-id="onlineUsers"
-      >
-        <thead>
-          <tr>
-            <th data-key="username" style="width: 250px">Username<span class="sort-indicator"></span></th>
-            <th data-key="connections" data-type="number" style="width: 200px">Open Connections<span class="sort-indicator"></span></th>
-          </tr>
-        </thead>
-        <tbody id="online-users-tbody"></tbody>
-      </table>
-    </div>
-    <div class="table-pager" id="online-users-pager"></div>
-  </div>
+    <div id="bfa-snapshot"></div>
+  </section>
 
-  <!-- 4) Brute Force Protection Tracker Snapshot -->
-  <div class="section-container">
-    <h2>Brute Force Protection Tracker Snapshot</h2>
-    <div class="table-toolbar">
-      <button class="btn btn-primary" type="button" data-action="getBfaTracker">Get</button>
-      <button class="btn btn-primary" type="button" data-action="downloadBfaSnapshot">
-        Download
-      </button>
-      <input
-        type="text"
-        class="form-control search-input"
-        id="bfa-snapshot-search"
-        placeholder="Search..."
-      />
-    </div>
-
-    <div class="table-wrapper">
-      <table
-        class="table table-bordered table-striped"
-        data-table-id="bfaSnapshot"
-      >
-        <thead>
-          <tr>
-            <th data-key="username" style="width: 200px">Username<span class="sort-indicator"></span></th>
-            <th data-key="sourceIp" style="width: 160px">Source IP<span class="sort-indicator"></span></th>
-            <th data-key="attempts" data-type="number" style="width: 150px">Attempts from IP<span class="sort-indicator"></span></th>
-            <th data-key="lockCount" data-type="number" style="width: 140px">IP Lock Count<span class="sort-indicator"></span></th>
-            <th data-key="lockTimeout" data-type="date" style="width: 200px">IP Lock Expires<span class="sort-indicator"></span></th>
-            <th data-key="uniqueIpCount" data-type="number" style="width: 170px">Unique IP Addresses<span class="sort-indicator"></span></th>
-            <th data-key="userLockTimeout" data-type="date" style="width: 200px">User Lock Expires<span class="sort-indicator"></span></th>
-          </tr>
-        </thead>
-        <tbody id="bfa-snapshot-tbody"></tbody>
-      </table>
-    </div>
-    <div class="table-pager" id="bfa-snapshot-pager"></div>
-  </div>
-
-  <!-- 5) Unlock user -->
-  <div class="section-container">
-    <h2>Unlock User</h2>
+  <section class="card">
+    <h2 data-i18n="server.unlock">Unlock a user</h2>
+    <p class="muted" data-i18n="server.unlockNote">Lets someone sign in again right away after too many wrong passwords.</p>
     <form id="unlock-user-form">
-      <input type="hidden" th:name="_csrf" th:value="${_csrf.token}" />
-      <div class="row advance-unlock-row">
-        <div class="col-md-4">
-          <label for="unlock-username">Username</label>
-          <input
-            id="unlock-username"
-            name="username"
-            autocapitalize="none"
-            autocorrect="off"
-            spellcheck="false"
-            type="text"
-            class="form-control"
-            placeholder="Enter username"
-          />
-        </div>
-        <div class="col-md-4">
-          <button type="submit" class="btn btn-danger">
-            Unlock
-          </button>
+      <div class="field">
+        <label for="unlock-username" data-i18n="common.username">Username</label>
+        <div class="input-group">
+          <input type="text" id="unlock-username" name="username" class="input" autocomplete="off"
+            autocapitalize="none" autocorrect="off" spellcheck="false" required />
+          <button type="submit" class="btn" data-i18n="server.unlockButton">Unlock</button>
         </div>
       </div>
     </form>
-  </div>
+  </section>
 
-  <!-- 6) Show server time -->
-  <div class="section-container">
-    <h2>Server Time</h2>
-    <button class="btn btn-primary advance-output-button" type="button" data-action="showServerTime">
-      Get Server Time
-    </button>
-    <div id="server-time-output"></div>
-  </div>
-
-  <!-- 7) Environment Variables -->
-  <div class="section-container">
-    <h2>Environment Variables</h2>
-    <div>
-      <p th:text="${envVariables}" style="white-space: pre-wrap"></p>
+  <section class="card">
+    <h2 data-i18n="server.technical">Technical details</h2>
+    <div class="field">
+      <h3 data-i18n="server.time">Server time</h3>
+      <p id="server-time-output"></p>
     </div>
-  </div>
+    <div class="field">
+      <h3 data-i18n="server.stats">WebSocket connections</h3>
+      <pre id="websocket-stats-output" class="output"></pre>
+    </div>
+    <div class="field">
+      <h3 data-i18n="server.settings">Server settings</h3>
+      <pre class="output" th:text="${envVariables}"></pre>
+    </div>
+  </section>
 </div>
