@@ -98,10 +98,13 @@ def find(nodes, wanted, kind=None):
     return next((n for n in nodes if (n.text == wanted or n.label == wanted) and (kind is None or n.kind == kind)), None)
 
 
+class StepFailed(Exception):
+    pass
+
+
 def fail(message):
-    print(f"::error::{message}")
     print_nodes(read_nodes())
-    raise SystemExit(1)
+    raise StepFailed(message)
 
 
 def problem(message):
@@ -156,14 +159,16 @@ def reveal(wanted, kind=None):
     fail(f"Could not scroll to: {wanted}")
 
 
-def enter(label, value):
-    field = reveal(label, "EditText")
-    tap_node(field)
+def type_over(value):
     shell("input", "keycombination", "113", "29")  # Ctrl+A
     shell("input", "keyevent", "67")
     shell("input", "text", value.replace(" ", "%s"))
     time.sleep(0.4)
-    return field
+
+
+def enter(label, value):
+    tap_node(reveal(label, "EditText"))
+    type_over(value)
 
 
 def hide_keyboard():
@@ -193,6 +198,12 @@ def pixels(points):
     return [tuple(raw[header + (y * width + x) * 4:][:3]) for x, y in ((x % width, y % height) for x, y in points)]
 
 
+def ancestors(node):
+    while node.parent:
+        node = node.parent
+        yield node
+
+
 def check_layout(name, nodes):
     """Texts must not sit on each other, run off the screen or be tiny to tap."""
     ours = [n for n in nodes if n.package == APP]
@@ -200,7 +211,7 @@ def check_layout(name, nodes):
         problem(f"{name}: the app is not on screen")
         return
     area = max((n.box for n in ours), key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
-    texts = [n for n in ours if n.kind == "TextView" and n.text and min(n.size) > 0]
+    texts = [n for n in ours if n.kind in ("TextView", "View") and n.text and min(n.size) > 0]
     for i, a in enumerate(texts):
         if a.box[0] < 0 or a.box[2] > area[2]:
             problem(f"{name}: text runs off the screen: {a.text!r} {a.box}")
@@ -212,6 +223,9 @@ def check_layout(name, nodes):
     smallest = round(48 * density / 160) - 2
     for node in ours:
         if not node.clickable or node.kind == "ScrollView":
+            continue
+        # The switch drawing inside a row; the labelled row takes the taps.
+        if not node.label and any(n.clickable and n.label for n in ancestors(node)):
             continue
         holder = node.parent
         while holder and not holder.scrollable:
@@ -247,8 +261,17 @@ def screen(name, theme=None, layout=True):
     return nodes
 
 
-def step(title):
+def run_step(title, action, needed=False):
+    """A failed step is reported and the walk goes on, to learn more per run."""
     print(f"\n##### {title}", flush=True)
+    try:
+        action()
+    except StepFailed as error:
+        problem(f"{title}: {error}")
+        if needed:
+            raise SystemExit(1)
+        hide_keyboard()
+        shell("input", "keyevent", "3")  # Home, which also leaves dialogs behind
 
 
 def set_language(tag):
@@ -290,7 +313,7 @@ def gradient_png(width, height):
 
 def signed_out_screens():
     for language, tag in (("vi", "vi-VN"), ("en", "en-US")):
-        step(f"sign-in screen, {language}")
+        print(f"\n##### sign-in screen, {language}", flush=True)
         shell("am", "force-stop", APP)
         set_language(tag)
         launch()
@@ -313,23 +336,26 @@ def signed_out_screens():
     wait_for(text("vi", "login.title"), timeout=30)
 
 
-def sign_in(server, password, expected, timeout=45):
-    for _ in range(3):
+def sign_in(server, password, expected, timeout=45, with_button=False):
+    """Fills the form with the keyboard only: Enter moves on and signs in."""
+    for _ in range(2):
         scroll(down=False)
     enter(text("vi", "login.server"), server)
-    enter(text("vi", "login.username"), "admin")
-    enter(text("vi", "login.password"), password)
-    hide_keyboard()
-    button = text("vi", "login.submit")
-    title = reveal(button, None)
-    # The title has the same words as the button; the button is the lower one.
-    nodes = [n for n in read_nodes() if n.text == button]
-    tap_node(max(nodes, key=lambda n: n.box[1]) if nodes else title)
+    for value in ("admin", password):
+        shell("input", "keyevent", "66")  # Enter
+        time.sleep(0.4)
+        type_over(value)
+    if with_button:
+        hide_keyboard()
+        # The title has the same words; the button is the lower one.
+        nodes = [n for n in read_nodes() if text("vi", "login.submit") in (n.text, n.label)]
+        tap_node(max(nodes, key=lambda n: n.box[1]))
+    else:
+        shell("input", "keyevent", "66")
     return wait_for(text("vi", expected), timeout=timeout)
 
 
 def sign_in_errors(port, password):
-    step("sign-in errors are told apart")
     cases = [
         ("nothing listens there", "10.0.2.2:9", password, "login.error.refused"),
         ("no such host", "http://khong-co.invalid", password, "login.error.unknownHost"),
@@ -341,6 +367,7 @@ def sign_in_errors(port, password):
     ]
     for number, (name, server, secret, expected) in enumerate(cases, 1):
         sign_in(server, secret, expected)
+        hide_keyboard()
         print(f"ok: {name} -> {text('vi', expected)}")
         if number in (1, 7):
             screen(f"login-error-{number}", "light")
@@ -363,263 +390,306 @@ def expect_peer(peer, value, what):
     print(f"ok: second device got it: {what}")
 
 
-def signed_in_walk(port, password):
-    from peer import Peer
+def t(key, **values):
+    return text("vi", key, **values)
 
-    t = lambda key, **values: text("vi", key, **values)  # noqa: E731
+
+def open_tab(name):
+    if not find(read_nodes(), t(f"tab.{name}")):
+        launch()
+    tap(t(f"tab.{name}"), timeout=40)
+
+
+class Walk:
+    """One person, one phone, one computer. Each method is one step."""
+
     first = "Xin chào từ máy tính: Đường Nguyễn Huệ"
     second = "Second note from the computer"
-
-    step("sign in and start sync")
-    sign_in(f"10.0.2.2:{port}", password, "sync.start", timeout=90)
-    screen("home-stopped-vi", "light")
-    peer = Peer(f"http://localhost:{port}", "admin", password)
-    peer.connect()
-    tap(t("sync.start"))
-    asked = wait_for("Allow", t("sync.connected"), timeout=40)
-    if asked.text == "Allow":
-        tap_node(asked)
-    wait_for(t("sync.connected"), timeout=60)
-    screen("home-connected-vi-light", "light")
-    dark(True)
-    screen("home-connected-vi-dark", "dark")
-    dark(False)
-
-    step("history starts empty and explains itself")
-    tap(t("tab.history"))
-    wait_for(t("history.emptyTitle"))
-    screen("history-empty-vi", "light")
-
-    step("texts and an image arrive from another device")
-    peer.send(first)
-    wait_for(first)
-    peer.send(second, legacy=True)
-    wait_for(second)
-    peer.send(gradient_png(320, 200), "image")
-    wait_for(t("history.imageSize", width=320, height=200))
-    nodes = screen("history-vi-light", "light")
-    order = [n.box[1] for n in (find(nodes, t("history.imageSize", width=320, height=200)), find(nodes, second), find(nodes, first))]
-    if order != sorted(order):
-        problem("The newest item is not on top")
-    if not any(n.text.startswith(t("history.fromOther")) for n in nodes):
-        problem("Items do not say they came from another device")
-    dark(True)
-    screen("history-vi-dark", "dark")
-    dark(False)
-
-    step("tap copies again, marks it and sends it on")
-    peer.forget()
-    tap(first)
-    wait_for(t("history.copiedAndSent"), t("history.copiedNotice"))
-    nodes = screen("history-copied", layout=False)
-    if not find(nodes, t("history.copiedAndSent")):
-        problem("Copying from the history did not reach the other device")
-    expect_peer(peer, first, "copied again from the history")
-    wait_gone(t("history.copiedAndSent"))
-    nodes = read_nodes()
-    if sum(n.text == first for n in nodes) != 1:
-        problem("Copying from the history added a second entry")
-    if find(nodes, first).box[1] > find(nodes, second).box[1]:
-        problem("The copied item did not move to the top")
-
-    step("image from the history")
-    tap(t("history.imageSize", width=320, height=200))
-    wait_for(t("history.copiedAndSent"))
-    if not peer.wait_for_image():
-        problem("The image from the history did not reach the other device")
-    wait_gone(t("history.copiedAndSent"))
-
-    step("pin, search without accents, unpin")
-    row = find(read_nodes(), second)
-    pins = [n for n in read_nodes() if n.label == t("history.pin")]
-    tap_node(min(pins, key=lambda n: abs(n.center[1] - row.center[1])))
-    nodes = screen("history-pinned", "light")
-    if not any(n.text.startswith(t("history.pinned")) for n in nodes) or find(nodes, second).box[1] > find(nodes, first).box[1]:
-        problem("The pinned item is not on top")
-    enter(t("history.search"), "duong nguyen")
-    hide_keyboard()
-    nodes = screen("history-search", "light")
-    if not find(nodes, first) or find(nodes, second):
-        problem("Search without accents did not find exactly the matching item")
-    enter(t("history.search"), "zzzz")
-    wait_for(t("history.noMatchTitle"))
-    tap(t("history.clearSearch"))
-    hide_keyboard()
-    wait_for(second)
-
-    step("send with the button")
-    copy_elsewhere("Copied in another app")
-    launch()
-    tap(t("tab.home"))
-    tap(t("send.action"))
-    wait_for(t("send.result.sent"))
-    expect_peer(peer, "Copied in another app", "Send button")
-    screen("home-sent", layout=False)
-
-    step("send with the quick settings tile, from another app")
-    shell("cmd", "statusbar", "add-tile", f"{APP}/.QuickSendTileService")
-    copy_elsewhere("Sent with the tile")
-    tile()
-    wait_for(t("quick_send_sent"), timeout=20)
-    expect_peer(peer, "Sent with the tile", "quick settings tile")
-    wait_gone(t("quick_send_sent"))
-    if not find(read_nodes(), "Clip helper") and not any(n.package == f"{APP}.cliphelper" for n in read_nodes()):
-        problem("The tile did not return to the app the person was in")
-
-    step("private content: asked once, never kept")
     secret = "secret-7391-tile"
-    copy_elsewhere(secret, sensitive=True)
-    tile()
-    wait_for(t("quick_send_sensitive"))
-    screen("tile-sensitive", layout=False)
-    if peer.has(secret):
-        problem("Private content was sent without asking")
-    tap(t("quick_send_close"))
-    copy_elsewhere(secret, sensitive=True)
-    launch()
-    tap(t("tab.home"))
-    if peer.has(secret):
-        problem("Private content was sent on opening the app")
-    tap(t("send.action"))
-    wait_for(t("send.sensitiveTitle"))
-    screen("home-sensitive", layout=False)
-    tap_dialog(t("send.sensitiveConfirm"))
-    wait_for(t("send.result.sent"))
-    expect_peer(peer, secret, "private content after a yes")
-
-    step("no other device, then sync stopped")
-    peer.disconnect()
-    time.sleep(3)
-    wait_gone(t("send.result.sent"))
-    copy_elsewhere("Nobody is listening")
-    launch()
-    tap(t("send.action"))
-    wait_for(t("send.result.noDevice"))
-    tap(t("tab.history"))
-    nodes = wait_for("Sent with the tile") and read_nodes()
-    if any(secret in n.text for n in nodes):
-        problem("Private content is in the history")
-    if not any(n.text.startswith(t("history.fromHere")) for n in nodes):
-        problem("Sent items do not say they came from this device")
-    peer.connect()
-
-    step("receiving while the screen is closed")
-    tap(t("tab.home"))
-    shell("input", "keyevent", "4")
-    time.sleep(2)
-    if any(n.package == APP for n in read_nodes()):
-        problem("Back on the first tab does not leave the app")
-    peer.send("Arrived in the background")
-    time.sleep(4)
-    launch()
-    tap(t("tab.history"))
-    wait_for("Arrived in the background")
-    shell("input", "keyevent", "4")
-    wait_for(t("sync.stop"))
-    print("ok: Back on another tab returns to the first one")
-
-    step("settings, in both themes, languages and with large text")
-    tap(t("tab.settings"))
-    wait_for(t("settings.title"))
-    for page in range(1, 9):
-        nodes = screen(f"settings-vi-{page}", "light" if page == 1 else None)
-        if find(nodes, t("settings.source")):
-            break
-        scroll()
-    dark(True)
-    screen("settings-vi-dark", "dark")
-    dark(False)
-    reveal(t("settings.tileAdd"))
-    tap(t("settings.tileAdd"))
-    wait_for(t("settings.tileAdded"))
-    wait_gone(t("settings.tileAdded"))
-    reveal("English")
-    tap("English")
-    wait_for(text("en", "tab.history"))
-    screen("settings-en", "light")
-    if "en" not in shell("cmd", "locale", "get-app-locales", APP, "--user", "0"):
-        problem("Android does not know about the language chosen in the app")
-    set_language("vi-VN")
-    wait_for(t("tab.history"))
-    font_scale(1.3)
-    for tab_name in ("home", "history", "settings"):
-        tap(t(f"tab.{tab_name}"), timeout=40)
-        time.sleep(1)
-        screen(f"{tab_name}-vi-large-text", "light")
-    tap_node(reveal(t("settings.advanced")))
-    tap_node(reveal(t("guide.open")))
-    wait_for(t("common.back"))
-    screen("guide-vi-large-text", "light")
-    shell("input", "keyevent", "4")
-    wait_for(t("tab.settings"))
-    if find(read_nodes(), t("common.back")):
-        problem("Back did not leave the guide")
-    font_scale(1.0)
-
-    step("history can be turned off")
-    tap(t("tab.settings"), timeout=40)
-    tap_node(reveal(t("settings.historyKeep")))
-    wait_for(t("settings.historyOffTitle"))
-    screen("history-off-question", layout=False)
-    tap_dialog(t("settings.historyOffKeep"))
-    peer.send("Not to be kept")
-    time.sleep(4)
-    tap(t("tab.history"))
-    wait_for(t("history.offTitle"))
-    if find(read_nodes(), "Not to be kept"):
-        problem("An item was kept although history is off")
-    tap(t("history.turnOn"))
-    wait_gone(t("history.offTitle"))
-
-    step("nothing readable on disk or in the log")
-    adb("root")
-    time.sleep(3)
-    adb("wait-for-device", timeout=60)
     folder = f"/data/data/{APP}"
-    listing = shell("ls", "-l", f"{folder}/no_backup/history")
-    print(listing)
-    if "index" not in listing or ".img" not in listing:
-        problem("The history files are not where they should be")
-    for needle in (first, second, "Sent with the tile", secret):
-        found = shell("grep", "-rlF", needle, folder).strip()
-        if found:
-            problem(f"Readable clipboard content on disk: {found}")
-        if needle in check_log():
-            problem("Clipboard content in the log")
-    if shell("grep", "-rlF", "JFIF", f"{folder}/no_backup").strip() or shell("grep", "-rl", "IHDR", f"{folder}/no_backup").strip():
-        problem("Readable image in the history folder")
 
-    step("history survives a restart; the tile explains stopped sync")
-    shell("am", "force-stop", APP)
-    copy_elsewhere("Sync is stopped now")
-    tile()
-    wait_for(t("quick_send_not_running"), timeout=40)
-    screen("tile-stopped", layout=False)
-    tap(t("quick_send_open_app"))
-    wait_for(t("sync.start"), timeout=60)
-    tap(t("tab.history"))
-    wait_for(first)
-    print("ok: items are readable again after the process restarted")
-    wait_for(second)
+    def __init__(self, port, password):
+        from peer import Peer
 
-    step("clear all, sign out")
-    tap(t("history.clear"))
-    wait_for(t("history.clearTitle"))
-    tap_dialog(t("history.clear"))
-    wait_for(t("history.emptyTitle"))
-    left = shell("ls", f"{folder}/no_backup/history")
-    if ".img" in left or ".txt" in left:
-        problem(f"Files left after clearing the history: {left}")
-    tap(t("tab.settings"))
-    tap(t("signOut.action"))
-    wait_for(t("signOut.title"))
-    tap_dialog(t("signOut.action"))
-    wait_for(t("login.title"), timeout=40)
-    peer.disconnect()
+        self.port, self.password = port, password
+        self.peer = Peer(f"http://localhost:{port}", "admin", password)
+
+    def sign_in_and_start_sync(self):
+        sign_in(f"10.0.2.2:{self.port}", self.password, "sync.start", timeout=90, with_button=True)
+        screen("home-stopped-vi", "light")
+        self.peer.connect()
+        tap(t("sync.start"))
+        asked = wait_for("Allow", t("sync.connected"), timeout=40)
+        if asked.text == "Allow":
+            tap_node(asked)
+        wait_for(t("sync.connected"), timeout=60)
+        screen("home-connected-vi-light", "light")
+        dark(True)
+        screen("home-connected-vi-dark", "dark")
+        dark(False)
+
+    def history_starts_empty_and_explains_itself(self):
+        open_tab("history")
+        wait_for(t("history.emptyTitle"))
+        screen("history-empty-vi", "light")
+
+    def texts_and_an_image_arrive_from_another_device(self):
+        open_tab("history")
+        self.peer.send(self.first)
+        wait_for(self.first)
+        self.peer.send(self.second, legacy=True)
+        wait_for(self.second)
+        self.peer.send(gradient_png(320, 200), "image")
+        wait_for(t("history.imageSize", width=320, height=200))
+        nodes = screen("history-vi-light", "light")
+        order = [n.box[1] for n in (find(nodes, t("history.imageSize", width=320, height=200)), find(nodes, self.second), find(nodes, self.first))]
+        if order != sorted(order):
+            problem("The newest item is not on top")
+        if not any(n.text.startswith(t("history.fromOther")) for n in nodes):
+            problem("Items do not say they came from another device")
+        dark(True)
+        screen("history-vi-dark", "dark")
+        dark(False)
+
+    def tap_copies_again_marks_it_and_sends_it_on(self):
+        open_tab("history")
+        self.peer.forget()
+        tap(self.first)
+        wait_for(t("history.copied"))
+        notice = wait_for(t("history.copiedAndSent"), t("history.copiedNotice"))
+        if notice.text != t("history.copiedAndSent"):
+            problem("Copying from the history did not reach the other device")
+        screen("history-copied", layout=False)
+        expect_peer(self.peer, self.first, "copied again from the history")
+        wait_gone(t("history.copiedAndSent"))
+        nodes = read_nodes()
+        if sum(n.text == self.first for n in nodes) != 1:
+            problem("Copying from the history added a second entry")
+        if find(nodes, self.first).box[1] > find(nodes, self.second).box[1]:
+            problem("The copied item did not move to the top")
+
+    def image_from_the_history(self):
+        open_tab("history")
+        tap(t("history.imageSize", width=320, height=200))
+        wait_for(t("history.copiedAndSent"))
+        if not self.peer.wait_for_image():
+            problem("The image from the history did not reach the other device")
+        wait_gone(t("history.copiedAndSent"))
+
+    def pin_search_without_accents_unpin(self):
+        open_tab("history")
+        row = wait_for(self.second)
+        pins = [n for n in read_nodes() if n.label == t("history.pin")]
+        tap_node(min(pins, key=lambda n: abs(n.center[1] - row.center[1])))
+        nodes = screen("history-pinned", "light")
+        if not any(n.text.startswith(t("history.pinned")) for n in nodes) or find(nodes, self.second).box[1] > find(nodes, self.first).box[1]:
+            problem("The pinned item is not on top")
+        enter(t("history.search"), "duong nguyen")
+        hide_keyboard()
+        nodes = screen("history-search", "light")
+        if not find(nodes, self.first) or find(nodes, self.second):
+            problem("Search without accents did not find exactly the matching item")
+        enter(t("history.search"), "zzzz")
+        wait_for(t("history.noMatchTitle"))
+        tap(t("history.clearSearch"))
+        hide_keyboard()
+        wait_for(self.second)
+
+    def send_with_the_button(self):
+        copy_elsewhere("Copied in another app")
+        open_tab("home")
+        tap(t("send.action"))
+        wait_for(t("send.result.sent"))
+        expect_peer(self.peer, "Copied in another app", "Send button")
+        screen("home-sent", layout=False)
+
+    def send_with_the_quick_settings_tile_from_another_app(self):
+        shell("cmd", "statusbar", "add-tile", f"{APP}/.QuickSendTileService")
+        copy_elsewhere("Sent with the tile")
+        tile()
+        notice = wait_for(t("quick_send_sent"), timeout=20)
+        print("ok: the tile says", repr(notice.text))
+        expect_peer(self.peer, "Sent with the tile", "quick settings tile")
+        wait_gone(t("quick_send_sent"))
+        if not find(read_nodes(), "Clip helper") and not any(n.package == f"{APP}.cliphelper" for n in read_nodes()):
+            problem("The tile did not return to the app the person was in")
+
+    def private_content_asked_once_never_kept(self):
+        copy_elsewhere(self.secret, sensitive=True)
+        tile()
+        wait_for(t("quick_send_sensitive"))
+        screen("tile-sensitive", layout=False)
+        if self.peer.has(self.secret):
+            problem("Private content was sent without asking")
+        tap(t("quick_send_close"))
+        copy_elsewhere(self.secret, sensitive=True)
+        open_tab("home")
+        if self.peer.has(self.secret):
+            problem("Private content was sent on opening the app")
+        tap(t("send.action"))
+        wait_for(t("send.sensitiveTitle"))
+        screen("home-sensitive", layout=False)
+        tap_dialog(t("send.sensitiveConfirm"))
+        wait_for(t("send.result.sent"))
+        expect_peer(self.peer, self.secret, "private content after a yes")
+
+    def no_other_device_then_sync_stopped(self):
+        self.peer.disconnect()
+        time.sleep(3)
+        wait_gone(t("send.result.sent"))
+        copy_elsewhere("Nobody is listening")
+        open_tab("home")
+        tap(t("send.action"))
+        wait_for(t("send.result.noDevice"))
+        tap(t("tab.history"))
+        nodes = wait_for("Sent with the tile") and read_nodes()
+        if any(self.secret in n.text for n in nodes):
+            problem("Private content is in the history")
+        if not any(n.text.startswith(t("history.fromHere")) for n in nodes):
+            problem("Sent items do not say they came from this device")
+        self.peer.connect()
+
+    def receiving_while_the_screen_is_closed(self):
+        open_tab("home")
+        shell("input", "keyevent", "4")
+        time.sleep(2)
+        if any(n.package == APP for n in read_nodes()):
+            problem("Back on the first tab does not leave the app")
+        self.peer.send("Arrived in the background")
+        time.sleep(4)
+        open_tab("history")
+        wait_for("Arrived in the background")
+        shell("input", "keyevent", "4")
+        wait_for(t("sync.stop"))
+        print("ok: Back on another tab returns to the first one")
+
+    def settings_in_both_themes_languages_and_with_large_text(self):
+        open_tab("settings")
+        wait_for(t("settings.title"))
+        for page in range(1, 9):
+            nodes = screen(f"settings-vi-{page}", "light" if page == 1 else None)
+            if find(nodes, t("settings.source")):
+                break
+            scroll()
+        dark(True)
+        screen("settings-vi-dark", "dark")
+        dark(False)
+        reveal(t("settings.tileAdd"))
+        tap(t("settings.tileAdd"))
+        wait_for(t("settings.tileAdded"))
+        wait_gone(t("settings.tileAdded"))
+        reveal("English")
+        tap("English")
+        wait_for(text("en", "tab.history"))
+        screen("settings-en", "light")
+        if "en" not in shell("cmd", "locale", "get-app-locales", APP, "--user", "0"):
+            problem("Android does not know about the language chosen in the app")
+        set_language("vi-VN")
+        wait_for(t("tab.history"))
+        font_scale(1.3)
+        for tab_name in ("home", "history", "settings"):
+            tap(t(f"tab.{tab_name}"), timeout=40)
+            time.sleep(1)
+            screen(f"{tab_name}-vi-large-text", "light")
+        tap_node(reveal(t("settings.advanced")))
+        tap_node(reveal(t("guide.open")))
+        wait_for(t("common.back"))
+        screen("guide-vi-large-text", "light")
+        shell("input", "keyevent", "4")
+        wait_for(t("tab.settings"))
+        if find(read_nodes(), t("common.back")):
+            problem("Back did not leave the guide")
+        font_scale(1.0)
+
+    def history_can_be_turned_off(self):
+        open_tab("settings")
+        tap_node(reveal(t("settings.historyKeep")))
+        wait_for(t("settings.historyOffTitle"))
+        screen("history-off-question", layout=False)
+        tap_dialog(t("settings.historyOffKeep"))
+        self.peer.send("Not to be kept")
+        time.sleep(4)
+        tap(t("tab.history"))
+        wait_for(t("history.offTitle"))
+        if find(read_nodes(), "Not to be kept"):
+            problem("An item was kept although history is off")
+        tap(t("history.turnOn"))
+        wait_gone(t("history.offTitle"))
+
+    def nothing_readable_on_disk_or_in_the_log(self):
+        adb("root")
+        time.sleep(3)
+        adb("wait-for-device", timeout=60)
+        listing = shell("ls", "-l", f"{self.folder}/no_backup/history")
+        print(listing)
+        if "index" not in listing or ".img" not in listing:
+            problem("The history files are not where they should be")
+        for needle in (self.first, self.second, "Sent with the tile", self.secret):
+            found = shell("grep", "-rlF", needle, self.folder).strip()
+            if found:
+                problem(f"Readable clipboard content on disk: {found}")
+            if needle in check_log():
+                problem("Clipboard content in the log")
+        if shell("grep", "-rlF", "JFIF", f"{self.folder}/no_backup").strip() or shell("grep", "-rl", "IHDR", f"{self.folder}/no_backup").strip():
+            problem("Readable image in the history folder")
+
+    def history_survives_a_restart_the_tile_explains_stopped_sync(self):
+        shell("am", "force-stop", APP)
+        copy_elsewhere("Sync is stopped now")
+        tile()
+        wait_for(t("quick_send_not_running"), timeout=40)
+        screen("tile-stopped", layout=False)
+        tap(t("quick_send_open_app"))
+        wait_for(t("sync.start"), timeout=60)
+        tap(t("tab.history"))
+        wait_for(self.first)
+        print("ok: items are readable again after the process restarted")
+        wait_for(self.second)
+
+    def clear_all_sign_out(self):
+        open_tab("history")
+        tap(t("history.clear"))
+        wait_for(t("history.clearTitle"))
+        tap_dialog(t("history.clear"))
+        wait_for(t("history.emptyTitle"))
+        left = shell("ls", f"{self.folder}/no_backup/history")
+        if ".img" in left or ".txt" in left:
+            problem(f"Files left after clearing the history: {left}")
+        tap(t("tab.settings"))
+        tap(t("signOut.action"))
+        wait_for(t("signOut.title"))
+        tap_dialog(t("signOut.action"))
+        wait_for(t("login.title"), timeout=40)
+        self.peer.disconnect()
+
+    STEPS = [
+        ("sign in and start sync", sign_in_and_start_sync),
+        ("history starts empty and explains itself", history_starts_empty_and_explains_itself),
+        ("texts and an image arrive from another device", texts_and_an_image_arrive_from_another_device),
+        ("tap copies again, marks it and sends it on", tap_copies_again_marks_it_and_sends_it_on),
+        ("image from the history", image_from_the_history),
+        ("pin, search without accents, unpin", pin_search_without_accents_unpin),
+        ("send with the button", send_with_the_button),
+        ("send with the quick settings tile, from another app", send_with_the_quick_settings_tile_from_another_app),
+        ("private content: asked once, never kept", private_content_asked_once_never_kept),
+        ("no other device, then sync stopped", no_other_device_then_sync_stopped),
+        ("receiving while the screen is closed", receiving_while_the_screen_is_closed),
+        ("settings, in both themes, languages and with large text", settings_in_both_themes_languages_and_with_large_text),
+        ("history can be turned off", history_can_be_turned_off),
+        ("nothing readable on disk or in the log", nothing_readable_on_disk_or_in_the_log),
+        ("history survives a restart; the tile explains stopped sync", history_survives_a_restart_the_tile_explains_stopped_sync),
+        ("clear all, sign out", clear_all_sign_out),
+    ]
+
+    def run(self):
+        for number, (title, action) in enumerate(self.STEPS):
+            run_step(title, lambda: action(self), needed=number == 0)
 
 
 density = int(re.findall(r"\d+", shell("wm", "density"))[-1])
 print("density", density, "size", shell("wm", "size").strip())
+# Messages stay on long enough for the slow screen reader of the emulator.
+shell("settings", "put", "secure", "accessibility_non_interactive_ui_timeout_ms", "8000")
 for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
     shell("settings", "put", "global", setting, "0")
 signed_out_screens()
@@ -627,9 +697,10 @@ if len(sys.argv) > 3:
     server_port, admin_password, helper = sys.argv[3:6]
     adb("install", "-r", helper, check=True, timeout=120)
     launch()
-    wait_for(text("vi", "login.title"))
-    sign_in_errors(server_port, admin_password)
-    signed_in_walk(server_port, admin_password)
+    run_step("sign-in errors are told apart", lambda: sign_in_errors(server_port, admin_password))
+    launch()
+    Walk(server_port, admin_password).run()
+print("\n##### end", flush=True)
 check_log()
 if problems:
     print("\nProblems found:\n" + "\n".join(f"- {item}" for item in problems))
