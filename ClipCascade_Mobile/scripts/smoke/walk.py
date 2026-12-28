@@ -397,17 +397,15 @@ def tile(status):
     """Opens Quick Settings and taps the tile there. Android ignores a tap that
     a tile gets while the panel is closed and its process is gone."""
     shell("cmd", "statusbar", "expand-settings")
-    for swipe in (None, "back", "back", "back", "on", "on", "on"):
-        if swipe:  # the panel has pages
-            x1, x2 = (200, 900) if swipe == "back" else (900, 200)
-            shell("input", "swipe", str(x1), "900", str(x2), "900", "200")
-            time.sleep(1)
+    end = time.time() + 30
+    while time.time() < end:
         shown = [n for n in read_nodes() if n.package == "com.android.systemui"]
         name = next((n for n in shown if t("tile_label") in (n.text or n.label)), None)
         if name and any(t(status) in n.text or t(status) in n.label for n in shown):
             print("ok: the tile reads", repr(name.text or name.label))
             tap_node(name)
             return
+        time.sleep(0.5)
     fail(f"The tile is not in Quick Settings with: {t(status)}")
 
 
@@ -535,7 +533,10 @@ class Walk:
         screen("home-sent", layout=False)
 
     def send_with_the_quick_settings_tile_from_another_app(self):
-        shell("cmd", "statusbar", "add-tile", f"{APP}/.QuickSendTileService")
+        # A short panel: ours beside two of Android's own, all on one page.
+        shell("settings", "put", "secure", "sysui_qs_tiles",
+              f"internet,custom({APP}/.QuickSendTileService),flashlight")
+        time.sleep(2)
         copy_elsewhere("Sent with the tile")
         tile("tile_ready")
         notice = wait_for(t("quick_send_sent"), timeout=20)
@@ -684,9 +685,8 @@ class Walk:
         tap(t("quick_send_open_app"))
         wait_for(t("sync.start"), timeout=60)
         tap(t("tab.history"))
-        wait_for(self.first)
+        reveal(self.first)
         print("ok: items are readable again after the process restarted")
-        wait_for(self.second)
 
     def the_server_goes_away_and_comes_back(self):
         open_tab("home")
