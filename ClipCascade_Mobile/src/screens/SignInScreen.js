@@ -82,7 +82,7 @@ export default function SignInScreen({form, onChange, password, onPassword, busy
       />
       {failure && (
         <Banner tone="danger">
-          <Body>{t(`login.error.${failure.reason}`)}</Body>
+          <Body>{t(`login.error.${failure.reason}`, {minutes: failure.minutes})}</Body>
           {!!failure.technical && <Small selectable>{failure.technical}</Small>}
         </Banner>
       )}

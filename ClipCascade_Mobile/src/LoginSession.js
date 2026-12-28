@@ -37,6 +37,11 @@ export async function authenticateSession({
     body: form.toString(),
   });
   const body = await response.text();
+  // Newer servers say for how long a name is blocked. The refusal text stays in that page too.
+  const lock = /\bdata-lock-minutes="(\d+)"/.exec(body);
+  if (lock) {
+    return { ok: false, reason: 'locked', minutes: Number(lock[1]), message: 'Too many wrong tries.' };
+  }
   if (body.toLowerCase().includes('bad credentials')) {
     return { ok: false, reason: 'credentials', message: 'Incorrect username or password.' };
   }

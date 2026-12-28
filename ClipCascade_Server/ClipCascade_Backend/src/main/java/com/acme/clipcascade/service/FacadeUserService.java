@@ -78,7 +78,7 @@ public class FacadeUserService {
             throw new IllegalStateException(
                     "Unable to write initial admin bootstrap password file at "
                             + bootstrapFile.toAbsolutePath().normalize()
-                            + ". Aborting startup without creating admin user.",
+                            + ". Aborting startup without creating admin user. " + e.getMessage(),
                     e);
         }
 

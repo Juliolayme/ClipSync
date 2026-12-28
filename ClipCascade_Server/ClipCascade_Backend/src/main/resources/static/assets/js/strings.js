@@ -36,7 +36,8 @@
 
     "login.title": "Sign in - ClipCascade",
     "login.heading": "Sign in",
-    "login.badCredentials": "Wrong username or password. Check them and try again. After several wrong tries, wait a few minutes first.",
+    "login.badCredentials": "Wrong username or password. Check them and try again.",
+    "login.locked": "Too many wrong tries. Try again in {lockMinutes} min. Until then even the right password is refused.",
     "login.signedOut": "You are signed out.",
     "login.expired": "Your session has ended. Sign in again to continue.",
     "login.registered": "Your account is ready. You can sign in now.",
@@ -298,7 +299,8 @@
 
     "login.title": "Đăng nhập - ClipCascade",
     "login.heading": "Đăng nhập",
-    "login.badCredentials": "Sai tên đăng nhập hoặc mật khẩu. Kiểm tra lại rồi thử lần nữa. Nếu đã sai nhiều lần, hãy chờ vài phút.",
+    "login.badCredentials": "Sai tên đăng nhập hoặc mật khẩu. Kiểm tra lại rồi thử lần nữa.",
+    "login.locked": "Bạn đã thử sai quá nhiều lần. Thử lại sau {lockMinutes} phút. Trong lúc chờ, mật khẩu đúng cũng chưa vào được.",
     "login.signedOut": "Bạn đã đăng xuất.",
     "login.expired": "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.",
     "login.registered": "Đã tạo xong tài khoản. Bạn đăng nhập được rồi.",

@@ -6,10 +6,14 @@ import tempfile
 import uuid
 from core.constants import *
 from utils import secret_storage
+from utils.private_file import restrict_to_current_user
 
 
 class Config:
     SECRET_FIELDS = ("hashed_password", "cookie", "password", "csrf_token")
+    # Version 1 records a real choice in use_keyring. Before it, every DATA file
+    # said false because that was the default, so false does not prove a choice.
+    CREDENTIAL_STORAGE_VERSION = 1
     DEVICE_PREFERENCE_FIELDS = frozenset({
         "notification", "update_notifications", "download_notifications", "clipboard_notifications", "save_password",
         "max_clipboard_size_local_limit_bytes", "clipboard_limit_display",
@@ -38,7 +42,9 @@ class Config:
             "clipboard_notifications": False,
             "hide_login_success_dialog": False,
             "save_password": False,
-            "use_keyring": False,
+            "use_keyring": True,
+            "credential_storage_version": self.CREDENTIAL_STORAGE_VERSION,
+            "login_in_file_explained": False,  # The notice that no credential store was found.
             "password": "",
             "max_clipboard_size_local_limit_bytes": None,
             "clipboard_limit_display": None,
@@ -56,13 +62,38 @@ class Config:
         }
         self._saved_data = self.data.copy()
         self._secret_ref = None
+        self._stale_ref = None  # An entry that an older version of the app no longer used.
         self._credentials_unavailable = False
+        self.store_unavailable = False  # Why the last save failed: no store, rather than a refusal.
         self.credential_load_error = None
 
     @property
     def credentials_use_keyring(self):
         """Where the existing saved login lives, independently of the next choice."""
         return bool(self._secret_ref)
+
+    @property
+    def login_should_move(self):
+        """The saved login is in the DATA file, but belongs in the credential store."""
+        return (
+            self._secret_ref is None and not self._credentials_unavailable
+            and self.data["use_keyring"] and any(self._saved_data[key] for key in self.SECRET_FIELDS)
+        )
+
+    def move_login_to_store(self):
+        """Move a login that is still in the DATA file. Any failure leaves the file as it was.
+
+        Returns None (nothing to do), "moved", "unavailable" (no credential store now, tried again
+        at the next start) or "refused" (kept in the file, and not tried again until the user asks).
+        """
+        if not self.login_should_move:
+            return None
+        if self.save(commit_storage=True):
+            return "moved"
+        if self.store_unavailable:
+            return "unavailable"
+        self.save_preferences({"use_keyring": False})
+        return "refused"
 
     def save(self, *, commit_storage=False):
         """
@@ -71,13 +102,15 @@ class Config:
         """
         saved = self.data.copy()
         use_keyring = saved["use_keyring"] if commit_storage else self.credentials_use_keyring
+        if commit_storage:
+            saved["credential_storage_version"] = self.CREDENTIAL_STORAGE_VERSION
         if not use_keyring:
-            return self._save_data(saved, use_keyring=False)
+            return self._save_and_keep_version(saved, use_keyring=False)
         if not saved["cipher_enabled"]:
             saved["hashed_password"] = None
         if not saved["save_password"] or saved["cipher_enabled"]:
             saved["password"] = ""
-        if self._save_data(saved, use_keyring=True):
+        if self._save_and_keep_version(saved, use_keyring=True):
             return True
         if self._secret_ref is None and not self._credentials_unavailable and not any(
             self._saved_data[key] for key in self.SECRET_FIELDS
@@ -92,11 +125,20 @@ class Config:
             return False
         return False
 
+    def _save_and_keep_version(self, saved, *, use_keyring):
+        if not self._save_data(saved, use_keyring=use_keyring):
+            return False
+        self.data["credential_storage_version"] = saved["credential_storage_version"]
+        return True
+
     def save_preferences(self, updates):
         """Persist only device preferences, preserving the last saved login settings."""
         if not updates.keys() <= self.DEVICE_PREFERENCE_FIELDS:
             raise ValueError("Only device preferences can be saved independently")
-        if updates.keys() == {"use_keyring"} or self._credentials_unavailable:
+        only_storage_choice = updates.keys() == {"use_keyring"}
+        if "use_keyring" in updates:
+            updates = {**updates, "credential_storage_version": self.CREDENTIAL_STORAGE_VERSION}
+        if only_storage_choice or self._credentials_unavailable:
             # Preferences can still be saved while recovering a failed login.
             # Read the persisted document, not the incomplete saved snapshot or
             # a pending manual login. Keep its credential reference and login
@@ -146,8 +188,7 @@ class Config:
                 mode="w", dir=os.path.dirname(os.path.abspath(self.file_name)), delete=False,
             ) as target:
                 temporary_path = target.name
-                if os.name == "posix":
-                    os.chmod(temporary_path, 0o600)
+                restrict_to_current_user(temporary_path)
                 json.dump(data, target, indent=4)
             os.replace(temporary_path, self.file_name)
         finally:
@@ -157,6 +198,7 @@ class Config:
     def _save_data(self, data, *, use_keyring):
         # A failed read must not turn an empty in-memory login into deletion of
         # the existing entry. A successful manual login can save new secrets.
+        self.store_unavailable = False
         if self._credentials_unavailable and not any(data[key] for key in self.SECRET_FIELDS):
             return False
         old_ref = self._secret_ref
@@ -168,8 +210,8 @@ class Config:
             temp = data.copy()
             secrets = {key: temp.pop(key) for key in self.SECRET_FIELDS}
             if not use_keyring:
-                # Default desktop behavior: keep login data in DATA. Base64 is
-                # only serialization for the derived key, not encryption.
+                # The user chose the DATA file, or the login is still there. Base64
+                # is only serialization for the derived key, not encryption.
                 if isinstance(secrets["hashed_password"], bytes):
                     secrets["hashed_password"] = base64.b64encode(secrets["hashed_password"]).decode("ascii")
                 temp.update(secrets)
@@ -188,9 +230,9 @@ class Config:
                         "username": data["username"],
                         "secrets": secrets,
                     })
-                    store.set_password(secret_storage.SERVICE, new_ref, value)
+                    secret_storage.set_password(store, new_ref, value)
                     new_entry_written = True
-                    if store.get_password(secret_storage.SERVICE, new_ref) != value:
+                    if secret_storage.get_password(new_ref) != value:
                         raise RuntimeError("Credential store did not retain the new entry")
                     new_entry_verified = True
                 temp["secret_ref"] = new_ref
@@ -203,6 +245,9 @@ class Config:
             self._saved_data = data.copy()
             if old_ref and old_ref != new_ref:
                 self._delete_secret(old_ref, store)
+            if self._stale_ref and new_ref:
+                self._delete_secret(self._stale_ref, store)
+                self._stale_ref = None
             return True
         except Exception as e:
             # A failed access/verification may mean the user just denied a
@@ -214,15 +259,15 @@ class Config:
                     "A new credential-store entry could not be verified; "
                     "leaving it untouched to avoid another access prompt"
                 )
+            self.store_unavailable = (
+                isinstance(e, secret_storage.StoreUnavailable) or secret_storage.is_service_unavailable(e))
             logging.error("Could not save ClipCascade data (%s)", type(e).__name__)
             return False
 
     @staticmethod
     def _delete_secret(ref, store=None):
         try:
-            (store if store is not None else secret_storage.backend()).delete_password(
-                secret_storage.SERVICE, ref
-            )
+            secret_storage.delete_password(store if store is not None else secret_storage.backend(), ref)
         except Exception as e:
             logging.warning("Could not remove an old credential-store entry (%s)", type(e).__name__)
 
@@ -239,7 +284,19 @@ class Config:
                 self._secret_ref = file_data.pop("secret_ref", None)
                 reading_keyring = self.credentials_use_keyring
                 legacy = {key: file_data.pop(key) for key in self.SECRET_FIELDS if key in file_data}
+                if self._secret_ref and any(legacy.values()):
+                    # An older version, used again for a while, knows nothing of the
+                    # entry and saved a newer login in the file.
+                    self._stale_ref, self._secret_ref = self._secret_ref, None
+                    reading_keyring = False
                 file_data.setdefault("use_keyring", False)
+                if not file_data.get("credential_storage_version"):
+                    # Only a chosen credential store ever wrote secret_ref. Otherwise the
+                    # false in the file is the old default: move the login, if there is one.
+                    waiting = not self._secret_ref and any(legacy.values())
+                    file_data["credential_storage_version"] = 0 if waiting else self.CREDENTIAL_STORAGE_VERSION
+                    if not self._secret_ref and file_data["use_keyring"] is False:
+                        file_data["use_keyring"] = True
                 self.data.update(file_data)
                 loaded = self.data.copy()
                 loaded.update(hashed_password=None, cookie=None, password="", csrf_token="")

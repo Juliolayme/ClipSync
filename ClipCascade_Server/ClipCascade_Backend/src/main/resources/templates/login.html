@@ -36,9 +36,12 @@
           <h1 data-i18n="login.heading">Sign in</h1>
           <div th:if="${param.error}" class="notice notice-danger" role="alert">
             <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#alert" /></svg>
-            <!-- Don't change this error message: the desktop and Android apps look for it in the
-                 served page. People see the translated login.badCredentials text instead. -->
-            <div data-i18n="login.badCredentials">Bad credentials</div>
+            <!-- Don't change these texts and attributes: the desktop and Android apps look for them in the
+                 served page. People see the translated text instead. While sign-in is blocked for a name,
+                 data-refusal keeps the text older apps look for and data-lock-minutes says how long. -->
+            <div th:unless="${lockMinutes}" data-i18n="login.badCredentials">Bad credentials</div>
+            <div th:if="${lockMinutes}" data-refusal="Bad credentials" th:attr="data-lock-minutes=${lockMinutes}"
+              data-i18n="login.locked">Too many wrong tries. Try again in {lockMinutes} min. Until then even the right password is refused.</div>
           </div>
           <div th:if="${param.logout}" class="notice notice-ok" role="status">
             <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#check" /></svg>

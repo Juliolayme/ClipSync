@@ -15,13 +15,11 @@ import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.logout.SimpleUrlLogoutSuccessHandler;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.LiveWebSocketService;
-import com.acme.clipcascade.service.UserService;
 
 @Configuration
 @EnableWebSecurity
@@ -32,20 +30,17 @@ public class SecurityConfiguration {
 	private final BCryptPasswordEncoder bCryptPasswordEncoder;
 	private final BruteForceProtectionService bruteForceProtectionService;
 	private final FacadeUserService facadeUserService;
-	private final UserService userService;
 
 	SecurityConfiguration(
 			UserDetailsService userDetailsService,
 			BCryptPasswordEncoder bCryptPasswordEncoder,
 			BruteForceProtectionService bruteForceProtectionService,
-			FacadeUserService facadeUserService,
-			UserService userService) {
+			FacadeUserService facadeUserService) {
 
 		this.userDetailsService = userDetailsService;
 		this.bCryptPasswordEncoder = bCryptPasswordEncoder;
 		this.bruteForceProtectionService = bruteForceProtectionService;
 		this.facadeUserService = facadeUserService;
-		this.userService = userService;
 	}
 
 	// SessionRegistry bean to store session information
@@ -83,7 +78,7 @@ public class SecurityConfiguration {
 						.anyRequest().authenticated()) // All other requests require authentication
 				.formLogin(form -> form
 						.loginPage("/login") // <- custom login URL
-						.failureUrl("/login?error") // <- Where to go if login fails
+						.failureHandler(new SignInFailureHandler(bruteForceProtectionService)) // <- Where to go if login fails
 						.successHandler(
 								new CustomAuthenticationSuccessHandler(
 										bruteForceProtectionService,
@@ -108,7 +103,6 @@ public class SecurityConfiguration {
 						.maximumSessions(-1) // Allow unlimited sessions
 						.sessionRegistry(sessionRegistry) // Use the session registry
 						.expiredSessionStrategy(new CustomExpiredSession())) // Custom expired session strategy
-				.addFilterAfter(new DefaultAdminPasswordFilter(userService), AuthorizationFilter.class)
 				.build();
 	}
 

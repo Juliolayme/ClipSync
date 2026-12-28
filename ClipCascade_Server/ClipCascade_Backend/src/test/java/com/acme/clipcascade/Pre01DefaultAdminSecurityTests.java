@@ -305,4 +305,142 @@ public class Pre01DefaultAdminSecurityTests {
                     "/admin/users must be unblocked after admin changes password");
         }
     }
+
+    private HttpResponse<String> sendRaw(AuthSession session, String method, String url, String body)
+            throws Exception {
+        // URI.create keeps the percent signs exactly as an attacker would send them.
+        return session.client().send(
+                HttpRequest.newBuilder(URI.create(url))
+                        .header("Content-Type", "application/json")
+                        .header(session.csrfHeader(), session.csrfToken())
+                        .method(method, HttpRequest.BodyPublishers.ofString(body))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** Starts the app with an admin who still has admin123 and returns the running context. */
+    private ConfigurableApplicationContext startLegacyApp(Map<String, Object> props) {
+        props.put("CC_ADMIN_INITIAL_PASSWORD", "TempInitPassword#2026");
+        ConfigurableApplicationContext ctx = startApp(props);
+        ctx.getBean(UserService.class).updatePassword("admin", HashingUtility.preHashPassword(
+                ServerConstants.DEFAULT_ADMIN_PASSWORD, ctx.getBean(MessageDigest.class)));
+        return ctx;
+    }
+
+    private AuthSession loginAsLegacyAdmin(ConfigurableApplicationContext ctx, String baseUrl) throws Exception {
+        return login(baseUrl, "admin", HashingUtility.preHashPassword(
+                ServerConstants.DEFAULT_ADMIN_PASSWORD, ctx.getBean(MessageDigest.class)));
+    }
+
+    @Test
+    void legacyAdmin123CannotReachAdminEndpointsBySpellingThePathDifferently() throws Exception {
+        try (ConfigurableApplicationContext ctx = startLegacyApp(baseProps("pre01_encoded_paths"))) {
+            UserService userService = ctx.getBean(UserService.class);
+            String baseUrl = "http://localhost:" + ctx.getEnvironment().getProperty("local.server.port");
+            AuthSession session = loginAsLegacyAdmin(ctx, baseUrl);
+            String password = HashingUtility.preHashPassword("Some-User-Pass-1", ctx.getBean(MessageDigest.class));
+
+            List<String> problems = new ArrayList<>();
+            int number = 0;
+            // The first group reaches the controller, so only the block can refuse it.
+            for (String path : List.of("/admin/register-user", "/%61dmin/register-user", "/admi%6e/register-user",
+                    "/admin/register%2Duser", "/%61%64%6d%69%6e/%72egister-user")) {
+                String name = "intruder" + number++;
+                String body = objectMapper.writeValueAsString(
+                        Map.of("username", name, "password", password, "role", "USER"));
+                int status = sendRaw(session, "POST", baseUrl + path, body).statusCode();
+                if (status != 403 || userService.userExists(name)) {
+                    problems.add(path + " -> " + status + ", user created: " + userService.userExists(name));
+                }
+            }
+            // The second group is refused earlier (firewall) or names nothing. No user may appear either way.
+            for (String path : List.of("//admin/register-user", "/admin//register-user", "/admin/register-user/",
+                    "/admin;a=b/register-user", "/admin/register-user;a=b", "/ADMIN/register-user",
+                    "/x/../admin/register-user", "/x/%2e%2e/admin/register-user", "/./admin/register-user",
+                    "/%2561dmin/register-user", "/admin%2fregister-user")) {
+                String name = "intruder" + number++;
+                String body = objectMapper.writeValueAsString(
+                        Map.of("username", name, "password", password, "role", "USER"));
+                int status = sendRaw(session, "POST", baseUrl + path, body).statusCode();
+                if (status < 400 || userService.userExists(name)) {
+                    problems.add(path + " -> " + status + ", user created: " + userService.userExists(name));
+                }
+            }
+            assertEquals(List.of(), problems, "admin work was possible with admin123");
+        }
+    }
+
+    @Test
+    void legacyAdmin123IsBlockedOnEveryAdminEndpointAlsoUnderAContextPath() throws Exception {
+        Map<String, Object> props = baseProps("pre01_context_path");
+        props.put("server.servlet.context-path", "/clip");
+        try (ConfigurableApplicationContext ctx = startLegacyApp(props)) {
+            String baseUrl = "http://localhost:" + ctx.getEnvironment().getProperty("local.server.port") + "/clip";
+            AuthSession session = loginAsLegacyAdmin(ctx, baseUrl);
+
+            // Ask Spring MVC itself, so an endpoint added later is covered too.
+            var mapping = ctx.getBean("requestMappingHandlerMapping",
+                    org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+            int checked = 0;
+            for (var info : mapping.getHandlerMethods().keySet()) {
+                for (String pattern : info.getPatternValues()) {
+                    if (!pattern.startsWith("/admin")) {
+                        continue;
+                    }
+                    String method = info.getMethodsCondition().getMethods().iterator().next().name();
+                    int expected = pattern.equals("/admin/default-password-status") ? 200 : 403;
+                    for (String path : List.of(pattern, pattern.replace("/admin", "/%61dmin"))) {
+                        assertEquals(expected, sendRaw(session, method, baseUrl + path, "{}").statusCode(),
+                                method + " " + path);
+                    }
+                    checked++;
+                }
+            }
+            assertTrue(checked > 15, "only " + checked + " admin endpoints were found");
+        }
+    }
+
+    @Test
+    void bootstrapPasswordIsNeverWrittenThroughASymbolicLink(@TempDir Path tempDir) throws Exception {
+        Path elsewhere = Files.writeString(tempDir.resolve("elsewhere.txt"), "untouched");
+        Path target = Files.createSymbolicLink(tempDir.resolve("initial_admin_password.txt"), elsewhere);
+
+        AdminBootstrapHelper.writeBootstrapPasswordFile(target, "Bootstrap-Secret-1");
+
+        assertEquals("untouched", Files.readString(elsewhere), "the password followed the link");
+        assertFalse(Files.isSymbolicLink(target));
+        assertEquals("Bootstrap-Secret-1", Files.readString(target).trim());
+        try (var files = Files.list(tempDir)) {
+            assertEquals(2, files.count(), "no temporary file may stay behind");
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.DisabledOnOs(
+            value = org.junit.jupiter.api.condition.OS.WINDOWS,
+            disabledReason = "Windows decides about open files in its own way; the ACL is checked in the first test")
+    void bootstrapPasswordIsNotReadableThroughAFileSomeoneAlreadyOpened(@TempDir Path tempDir) throws Exception {
+        Path target = Files.writeString(tempDir.resolve("initial_admin_password.txt"), "");
+        Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rw-rw-rw-"));
+        try (var openedBefore = Files.newInputStream(target)) {
+            AdminBootstrapHelper.writeBootstrapPasswordFile(target, "Bootstrap-Secret-2");
+            assertEquals("", new String(openedBefore.readAllBytes(), StandardCharsets.UTF_8),
+                    "whoever had the old file open can read the password");
+        }
+        assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(target));
+    }
+
+    @Test
+    void bootstrapPasswordIsNotWrittenWhereTheOwnerCannotBeEnforced(@TempDir Path tempDir) throws Exception {
+        // A zip file system has neither POSIX permissions nor an ACL.
+        try (var zip = FileSystems.newFileSystem(tempDir.resolve("disk.zip"), Map.of("create", "true"))) {
+            Path target = zip.getPath("/data/initial_admin_password.txt");
+            assertThrows(java.io.IOException.class,
+                    () -> AdminBootstrapHelper.writeBootstrapPasswordFile(target, "Bootstrap-Secret-3"));
+            try (var files = Files.walk(zip.getPath("/"))) {
+                assertEquals(List.of(), files.filter(Files::isRegularFile).map(Path::toString).toList(),
+                        "nothing may be left in a place others can read");
+            }
+        }
+    }
 }

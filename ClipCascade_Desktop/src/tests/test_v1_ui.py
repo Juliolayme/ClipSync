@@ -188,7 +188,7 @@ class TestLoginWindow(WindowCase):
             form = self.form()
             for key in i18n.STRINGS[language]:
                 if key.startswith("login_error."):
-                    form._show_error(i18n.t(key, status=500, count=5))
+                    form._show_error(i18n.t(key, status=500, count=5, minutes=12))
                     pump(form)
                     for label in (form.error_label, form.login_button, form.status_label):
                         self.assertLessEqual(label.winfo_reqwidth(), label.winfo_width(), msg=key)
@@ -292,6 +292,9 @@ class TestLoginWindow(WindowCase):
                 ("warning", i18n.t("saved_login_unavailable"), {"actions": [
                     (i18n.t("retry"), "retry"), (i18n.t("sign_in"), "sign_in"), (i18n.t("exit"), "exit")]}),
                 ("error", i18n.t("unexpected_error", error="x " * 500), {}),
+                ("info", i18n.t("login_moved"), {}),
+                ("question", i18n.t("login_storage_question"), {"actions": [
+                    (i18n.t("retry"), "retry"), (i18n.t("do_not_save"), "skip"), (i18n.t("save_in_file"), "file")]}),
             ):
                 dialog = CustomDialog(message, msg_type=kind, **options)
                 self.inspect(dialog, f"dialog-{kind}-{name}", dialog.theme)

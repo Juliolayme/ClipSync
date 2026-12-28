@@ -393,6 +393,66 @@ class Application:
             if dialog.result != "retry":
                 sys.exit(0)
 
+    def save_login(self, manual_login):
+        """Save the login and settings after connecting. Asking here never delays the sync."""
+        config = self.config
+        moving = config.login_should_move
+        message = None
+        if manual_login:
+            saved = config.save(commit_storage=True)
+            if saved and moving:
+                message = "login_moved"
+            elif not saved and config.data["use_keyring"]:
+                self._ask_where_to_keep_login()
+                return
+        else:
+            outcome = config.move_login_to_store()
+            if outcome == "unavailable" and not config.data["login_in_file_explained"]:
+                config.data["login_in_file_explained"] = True
+                message = "login_stays_unavailable"
+            elif outcome in ("moved", "refused"):
+                message = {"moved": "login_moved", "refused": "login_stays_refused"}[outcome]
+            saved = config.save()
+        if not saved:
+            uses_keyring = config.credentials_use_keyring
+            if uses_keyring:
+                self._log_keyring_hint()
+            CustomDialog(
+                t("login_not_saved") + "\n\n"
+                + t("login_not_saved_keyring" if uses_keyring else "login_not_saved_file"),
+                msg_type="warning",
+            ).mainloop()
+        elif message:
+            CustomDialog(t(message), msg_type="info" if message == "login_moved" else "warning").mainloop()
+
+    def _ask_where_to_keep_login(self):
+        """The credential store did not take the login. Use a file only if the user says so."""
+        self._log_keyring_hint()
+        while True:
+            dialog = CustomDialog(
+                t("login_storage_question"), msg_type="warning",
+                actions=[(t("retry"), "retry"), (t("do_not_save"), "skip"), (t("save_in_file"), "file")],
+            )
+            dialog.mainloop()
+            if dialog.result == "retry":
+                if self.config.save(commit_storage=True):
+                    return
+                continue
+            if dialog.result == "file":
+                self.config.data["use_keyring"] = False
+                if not self.config.save(commit_storage=True):
+                    CustomDialog(
+                        t("login_not_saved") + "\n\n" + t("login_not_saved_file"), msg_type="warning",
+                    ).mainloop()
+            return  # Closing the window saves nothing.
+
+    @staticmethod
+    def _log_keyring_hint():
+        logging.error(
+            "The login was not saved. When running from source, check that the Python 'keyring' "
+            "package is installed in the environment used to run ClipCascade."
+        )
+
     def _load_config(self):
         loaded = self.config.load()
         self.apply_language()  # Saved preferences are read even if the login is not.
@@ -412,20 +472,7 @@ class Application:
                 # Copies made meanwhile are waiting. Only now may the computer
                 # ask to unlock its credential store.
                 self.history_service.start()
-            if not self.config.save(commit_storage=manual_login):
-                uses_keyring = (
-                    self.config.data["use_keyring"] if manual_login else self.config.credentials_use_keyring
-                )
-                if uses_keyring:
-                    logging.error(
-                        "The login was not saved. When running from source, check that the Python 'keyring' "
-                        "package is installed in the environment used to run ClipCascade."
-                    )
-                CustomDialog(
-                    t("login_not_saved") + "\n\n"
-                    + t("login_not_saved_keyring" if uses_keyring else "login_not_saved_file"),
-                    msg_type="warning",
-                ).mainloop()
+            self.save_login(manual_login)
             donation_url = self.get_donation_url()
 
             sys_tray = TaskbarPanel(

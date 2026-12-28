@@ -163,6 +163,13 @@ class TestLogin(LoginCase):
             manager.config.data["username"] = "minh"
             self.assert_kind("bad_credentials", manager)
 
+    def test_the_server_says_how_long_the_name_is_blocked(self):
+        # What login.html sends then. The old text stays in the page for older apps.
+        blocked = LOGIN_PAGE.format(
+            '<div data-refusal="{}" data-lock-minutes="12" data-i18n="login.locked">Too many wrong tries.</div>')
+        with server(page=blocked) as url:
+            self.assertIn("12", self.assert_kind("locked", self.manager(url)))
+
     def test_too_many_requests(self):
         for behaviour in ({"page_status": 429}, {"post_status": 429}):
             with server(**behaviour) as url:
@@ -244,11 +251,11 @@ class TestMessages(unittest.TestCase):
     def test_every_cause_has_its_own_text_in_both_languages(self):
         kinds = [value for name, value in vars(login_errors).items()
                  if name.isupper() and isinstance(value, str)]
-        self.assertEqual(len(kinds), 17)
+        self.assertEqual(len(kinds), 18)
         self.addCleanup(i18n.set_language, "en")
         for language in i18n.LANGUAGES:
             i18n.set_language(language)
-            texts = {LoginFailure(kind, status=500, count=5) for kind in kinds}
+            texts = {LoginFailure(kind, status=500, count=5, minutes=3) for kind in kinds}
             self.assertEqual(len(texts), len(kinds))
             self.assertFalse([text for text in texts if "{" in text])
 
