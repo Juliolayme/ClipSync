@@ -1,244 +1,84 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:th="https://www.thymeleaf.org">
+<html lang="en" xmlns:th="https://www.thymeleaf.org">
   <head>
-    <!-- Apply the saved or system theme before the page is painted. -->
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="signup.title">Create an account - ClipCascade</title>
+    <!-- Language and theme are applied before the page is painted. -->
     <script src="/assets/js/theme.js"></script>
+    <script src="/assets/js/strings.js"></script>
+    <script src="/assets/js/i18n.js"></script>
+    <link rel="stylesheet" href="/assets/css/app.css" />
+    <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
     <link rel="manifest" href="/assets/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
     <meta name="theme-color" content="#2866c4" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="ClipCascade" />
-    <title>ClipCascade - Create Account</title>
-    <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, shrink-to-fit=no"
-    />
-    <link rel="icon" type="image/png" href="/assets/images/logo.png" />
-    <link href="/assets/css/bootstrap@4.0.0.min.css" rel="stylesheet" />
-    <style>
-      .form-signup {
-        max-width: 330px;
-        padding: 15px;
-        margin: auto;
-        margin-top: 10%;
-      }
-
-      .form-signup-heading {
-        font-size: 1.75rem;
-      }
-
-      .app-title {
-        text-align: center;
-        margin-top: 20px;
-        font-size: 34px;
-        font-weight: bold;
-      }
-
-      .captcha-container {
-        display: flex;
-        align-items: center;
-        justify-content: flex-start;
-      }
-
-      .captcha-image-container {
-        margin-right: 10px;
-      }
-
-      .captcha-reload-btn {
-        background: none;
-        border: none;
-        font-size: 1.5rem;
-        cursor: pointer;
-        margin-left: 10px;
-      }
-
-      #captchaInput {
-        margin-top: 10px;
-      }
-    </style>
-    <link rel="stylesheet" href="/assets/css/theme.css" />
-    <link rel="stylesheet" href="/assets/css/responsive.css" />
   </head>
-  <body class="auth-page">
-    <div class="theme-corner"><button type="button" id="theme-toggle" class="theme-toggle" role="switch"
-        aria-label="Dark mode" aria-checked="false" title="Switch to dark mode">
-        <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
-        </svg>
-        <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z" />
-        </svg>
-      </button></div>
-    <div class="container">
-      <div class="app-title">
-        <a href="/login" style="text-decoration: none; color: inherit"
-          >ClipCascade</a
-        >
-      </div>
-      <form
-        class="form-signup"
-        id="signupForm"
-        th:action="@{/signup}"
-        method="post"
-      >
-        <div class="signup-header">
-          <a class="back-to-login" href="/login" aria-label="Back to login" title="Back to login">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="m12 5-7 7 7 7M5 12h14" />
-            </svg>
-          </a>
-          <h2 class="form-signup-heading">Create an Account</h2>
+  <body>
+    <div class="auth">
+      <div class="auth-top"><div class="controls">
+        <div data-language-switch data-i18n-attr="aria-label:controls.language" aria-label="Language"></div>
+        <button type="button" class="btn btn-icon btn-quiet" data-theme-toggle role="switch" aria-checked="false"
+          data-i18n-attr="aria-label:controls.darkMode;title:controls.darkMode" aria-label="Dark mode"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#moon" /></svg></button>
+      </div></div>
+      <main class="auth-main">
+        <div class="auth-brand">
+          <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#logo" /></svg></span>
+          <strong>ClipCascade</strong>
+          <span class="muted" data-i18n="app.tagline">Copy on one device, paste on another.</span>
         </div>
-        <div id="errorDiv" class="alert alert-danger" style="display: none">
-          Registration error. Please try again.
-        </div>
-        <p>
-          <label for="username" class="sr-only">Username</label>
-          <input
-            type="text"
-            id="username"
-            name="username"
-            autocomplete="username"
-            autocapitalize="none"
-            autocorrect="off"
-            spellcheck="false"
-            class="form-control"
-            placeholder="Username"
-            required="required"
-            autofocus="autofocus"
-            minlength="4"
-            maxlength="200"
-          />
-        </p>
-        <p>
-          <label for="password" class="sr-only">Password</label>
-          <input
-            type="password"
-            id="password"
-            name="password"
-            autocomplete="new-password"
-            class="form-control"
-            placeholder="Password"
-            required="required"
-            minlength="8"
-            maxlength="200"
-            pattern="^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).*$"
-            title="Password must contain at least one lowercase letter, one uppercase letter, and one digit."
-          />
-        </p>
-        <p>
-          <label for="confirmPassword" class="sr-only">Confirm Password</label>
-          <input
-            type="password"
-            id="confirmPassword"
-            name="confirmPassword"
-            autocomplete="new-password"
-            class="form-control"
-            placeholder="Confirm Password"
-            required="required"
-            minlength="8"
-            maxlength="200"
-          />
-        </p>
-        <div class="captcha-container">
-          <div class="captcha-image-container">
-            <img id="captchaImage" src="/captcha" alt="Captcha Image" />
+        <noscript>
+        <p class="notice notice-warn">This page needs JavaScript. / Trang này cần bật JavaScript.</p>
+      </noscript>
+        <form class="card" id="signupForm" th:action="@{/signup}" method="post">
+          <h1 data-i18n="signup.heading">Create an account</h1>
+          <div id="errorDiv" class="notice" role="alert" data-form-error hidden></div>
+          <div class="field">
+            <label for="username" data-i18n="common.username">Username</label>
+            <input type="text" id="username" name="username" class="input" autocomplete="username"
+              autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus
+              minlength="4" maxlength="200" data-rule="username" aria-describedby="username-hint" />
+            <p class="hint" id="username-hint" data-i18n="signup.usernameHint">At least 4 characters.</p>
           </div>
-          <button
-            type="button"
-            class="captcha-reload-btn"
-            onclick="refreshCaptcha()"
-          >
-            &#x21bb;
-          </button>
+          <div class="field">
+            <label for="password" data-i18n="common.password">Password</label>
+            <input type="password" id="password" name="password" class="input" autocomplete="new-password" required
+              minlength="8" maxlength="200" pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d).*" aria-describedby="password-hint" />
+            <p class="hint" id="password-hint" data-i18n="signup.passwordHint">At least 8 characters, with an uppercase letter, a lowercase letter and a number.</p>
+          </div>
+          <div class="field">
+            <label for="confirmPassword" data-i18n="signup.confirmPassword">Type the password again</label>
+            <input type="password" id="confirmPassword" name="confirmPassword" class="input" autocomplete="new-password"
+              required maxlength="200" data-match="password" />
+          </div>
+          <div class="field">
+            <label for="captchaInput" data-i18n="signup.captcha">Type the characters in the picture</label>
+            <div class="captcha">
+              <img id="captchaImage" src="/captcha" width="200" height="50"
+                data-i18n-attr="alt:signup.captchaAlt" alt="Picture with 5 or 6 letters and numbers" />
+              <button type="button" id="captcha-reload" class="btn btn-icon"
+                data-i18n-attr="aria-label:signup.captchaReload;title:signup.captchaReload" aria-label="Show another picture"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#refresh" /></svg></button>
+            </div>
+            <input type="text" id="captchaInput" name="captchaInput" class="input" required maxlength="6"
+              autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" />
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" data-i18n="signup.submit">Create account</button>
+        </form>
+        <p class="auth-alt"><a href="/login" data-i18n="signup.back">Already have an account? Sign in</a></p>
+      </main>
+      <footer class="footer auth-footer">
+        <div class="footer-inner">
+          <span data-i18n="footer.basedOn">Based on ClipCascade by Sathvik Rao</span>
+          <a href="https://github.com/Sathvik-Rao/ClipCascade" target="_blank" rel="noopener noreferrer" data-i18n="footer.original">Original project</a>
+          <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener noreferrer" data-i18n="footer.license">Free software, GPL-3.0</a>
+          <a href="/help" target="_blank" rel="noopener noreferrer" data-i18n="footer.help">Help (in English)</a>
         </div>
-        <input
-          type="text"
-          id="captchaInput"
-          name="captchaInput"
-          class="form-control"
-          placeholder="Enter captcha"
-          required
-          maxlength="6"
-          autocomplete="off"
-        />
-        <br /><br />
-        <button class="btn btn-lg btn-primary btn-block" type="submit">
-          Sign Up
-        </button>
-      </form>
+      </footer>
     </div>
-
-    <!-- js-sha3 library (CDN) -->
     <script src="/assets/js/sha3.min.js"></script>
-
-    <script>
-      // Function to refresh the captcha image
-      function refreshCaptcha() {
-        const captchaInput = document.getElementById("captchaInput");
-        const captchaImage = document.getElementById("captchaImage");
-        captchaInput.value = "";
-        captchaImage.src = "/captcha?" + new Date().getTime(); // Adding timestamp to avoid caching
-      }
-
-      document.addEventListener("DOMContentLoaded", function () {
-        const signupForm = document.getElementById("signupForm");
-        const passwordField = document.getElementById("password");
-        const confirmPasswordField = document.getElementById("confirmPassword");
-        const captchaInput = document.getElementById("captchaInput");
-        const captchaImage = document.getElementById("captchaImage");
-        const errorDiv = document.getElementById("errorDiv");
-
-        // Handle form submission using AJAX
-        signupForm.addEventListener("submit", function (event) {
-          event.preventDefault();
-
-          // Check if passwords match
-          if (passwordField.value !== confirmPasswordField.value) {
-            alert("Passwords do not match!");
-            return;
-          }
-
-          const formData = new FormData(signupForm);
-          formData.set("password", sha3_512(passwordField.value)); // hash the password
-          formData.delete("confirmPassword"); // Remove the confirm password field
-
-          fetch(signupForm.action, {
-            method: "POST",
-            body: formData,
-          })
-            .then((response) => {
-              if (response.ok) {
-                //success
-                window.location.href = "/login?registered";
-              } else {
-                //failure
-                response.text().then((text) => {
-                  if (text.toLowerCase().includes("captcha")) {
-                    // invalid captcha
-                    refreshCaptcha(); // Refresh the captcha
-                    alert("Captcha is invalid. Please try again.");
-                  } else {
-                    // registration error
-                    if (text.trim() !== "") {
-                      errorDiv.textContent = text;
-                    }
-                    errorDiv.style.display = "block";
-                    refreshCaptcha(); // Refresh the captcha
-                  }
-                });
-              }
-            })
-            .catch((error) => {
-              console.error("Error:", error);
-              alert(
-                "There was an error with the registration process. Please try again."
-              );
-            });
-        });
-      });
-    </script>
+    <script src="/assets/js/ui.js"></script>
+    <script src="/assets/js/signup.js"></script>
   </body>
 </html>

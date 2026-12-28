@@ -1,96 +1,54 @@
 <!DOCTYPE html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="https://www.thymeleaf.org">
   <head>
-    <!-- Apply the saved or system theme before the page is painted. -->
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="logout.title">Sign out - ClipCascade</title>
+    <!-- Language and theme are applied before the page is painted. -->
     <script src="/assets/js/theme.js"></script>
+    <script src="/assets/js/strings.js"></script>
+    <script src="/assets/js/i18n.js"></script>
+    <link rel="stylesheet" href="/assets/css/app.css" />
+    <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
     <link rel="manifest" href="/assets/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
     <meta name="theme-color" content="#2866c4" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="ClipCascade" />
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Confirm Log Out?</title>
-    <style>
-      body {
-        font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-          sans-serif;
-        background-color: #eee;
-        padding: 40px 0;
-        margin: 0;
-        line-height: 1.5;
-      }
-
-      h2 {
-        margin-top: 0;
-        margin-bottom: 0.5rem;
-        font-size: 2rem;
-        font-weight: 500;
-        line-height: 2rem;
-      }
-
-      .content {
-        margin-right: auto;
-        margin-left: auto;
-        padding-right: 15px;
-        padding-left: 15px;
-        width: 100%;
-        box-sizing: border-box;
-      }
-
-      @media (min-width: 800px) {
-        .content {
-          max-width: 760px;
-        }
-      }
-
-      /* Logout form layout */
-      .logout-form {
-        max-width: 340px;
-        padding: 0 15px 15px 15px;
-        margin: 0 auto 2rem auto;
-        box-sizing: border-box;
-      }
-
-      /* Button Styles */
-      button {
-        padding: 0.5rem 1rem;
-        font-size: 1.25rem;
-        line-height: 1.5;
-        border: none;
-        border-radius: 0.1rem;
-        width: 100%;
-        cursor: pointer;
-      }
-
-      button.primary {
-        color: #fff;
-        background-color: #06f;
-      }
-
-      button.primary:hover {
-        background-color: #003c97;
-      }
-    </style>
-    <link rel="stylesheet" href="/assets/css/theme.css" />
-    <link rel="stylesheet" href="/assets/css/responsive.css" />
   </head>
-  <body class="logout-page">
-    <div class="theme-corner"><button type="button" id="theme-toggle" class="theme-toggle" role="switch"
-        aria-label="Dark mode" aria-checked="false" title="Switch to dark mode">
-        <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
-        </svg>
-        <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z" />
-        </svg>
-      </button></div>
-    <div class="content">
-      <form class="logout-form" th:action="@{/logout}" method="post">
-        <h2>Are you sure you want to log out?</h2>
-        <button class="primary" type="submit">Log Out</button>
-      </form>
+  <body>
+    <div class="auth">
+      <div class="auth-top"><div class="controls">
+        <div data-language-switch data-i18n-attr="aria-label:controls.language" aria-label="Language"></div>
+        <button type="button" class="btn btn-icon btn-quiet" data-theme-toggle role="switch" aria-checked="false"
+          data-i18n-attr="aria-label:controls.darkMode;title:controls.darkMode" aria-label="Dark mode"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#moon" /></svg></button>
+      </div></div>
+      <main class="auth-main">
+        <div class="auth-brand">
+          <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#logo" /></svg></span>
+          <strong>ClipCascade</strong>
+          <span class="muted" data-i18n="app.tagline">Copy on one device, paste on another.</span>
+        </div>
+        <noscript>
+        <p class="notice notice-warn">This page needs JavaScript. / Trang này cần bật JavaScript.</p>
+      </noscript>
+        <form class="card" th:action="@{/logout}" method="post">
+          <h1 data-i18n="logout.heading">Sign out of this browser?</h1>
+          <p class="muted" data-i18n="logout.body">Your other devices stay signed in and keep syncing.</p>
+          <div class="actions actions-end">
+            <a class="btn" href="/" data-i18n="common.cancel">Cancel</a>
+            <button class="btn btn-primary" type="submit" data-i18n="common.signOut">Sign out</button>
+          </div>
+        </form>
+      </main>
+      <footer class="footer auth-footer">
+        <div class="footer-inner">
+          <span data-i18n="footer.basedOn">Based on ClipCascade by Sathvik Rao</span>
+          <a href="https://github.com/Sathvik-Rao/ClipCascade" target="_blank" rel="noopener noreferrer" data-i18n="footer.original">Original project</a>
+          <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener noreferrer" data-i18n="footer.license">Free software, GPL-3.0</a>
+          <a href="/help" target="_blank" rel="noopener noreferrer" data-i18n="footer.help">Help (in English)</a>
+        </div>
+      </footer>
     </div>
   </body>
 </html>
