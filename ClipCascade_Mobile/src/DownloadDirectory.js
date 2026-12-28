@@ -4,6 +4,7 @@ import {
   getDataFromAsyncStorage,
   setDataInAsyncStorage,
 } from './AsyncStorageManagement';
+import {t} from './I18n';
 
 const PREFERENCE_KEY = 'preferred_download_directory';
 
@@ -17,10 +18,10 @@ export const isDownloadDirectoryAvailable = uri =>
 export const chooseDownloadDirectory = async () => {
   const result = await pickDirectory({requestLongTermAccess: true});
   if (result.bookmarkStatus !== 'success') {
-    throw new Error('Unable to keep access to this folder. Please choose another folder.');
+    throw new Error(t('settings.folderNoAccess'));
   }
   if (!(await isDownloadDirectoryAvailable(result.uri))) {
-    throw new Error('This folder is not writable. Please choose another folder.');
+    throw new Error(t('settings.folderNoAccess'));
   }
   await setDataInAsyncStorage(PREFERENCE_KEY, result.uri);
   return result.uri;
@@ -39,7 +40,7 @@ export const resolveDownloadDirectory = async () => {
 
 export const downloadDirectoryLabel = uri => {
   if (!uri) {
-    return 'Ask where to save each download';
+    return t('settings.folderAsk');
   }
   try {
     const documentId = decodeURIComponent(uri.split('/tree/')[1]?.split('/document/')[0] || uri);
@@ -48,7 +49,8 @@ export const downloadDirectoryLabel = uri => {
       if (separator !== -1) {
         const volume = documentId.slice(0, separator);
         const path = documentId.slice(separator + 1);
-        const root = volume === 'primary' ? 'Internal storage' : `Storage (${volume})`;
+        const root = volume === 'primary'
+          ? t('settings.folderInternal') : t('settings.folderCard', {name: volume});
         return path ? `${root}/${path}` : root;
       }
     }

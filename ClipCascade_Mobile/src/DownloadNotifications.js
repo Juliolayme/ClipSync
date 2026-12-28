@@ -1,6 +1,7 @@
 import {Alert, NativeModules} from 'react-native';
 import notifee, {EventType} from '@notifee/react-native';
 import {downloadDirectoryLabel} from './DownloadDirectory';
+import {t} from './I18n';
 
 // A tap can also be delivered as an initial notification on a cold start.
 const handledDownloads = new Set();
@@ -27,7 +28,7 @@ export const handleDownloadNotification = async ({type, detail}) => {
     await NativeModules.NativeBridgeModule.openDownloadDirectory(uri);
   } catch (error) {
     handledDownloads.delete(key);
-    Alert.alert('Open download folder', `${downloadDirectoryLabel(uri)}\n\n${error.message || String(error)}`);
+    Alert.alert(t('files.openFailedTitle'), `${downloadDirectoryLabel(uri)}\n\n${error.message || String(error)}`);
   }
 };
 

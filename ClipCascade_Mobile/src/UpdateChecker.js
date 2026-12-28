@@ -2,6 +2,12 @@ import {Alert, AppState, Linking} from 'react-native';
 import notifee, {AndroidImportance} from '@notifee/react-native';
 import {getDataFromAsyncStorage} from './AsyncStorageManagement';
 import {APP_VERSION} from './AppVersion';
+import {t} from './I18n';
+
+// This build comes from a fork. The addresses below belong to the original
+// project, whose releases would replace this app with a different one. Turn
+// this on once the fork publishes its own version file and releases.
+export const UPDATE_CHECKS_ENABLED = false;
 
 export const UPDATE_CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 const RETRY_INTERVAL = 60 * 60 * 1000;
@@ -51,7 +57,7 @@ export const subscribeToUpdates = listener => {
 
 export const presentUpdate = async () => {
   const version = status[1];
-  if (!status[0] || alertInFlight || alertedVersions.has(version)) {
+  if (!UPDATE_CHECKS_ENABLED || !status[0] || alertInFlight || alertedVersions.has(version)) {
     return;
   }
   alertInFlight = true;
@@ -66,11 +72,11 @@ export const presentUpdate = async () => {
       }
       const dismiss = () => { popupOpen = false; };
       Alert.alert(
-        'Update available',
-        `ClipCascade ${version} is available (installed: ${APP_VERSION}).`,
+        t('update.title'),
+        t('update.text', {version, current: APP_VERSION}),
         [
-          {text: 'Later', style: 'cancel', onPress: dismiss},
-          {text: 'Open download page', onPress: () => {
+          {text: t('update.later'), style: 'cancel', onPress: dismiss},
+          {text: t('update.open'), onPress: () => {
             dismiss();
             Linking.openURL(RELEASE_URL).catch(console.warn);
           }},
@@ -85,7 +91,7 @@ export const presentUpdate = async () => {
         return;
       }
       const channelId = await notifee.createChannel({
-        id: 'clipcascade_updates', name: 'App updates',
+        id: 'clipcascade_updates', name: t('update.channel'),
         importance: AndroidImportance.DEFAULT,
       });
       if ((await notifee.getChannel(channelId))?.blocked) {
@@ -93,8 +99,8 @@ export const presentUpdate = async () => {
       }
       await notifee.displayNotification({
         id: UPDATE_NOTIFICATION_ID,
-        title: 'ClipCascade update available',
-        body: `Version ${version} is available. Tap to open ClipCascade.`,
+        title: t('update.title'),
+        body: t('update.notification', {version}),
         android: {
           channelId, smallIcon: 'ic_small_icon',
           pressAction: {id: 'default'},
@@ -114,6 +120,7 @@ export const setUpdateFocused = value => {
 };
 
 export const checkForUpdates = ({force = false} = {}) => {
+  if (!UPDATE_CHECKS_ENABLED) return Promise.resolve(status);
   if (inFlight) {
     return inFlight;
   }

@@ -17,6 +17,8 @@ import {
 } from 'react-native-webrtc';
 import {discoverServer} from './ServerDiscovery';
 import {checkForUpdates} from './UpdateChecker';
+import {recordHistory} from './ClipboardHistory';
+import {t} from './I18n';
 import {downloadDirectoryLabel} from './DownloadDirectory';
 import {webSocketErrorMessage, webSocketCloseMessage} from './WebSocketStatus';
 import {isClipboardSyncEnabled} from './DevicePreferences';
@@ -121,7 +123,7 @@ module.exports = async (inputData = null) => {
         let restarting = false;
         let transportStopped = false;
         const track = callback => run.track((...args) => !transportStopped && callback(...args));
-        const { NativeBridgeModule } = NativeModules;
+        const { NativeBridgeModule, AppTools } = NativeModules;
         // Restore trust before either WebSocket mode starts, including headless boot.
         await NativeModules.ServerTlsModule.configure(
           await getDataFromAsyncStorage('server_url'),
@@ -159,6 +161,14 @@ module.exports = async (inputData = null) => {
 
         await setDataInAsyncStorage('fileDownloadInProgress', 'false');
         await setDataInAsyncStorage('fileDownloadStatus', '');
+        // wsStatusMessage also carries notes about single items, so whether the
+        // server connection is up has its own flag: 'true', 'lost' or 'false'.
+        await setDataInAsyncStorage('wsConnected', 'false');
+        const connectionLost = async () => {
+          if ((await getDataFromAsyncStorage('wsConnected')) === 'true') {
+            await setDataInAsyncStorage('wsConnected', 'lost');
+          }
+        };
 
         let previous_clipboard_content_hash = '';
         let block_image_once = false;
@@ -298,19 +308,18 @@ module.exports = async (inputData = null) => {
         };
         const notifySkippedFiles = (count, action) => {
           if (!count || count <= 0) return;
-          const msg = `Skipped ${count} unsafe ${count === 1 ? 'file' : 'files'} while ${action}.`;
-          console.warn(msg);
+          console.warn(`Skipped ${count} unsafe ${count === 1 ? 'file' : 'files'} while ${action}.`);
           (async () => {
             try {
               const channelId = await notifee.createChannel({
                 id: 'clipcascade_file_warnings',
-                name: 'File Transfer Warnings',
+                name: t('notify.channelWarnings'),
                 importance: AndroidImportance.DEFAULT,
               });
               await notifee.displayNotification({
                 id: 'ClipCascade_Skipped_Files_Notification_Id',
-                title: 'ClipCascade: Files skipped',
-                body: msg,
+                title: t('notify.skipped'),
+                body: t('files.skipped', {count}),
                 android: {
                   channelId,
                   smallIcon: 'ic_small_icon',
@@ -514,6 +523,17 @@ module.exports = async (inputData = null) => {
           return false;
         };
 
+        // What became of one send, for the person who asked for it and for the
+        // copy history. status: 'sent' | 'noDevice' | 'tooLarge' | 'typeOff' |
+        // 'sendOff' | 'superseded'.
+        const newSendOutcome = () => ({status: 'sent', content: null});
+        const recordSentItem = (type, outcome, sensitive = false) => {
+          if (outcome.content !== null && ['sent', 'noDevice'].includes(outcome.status)) {
+            recordHistory({type, content: outcome.content, source: 'local', sensitive});
+          }
+          outcome.content = null;
+        };
+
         //clipboard monitor
         const clipboardListener = new NativeEventEmitter(ClipboardListener);
         // start clipboard listening
@@ -524,7 +544,12 @@ module.exports = async (inputData = null) => {
             try {
               if (params && params.content && params.type) {
                 if (!acceptClipboardObservation(clipboardRevisions, params)) return;
-                await sendClipBoard(params.content, params.type);
+                // Marked by the app it was copied from, for example a password
+                // manager. Only an explicit tap on Send may share it.
+                if (params.sensitive === true) return;
+                const outcome = newSendOutcome();
+                await sendClipBoard(params.content, params.type, outcome);
+                recordSentItem(params.type, outcome);
               }
             } catch (e) {
               await setDataInAsyncStorage(
@@ -568,7 +593,7 @@ module.exports = async (inputData = null) => {
           // Display a silent notification
           await notifee.displayNotification({
             id: 'ClipCascade_Download_Files_Notification_Id',
-            title: `📥 Download ${count === 1 ? 'File' : 'Files'}`,
+            title: t('notify.files', {count}),
             android: {
               channelId: 'ClipCascade',
               smallIcon: 'ic_small_icon',
@@ -629,6 +654,7 @@ module.exports = async (inputData = null) => {
             onConnect: track(async () => {
               const recipientCache = relayRecipientCache = new RelayRecipients();
               await setDataInAsyncStorage('wsStatusMessage', '✅ Connected');
+              await setDataInAsyncStorage('wsConnected', 'true');
 
               // Subscribe to a topic
               const receiveClipboardMessage = track(serializeClipboardMessages(async (message, parsedBody) => {
@@ -688,11 +714,13 @@ module.exports = async (inputData = null) => {
                         // set clipboard content
                         if (type_ === 'text') {
                           await NativeBridgeModule.copyTextToClipboard(cb);
+                          recordHistory({type: type_, content: cb, source: 'remote'});
                         } else if (type_ === 'image') {
                           block_image_once = true;
                           await NativeBridgeModule.copyBase64ImageToClipboardUsingCache(
                             binary.legacyContent(cb, type_),
                           );
+                          recordHistory({type: type_, content: cb, source: 'remote'});
                         } else if (type_ === 'files') {
                           await showFilesDownloadNotification(cb);
                           checkClipboardJob(generation);
@@ -732,7 +760,7 @@ module.exports = async (inputData = null) => {
                 if (websocket_status_notification_toggle == true) {
                   websocket_status_notification_toggle = false;
                   await showWebSocketStatusNotification(
-                    'WebSocket Connection Restored 🔗',
+                    t('notify.connectionBack'),
                   );
                 } else {
                   await notifee.cancelNotification(
@@ -745,6 +773,7 @@ module.exports = async (inputData = null) => {
               relayRecipientCache.reset();
               block_image_once = false;
               await setDataInAsyncStorage('wsStatusMessage', 'Disconnected');
+              await connectionLost();
             }),
             onStompError: track(async frame => {
               block_image_once = false;
@@ -763,6 +792,7 @@ module.exports = async (inputData = null) => {
             onWebSocketClose: track(async event => {
               relayRecipientCache.reset();
               block_image_once = false;
+              await connectionLost();
               await setDataInAsyncStorage(
                 'wsStatusMessage',
                 webSocketCloseMessage(event),
@@ -774,7 +804,7 @@ module.exports = async (inputData = null) => {
               ) {
                 websocket_status_notification_toggle = true;
                 await showWebSocketStatusNotification(
-                  'WebSocket Connection Lost ⛓️‍💥',
+                  t('notify.connectionLost'),
                   -1,
                 );
               }
@@ -787,7 +817,7 @@ module.exports = async (inputData = null) => {
           stompClient.activate();
 
           // send clipboard content P2S
-          sendClipBoardP2S = async (clipContent, type_ = 'text', generation) => {
+          sendClipBoardP2S = async (clipContent, type_ = 'text', generation, outcome) => {
             const sendingSocket = stompSocket;
             const checkCurrent = () => {
               checkClipboardJob(generation);
@@ -810,10 +840,12 @@ module.exports = async (inputData = null) => {
                   (type_ === 'image' && enable_image_sharing === 'false') ||
                   (type_ === 'files' && enable_file_sharing === 'false')
                 ) {
+                  outcome.status = 'typeOff';
                   return true;
                 }
 
                 let contentSizeBytes = await measureClipboardContent(clipContent, type_, 'Outbound');
+                outcome.status = 'tooLarge';
                 if (await validateClipboardSize(clipContent, type_, 'Outbound', contentSizeBytes)) {
                   checkCurrent();
                   const plan = await relayRecipients();
@@ -827,6 +859,10 @@ module.exports = async (inputData = null) => {
                   if (type_ === 'image') contentSizeBytes = clipContent.length;
                   if (!(await validateClipboardSize(clipContent, type_, 'Outbound', contentSizeBytes))) return true;
                   checkCurrent();
+                  // The server lists every connection of this account, this phone
+                  // included. Without a plan (older servers) nobody knows.
+                  outcome.status = plan && plan.binary.length + plan.legacy.length <= 1 ? 'noDevice' : 'sent';
+                  outcome.content = clipContent;
                   // clipboard content hash
                   let sendSkippedNotified = false;
                   const onSendSkipped = n => {
@@ -878,7 +914,10 @@ module.exports = async (inputData = null) => {
                       await setDataInAsyncStorage('wsStatusMessage', '✅ Connected');
                       for (const message of messages) {
                         checkCurrent();
-                        if (!(await isClipboardSyncEnabled('send_clipboard'))) return true;
+                        if (!(await isClipboardSyncEnabled('send_clipboard'))) {
+                          outcome.status = 'sendOff';
+                          return true;
+                        }
                         if (!run.isCurrent() || transportStopped) return false;
                         if (message.body && echoKey !== null) sentEchoes.remember(echoKey);
                         try { stompClient.publish(message); }
@@ -944,6 +983,7 @@ module.exports = async (inputData = null) => {
             stompClient = null;
 
             await setDataInAsyncStorage('wsStatusMessage', '✅ Disconnected');
+            await setDataInAsyncStorage('wsConnected', 'false');
             cleanupClipboardListeners();
           };
           cleanupTransport = stopServicesP2S;
@@ -1159,12 +1199,13 @@ module.exports = async (inputData = null) => {
                 if (!current()) return;
 
                 await setDataInAsyncStorage('wsStatusMessage', '✅ Connected');
+                await setDataInAsyncStorage('wsConnected', 'true');
 
                 if (enable_websocket_status_notification === 'true') {
                   if (websocket_status_notification_toggle == true) {
                     websocket_status_notification_toggle = false;
                     await showWebSocketStatusNotification(
-                      'WebSocket Connection Restored 🔗',
+                      t('notify.connectionBack'),
                     );
                   } else {
                     await notifee.cancelNotification(
@@ -1234,6 +1275,7 @@ module.exports = async (inputData = null) => {
               socket.onclose = track(async event => {
                 if (!current()) return;
                 block_image_once = false;
+                await connectionLost();
                 await setDataInAsyncStorage(
                   'wsStatusMessage',
                   webSocketCloseMessage(event),
@@ -1247,7 +1289,7 @@ module.exports = async (inputData = null) => {
                 ) {
                   websocket_status_notification_toggle = true;
                   await showWebSocketStatusNotification(
-                    'WebSocket Connection Lost ⛓️‍💥',
+                    t('notify.connectionLost'),
                     -1,
                   );
                 }
@@ -1275,7 +1317,7 @@ module.exports = async (inputData = null) => {
           initializeWebSocketSignalingClient();
 
           // send clipboard content P2P
-          sendClipBoardP2P = async (clipContent, type_ = 'text', generation) => {
+          sendClipBoardP2P = async (clipContent, type_ = 'text', generation, outcome) => {
             const checkCurrent = () => checkClipboardJob(generation);
             try {
               if (!isShareTransportReady()) return false;
@@ -1284,6 +1326,7 @@ module.exports = async (inputData = null) => {
                 (type_ === 'image' && enable_image_sharing === 'false') ||
                 (type_ === 'files' && enable_file_sharing === 'false')
               ) {
+                outcome.status = 'typeOff';
                 return;
               }
 
@@ -1291,6 +1334,7 @@ module.exports = async (inputData = null) => {
               const eligiblePeers = () => Object.entries(dataChannels).filter(([peer, channel]) =>
                 channel.readyState === 'open' && allowsContentSize(peerReceiveLimits.get(peer), contentSizeBytes))
                 .map(([, channel]) => channel);
+              outcome.status = 'tooLarge';
               if (await validateClipboardSize(clipContent, type_, 'Outbound', contentSizeBytes)) {
                 checkCurrent();
                 if (!eligiblePeers().length) {
@@ -1316,6 +1360,8 @@ module.exports = async (inputData = null) => {
                   await p2pStatusMessageChanged();
                   return true;
                 }
+                outcome.status = 'sent';
+                outcome.content = clipContent;
                 // clipboard content hash
                 let p2pSendSkippedNotified = false;
                 const onP2pSendSkipped = n => {
@@ -1474,6 +1520,7 @@ module.exports = async (inputData = null) => {
 
             // 4) Finally, stop the foreground service
             await setDataInAsyncStorage('wsStatusMessage', '✅ Disconnected');
+            await setDataInAsyncStorage('wsConnected', 'false');
             await setDataInAsyncStorage('p2pStatusMessage', '');
             cleanupClipboardListeners();
           };
@@ -1644,11 +1691,13 @@ module.exports = async (inputData = null) => {
                   // set clipboard content
                   if (type_ === 'text') {
                     await NativeBridgeModule.copyTextToClipboard(cb);
+                    recordHistory({type: type_, content: cb, source: 'remote'});
                   } else if (type_ === 'image') {
                     block_image_once = true;
                     await NativeBridgeModule.copyBase64ImageToClipboardUsingCache(
                       binary.legacyContent(cb, type_),
                     );
+                    recordHistory({type: type_, content: cb, source: 'remote'});
                   } else if (type_ === 'files') {
                     await showFilesDownloadNotification(cb);
                     checkClipboardJob(generation);
@@ -2049,7 +2098,7 @@ module.exports = async (inputData = null) => {
         }
 
         // send clipboard content
-        const sendClipBoard = async (clipContent, type_ = 'text') => {
+        const sendClipBoard = async (clipContent, type_ = 'text', outcome = newSendOutcome()) => {
           if (!run.isCurrent() || transportStopped) return false;
           // Native observation metadata identifies our own writes. A real
           // local copy must not be suppressed merely because its text or URI
@@ -2064,11 +2113,14 @@ module.exports = async (inputData = null) => {
             checkClipboardJob(generation);
             await clearShareFailure(generation);
             checkClipboardJob(generation);
-            if (!(await isClipboardSyncEnabled('send_clipboard'))) return;
+            if (!(await isClipboardSyncEnabled('send_clipboard'))) {
+              outcome.status = 'sendOff';
+              return;
+            }
             checkClipboardJob(generation);
             sent = server_mode === 'P2S'
-              ? await sendClipBoardP2S(clipContent, type_, generation)
-              : await sendClipBoardP2P(clipContent, type_, generation);
+              ? await sendClipBoardP2S(clipContent, type_, generation, outcome)
+              : await sendClipBoardP2P(clipContent, type_, generation, outcome);
             checkClipboardJob(generation);
             if (sent === false) {
               throw new Error('Clipboard not sent: connection unavailable, busy, or interrupted. Copy/share it again when connected.');
@@ -2078,8 +2130,10 @@ module.exports = async (inputData = null) => {
             // A newer local copy or inbound item can arrive while an awaited
             // send is returning false or failing. It is cancellation, not a
             // connection error belonging to the current clipboard item.
-            if (generation !== clipboardJobs.generation) return true;
-            if (isClipboardSuperseded(error)) return true;
+            if (generation !== clipboardJobs.generation || isClipboardSuperseded(error)) {
+              outcome.status = 'superseded';
+              return true;
+            }
             throw error;
           }
           return sent;
@@ -2093,11 +2147,20 @@ module.exports = async (inputData = null) => {
             while (await deliverPendingShare(
               NativeBridgeModule,
               isShareTransportReady,
-              async (content, type) => {
+              async (content, type, share) => {
                 block_image_once = false;
+                // 'share' comes from another app. 'clipboard' and 'history' are
+                // taps on Send, which means "send it now", also a second time.
+                const tapped = share.origin !== 'share';
+                if (tapped) previous_clipboard_content_hash = '';
                 const expectedGeneration = clipboardJobs.generation + 1;
-                const result = await sendClipBoard(content, type);
-                if (run.isCurrent() && type === 'text' && clipboardJobs.generation === expectedGeneration) {
+                const outcome = newSendOutcome();
+                const result = await sendClipBoard(content, type, outcome);
+                const status = result === false ? 'failed' : outcome.status;
+                // An item sent from the history is in the history already.
+                recordSentItem(type, outcome, share.sensitive === true || share.origin === 'history');
+                if (tapped) AppTools.finishSend(share.requestId, status);
+                if (!tapped && run.isCurrent() && type === 'text' && clipboardJobs.generation === expectedGeneration) {
                   try {
                     await NativeBridgeModule.copyTextToClipboard(content);
                   } catch (error) {
@@ -2106,7 +2169,15 @@ module.exports = async (inputData = null) => {
                 }
                 return result;
               },
-              error => setDataInAsyncStorage('wsStatusMessage', '❌ Share failed: ' + error),
+              async (error, share, connected) => {
+                if (share.origin !== 'share') {
+                  // Direct mode has nobody to send to until another device joins.
+                  const alone = server_mode === 'P2P' && (await getDataFromAsyncStorage('wsConnected')) === 'true';
+                  AppTools.finishSend(share.requestId, connected ? 'failed' : alone ? 'noDevice' : 'notConnected');
+                  return;
+                }
+                await setDataInAsyncStorage('wsStatusMessage', '❌ Share failed: ' + error);
+              },
               revision => clipboardRevisions.baseline(revision),
             )) {
               // Each entry is consumed once; this only handles a newly arrived share.
@@ -2193,8 +2264,8 @@ module.exports = async (inputData = null) => {
                   }
                   await notifee.displayNotification({
                     id: 'ClipCascade_Download_Files_Progress_Notification_Id',
-                    title: inProgress ? 'Downloading files…' : 'File download',
-                    body: canOpenFolder ? `${message} Tap to open folder.` : message,
+                    title: inProgress ? t('notify.saving') : t('notify.saved'),
+                    body: canOpenFolder ? `${message} ${t('files.openFolder')}` : message,
                     data: canOpenFolder ? {downloadDirectory: dirPath, downloadId} : {},
                     android: {
                       channelId: 'ClipCascade_Progress',
@@ -2218,21 +2289,21 @@ module.exports = async (inputData = null) => {
                 await setDataInAsyncStorage('downloadFiles', 'false');
                 dirPath = await getDataFromAsyncStorage('dirPath');
                 if (!total || latest.filesAvailableToDownload !== 'true') {
-                  throw new Error('Files are no longer available. Share them again to retry.');
+                  throw new Error(t('files.gone'));
                 }
-                await reportDownload(`Saving 0 of ${total} ${total === 1 ? 'file' : 'files'}…`, true);
+                await reportDownload(t('files.progress', {saved, total}), true);
                 for (const [name, content] of entries) {
                   await NativeBridgeModule.saveBase64Files(
                     dirPath,
                     JSON.stringify({[name]: typeof content === 'string' ? content : binary.toBase64(content)}),
                   );
                   saved += 1;
-                  await reportDownload(`Saving ${saved} of ${total} ${total === 1 ? 'file' : 'files'}…`, true);
+                  await reportDownload(t('files.progress', {saved, total}), true);
                 }
-                await reportDownload(`Downloaded ${saved} ${saved === 1 ? 'file' : 'files'} to ${downloadDirectoryLabel(dirPath)}.`, false, true);
+                await reportDownload(t('files.saved', {count: saved, folder: downloadDirectoryLabel(dirPath)}), false, true);
               } catch (e) {
                 await reportDownload(
-                  `Download failed. Saved ${saved} of ${total} ${total === 1 ? 'file' : 'files'}${dirPath ? ` to ${downloadDirectoryLabel(dirPath)}` : ''}. ${e.message || String(e)}`,
+                  t('files.failed', {saved, total, reason: e.message || String(e)}),
                   false,
                   saved > 0,
                   true,
@@ -2287,7 +2358,7 @@ module.exports = async (inputData = null) => {
     // Create a notification channel for the foreground service
     const channelId = await notifee.createChannel({
       id: 'ClipCascade',
-      name: 'ClipCascade Monitor',
+      name: t('notify.channelSync'),
       importance: AndroidImportance.LOW,
       sound: '',
     });
@@ -2295,6 +2366,7 @@ module.exports = async (inputData = null) => {
     // Display a notification to start the foreground service
     await notifee.displayNotification({
       title: 'ClipCascade',
+      body: t('notify.syncOn'),
       android: {
         channelId,
         asForegroundService: true,
@@ -2310,14 +2382,14 @@ module.exports = async (inputData = null) => {
     // Create a notification channel for download progress
     await notifee.createChannel({
       id: 'ClipCascade_Progress',
-      name: 'ClipCascade Download Progress',
+      name: t('notify.channelFiles'),
       importance: AndroidImportance.DEFAULT,
     });
 
     // Create a notification channel for connection status
     await notifee.createChannel({
       id: 'ClipCascade_Connection_Status',
-      name: 'ClipCascade Connection Status',
+      name: t('notify.channelConnection'),
       importance: AndroidImportance.HIGH,
     });
 
