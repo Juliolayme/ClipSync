@@ -9,16 +9,27 @@
 # This script serves as the entry point for the ClipCascade application,
 # initializing and running the core application logic.
 
+import multiprocessing
 import sys
-
-from core.application import Application
 
 
 class Main:
     def __init__(self):
+        # The history window is a second process that starts by importing this
+        # file. Loading the application here keeps that window quick to open.
+        from core.application import Application
+
         Application().run()
 
 def main():
+    if sys.platform == "win32":
+        from gui.theme import enable_dpi_awareness
+
+        enable_dpi_awareness()  # Must come before the first window.
+    if sys.argv[1:2] == ["--self-test-history"]:
+        from history.self_test import run_self_test
+
+        sys.exit(run_self_test(sys.argv[2]))
     try:
         Main()
     except KeyboardInterrupt:
@@ -27,4 +38,5 @@ def main():
         sys.exit(130)
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()  # In the packaged app, the history window starts here.
     main()

@@ -2,6 +2,7 @@ import threading
 
 from core.constants import *
 from core.config import Config
+from i18n import t, tn
 
 if PLATFORM == WINDOWS or (
     PLATFORM.startswith(LINUX) and not LINUX_USE_CLI_UI
@@ -24,20 +25,20 @@ class NotificationManager:
             return
         try:
             if content_type == "text":
-                title = f"{APP_NAME}: Text received 📝"
+                title = t("notify_text_received")
                 message = content
             elif content_type == "image":
-                title = f"{APP_NAME}: Image received 🖼️"
-                message = f"Image copied to clipboard ({content.width} × {content.height} pixels)"
+                title = t("notify_image_received")
+                message = t("notify_image_message", width=content.width, height=content.height)
             elif content_type == "files":
                 if not content:
                     return
-                title = f"{APP_NAME}: Files received 📁"
+                title = t("notify_files_received")
                 names = list(content)
-                message = ", ".join(name[:200] for name in names[:3])
+                shown = ", ".join(name[:200] for name in names[:3])
                 if len(names) > 3:
-                    message += f" (+{len(names) - 3} more)"
-                message = f"{len(names)} {'file' if len(names) == 1 else 'files'} available to download: {message}"
+                    shown += " " + t("notify_more_files", count=len(names) - 3)
+                message = tn("notify_files_message", len(names), names=shown)
             else:
                 return
 
@@ -50,7 +51,7 @@ class NotificationManager:
                 target=self.notify,
                 kwargs={
                     "title": title,
-                    "message": message or "Empty text copied to clipboard",
+                    "message": message or t("notify_empty_text"),
                     "preference": "clipboard_notifications",
                 },
                 daemon=True,

@@ -1,0 +1,754 @@
+"""All text the desktop windows, tray menu and notifications show, in English and Vietnamese.
+
+Use t("key", name=value). For counts, tn("key", n) picks "key.one" or "key.other".
+The terminal interface stays in English. Log lines are never translated.
+"""
+import logging
+import os
+import re
+import sys
+
+LANGUAGES = {"en": "English", "vi": "Tiếng Việt"}
+AUTO = "auto"
+
+STRINGS = {
+    "en": {
+        # Shared
+        "ok": "OK",
+        "cancel": "Cancel",
+        "close": "Close",
+        "error": "Something went wrong",
+        "warning": "Please check",
+        "info": "Information",
+        "success": "Done",
+        "dont_show_again": "Don't show this again",
+        "preferences_not_saved": "Your settings could not be saved. Please try again.",
+        "language": "Language",
+        "language_auto": "Same as this computer",
+
+        # Starting and signing in (core/application.py)
+        "init_failed": "ClipCascade could not start.\n\nDetails: {error}",
+        "already_running": "ClipCascade is already running. Look for its icon in the taskbar or menu bar.",
+        "folder_not_created": "ClipCascade could not create its folder '{path}'.\n\nDetails: {error}",
+        "saved_login_unavailable": (
+            "ClipCascade is not connected because your saved sign-in could not be opened."
+        ),
+        "saved_login_detail": "Details: {detail}",
+        "saved_login_retry_keyring": (
+            "Try again may show a request from your computer to unlock or allow access. "
+            "You can also sign in with your password."
+        ),
+        "saved_login_retry_file": (
+            "Check the DATA file, then try again. You can also sign in with your password."
+        ),
+        "retry": "Try again",
+        "sign_in": "Sign in",
+        "exit": "Quit",
+        "sign_in_success": (
+            "You are signed in. ClipCascade now runs quietly in the taskbar or menu bar. "
+            "Copy on one device, then paste on another."
+        ),
+        "login_not_saved": (
+            "You are connected, but your sign-in could not be saved, so you may have to sign in again next time. "
+            "What was saved before has not changed."
+        ),
+        "login_not_saved_keyring": (
+            "Check that your computer's password store is on, unlocked, and allows ClipCascade."
+        ),
+        "login_not_saved_file": "Check that ClipCascade is allowed to write to its own folder.",
+        "unexpected_error": (
+            "ClipCascade ran into a problem and has to close. Open it again to continue.\n\n"
+            "Details: {error}\nMore is written in the log file in the ClipCascade folder."
+        ),
+
+        # Sign-in errors
+        "login_error.bad_credentials": "Wrong username or password. Check both, then try again.",
+        "login_error.repeated_failures": (
+            "Sign-in has failed {count} times. After many tries the server can block sign-in for a few minutes, "
+            "even with the right password. Wait a few minutes, then try again, "
+            "or ask the person who runs the server to check your account."
+        ),
+        "login_error.too_many_attempts": "Too many tries. Wait a few minutes, then try again.",
+        "login_error.invalid_address": (
+            "This server address is not valid. It should look like https://clip.example.com "
+            "or http://192.168.1.50:8080."
+        ),
+        "login_error.host_not_found": (
+            "No server was found at this address. Check the spelling, and check that this computer is online."
+        ),
+        "login_error.offline": "This computer is not connected to a network. Check the Wi-Fi or cable, then try again.",
+        "login_error.refused": (
+            "The computer at this address answered, but ClipCascade is not running there. "
+            "Check the number after the colon (the port), and that the server is turned on."
+        ),
+        "login_error.timeout": (
+            "The server did not answer in time. Check the address, and that the server is turned on "
+            "and on the same network or reachable from the internet."
+        ),
+        "login_error.unreachable": (
+            "Could not reach the server. Check the address, your network, and that the server is turned on."
+        ),
+        "login_error.certificate": (
+            "The security certificate of this server could not be verified, so your password was not sent. "
+            "Check the address and the date and time on this computer. If the server uses its own certificate, "
+            "choose the certificate file in Advanced settings."
+        ),
+        "login_error.no_tls": (
+            "This server does not use a secure connection at this address. "
+            "Check the port, or start the address with http:// instead of https://."
+        ),
+        "login_error.tls_required": (
+            "This server needs a secure connection. Start the address with https:// instead of http://."
+        ),
+        "login_error.ca_file": (
+            "The certificate file chosen in Advanced settings could not be used. Choose another file, or clear it."
+        ),
+        "login_error.not_clipcascade": (
+            "There is a website at this address, but it is not a ClipCascade server. "
+            "Check the address with the person who runs the server."
+        ),
+        "login_error.server_error": (
+            "The server has a problem right now (code {status}). Try again later, "
+            "or tell the person who runs the server."
+        ),
+        "login_error.unknown": "Could not sign in. Check the server address and your network, then try again.",
+        "login_error.sync_failed": (
+            "Your username and password are right, but syncing could not start. "
+            "If the server is behind another web server, it must also allow WebSocket connections."
+        ),
+
+        # Login window (gui/login.py)
+        "app_tagline": "Copy on one device, paste on another.",
+        "server_address": "Server address",
+        "username": "Username",
+        "password": "Password",
+        "show": "Show",
+        "hide": "Hide",
+        "status_not_signed_in": "Not signed in",
+        "status_signing_in": "Signing in…",
+        "status_sign_in_failed": "Could not sign in",
+        "advanced_show": "Advanced settings",
+        "advanced_back": "Back to sign-in",
+        "group_security": "Security",
+        "group_sharing": "Clipboard sharing",
+        "group_history": "Clipboard history",
+        "group_notifications": "Notifications",
+        "group_general": "General",
+        "enable_encryption": "Encrypt what I copy (recommended)",
+        "hash_rounds": "Key strength (rounds)",
+        "salt": "Extra encryption text",
+        "save_password": "Remember my password on this computer (only when encryption is off)",
+        "use_keyring": "Keep my sign-in in this computer's password store",
+        "ca_bundle": "Server certificate file",
+        "size_limit": "Largest item to sync",
+        "no_limit": "No limit",
+        "send_clipboard": "Send what I copy to my other devices",
+        "receive_clipboard": "Receive what I copy on my other devices",
+        "send_images": "Send images",
+        "send_files": "Send files",
+        "download_folder": "Save received files to",
+        "browse": "Choose…",
+        "clear": "Clear",
+        "history_enabled": "Keep a history of what I copy on this computer",
+        "history_hotkey": "Open the history with {hotkey}",
+        "notify_connection": "When the connection is lost or restored",
+        "notify_update": "When an update is available",
+        "notify_received": "When something is received from another device",
+        "notify_download": "When received files are saved",
+        "choose_download_folder": "Choose a folder for received files",
+        "choose_ca_file": "Choose the server certificate file",
+        "pem_files": "PEM certificates",
+        "crt_files": "CRT certificates",
+        "all_files": "All files",
+        "picker_failed": "The file window could not be opened. You can type the path instead.\n\nDetails: {error}",
+        "storage_choice_not_saved": (
+            "This choice could not be saved. What was saved before has not changed. "
+            "Check that ClipCascade is allowed to write to its own folder."
+        ),
+        "server_missing": "Enter the server address.",
+        "username_missing": "Enter your username.",
+        "password_missing": "Enter your password.",
+        "invalid_rounds": "Key strength must be a whole number greater than 0.",
+        "invalid_download_folder": "The folder for received files does not exist. Choose another one, or clear it.",
+        "invalid_ca_file": "The server certificate file does not exist. Choose another one, or clear it.",
+        "limit_number": "Enter a number greater than 0, or leave this blank for no limit.",
+        "limit_range": "Choose a size between 1 byte and 8 PiB.",
+        "limit_minimum": "The size must be at least 1 byte.",
+        "limit_invalid": "This size is not valid.",
+
+        # Login window help
+        "help_server": (
+            "The address of your ClipCascade server. Ask the person who runs it if you do not know.\n\n"
+            "Examples:\nhttps://clip.example.com\nhttp://192.168.1.50:8080"
+        ),
+        "help_username": "Use the same account on all devices that should share what you copy.",
+        "help_password": (
+            "The password of your ClipCascade account. With encryption on, it also protects what you copy, "
+            "so use the same password on every device.\n\n"
+            "After changing the password, sign in again on each device."
+        ),
+        "help_encryption": (
+            "What you copy is encrypted on this computer before it is sent. "
+            "All your devices need the same choice here, and the same password."
+        ),
+        "help_hash_rounds": (
+            "Higher values make your password harder to guess, but signing in takes longer.\n\n"
+            "Keep 664937 unless you need another value. It must be the same on every device."
+        ),
+        "help_salt": (
+            "Optional. Extra text mixed into the encryption key.\n\n"
+            "It must be exactly the same on every device, or they cannot read each other's items."
+        ),
+        "help_save_password": (
+            "Signs you in automatically. Works only when encryption is off. "
+            "Do not use it on a shared computer."
+        ),
+        "help_keyring": (
+            "Keeps your saved sign-in in Windows Credential Manager, macOS Keychain or the Linux keyring "
+            "instead of in the ClipCascade folder.\n\n"
+            "Takes effect the next time you sign in with your password. "
+            "Your computer may ask you to unlock the store or allow access."
+        ),
+        "help_ca_bundle": (
+            "Only for servers that use their own certificate. Choose the certificate file (PEM) you were given.\n\n"
+            "Leave this blank for normal servers."
+        ),
+        "help_size_limit": (
+            "Larger items are neither sent nor received on this computer. The server can have its own limit.\n\n"
+            "1 KiB is 1024 bytes, 1 MiB is 1024 KiB."
+        ),
+        "help_send": "Turn this off to only receive.",
+        "help_receive": "Turn this off to only send.",
+        "help_images": (
+            "Turning this off also keeps images you copy here out of the history. "
+            "Images from other devices are still received."
+        ),
+        "help_files": "Turning this off does not stop files from other devices.",
+        "help_download_folder": "Leave this blank to choose a folder each time.",
+        "help_history": (
+            "The history stays on this computer and is encrypted. Up to 200 items are kept for 30 days. "
+            "Passwords copied from a password manager are not kept."
+        ),
+        "help_hotkey": "Opens the history from any app.",
+        "help_notify_received": "Shows a preview, which can also appear on your lock screen.",
+        "help_notify_update": "Checks when the app starts and once a day.",
+
+        # Updates
+        "update_title": "Update available",
+        "update_message": "ClipCascade {latest} is available. You have {current}.",
+        "update_open_page": "Open the download page?",
+        "update_use_tray": "Use the tray menu to open the download page.",
+
+        # Tray menu (gui/tray.py)
+        "tray_history": "Clipboard history…",
+        "tray_status": "Sync: {status}",
+        "status_connected": "Connected",
+        "status_reconnecting": "Reconnecting…",
+        "status_stopping": "Stopping…",
+        "status_stopped": "Stopped",
+        "status_disconnected": "Not connected",
+        "tray_start_sync": "Start sync",
+        "tray_stop_sync": "Stop sync",
+        "tray_stopping": "Stopping… ({seconds} s)",
+        "tray_download.one": "Save received file…",
+        "tray_download.other": "Save {count} received files…",
+        "tray_language": "Language",
+        "tray_logs": "Open log file",
+        "tray_folder": "Open ClipCascade folder",
+        "tray_help_menu": "Help",
+        "tray_help": "Guide",
+        "tray_homepage": "My server's web page",
+        "tray_github": "GitHub",
+        "tray_donate": "Donate",
+        "tray_version": "Version {version}",
+        "tray_version_latest": "Version {version} (latest)",
+        "tray_update": "Update ({current} to {latest})",
+        "tray_logout": "Sign out and quit",
+        "tray_quit": "Quit",
+        "tray_logout_failed": "Signing out did not finish. Details: {error}",
+        "browser_failed": "The browser could not be opened. The address is: {url}",
+        "log_open_failed": "The log file could not be opened: {path}",
+        "log_missing": "There is no log file yet: {path}",
+        "folder_open_failed": "The ClipCascade folder could not be opened: {path}",
+        "stats_peers.one": "{count} device connected",
+        "stats_peers.other": "{count} devices connected",
+        "stats_signaling": "finding devices…",
+        "stats_sending": "sending {progress}",
+        "stats_receiving": "receiving {progress}",
+        "loading_image": "Preparing image…",
+        "loading_files": "Preparing files…",
+
+        # Saving received files
+        "choose_save_folder.one": "Choose where to save the file",
+        "choose_save_folder.other": "Choose where to save the files",
+        "saving_progress.one": "Saving {saved} of {count} file…",
+        "saving_progress.other": "Saving {saved} of {count} files…",
+        "saved_to.one": "Saved {count} file to {folder}",
+        "saved_to.other": "Saved {count} files to {folder}",
+        "save_failed_partial": "Not all files were saved ({saved} of {count}). {error}",
+        "save_failed": "The files could not be saved. {error}",
+        "saving_to_app_folder": "The files are being saved to '{folder}'.",
+
+        # Notifications
+        "notify_text_received": "Text received",
+        "notify_image_received": "Image received",
+        "notify_files_received": "Files received",
+        "notify_image_message": "Ready to paste ({width} × {height})",
+        "notify_empty_text": "An empty text was received",
+        "notify_files_message.one": "{count} file ready to save: {names}",
+        "notify_files_message.other": "{count} files ready to save: {names}",
+        "notify_more_files": "and {count} more",
+        "notify_connection_lost": "Connection lost",
+        "notify_connection_lost_message": "Check your network. ClipCascade keeps trying to reconnect.",
+        "notify_connection_restored": "Connected again",
+        "notify_connection_restored_message": "Copying and pasting between your devices works again.",
+        "notify_download_done": "Files saved",
+        "notify_download_failed": "Files not saved",
+        "notify_download_folder": "Saving files",
+        "notify_skipped_title": "Files skipped",
+        "notify_skipped_sending.one": "Skipped {count} unsafe file while sending.",
+        "notify_skipped_sending.other": "Skipped {count} unsafe files while sending.",
+        "notify_skipped_receiving.one": "Skipped {count} unsafe file while receiving.",
+        "notify_skipped_receiving.other": "Skipped {count} unsafe files while receiving.",
+
+        # History window (gui/history_window.py)
+        "history_title": "Clipboard history",
+        "history_search": "Search",
+        "history_keep": "Keep history",
+        "history_pin": "Pin",
+        "history_unpin": "Unpin",
+        "history_delete": "Delete",
+        "history_clear_all": "Clear all",
+        "history_pinned": "Pinned",
+        "history_from_local": "From this device",
+        "history_from_remote": "From another device",
+        "history_image": "Image, {width} × {height}",
+        "history_hint": "Enter to copy, Delete to remove, Esc to close",
+        "history_count.one": "{count} item",
+        "history_count.other": "{count} items",
+        "history_copied": "Copied. Paste it where you need it.",
+        "history_copy_failed": "This item could not be copied. Try again.",
+        "history_empty_title": "Nothing here yet",
+        "history_empty_text": "Copy some text or an image as usual and it will appear here.",
+        "history_off_title": "History is off",
+        "history_off_text": "Turn on “Keep history” and what you copy will appear here.",
+        "history_no_match_title": "Nothing found",
+        "history_no_match_text": "Try fewer or different words. You can type without accents.",
+        "history_memory_only": (
+            "This computer has no password store ClipCascade can use, "
+            "so the history is only kept until you quit."
+        ),
+        "history_clear_title": "Clear all history?",
+        "history_clear_text": "All items on this computer are deleted, pinned ones too. This can't be undone.",
+        "history_off_confirm_title": "Delete the old items too?",
+        "history_off_confirm_text": (
+            "New copies will no longer be kept. You can delete what is already in the list, or leave it there."
+        ),
+        "history_off_delete": "Delete them",
+        "history_off_keep": "Leave them",
+        "time_now": "just now",
+        "time_minutes.one": "{count} minute ago",
+        "time_minutes.other": "{count} minutes ago",
+        "time_hours.one": "{count} hour ago",
+        "time_hours.other": "{count} hours ago",
+        "time_yesterday": "yesterday",
+        "time_days.one": "{count} day ago",
+        "time_days.other": "{count} days ago",
+    },
+    "vi": {
+        # Dùng chung
+        "ok": "OK",
+        "cancel": "Hủy",
+        "close": "Đóng",
+        "error": "Có lỗi xảy ra",
+        "warning": "Bạn cần kiểm tra",
+        "info": "Thông tin",
+        "success": "Xong",
+        "dont_show_again": "Không hiện lại",
+        "preferences_not_saved": "Chưa lưu được cài đặt. Bạn thử lại nhé.",
+        "language": "Ngôn ngữ",
+        "language_auto": "Theo máy này",
+
+        # Khởi động và đăng nhập
+        "init_failed": "ClipCascade không khởi động được.\n\nChi tiết: {error}",
+        "already_running": "ClipCascade đang chạy rồi. Bạn tìm biểu tượng của app ở thanh tác vụ hoặc thanh menu.",
+        "folder_not_created": "ClipCascade không tạo được thư mục '{path}'.\n\nChi tiết: {error}",
+        "saved_login_unavailable": "ClipCascade chưa kết nối vì không mở được thông tin đăng nhập đã lưu.",
+        "saved_login_detail": "Chi tiết: {detail}",
+        "saved_login_retry_keyring": (
+            "Khi thử lại, máy có thể hỏi bạn mở khóa hoặc cho phép truy cập. "
+            "Bạn cũng có thể đăng nhập bằng mật khẩu."
+        ),
+        "saved_login_retry_file": (
+            "Bạn kiểm tra tệp DATA rồi thử lại. Bạn cũng có thể đăng nhập bằng mật khẩu."
+        ),
+        "retry": "Thử lại",
+        "sign_in": "Đăng nhập",
+        "exit": "Thoát",
+        "sign_in_success": (
+            "Bạn đã đăng nhập. ClipCascade sẽ chạy ở thanh tác vụ hoặc thanh menu. "
+            "Bạn chép ở máy này rồi dán ở máy kia."
+        ),
+        "login_not_saved": (
+            "Bạn đã kết nối, nhưng chưa lưu được thông tin đăng nhập nên lần sau có thể phải đăng nhập lại. "
+            "Dữ liệu đã lưu trước đó vẫn giữ nguyên."
+        ),
+        "login_not_saved_keyring": (
+            "Bạn kiểm tra kho mật khẩu của máy đã bật, đã mở khóa và cho phép ClipCascade chưa."
+        ),
+        "login_not_saved_file": "Bạn kiểm tra ClipCascade có quyền ghi vào thư mục của app không.",
+        "unexpected_error": (
+            "ClipCascade gặp sự cố và phải đóng lại. Bạn mở lại app để dùng tiếp.\n\n"
+            "Chi tiết: {error}\nThông tin thêm có trong tệp nhật ký ở thư mục ClipCascade."
+        ),
+
+        # Lỗi đăng nhập
+        "login_error.bad_credentials": "Sai tên đăng nhập hoặc mật khẩu. Kiểm tra lại rồi thử lần nữa.",
+        "login_error.repeated_failures": (
+            "Đã đăng nhập sai {count} lần. Sai nhiều lần thì máy chủ có thể tạm khóa vài phút, "
+            "kể cả khi mật khẩu đúng. Bạn đợi vài phút rồi thử lại, "
+            "hoặc nhờ người quản lý máy chủ kiểm tra tài khoản."
+        ),
+        "login_error.too_many_attempts": "Bạn đã thử quá nhiều lần. Đợi vài phút rồi thử lại.",
+        "login_error.invalid_address": (
+            "Địa chỉ máy chủ chưa đúng. Địa chỉ có dạng https://clip.example.com "
+            "hoặc http://192.168.1.50:8080."
+        ),
+        "login_error.host_not_found": (
+            "Không tìm thấy máy chủ ở địa chỉ này. Kiểm tra lại chính tả và kiểm tra máy đã có mạng chưa."
+        ),
+        "login_error.offline": "Máy này chưa có mạng. Kiểm tra Wi-Fi hoặc dây mạng rồi thử lại.",
+        "login_error.refused": (
+            "Có máy ở địa chỉ này nhưng ClipCascade không chạy trên đó. "
+            "Kiểm tra số sau dấu hai chấm (cổng) và kiểm tra máy chủ đã bật chưa."
+        ),
+        "login_error.timeout": (
+            "Máy chủ không trả lời. Kiểm tra lại địa chỉ, máy chủ đã bật chưa, "
+            "và hai máy có cùng mạng hoặc máy chủ có vào được từ internet không."
+        ),
+        "login_error.unreachable": (
+            "Không kết nối được với máy chủ. Kiểm tra địa chỉ, mạng của bạn và máy chủ đã bật chưa."
+        ),
+        "login_error.certificate": (
+            "Không xác minh được chứng chỉ bảo mật của máy chủ nên mật khẩu chưa được gửi đi. "
+            "Kiểm tra lại địa chỉ và ngày giờ trên máy này. Nếu máy chủ dùng chứng chỉ riêng, "
+            "bạn chọn tệp chứng chỉ trong Cài đặt nâng cao."
+        ),
+        "login_error.no_tls": (
+            "Máy chủ này không dùng kết nối bảo mật ở địa chỉ đã nhập. "
+            "Kiểm tra lại cổng, hoặc bắt đầu địa chỉ bằng http:// thay cho https://."
+        ),
+        "login_error.tls_required": (
+            "Máy chủ này cần kết nối bảo mật. Bắt đầu địa chỉ bằng https:// thay cho http://."
+        ),
+        "login_error.ca_file": (
+            "Không dùng được tệp chứng chỉ trong Cài đặt nâng cao. Chọn tệp khác hoặc xóa trống ô đó."
+        ),
+        "login_error.not_clipcascade": (
+            "Địa chỉ này có trang web nhưng không phải máy chủ ClipCascade. "
+            "Hỏi lại địa chỉ với người quản lý máy chủ."
+        ),
+        "login_error.server_error": (
+            "Máy chủ đang gặp sự cố (mã {status}). Thử lại sau, hoặc báo cho người quản lý máy chủ."
+        ),
+        "login_error.unknown": "Chưa đăng nhập được. Kiểm tra địa chỉ máy chủ và mạng rồi thử lại.",
+        "login_error.sync_failed": (
+            "Tên đăng nhập và mật khẩu đúng, nhưng chưa bắt đầu đồng bộ được. "
+            "Nếu máy chủ nằm sau một máy chủ web khác thì máy đó phải cho phép kết nối WebSocket."
+        ),
+
+        # Cửa sổ đăng nhập
+        "app_tagline": "Chép ở máy này, dán ở máy kia.",
+        "server_address": "Địa chỉ máy chủ",
+        "username": "Tên đăng nhập",
+        "password": "Mật khẩu",
+        "show": "Hiện",
+        "hide": "Ẩn",
+        "status_not_signed_in": "Chưa đăng nhập",
+        "status_signing_in": "Đang đăng nhập…",
+        "status_sign_in_failed": "Chưa đăng nhập được",
+        "advanced_show": "Cài đặt nâng cao",
+        "advanced_back": "Quay lại đăng nhập",
+        "group_security": "Bảo mật",
+        "group_sharing": "Đồng bộ",
+        "group_history": "Lịch sử sao chép",
+        "group_notifications": "Thông báo",
+        "group_general": "Chung",
+        "enable_encryption": "Mã hóa nội dung sao chép (nên bật)",
+        "hash_rounds": "Độ mạnh của khóa (số vòng)",
+        "salt": "Chuỗi mã hóa thêm",
+        "save_password": "Nhớ mật khẩu trên máy này (chỉ khi tắt mã hóa)",
+        "use_keyring": "Cất thông tin đăng nhập trong kho mật khẩu của máy",
+        "ca_bundle": "Tệp chứng chỉ của máy chủ",
+        "size_limit": "Mục lớn nhất được đồng bộ",
+        "no_limit": "Không giới hạn",
+        "send_clipboard": "Gửi nội dung tôi chép sang thiết bị khác",
+        "receive_clipboard": "Nhận nội dung tôi chép từ thiết bị khác",
+        "send_images": "Gửi ảnh",
+        "send_files": "Gửi tệp",
+        "download_folder": "Lưu tệp nhận được vào",
+        "browse": "Chọn…",
+        "clear": "Xóa trống",
+        "history_enabled": "Lưu lịch sử sao chép trên máy này",
+        "history_hotkey": "Mở lịch sử bằng {hotkey}",
+        "notify_connection": "Khi mất kết nối hoặc kết nối lại được",
+        "notify_update": "Khi có bản cập nhật",
+        "notify_received": "Khi nhận nội dung từ thiết bị khác",
+        "notify_download": "Khi lưu xong tệp nhận được",
+        "choose_download_folder": "Chọn thư mục lưu tệp nhận được",
+        "choose_ca_file": "Chọn tệp chứng chỉ của máy chủ",
+        "pem_files": "Chứng chỉ PEM",
+        "crt_files": "Chứng chỉ CRT",
+        "all_files": "Mọi tệp",
+        "picker_failed": "Không mở được cửa sổ chọn tệp. Bạn có thể gõ đường dẫn.\n\nChi tiết: {error}",
+        "storage_choice_not_saved": (
+            "Chưa lưu được lựa chọn này. Dữ liệu đã lưu trước đó vẫn giữ nguyên. "
+            "Kiểm tra ClipCascade có quyền ghi vào thư mục của app không."
+        ),
+        "server_missing": "Bạn chưa nhập địa chỉ máy chủ.",
+        "username_missing": "Bạn chưa nhập tên đăng nhập.",
+        "password_missing": "Bạn chưa nhập mật khẩu.",
+        "invalid_rounds": "Độ mạnh của khóa phải là số nguyên lớn hơn 0.",
+        "invalid_download_folder": "Thư mục lưu tệp nhận được không tồn tại. Chọn thư mục khác hoặc xóa trống.",
+        "invalid_ca_file": "Tệp chứng chỉ của máy chủ không tồn tại. Chọn tệp khác hoặc xóa trống.",
+        "limit_number": "Nhập một số lớn hơn 0, hoặc để trống nếu không giới hạn.",
+        "limit_range": "Chọn dung lượng từ 1 byte đến dưới 8 PiB.",
+        "limit_minimum": "Dung lượng ít nhất là 1 byte.",
+        "limit_invalid": "Dung lượng này không hợp lệ.",
+
+        # Giải thích trong cửa sổ đăng nhập
+        "help_server": (
+            "Địa chỉ máy chủ ClipCascade của bạn. Nếu chưa biết, bạn hỏi người quản lý máy chủ.\n\n"
+            "Ví dụ:\nhttps://clip.example.com\nhttp://192.168.1.50:8080"
+        ),
+        "help_username": "Dùng cùng một tài khoản trên mọi thiết bị cần chép và dán với nhau.",
+        "help_password": (
+            "Mật khẩu tài khoản ClipCascade. Khi bật mã hóa, mật khẩu này cũng bảo vệ nội dung bạn chép, "
+            "nên hãy dùng cùng mật khẩu trên mọi thiết bị.\n\n"
+            "Sau khi đổi mật khẩu, bạn đăng nhập lại trên từng thiết bị."
+        ),
+        "help_encryption": (
+            "Nội dung được mã hóa trên máy này trước khi gửi đi. "
+            "Mọi thiết bị của bạn cần chọn giống nhau ở đây và dùng cùng mật khẩu."
+        ),
+        "help_hash_rounds": (
+            "Số càng lớn thì mật khẩu càng khó bị đoán, nhưng đăng nhập lâu hơn.\n\n"
+            "Cứ để 664937 nếu không có lý do để đổi. Mọi thiết bị phải dùng cùng một số."
+        ),
+        "help_salt": (
+            "Không bắt buộc. Đây là chuỗi trộn thêm vào khóa mã hóa.\n\n"
+            "Phải nhập giống hệt nhau trên mọi thiết bị, nếu không các máy sẽ không đọc được nội dung của nhau."
+        ),
+        "help_save_password": (
+            "Tự đăng nhập khi mở app. Chỉ dùng được khi tắt mã hóa. "
+            "Không nên bật trên máy dùng chung."
+        ),
+        "help_keyring": (
+            "Cất thông tin đăng nhập trong Windows Credential Manager, macOS Keychain hoặc kho khóa của Linux "
+            "thay vì trong thư mục ClipCascade.\n\n"
+            "Có hiệu lực từ lần sau bạn đăng nhập bằng mật khẩu. "
+            "Máy có thể hỏi bạn mở khóa kho hoặc cho phép truy cập."
+        ),
+        "help_ca_bundle": (
+            "Chỉ cần khi máy chủ dùng chứng chỉ riêng. Chọn tệp chứng chỉ (PEM) mà bạn được đưa.\n\n"
+            "Máy chủ thông thường thì để trống."
+        ),
+        "help_size_limit": (
+            "Máy này không gửi và không nhận mục lớn hơn mức này. Máy chủ có thể có giới hạn riêng.\n\n"
+            "1 KiB là 1024 byte, 1 MiB là 1024 KiB."
+        ),
+        "help_send": "Tắt mục này nếu bạn chỉ muốn nhận.",
+        "help_receive": "Tắt mục này nếu bạn chỉ muốn gửi.",
+        "help_images": (
+            "Khi tắt, ảnh bạn chép trên máy này cũng không vào lịch sử. "
+            "Máy vẫn nhận ảnh từ thiết bị khác."
+        ),
+        "help_files": "Khi tắt, máy vẫn nhận tệp từ thiết bị khác.",
+        "help_download_folder": "Để trống nếu bạn muốn chọn thư mục mỗi lần lưu.",
+        "help_history": (
+            "Lịch sử chỉ nằm trên máy này và được mã hóa. App giữ tối đa 200 mục trong 30 ngày. "
+            "Mật khẩu chép từ trình quản lý mật khẩu không được lưu."
+        ),
+        "help_hotkey": "Mở lịch sử từ bất kỳ ứng dụng nào.",
+        "help_notify_received": "Thông báo có đoạn xem trước, có thể hiện cả trên màn hình khóa.",
+        "help_notify_update": "App kiểm tra khi khởi động và mỗi ngày một lần.",
+
+        # Cập nhật
+        "update_title": "Có bản cập nhật",
+        "update_message": "Đã có ClipCascade {latest}. Bạn đang dùng {current}.",
+        "update_open_page": "Mở trang tải về?",
+        "update_use_tray": "Bạn mở trang tải về từ menu ở khay.",
+
+        # Menu ở khay
+        "tray_history": "Lịch sử sao chép…",
+        "tray_status": "Đồng bộ: {status}",
+        "status_connected": "Đã kết nối",
+        "status_reconnecting": "Đang kết nối lại…",
+        "status_stopping": "Đang dừng…",
+        "status_stopped": "Đã dừng",
+        "status_disconnected": "Chưa kết nối",
+        "tray_start_sync": "Bật đồng bộ",
+        "tray_stop_sync": "Dừng đồng bộ",
+        "tray_stopping": "Đang dừng… ({seconds} giây)",
+        "tray_download.one": "Lưu tệp nhận được…",
+        "tray_download.other": "Lưu {count} tệp nhận được…",
+        "tray_language": "Ngôn ngữ",
+        "tray_logs": "Mở tệp nhật ký",
+        "tray_folder": "Mở thư mục ClipCascade",
+        "tray_help_menu": "Trợ giúp",
+        "tray_help": "Hướng dẫn",
+        "tray_homepage": "Trang web máy chủ của tôi",
+        "tray_github": "GitHub",
+        "tray_donate": "Ủng hộ",
+        "tray_version": "Phiên bản {version}",
+        "tray_version_latest": "Phiên bản {version} (mới nhất)",
+        "tray_update": "Cập nhật ({current} lên {latest})",
+        "tray_logout": "Đăng xuất và thoát",
+        "tray_quit": "Thoát",
+        "tray_logout_failed": "Chưa đăng xuất xong. Chi tiết: {error}",
+        "browser_failed": "Không mở được trình duyệt. Địa chỉ là: {url}",
+        "log_open_failed": "Không mở được tệp nhật ký: {path}",
+        "log_missing": "Chưa có tệp nhật ký: {path}",
+        "folder_open_failed": "Không mở được thư mục ClipCascade: {path}",
+        "stats_peers.one": "{count} thiết bị đang kết nối",
+        "stats_peers.other": "{count} thiết bị đang kết nối",
+        "stats_signaling": "đang tìm thiết bị…",
+        "stats_sending": "đang gửi {progress}",
+        "stats_receiving": "đang nhận {progress}",
+        "loading_image": "Đang chuẩn bị ảnh…",
+        "loading_files": "Đang chuẩn bị tệp…",
+
+        # Lưu tệp nhận được
+        "choose_save_folder.one": "Chọn nơi lưu tệp",
+        "choose_save_folder.other": "Chọn nơi lưu các tệp",
+        "saving_progress.one": "Đang lưu {saved}/{count} tệp…",
+        "saving_progress.other": "Đang lưu {saved}/{count} tệp…",
+        "saved_to.one": "Đã lưu {count} tệp vào {folder}",
+        "saved_to.other": "Đã lưu {count} tệp vào {folder}",
+        "save_failed_partial": "Chưa lưu hết tệp ({saved}/{count}). {error}",
+        "save_failed": "Không lưu được tệp. {error}",
+        "saving_to_app_folder": "Đang lưu tệp vào '{folder}'.",
+
+        # Thông báo
+        "notify_text_received": "Đã nhận đoạn chữ",
+        "notify_image_received": "Đã nhận ảnh",
+        "notify_files_received": "Đã nhận tệp",
+        "notify_image_message": "Bạn có thể dán ngay ({width} × {height})",
+        "notify_empty_text": "Đã nhận một đoạn chữ trống",
+        "notify_files_message.one": "Có {count} tệp chờ lưu: {names}",
+        "notify_files_message.other": "Có {count} tệp chờ lưu: {names}",
+        "notify_more_files": "và {count} tệp nữa",
+        "notify_connection_lost": "Mất kết nối",
+        "notify_connection_lost_message": "Kiểm tra mạng của bạn. ClipCascade đang tự kết nối lại.",
+        "notify_connection_restored": "Đã kết nối lại",
+        "notify_connection_restored_message": "Bạn lại chép và dán giữa các thiết bị được rồi.",
+        "notify_download_done": "Đã lưu tệp",
+        "notify_download_failed": "Chưa lưu được tệp",
+        "notify_download_folder": "Đang lưu tệp",
+        "notify_skipped_title": "Có tệp bị bỏ qua",
+        "notify_skipped_sending.one": "Đã bỏ qua {count} tệp không an toàn khi gửi.",
+        "notify_skipped_sending.other": "Đã bỏ qua {count} tệp không an toàn khi gửi.",
+        "notify_skipped_receiving.one": "Đã bỏ qua {count} tệp không an toàn khi nhận.",
+        "notify_skipped_receiving.other": "Đã bỏ qua {count} tệp không an toàn khi nhận.",
+
+        # Cửa sổ lịch sử
+        "history_title": "Lịch sử sao chép",
+        "history_search": "Tìm kiếm",
+        "history_keep": "Lưu lịch sử",
+        "history_pin": "Ghim",
+        "history_unpin": "Bỏ ghim",
+        "history_delete": "Xóa",
+        "history_clear_all": "Xóa tất cả",
+        "history_pinned": "Đã ghim",
+        "history_from_local": "Từ máy này",
+        "history_from_remote": "Từ thiết bị khác",
+        "history_image": "Ảnh, {width} × {height}",
+        "history_hint": "Enter để chép, Delete để xóa, Esc để đóng",
+        "history_count.one": "{count} mục",
+        "history_count.other": "{count} mục",
+        "history_copied": "Đã chép. Bạn dán vào nơi cần dùng nhé.",
+        "history_copy_failed": "Chưa chép được mục này. Bạn thử lại nhé.",
+        "history_empty_title": "Chưa có gì ở đây",
+        "history_empty_text": "Bạn cứ chép chữ hoặc ảnh như bình thường, nội dung sẽ hiện ở đây.",
+        "history_off_title": "Lịch sử đang tắt",
+        "history_off_text": "Bật “Lưu lịch sử” thì nội dung bạn chép sẽ hiện ở đây.",
+        "history_no_match_title": "Không tìm thấy",
+        "history_no_match_text": "Thử ít từ hơn hoặc từ khác. Bạn có thể gõ không dấu.",
+        "history_memory_only": (
+            "Máy này không có kho mật khẩu mà ClipCascade dùng được, "
+            "nên lịch sử chỉ giữ đến khi bạn thoát app."
+        ),
+        "history_clear_title": "Xóa tất cả lịch sử?",
+        "history_clear_text": "Mọi mục trên máy này sẽ bị xóa, kể cả mục đã ghim. Bạn không lấy lại được.",
+        "history_off_confirm_title": "Xóa luôn các mục cũ?",
+        "history_off_confirm_text": (
+            "Từ giờ nội dung mới không được lưu nữa. Bạn có thể xóa các mục đang có hoặc để lại."
+        ),
+        "history_off_delete": "Xóa luôn",
+        "history_off_keep": "Để lại",
+        "time_now": "vừa xong",
+        "time_minutes.one": "{count} phút trước",
+        "time_minutes.other": "{count} phút trước",
+        "time_hours.one": "{count} giờ trước",
+        "time_hours.other": "{count} giờ trước",
+        "time_yesterday": "hôm qua",
+        "time_days.one": "{count} ngày trước",
+        "time_days.other": "{count} ngày trước",
+    },
+}
+
+_language = "en"
+
+
+def system_language():
+    """Vietnamese if the computer uses it, otherwise English."""
+    names = []
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            # Many people in Vietnam keep Windows in English with Vietnamese
+            # regional formats, so either one counts.
+            if kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x2A:  # LANG_VIETNAMESE
+                return "vi"
+            buffer = ctypes.create_unicode_buffer(85)
+            if kernel32.GetUserDefaultLocaleName(buffer, len(buffer)):
+                names.append(buffer.value)
+        elif sys.platform == "darwin":
+            from Foundation import NSLocale
+            names.extend(str(name) for name in list(NSLocale.preferredLanguages())[:1])
+        else:
+            # The first variable that is set decides, as for other programs.
+            names.extend([
+                value for value in (
+                    os.environ.get(name) for name in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE")
+                ) if value
+            ][:1])
+    except Exception as error:
+        logging.warning("Could not detect the system language (%s)", type(error).__name__)
+    return "vi" if any(re.split("[-_.:]", name.lower())[0] == "vi" for name in names) else "en"
+
+
+def resolve_language(preference):
+    return preference if preference in LANGUAGES else system_language()
+
+
+def set_language(preference):
+    """Apply auto, en or vi. Text already on screen changes when it is drawn again."""
+    global _language
+    _language = resolve_language(preference)
+    return _language
+
+
+def current_language():
+    return _language
+
+
+def t(key, **values):
+    text = STRINGS[_language][key]
+    return text.format(**values) if values else text
+
+
+def tn(key, count, **values):
+    """Text for a count; English needs a different word for one."""
+    return t(f"{key}.{'one' if count == 1 else 'other'}", count=count, **values)

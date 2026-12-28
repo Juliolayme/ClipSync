@@ -3,13 +3,20 @@ import logging
 import requests
 from core.constants import *
 from core.config import Config
+from urllib.parse import urlsplit
+
 from bs4 import BeautifulSoup
+from utils import login_errors
+from utils.login_errors import LoginFailure
 from utils.ssl_helper import requests_verify_arg
+
+LOGIN_TIMEOUT = (10, 30)  # Seconds to connect, then to wait for an answer.
 
 
 class RequestManager:
     def __init__(self, config: Config):
         self.config = config
+        self._failed_logins = (None, 0)  # Account and how often in a row it was refused.
 
     def _verify(self):
         return requests_verify_arg(self.config)
@@ -21,31 +28,53 @@ class RequestManager:
         """
         return f"JSESSIONID={cookie.get('JSESSIONID', '')};"
 
+    def _login_failure(self, kind, detail="", **values):
+        logging.error("Login failed: %s %s", kind, detail)
+        return False, LoginFailure(kind, **values), None
+
+    def _bad_credentials(self):
+        account = (self.config.data["server_url"], self.config.data["username"])
+        count = self._failed_logins[1] + 1 if self._failed_logins[0] == account else 1
+        self._failed_logins = (account, count)
+        if count >= login_errors.REPEATED_FAILURES_LIMIT:
+            return self._login_failure(login_errors.REPEATED_FAILURES, count=count)
+        return self._login_failure(login_errors.BAD_CREDENTIALS)
+
+    def _use_secure_address(self, requested, answered):
+        """Keep the https:// address when the server moved us from http:// on the same host."""
+        before, after = urlsplit(requested), urlsplit(answered)
+        if (before.scheme == "http" and after.scheme == "https"
+                and before.hostname == after.hostname and before.path == after.path):
+            self.config.data["server_url"] = answered[:-len(LOGIN_URL)]
+
+    @staticmethod
+    def _is_login_page(url):
+        return urlsplit(url).path.rstrip("/").endswith(LOGIN_URL)
+
     def login(self) -> tuple[bool, str, dict]:
         try:
             session = requests.Session()
+            login_url = self.config.data["server_url"] + LOGIN_URL
 
             # Fetch the login page to get the CSRF token
-            response = session.get(
-                self.config.data["server_url"] + LOGIN_URL,
-                verify=self._verify(),
-            )
+            response = session.get(login_url, verify=self._verify(), timeout=LOGIN_TIMEOUT)
 
             if response.status_code != 200:
-                msg = f"Failed to fetch login page: {response.status_code}"
-                logging.error(msg)
-                return False, msg, None
+                return self._login_failure(
+                    login_errors.classify_response(response.status_code, response.text[:2000]),
+                    f"(login page: HTTP {response.status_code})", status=response.status_code,
+                )
 
             soup = BeautifulSoup(response.text, "html.parser")
             csrf_input = soup.find("input", {"name": "_csrf"})
             if csrf_input is None or not csrf_input.get("value"):
-                msg = (
-                    "Login page did not contain a CSRF token. "
-                    "Verify the server URL points to a ClipCascade server."
-                )
-                logging.error(msg)
-                return False, msg, None
+                return self._login_failure(
+                    login_errors.NOT_CLIPCASCADE, "(login page did not contain a CSRF token)")
             csrf_token = csrf_input["value"]
+            if response.url != login_url:
+                # Posting to the old address would turn into a plain GET on redirect.
+                self._use_secure_address(login_url, response.url)
+                login_url = self.config.data["server_url"] + LOGIN_URL
 
             # Login with the credentials
             form_data = {
@@ -54,27 +83,28 @@ class RequestManager:
                 "_csrf": csrf_token,
             }
             response = session.post(
-                self.config.data["server_url"] + LOGIN_URL,
-                data=form_data,
-                verify=self._verify(),
+                login_url, data=form_data, verify=self._verify(), timeout=LOGIN_TIMEOUT,
             )
-            if (
-                response.status_code == 200
-                and "bad credentials" not in response.text.lower()
-            ):
-                # login successful
-                cookie = session.cookies.get_dict()
-                logging.info(f"Login successful: {response.status_code}")
-                return True, "Login successful", cookie
-            else:
-                # login failed
-                msg = f"Login failed: {response.status_code}"
-                logging.error(msg)
-                return False, msg, None
+            if response.status_code != 200:
+                kind = login_errors.classify_response(response.status_code)
+                if kind == login_errors.NOT_CLIPCASCADE:
+                    kind = login_errors.UNKNOWN  # The login page was the right one.
+                return self._login_failure(
+                    kind, f"(sign-in: HTTP {response.status_code})", status=response.status_code)
+            # A refused sign-in leads back to the login page with this fixed text.
+            if "bad credentials" in response.text.lower():
+                return self._bad_credentials()
+            if self._is_login_page(response.url):
+                return self._login_failure(login_errors.UNKNOWN, "(sent back to the login page)")
+
+            # login successful
+            self._failed_logins = (None, 0)
+            cookie = session.cookies.get_dict()
+            logging.info(f"Login successful: {response.status_code}")
+            return True, "Login successful", cookie
         except Exception as e:
-            msg = f"An error occurred during login: {e}"
-            logging.error(msg)
-            return False, msg, None
+            kind = login_errors.classify_exception(e, self.config.data["server_url"])
+            return self._login_failure(kind, f"({type(e).__name__}: {e})")
 
     def binary_recipients(self):
         """An authenticated, per-transfer snapshot; old servers fall back to v1."""
@@ -158,6 +188,7 @@ class RequestManager:
             response = RequestManager.get(
                 url=METADATA_URL,
                 verify=True,
+                timeout=(3, 5),  # The tray icon waits for this; the server may have no internet.
             )
             if response.status_code == 200:
                 # metadata request successful

@@ -1,6 +1,7 @@
 """Keep tray callbacks and reconnect workers stable across transport changes."""
 import logging
 
+from i18n import t
 from utils.reconnect import ReconnectMixin
 from utils.server_discovery import discover_server
 
@@ -66,7 +67,7 @@ class TransportManager(ReconnectMixin):
     def get_stats(self):
         if self.active is not None:
             return self.active.get_stats()
-        return "Disconnected"
+        return t("status_disconnected")
 
     def get_total_timeout(self):
         return max(manager.get_total_timeout() for manager in self.managers.values()) + 20000

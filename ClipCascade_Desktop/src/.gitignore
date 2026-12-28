@@ -1,6 +1,9 @@
 **/__pycache__/
 *.log
 DATA
+CLIPBOARD_HISTORY
+CLIPBOARD_HISTORY-journal
+CLIPBOARD_HISTORY.unreadable-*
 build/
 dist/
 *.spec.bak

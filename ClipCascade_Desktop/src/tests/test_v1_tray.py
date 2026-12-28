@@ -1,0 +1,122 @@
+"""The tray menu: order, default action, languages. Also the application's shutdown order."""
+import types
+import unittest
+from unittest import mock
+
+import v1_support
+
+import i18n
+from v1_support import MemoryConfig
+
+
+class _MenuItem:
+    def __init__(self, text, action, checked=None, radio=False, default=False, enabled=True):
+        self.text, self._action, self._checked = text, action, checked
+        self.radio, self.default, self.enabled = radio, default, enabled
+        self.submenu = action if isinstance(action, _Menu) else None
+        self.checked = None if checked is None else checked(self)
+
+    def __call__(self, icon):
+        self._action(icon, self)
+
+
+class _Menu(tuple):
+    SEPARATOR = types.SimpleNamespace(text="- - - -", default=False)
+
+    def __new__(cls, *items):
+        return super().__new__(cls, items)
+
+
+def load_tray():
+    tkinter = types.ModuleType("tkinter")
+    tkinter.TclError = RuntimeError
+    tkinter.filedialog = types.ModuleType("tkinter.filedialog")
+    with v1_support.stub_modules(
+        tkinter=tkinter.__dict__,
+        pystray={"Icon": type("Icon", (), {}), "Menu": _Menu, "MenuItem": _MenuItem},
+        gui__info={"CustomDialog": mock.MagicMock},
+        gui__tk_owner={"get_gui_root": mock.MagicMock},
+        utils__notification_manager={"NotificationManager": mock.MagicMock()},
+    ):
+        from gui import tray
+    return tray
+
+
+tray = load_tray()
+
+
+class TestTrayMenu(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(i18n.set_language, "en")
+        i18n.set_language("vi")
+        self.config = MemoryConfig(server_url="http://localhost:8080")
+        self.connection = types.SimpleNamespace(is_connected=True, disconnected=False)
+        panel = self.panel = tray.TaskbarPanel.__new__(tray.TaskbarPanel)
+        self.history = mock.Mock()
+        panel.__dict__.update(
+            config=self.config, new_version_available=None, is_connected=True, is_disconnecting=False,
+            disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
+            file_download_items=None, download_status="", previous_stats_items=None,
+            ws_interface=self.connection, history_panel=self.history, history_hotkey="",
+            _stopped=mock.Mock(is_set=lambda: False), icon=types.SimpleNamespace(menu=None, icon=None),
+        )
+
+    def rows(self):
+        return [entry for entry in self.panel.create_menu() if entry is not tray.Menu.SEPARATOR]
+
+    def texts(self):
+        return [entry.text for entry in self.rows()]
+
+    def default(self):
+        return [entry.text for entry in self.rows() if entry.default]
+
+    def test_order_and_default(self):
+        self.assertEqual(self.texts(), [
+            "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Dừng đồng bộ", "Ngôn ngữ", "Trợ giúp",
+            "Đăng xuất và thoát", "Thoát"])
+        self.assertEqual(self.default(), ["Lịch sử sao chép…"])
+        self.panel.is_connected = False
+        self.assertEqual(self.texts()[:3], ["Đồng bộ: Đã dừng", "Lịch sử sao chép…", "Bật đồng bộ"])
+        self.assertEqual(self.default(), ["Lịch sử sao chép…"])
+
+    def test_a_waiting_file_becomes_the_default(self):
+        with mock.patch.object(self.panel, "create_clipboard_icon_with_dot"):
+            self.panel.enable_files_download({"a.txt": b""})
+        self.assertEqual(self.texts()[1:3], ["Lưu tệp nhận được…", "Lịch sử sao chép…"])
+        self.assertEqual(self.default(), ["Lưu tệp nhận được…"])
+
+    def test_history_opens_and_names_its_shortcut(self):
+        self.panel.history_hotkey = "Ctrl+Alt+H"
+        entry = self.rows()[1]
+        self.assertEqual(entry.text, "Lịch sử sao chép…\tCtrl+Alt+H")
+        entry(self.panel.icon)
+        self.history.open.assert_called_once_with()
+
+    def test_choosing_a_language(self):
+        menu = next(entry for entry in self.rows() if entry.text == "Ngôn ngữ").submenu
+        choices = [entry for entry in menu]
+        self.assertEqual([entry.text for entry in choices], ["Theo máy này", "English", "Tiếng Việt"])
+        self.assertEqual([bool(entry.checked) for entry in choices], [True, False, False])
+        choices[1](self.panel.icon)
+        self.assertEqual(self.config.data["language"], "en")
+        self.assertEqual(self.texts()[:3], ["Sync: Connected", "Clipboard history…", "Stop sync"])
+
+    def test_status_is_not_said_twice(self):
+        self.panel.previous_stats_items = ("Đã kết nối", 0, None)
+        self.assertEqual(self.texts()[1], "Lịch sử sao chép…")
+        self.panel.previous_stats_items = ("2 thiết bị đang kết nối", 0, None)
+        self.assertEqual(self.texts()[1], "2 thiết bị đang kết nối")
+
+    def test_rows_keep_their_identity_in_every_language_and_state(self):
+        keys = [entry._clipcascade_key for entry in self.rows()]
+        self.assertEqual(len(set(keys)), len(keys))
+        i18n.set_language("en")
+        self.assertEqual([entry._clipcascade_key for entry in self.rows()], keys)
+
+    def test_quitting_lets_go_of_the_clipboard_first(self):
+        self.panel._close_history()
+        self.history.service.begin_shutdown.assert_called_once_with()
+
+
+if __name__ == "__main__":
+    unittest.main()

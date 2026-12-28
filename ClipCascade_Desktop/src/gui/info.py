@@ -1,17 +1,23 @@
 import tkinter as tk
 from tkinter import ttk
-from tkinter import scrolledtext, messagebox
+from tkinter import messagebox
 import gc
 import time
 
 from utils.window_manager import center_window
+from gui.theme import Theme
 from gui.tk_owner import GuiWindow
 from core.constants import *
+from i18n import t
 
 
 class CustomDialog(GuiWindow):
+    TEXT_WIDTH = 400
+    LONG_MESSAGE = 700  # Characters above which the message gets a scrollbar.
+
     def __init__(self, message, msg_type="info", timeout=None, on_dont_show_again=None, actions=None):
         super().__init__()
+        self.withdraw()
         self.message = message
         self.msg_type = msg_type.lower()
         self.timeout = timeout
@@ -21,18 +27,8 @@ class CustomDialog(GuiWindow):
         self.result = None
         self.dont_show_again = tk.BooleanVar(master=self, value=False)
 
-        self.style = ttk.Style(self)
-        # All windows share one Tcl interpreter, so default ttk styles are
-        # global. Scope dialog fonts and inherit native light/dark theme colors.
-        self.style.configure("Dialog.TFrame")
-        self.style.configure(
-            "Dialog.TLabel", font=("Arial", 11)
-        )
-        self.style.configure("Header.Dialog.TLabel", font=("Arial", 14, "bold"))
-        self.style.configure("Dialog.TButton", font=("Arial", 11))
-        self.style.configure(
-            "Dialog.TCheckbutton", font=("Arial", 11),
-        )
+        self.theme = Theme.current(self.master)
+        self.theme.apply(self)
 
         self._show_dialog()
         self._configure_window()
@@ -48,21 +44,13 @@ class CustomDialog(GuiWindow):
     def _configure_window(self):
         """Configure the dialog window properties."""
         self.title("ClipCascade")
-        # Measure after creating the widgets so fonts, display scaling, and
-        # the optional checkbox cannot squeeze the OK button out of view.
+        # The window takes the size its content asks for, so fonts and display
+        # scaling cannot squeeze the buttons out of view.
+        self.resizable(False, False)
         self.update_idletasks()
-        height = max(300, self.winfo_reqheight())
-        self.geometry(
-            "600x{}+{}+{}".format(
-                height,
-                (self.winfo_screenwidth() - 600) // 2,
-                (self.winfo_screenheight() - height) // 2,
-            )
-        )
-        self.update_idletasks()
+        self.deiconify()
         center_window(self)
         self.attributes("-topmost", True)
-        self.resizable(False, False)
         self.focus_force()
 
         if PLATFORM == MACOS:
@@ -70,68 +58,63 @@ class CustomDialog(GuiWindow):
 
     def _show_dialog(self):
         """Display the appropriate dialog based on the message type."""
-        type_config = {
-            "success": ("Success", "green", "✔"),
-            "error": ("Error", "red", "✖"),
-            "warning": ("Warning", "orange", "⚠"),
-            "info": ("Information", "blue", "ℹ"),
-        }
-        title, color, symbol = type_config.get(self.msg_type, ("Message", "black", "•"))
+        theme, px = self.theme, self.theme.px
+        title, color = {
+            "success": (t("success"), theme.ok),
+            "error": (t("error"), theme.danger),
+            "warning": (t("warning"), theme.warn),
+        }.get(self.msg_type, (t("info"), theme.link))
 
-        # Create a main frame
-        main_frame = ttk.Frame(self, padding="20 20 20 20", style="Dialog.TFrame")
+        main_frame = ttk.Frame(self, padding=px(24))
         main_frame.pack(fill="both", expand=True)
         main_frame.columnconfigure(0, weight=1)
         main_frame.rowconfigure(1, weight=1)
 
-        # Title frame with symbol and title
-        title_frame = ttk.Frame(main_frame, style="Dialog.TFrame")
-        title_frame.grid(row=0, column=0, pady=(0, 10), sticky="ew")
+        ttk.Label(main_frame, text=title, style="Heading.TLabel", foreground=color).grid(
+            row=0, column=0, sticky="w")
 
-        symbol_label = ttk.Label(
-            title_frame, text=symbol, font=("Arial", 18, "bold"), foreground=color,
-            style="Dialog.TLabel",
-        )
-        symbol_label.pack(side="left", padx=(0, 10))
-
-        title_label = ttk.Label(title_frame, text=title, style="Header.Dialog.TLabel", foreground=color)
-        title_label.pack(side="left")
-
-        # Message frame for scrolled text
-        message_frame = ttk.Frame(main_frame, style="Dialog.TFrame")
-        message_frame.grid(row=1, column=0, sticky="nsew", pady=10)
-
-        # ScrolledText widget for the message
-        self.text_widget = scrolledtext.ScrolledText(
-            message_frame, wrap="word", font=("Arial", 11), width=70, height=8
-        )
-        self.text_widget.pack(fill="both", expand=True)
-
-        # Insert the message and disable editing
-        self.text_widget.insert("1.0", self.message)
-        self.text_widget.config(state="disabled")
+        if len(self.message) > self.LONG_MESSAGE:
+            self._add_scrolled_message(main_frame)
+        else:
+            ttk.Label(
+                main_frame, text=self.message, wraplength=px(self.TEXT_WIDTH), justify="left",
+            ).grid(row=1, column=0, sticky="nw", pady=(px(8), px(20)))
 
         if self.on_dont_show_again is not None:
             ttk.Checkbutton(
-                main_frame,
-                text="Don't show this again",
-                variable=self.dont_show_again,
+                main_frame, text=t("dont_show_again"), variable=self.dont_show_again,
                 command=self._cancel_timeout,
-                style="Dialog.TCheckbutton",
-            ).grid(row=2, column=0, sticky="w")
+            ).grid(row=2, column=0, sticky="w", pady=(0, px(16)))
 
         # Button frame
-        button_frame = ttk.Frame(main_frame, style="Dialog.TFrame")
-        button_frame.grid(row=3, column=0, pady=(10, 0))
+        button_frame = ttk.Frame(main_frame)
+        button_frame.grid(row=3, column=0, sticky="e")
 
-        for index, (label, value) in enumerate(self.actions or [("OK", None)]):
+        for index, (label, value) in enumerate(self.actions or [(t("ok"), None)]):
             button = ttk.Button(
                 button_frame, text=label, command=lambda choice=value: self._choose(choice),
-                width=12, style="Dialog.TButton",
+                style="Accent.TButton" if index == 0 else "TButton",
             )
-            button.pack(side="left", padx=4)
+            button.pack(side="right", padx=(px(8), 0))
             if index == 0:
                 button.focus_set()
+
+    def _add_scrolled_message(self, main_frame):
+        theme, px = self.theme, self.theme.px
+        frame = ttk.Frame(main_frame)
+        frame.grid(row=1, column=0, sticky="nsew", pady=(px(8), px(20)))
+        text_widget = tk.Text(
+            frame, wrap="word", font=theme.body, width=1, height=12, relief="flat", borderwidth=0,
+            background=theme.surface, foreground=theme.text, highlightthickness=0,
+        )
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=text_widget.yview)
+        text_widget.configure(yscrollcommand=scrollbar.set)
+        # The spacer sets the width; the text then fills it.
+        ttk.Frame(frame, width=px(self.TEXT_WIDTH)).pack(side="top")
+        scrollbar.pack(side="right", fill="y")
+        text_widget.pack(side="left", fill="both", expand=True)
+        text_widget.insert("1.0", self.message)
+        text_widget.config(state="disabled")
 
     def _choose(self, value):
         self.result = value
@@ -167,10 +150,7 @@ class CustomDialog(GuiWindow):
         self._cancel_timeout()
         if self.on_dont_show_again is not None and self.dont_show_again.get():
             if not self.on_dont_show_again():
-                messagebox.showerror(
-                    "ClipCascade", "Unable to save device preferences. Please try again.",
-                    parent=self,
-                )
+                messagebox.showerror("ClipCascade", t("preferences_not_saved"), parent=self)
                 return
         self.destroy()
         gc.collect()

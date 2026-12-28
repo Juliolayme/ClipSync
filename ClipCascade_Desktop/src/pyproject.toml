@@ -63,12 +63,13 @@ dependencies = [
 clipcascade = "main:main"
 
 [tool.setuptools]
-py-modules = ["main"]
+py-modules = ["main", "i18n"]
 packages = [
     "cli",
     "clipboard",
     "core",
     "gui",
+    "history",
     "interfaces",
     "p2p",
     "stomp_ws",

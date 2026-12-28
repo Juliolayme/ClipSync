@@ -1,0 +1,357 @@
+"""Clipboard history on this computer: encrypted rows in one small SQLite file.
+
+Everything derived from what was copied (content, preview, search text and
+thumbnail) is sealed with AES-256-GCM. The file still shows, in the clear, how
+many items there are, their kind, times, pin state, whether they came from
+another device, and roughly how large they are.
+"""
+import hashlib
+import hmac
+import io
+import json
+import logging
+import os
+import secrets
+import sqlite3
+import threading
+import time
+import unicodedata
+
+from PIL import Image
+
+MAX_ITEMS = 200  # Unpinned items.
+MAX_AGE_SEC = 30 * 24 * 60 * 60
+# One item may not crowd out the rest. Larger copies still sync as usual, but
+# are not kept: 2 MiB is about 700 pages of text, 20 MiB fits a 4K screenshot.
+MAX_TEXT_BYTES = 2 * 1024 * 1024
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_IMAGE_PIXELS = 64_000_000
+MAX_TOTAL_IMAGE_BYTES = 200 * 1024 * 1024  # Unpinned images together.
+
+PREVIEW_CHARS = 300
+SEARCH_CHARS = 20_000  # Search covers the start of very long texts.
+THUMBNAIL_SIZE = (192, 128)
+
+LOCAL = "local"
+REMOTE = "remote"
+
+SCHEMA_VERSION = 1
+_AAD_PREFIX = b"clipcascade-history-v1"
+_CHECK_TEXT = b"clipcascade-history"
+
+
+class WrongKey(Exception):
+    """The file was written with another key and cannot be read."""
+
+
+class UnsupportedVersion(Exception):
+    """The file was written by a newer version of the app."""
+
+
+def normalize_search(text):
+    """Ignore case and Vietnamese marks; đ has no decomposition of its own."""
+    text = text.replace("đ", "d").replace("Đ", "d")
+    text = "".join(
+        char for char in unicodedata.normalize("NFD", text)
+        if not unicodedata.combining(char)
+    )
+    return " ".join(text.casefold().split())
+
+
+class _Sealer:
+    """AES-256-GCM for rows, plus a keyed digest used only to spot duplicates."""
+
+    NONCE_BYTES = 12
+    TAG_BYTES = 16
+
+    def __init__(self, key):
+        from Crypto.Cipher import AES
+
+        if len(key) != 32:
+            raise ValueError("The history key must be 32 bytes")
+        self._aes = AES
+        self._content_key = hmac.new(key, b"clipcascade-history-content", hashlib.sha256).digest()
+        self._digest_key = hmac.new(key, b"clipcascade-history-digest", hashlib.sha256).digest()
+
+    @staticmethod
+    def _aad(row_id, kind, field):
+        # A sealed value moved to another row, kind or column must not open.
+        return b"|".join((_AAD_PREFIX, str(row_id).encode(), kind.encode(), field.encode()))
+
+    def seal(self, plaintext, row_id, kind, field):
+        nonce = secrets.token_bytes(self.NONCE_BYTES)
+        cipher = self._aes.new(self._content_key, self._aes.MODE_GCM, nonce=nonce)
+        cipher.update(self._aad(row_id, kind, field))
+        ciphertext, tag = cipher.encrypt_and_digest(plaintext)
+        return nonce + tag + ciphertext
+
+    def open(self, sealed, row_id, kind, field):
+        nonce = sealed[:self.NONCE_BYTES]
+        tag = sealed[self.NONCE_BYTES:self.NONCE_BYTES + self.TAG_BYTES]
+        cipher = self._aes.new(self._content_key, self._aes.MODE_GCM, nonce=nonce)
+        cipher.update(self._aad(row_id, kind, field))
+        return cipher.decrypt_and_verify(sealed[self.NONCE_BYTES + self.TAG_BYTES:], tag)
+
+    def digest(self, kind, content):
+        return hmac.new(self._digest_key, kind.encode() + b"\0" + content, hashlib.sha256).digest()
+
+
+def prepare_image(content):
+    """Return (png bytes, pixels for the digest, size, thumbnail), or None if it is too large."""
+    if isinstance(content, (bytes, bytearray)):
+        source = bytes(content)
+        image = Image.open(io.BytesIO(source))
+    else:
+        source, image = None, content
+    if image.width * image.height > MAX_IMAGE_PIXELS:
+        return None
+    image.load()
+    if source is not None and image.format == "PNG":
+        png = source
+    else:
+        with io.BytesIO() as output:
+            exportable = image if image.mode in ("1", "L", "LA", "P", "RGB", "RGBA") else image.convert("RGB")
+            exportable.save(output, format="PNG")
+            png = output.getvalue()
+    if len(png) > MAX_IMAGE_BYTES:
+        return None
+    # Each OS re-encodes images, so compare pixels rather than file bytes.
+    pixels = b"%dx%d|" % image.size + image.convert("RGB").tobytes()
+    thumbnail = image.convert("RGBA")
+    thumbnail.thumbnail(THUMBNAIL_SIZE)
+    with io.BytesIO() as output:
+        thumbnail.save(output, format="PNG")
+        return png, pixels, image.size, output.getvalue()
+
+
+class HistoryStore:
+    """One connection guarded by a lock; safe to call from any thread.
+
+    Without a path the same store lives in memory and nothing reaches the disk.
+    """
+
+    def __init__(self, path, key, clock=time.time):
+        self.path = path
+        self._sealer = _Sealer(key)
+        self._clock = clock
+        self._lock = threading.RLock()
+        if path is not None:
+            self._create_private_file(path)
+        self._db = sqlite3.connect(path or ":memory:", check_same_thread=False, isolation_level=None)
+        try:
+            self._open_schema()
+            self._prune()
+        except BaseException:
+            self._db.close()
+            raise
+
+    @staticmethod
+    def _create_private_file(path):
+        # SQLite copies this mode to the journal it creates next to the file.
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        os.close(descriptor)
+        if os.name == "posix":
+            os.chmod(path, 0o600)
+
+    def _open_schema(self):
+        # Overwrite deleted rows with zeros, and keep temporary data off the disk.
+        self._db.execute("PRAGMA secure_delete = ON")
+        self._db.execute("PRAGMA temp_store = MEMORY")
+        self._db.execute("PRAGMA journal_mode = DELETE")
+        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise UnsupportedVersion(f"History file version {version} is newer than this app")
+        if version == 0:
+            with self._transaction():
+                self._db.execute("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value BLOB NOT NULL)")
+                self._db.execute(
+                    "CREATE TABLE IF NOT EXISTS items ("
+                    " id INTEGER PRIMARY KEY, kind TEXT NOT NULL, source TEXT NOT NULL,"
+                    " digest BLOB NOT NULL UNIQUE, content BLOB NOT NULL, preview BLOB NOT NULL,"
+                    " search BLOB NOT NULL, thumbnail BLOB,"
+                    " used_at REAL NOT NULL, keep_from REAL NOT NULL, pinned INTEGER NOT NULL DEFAULT 0)"
+                )
+                self._db.execute(
+                    "INSERT OR REPLACE INTO meta VALUES ('check', ?)",
+                    (self._sealer.seal(_CHECK_TEXT, 0, "meta", "check"),),
+                )
+                self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        row = self._db.execute("SELECT value FROM meta WHERE name = 'check'").fetchone()
+        try:
+            if row is None or self._sealer.open(row[0], 0, "meta", "check") != _CHECK_TEXT:
+                raise WrongKey()
+        except ValueError as error:
+            raise WrongKey() from error
+
+    def _transaction(self):
+        store = self
+
+        class Transaction:
+            def __enter__(self):
+                store._db.execute("BEGIN IMMEDIATE")
+
+            def __exit__(self, kind, value, traceback):
+                store._db.execute("ROLLBACK" if kind else "COMMIT")
+
+        return Transaction()
+
+    def close(self):
+        with self._lock:
+            self._db.close()
+
+    # Adding -----------------------------------------------------------------
+
+    def add_text(self, text, source=LOCAL):
+        """Keep a text, or move it to the top if it is already here. Returns its id, or None."""
+        if not text or not text.strip():
+            return None
+        raw = text.encode("utf-8", errors="replace")
+        if len(raw) > MAX_TEXT_BYTES:
+            logging.info("Clipboard history: text of %d bytes is over the size limit, not kept", len(raw))
+            return None
+        # Collapse only what can be shown: a long text can be one endless line.
+        preview = " ".join(text[:PREVIEW_CHARS * 4].split())[:PREVIEW_CHARS]
+        return self._add(
+            "text", source, digest_input=raw, content=raw,
+            preview={"text": preview, "chars": len(text)},
+            search=normalize_search(text[:SEARCH_CHARS]), thumbnail=None,
+        )
+
+    def add_image(self, image, source=LOCAL):
+        """Keep an image given as file bytes or as a PIL image. Returns its id, or None."""
+        prepared = prepare_image(image)
+        if prepared is None:
+            logging.info("Clipboard history: image is over the size limit, not kept")
+            return None
+        png, pixels, (width, height), thumbnail = prepared
+        return self._add(
+            "image", source, digest_input=pixels, content=png,
+            preview={"width": width, "height": height}, search="", thumbnail=thumbnail,
+        )
+
+    def _add(self, kind, source, digest_input, content, preview, search, thumbnail):
+        digest = self._sealer.digest(kind, digest_input)
+        with self._lock:
+            now = self._clock()
+            with self._transaction():
+                existing = self._db.execute("SELECT id FROM items WHERE digest = ?", (digest,)).fetchone()
+                if existing:
+                    # Keep the first source: the OS can report our own write of
+                    # a received item as one more local copy.
+                    row_id = existing[0]
+                    self._db.execute(
+                        "UPDATE items SET used_at = ?, keep_from = ? WHERE id = ?", (now, now, row_id))
+                else:
+                    row_id = secrets.randbits(62) + 1
+                    seal = self._sealer.seal
+                    self._db.execute(
+                        "INSERT INTO items (id, kind, source, digest, content, preview, search, thumbnail,"
+                        " used_at, keep_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (row_id, kind, source, digest,
+                         seal(content, row_id, kind, "content"),
+                         seal(json.dumps(preview, ensure_ascii=False).encode("utf-8"), row_id, kind, "preview"),
+                         seal(search.encode("utf-8"), row_id, kind, "search"),
+                         seal(thumbnail, row_id, kind, "thumbnail") if thumbnail is not None else None,
+                         now, now),
+                    )
+                self._prune_rows(now)
+            return row_id
+
+    def _prune(self):
+        with self._lock, self._transaction():
+            self._prune_rows(self._clock())
+
+    def _prune_rows(self, now):
+        """Drop unpinned rows that are too old, too many, or too large together."""
+        self._db.execute("DELETE FROM items WHERE pinned = 0 AND keep_from < ?", (now - MAX_AGE_SEC,))
+        self._db.execute(
+            "DELETE FROM items WHERE pinned = 0 AND id NOT IN ("
+            " SELECT id FROM items WHERE pinned = 0 ORDER BY keep_from DESC, rowid DESC LIMIT ?)",
+            (MAX_ITEMS,),
+        )
+        total = 0
+        rows = self._db.execute(
+            "SELECT id, length(content) + coalesce(length(thumbnail), 0) FROM items"
+            " WHERE pinned = 0 AND kind = 'image' ORDER BY keep_from DESC"
+        ).fetchall()
+        for row_id, size in rows:
+            total += size
+            if total > MAX_TOTAL_IMAGE_BYTES:
+                self._db.execute("DELETE FROM items WHERE id = ?", (row_id,))
+
+    # Reading ----------------------------------------------------------------
+
+    def list(self, query=""):
+        """Pinned items first, then the newest. Every word of the query must match."""
+        words = normalize_search(query).split()
+        with self._lock:
+            self._prune()
+            rows = self._db.execute(
+                "SELECT id, kind, source, preview, search, thumbnail IS NOT NULL, used_at, pinned FROM items"
+                " ORDER BY pinned DESC, used_at DESC"
+            ).fetchall()
+        result = []
+        for row_id, kind, source, preview, search, has_thumbnail, used_at, pinned in rows:
+            try:
+                if words:
+                    haystack = self._sealer.open(search, row_id, kind, "search").decode("utf-8")
+                    if not all(word in haystack for word in words):
+                        continue
+                shown = json.loads(self._sealer.open(preview, row_id, kind, "preview"))
+            except ValueError:
+                # One damaged row must not hide the others.
+                logging.warning("Clipboard history: skipped an item that could not be read")
+                continue
+            result.append({
+                "id": row_id, "kind": kind, "source": source, "used_at": used_at,
+                "pinned": bool(pinned), "has_thumbnail": bool(has_thumbnail), **shown,
+            })
+        return result
+
+    def _read(self, row_id, field):
+        with self._lock:
+            row = self._db.execute(f"SELECT kind, {field} FROM items WHERE id = ?", (row_id,)).fetchone()
+        if row is None or row[1] is None:
+            return None
+        try:
+            return row[0], self._sealer.open(row[1], row_id, row[0], field)
+        except ValueError:
+            logging.warning("Clipboard history: an item could not be read")
+            return None
+
+    def get(self, row_id):
+        """Return (kind, content), with text as str and an image as PNG bytes, or None."""
+        found = self._read(row_id, "content")
+        if found is None:
+            return None
+        kind, content = found
+        return kind, content.decode("utf-8") if kind == "text" else content
+
+    def thumbnail(self, row_id):
+        found = self._read(row_id, "thumbnail")
+        return None if found is None else found[1]
+
+    def count(self):
+        with self._lock:
+            return self._db.execute("SELECT count(*) FROM items").fetchone()[0]
+
+    # Changing ---------------------------------------------------------------
+
+    def set_pinned(self, row_id, pinned):
+        with self._lock:
+            # A pin may have outlived the age limit. Unpinning starts a new
+            # 30 days instead of removing the item under the user's hand.
+            self._db.execute(
+                "UPDATE items SET pinned = ?, keep_from = ? WHERE id = ?",
+                (int(pinned), self._clock(), row_id),
+            )
+
+    def delete(self, row_id):
+        with self._lock:
+            self._db.execute("DELETE FROM items WHERE id = ?", (row_id,))
+
+    def clear(self):
+        """Delete everything, pinned items included, and shrink the file."""
+        with self._lock:
+            self._db.execute("DELETE FROM items")
+            self._db.execute("VACUUM")
