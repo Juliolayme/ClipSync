@@ -26,7 +26,7 @@ except Exception as error:
 
 import i18n  # noqa: E402
 from core import application  # noqa: E402
-from gui import login  # noqa: E402
+from gui import login, tk_owner  # noqa: E402
 from utils.login_errors import LoginFailure  # noqa: E402
 
 HELPER = os.path.join(os.path.dirname(__file__), "windows_clipboard_source.py")
@@ -51,22 +51,27 @@ class TestApplication(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.addCleanup(i18n.set_language, "en")
+        # Quitting destroys the Tk root for good; the next test needs its own.
+        self.addCleanup(setattr, tk_owner, "_gui_root", None)
         copy_as_another_program("trước khi mở app")
 
-        patches = [
-            mock.patch.object(application, "get_program_files_directory", lambda: folder.name),
-            mock.patch.object(application, "MUTEX_NAME", "clipcascade-test.lock"),
-        ]
-        for patch in patches:
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(application, "get_program_files_directory", lambda: folder.name)
+        patch.start()
+        self.addCleanup(patch.stop)
         app = application.Application(mutex_identifier="clipcascade-test.lock")
         app.config.data.update(language="vi", cipher_enabled=False, hide_login_success_dialog=True)
         app.config.save()
 
         # The server: the first password is refused, the second is right.
-        answers = [(False, LoginFailure("bad_credentials"), None), (True, "", {"JSESSIONID": "x"})]
-        app.request_manager.login = lambda: answers.pop(0)
+        tries = []
+
+        def sign_in():
+            tries.append(app.config.data["username"])
+            if len(tries) == 1:
+                return False, LoginFailure("bad_credentials"), None
+            return True, "", {"JSESSIONID": "x"}
+
+        app.request_manager.login = sign_in
         app.request_manager.get_csrf_token = lambda: ""
         app.request_manager.get_metadata = lambda: None
         sent = []
@@ -144,6 +149,7 @@ class TestApplication(unittest.TestCase):
         if problems:
             raise problems[0]
 
+        self.assertEqual(tries, ["lan", "lan"])
         self.assertEqual(errors_shown, [i18n.STRINGS["vi"]["login_error.bad_credentials"]])
         self.assertFalse(self.window.is_alive(), "the history window outlived the app")
         monitor = sys.modules[type(app.stomp_manager.clipboard_manager).__module__].clipboard_monitor

@@ -194,7 +194,6 @@ class Theme:
             selectbackground=self.accent, selectforeground=ON_ACCENT, insertcolor=self.text,
         )
         style.map(".", foreground=[("disabled", self.muted)])
-        style.configure("Page.TFrame", background=self.bg)
         style.configure("TLabel", padding=0)
         for name, options in {
             "Muted": {"foreground": self.muted, "font": self.small},

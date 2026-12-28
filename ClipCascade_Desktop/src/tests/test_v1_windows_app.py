@@ -27,6 +27,7 @@ import i18n  # noqa: E402
 from clipboard import clipboard_monitor_win as monitor  # noqa: E402
 from clipboard.clipboard_manager import ClipboardManager  # noqa: E402
 from core.config import Config  # noqa: E402
+from gui import tk_owner  # noqa: E402
 from gui.tray import TaskbarPanel  # noqa: E402
 from history.key import SERVICE, open_history  # noqa: E402
 from history.service import HistoryService  # noqa: E402
@@ -208,5 +209,6 @@ def test_tray_menu_in_the_real_notification_area(tmp_path):
         panel.run()
     finally:
         i18n.set_language("en")
+        tk_owner._gui_root = None  # Quitting destroyed it.
     if problems:
         raise problems[0]
