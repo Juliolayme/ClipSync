@@ -1,6 +1,6 @@
 # Tình trạng an toàn của bản v1
 
-Ngày ghi: 28/12/2026, nhánh `feat/v1-security`. "Đã sửa" nghĩa là có test chạy qua trên GitHub Actions. Chưa ai thử tay trên máy thật.
+Ngày ghi: 29/12/2026, nhánh `feat/v1-app` (phần sửa làm trên `feat/v1-security` rồi gộp vào). "Đã sửa" nghĩa là có test chạy qua trên GitHub Actions. Chưa ai thử tay trên máy thật.
 
 | Mã | Vấn đề | Tình trạng |
 |---|---|---|

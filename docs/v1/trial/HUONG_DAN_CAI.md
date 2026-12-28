@@ -55,5 +55,6 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 ## Cần biết
 
 - Địa chỉ `http://` chỉ nên dùng trong mạng nhà bạn. Muốn dùng ngoài Internet thì cần HTTPS.
+- Mỗi lần bật lại máy tính, bấm đúp **start-server.bat** trước. App nào đang mở sẽ tự nối lại, không phải nhập lại mật khẩu.
 - App không tự báo bản mới.
 - ClipCascade dựa trên dự án mã mở của Sathvik Rao, giấy phép GPL-3.0. Bản sao giấy phép nằm trong gói.
