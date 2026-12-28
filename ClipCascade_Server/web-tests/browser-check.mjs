@@ -181,6 +181,7 @@ async function main() {
   await step('sign-in, sign-up and sign-out pages', async () => {
     await shoot(guest, 'login', '/login');
     await shoot(guest, 'login-error', '/login?error');
+    await shoot(guest, 'login-locked', '/login?error&locked=12');
     await shoot(guest, 'signup', '/signup', {
       ready: `document.getElementById('captchaImage').naturalWidth > 0`,
       act: page => page.click('#signupForm [type=submit]'),
@@ -202,6 +203,8 @@ async function main() {
     await signIn(guest, 'admin', 'wrong');
     await guest.waitFor(`location.search === '?error'`);
     same(await guest.text('[role=alert]').then(text => text.includes('Sai tên đăng nhập hoặc mật khẩu')), true, 'Vietnamese message');
+    await guest.goto('/login?error&locked=12');
+    same(await guest.text('[role=alert]').then(text => text.includes('Thử lại sau 12 phút')), true, 'Vietnamese message while blocked');
   });
   await step('sign-up refuses a wrong captcha', async () => {
     guest.expected.push(/status of 400/);

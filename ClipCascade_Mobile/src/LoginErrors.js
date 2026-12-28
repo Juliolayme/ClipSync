@@ -4,9 +4,11 @@
 // What the server really sends (SecurityConfiguration.java, login.html):
 // - a wrong name or password redirects to /login?error, which answers 200 with
 //   the text "Bad credentials";
-// - a locked account (BruteForceProtectionService) gives exactly the same
-//   answer, even for the right password, so the app cannot see the lock. It
-//   counts refusals itself and explains the lock after a few of them;
+// - while a name is blocked after many wrong tries (BruteForceProtectionService),
+//   the same page also carries data-lock-minutes, even for the right password
+//   and for names that do not exist: 'locked';
+// - older servers do not say so. For them the app counts refusals itself and
+//   explains the lock after a few of them: 'maybeLocked';
 // - only a reverse proxy in front of the server can answer 429.
 const REFUSALS_BEFORE_LOCK_HINT = 5;
 
@@ -30,6 +32,7 @@ function loginFailureReason({reason, status, probe, refusals = 0}) {
       return 'notClipCascade';
     case 'address':
     case 'missing':
+    case 'locked':
     case 'notClipCascade':
     case 'unverified':
     case 'encryptionKey':

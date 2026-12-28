@@ -93,6 +93,9 @@ class RequestManager:
                     kind, f"(sign-in: HTTP {response.status_code})", status=response.status_code)
             # A refused sign-in leads back to the login page with this fixed text.
             if "bad credentials" in response.text.lower():
+                minutes = login_errors.lock_minutes(BeautifulSoup(response.text, "html.parser"))
+                if minutes:
+                    return self._login_failure(login_errors.LOCKED, minutes=minutes)
                 return self._bad_credentials()
             if self._is_login_page(response.url):
                 return self._login_failure(login_errors.UNKNOWN, "(sent back to the login page)")

@@ -595,6 +595,7 @@ export default function App() {
     }
     setLoginFailure({
       reason: loginFailureReason({...failure, probe, refusals: refusals.current.count}),
+      minutes: failure.minutes,
       // The reason already explains the common cases; the rest helps support.
       technical: ['page', 'submit', 'unverified', 'notClipCascade'].includes(failure.reason) ? failure.message : '',
     });

@@ -1,8 +1,8 @@
 """Turn a failed sign-in into one of a few causes the user can act on.
 
-The server shows the same page for a wrong password and for an account it has
-locked for a while (30 tries per address by default), so a lock can only be
-guessed from repeated failures.
+While the server blocks a name after many wrong tries (30 per address by default),
+its answer also says for how many minutes. Servers before v1 do not: there a block
+looks like a wrong password and can only be guessed from repeated failures.
 """
 import errno
 import ipaddress
@@ -17,6 +17,7 @@ from i18n import t
 BAD_CREDENTIALS = "bad_credentials"
 REPEATED_FAILURES = "repeated_failures"
 TOO_MANY_ATTEMPTS = "too_many_attempts"
+LOCKED = "locked"
 INVALID_ADDRESS = "invalid_address"
 HOST_NOT_FOUND = "host_not_found"
 OFFLINE = "offline"
@@ -112,6 +113,13 @@ def classify_exception(error, server_url=""):
     if not _is_this_computer(server_url) and not has_network():
         return OFFLINE
     return kind
+
+
+def lock_minutes(page):
+    """How long the sign-in page (BeautifulSoup) says the name stays blocked, or None."""
+    notice = page.find(attrs={"data-lock-minutes": True})
+    minutes = notice["data-lock-minutes"] if notice else ""
+    return int(minutes) if minutes.isascii() and minutes.isdigit() else None
 
 
 def classify_response(status_code, text=""):

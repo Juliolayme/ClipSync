@@ -78,7 +78,7 @@ public class SecurityConfiguration {
 						.anyRequest().authenticated()) // All other requests require authentication
 				.formLogin(form -> form
 						.loginPage("/login") // <- custom login URL
-						.failureUrl("/login?error") // <- Where to go if login fails
+						.failureHandler(new SignInFailureHandler(bruteForceProtectionService)) // <- Where to go if login fails
 						.successHandler(
 								new CustomAuthenticationSuccessHandler(
 										bruteForceProtectionService,

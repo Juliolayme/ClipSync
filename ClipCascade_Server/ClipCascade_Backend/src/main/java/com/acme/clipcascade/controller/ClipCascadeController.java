@@ -136,7 +136,9 @@ public class ClipCascadeController {
     }
 
     @GetMapping("/login")
-    public String login(Model model) {
+    public String login(Model model, @RequestParam(required = false) String locked) {
+        // Set by SignInFailureHandler. Anything but a small number is ignored.
+        model.addAttribute("lockMinutes", locked != null && locked.matches("[1-9]\\d{0,5}") ? locked : null);
         model.addAttribute("signupEnabled", clipCascadeProperties.isSignupEnabled());
         model.addAttribute("donationsEnabled", clipCascadeProperties.isDonationsEnabled());
         return "login"; // login.html

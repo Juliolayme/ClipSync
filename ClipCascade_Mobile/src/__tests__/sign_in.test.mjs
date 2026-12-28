@@ -97,6 +97,14 @@ test('repeated refusals explain the server lock, which looks like a wrong passwo
   assert.equal(loginFailureReason({reason: 'credentials', refusals: REFUSALS_BEFORE_LOCK_HINT}), 'maybeLocked');
 });
 
+test('a server that says how long sign-in is blocked is believed at once', async () => {
+  const blocked = '<div data-refusal="Bad credentials" data-lock-minutes="12" data-i18n="login.locked">Too many wrong tries.</div>';
+  const result = await signIn([FORM, page(200, blocked)]);
+  assert.deepEqual([result.ok, result.reason, result.minutes], [false, 'locked', 12]);
+  assert.equal(loginFailureReason({reason: 'locked', refusals: 99}), 'locked');
+  for (const language of ['en', 'vi']) assert.match(STRINGS[language]['login.error.locked'], /\{minutes\}/);
+});
+
 test('only a failed connection is tried again', () => {
   assert.equal(isWorthRetrying({reason: 'network'}), true);
   for (const reason of ['credentials', 'page', 'submit', 'unverified', 'notClipCascade', 'encryptionKey']) {
@@ -110,7 +118,7 @@ test('every possible reason has a sentence in both languages', () => {
     ...['unknownHost', 'refused', 'timeout', 'offline', 'tlsUntrusted', 'tlsHostname', 'tlsExpired', 'tlsNotSupported', 'tlsOther']
       .map(probe => ({reason: 'network', probe})),
     ...[400, 401, 403, 404, 429, 500, 502].flatMap(status => [{reason: 'page', status}, {reason: 'submit', status}]),
-    ...['address', 'missing', 'notClipCascade', 'unverified', 'encryptionKey', 'limit'].map(reason => ({reason})),
+    ...['address', 'missing', 'notClipCascade', 'unverified', 'encryptionKey', 'limit', 'locked'].map(reason => ({reason})),
   ];
   for (const input of inputs) {
     const key = `login.error.${loginFailureReason(input)}`;

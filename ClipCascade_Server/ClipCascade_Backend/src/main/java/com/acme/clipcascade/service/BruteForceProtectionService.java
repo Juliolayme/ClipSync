@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,6 +45,16 @@ public class BruteForceProtectionService {
 
     private final Cache<String, UserAccessTracker> cacheTracker;
     private final Map<String, UserAccessTracker> localTracker;
+
+    // Wrong tries for names without an account. Counted like real ones, so that the answer does not
+    // tell which names exist, but kept apart and limited in number: anyone can make up names.
+    private static final int MAX_UNKNOWN_NAMES = 10_000;
+    private final Map<String, UserAccessTracker> unknownNames = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, UserAccessTracker> eldest) {
+            return size() > MAX_UNKNOWN_NAMES;
+        }
+    };
 
     private final Map<String, ReentrantLock> userLocks;
 
@@ -83,50 +94,80 @@ public class BruteForceProtectionService {
         lock.lock(); // acquire the lock for specific username
         try {
             // get user details from tracker using username
-            UserAccessTracker userDetails = getOrCreateUserAccessTracker(username);
-
-            // validate lockout time for user
-            if (!isTimeoutExpired(userDetails)) {
-                return false;
-            }
-
-            // add unique ip to the set
-            userDetails.getUniqueIpSet().add(activeIp);
-
-            // validate unique ip attempts
-            if (hasExceededUniqueIpLimit(userDetails)) {
-                userDetails.setUniqueIpSet(new HashSet<>());
-                userDetails.setLockTimeout(getLockoutEndTime());
-                saveUserDetails(username, userDetails);
-                return false;
-            }
-
-            // get ip details form the user
-            IpAttemptDetails ipDetails = getOrCreateIpAttemptDetails(activeIp, userDetails);
-
-            // validate lockout time for ip
-            if (!isTimeoutExpired(ipDetails)) {
-                saveUserDetails(username, userDetails);
-                return false;
-            }
-
-            // increment the attempt count for the ip
-            ipDetails.setAttempts(ipDetails.getAttempts() + 1);
-
-            // validate attempts for current ip
-            if (hasExceededIpAttemptLimit(ipDetails)) {
-                ipDetails.setAttempts(0);
-                ipDetails.setLockCount(ipDetails.getLockCount() + 1);
-                ipDetails.setLockTimeout(getLockoutEndTimeWithScalingFactor(ipDetails.getLockCount()));
-            }
-
-            // save ip details to the tracker
-            saveIpDetails(username, activeIp, userDetails, ipDetails);
-
-            return true;
+            UserAccessTracker userDetails = getOrCreateUserAccessTracker(trackerGet(username));
+            boolean allowed = recordAttempt(userDetails, activeIp);
+            saveUserDetails(username, userDetails);
+            return allowed;
         } finally {
             lock.unlock(); // release the lock
         }
+    }
+
+    /** The same as {@link #recordAndValidateAttempt} for a name that has no account. */
+    public boolean recordAndValidateUnknownName(String username) {
+        String activeIp = IpAddressResolver.getUserIpAddress();
+        synchronized (unknownNames) {
+            UserAccessTracker details = getOrCreateUserAccessTracker(unknownNames.get(username));
+            boolean allowed = recordAttempt(details, activeIp);
+            unknownNames.put(username, details);
+            return allowed;
+        }
+    }
+
+    /** How long sign-in with this name stays blocked for the current address; 0 when it is not. */
+    public long secondsUntilUnlocked(String username) {
+        UserAccessTracker details = trackerGet(username);
+        if (details == null) {
+            synchronized (unknownNames) {
+                details = unknownNames.get(username);
+            }
+        }
+        if (details == null) {
+            return 0;
+        }
+        IpAttemptDetails ipDetails = details.getIpAccessDetails().get(IpAddressResolver.getUserIpAddress());
+        long until = Math.max(details.getLockTimeout(), ipDetails == null ? 0 : ipDetails.getLockTimeout());
+        return Math.max(0, until - TimeUtility.getCurrentTimeInSeconds());
+    }
+
+    /** Counts one attempt in {@code userDetails} and tells whether it may go on. */
+    private boolean recordAttempt(UserAccessTracker userDetails, String activeIp) {
+        // validate lockout time for user
+        if (!isTimeoutExpired(userDetails)) {
+            return false;
+        }
+
+        // add unique ip to the set
+        userDetails.getUniqueIpSet().add(activeIp);
+
+        // validate unique ip attempts
+        if (hasExceededUniqueIpLimit(userDetails)) {
+            userDetails.setUniqueIpSet(new HashSet<>());
+            userDetails.setLockTimeout(getLockoutEndTime());
+            return false;
+        }
+
+        // get ip details form the user
+        IpAttemptDetails ipDetails = getOrCreateIpAttemptDetails(activeIp, userDetails);
+
+        // validate lockout time for ip
+        if (!isTimeoutExpired(ipDetails)) {
+            return false;
+        }
+
+        // increment the attempt count for the ip
+        ipDetails.setAttempts(ipDetails.getAttempts() + 1);
+
+        // validate attempts for current ip
+        if (hasExceededIpAttemptLimit(ipDetails)) {
+            ipDetails.setAttempts(0);
+            ipDetails.setLockCount(ipDetails.getLockCount() + 1);
+            ipDetails.setLockTimeout(getLockoutEndTimeWithScalingFactor(ipDetails.getLockCount()));
+        }
+
+        // save ip details to the user
+        userDetails.getIpAccessDetails().put(activeIp, ipDetails);
+        return true;
     }
 
     public IpAttemptDetails removeIpDetails(String username) {
@@ -335,9 +376,7 @@ public class BruteForceProtectionService {
         return userLocks.computeIfAbsent(username, u -> new ReentrantLock());
     }
 
-    private UserAccessTracker getOrCreateUserAccessTracker(String username) {
-        UserAccessTracker userAccessTracker = trackerGet(username);
-
+    private UserAccessTracker getOrCreateUserAccessTracker(UserAccessTracker userAccessTracker) {
         if (userAccessTracker == null) {
             userAccessTracker = new UserAccessTracker(
                     new HashMap<>(),
@@ -353,19 +392,6 @@ public class BruteForceProtectionService {
             UserAccessTracker userDetails) {
 
         return userDetails.getIpAccessDetails().getOrDefault(activeIp, new IpAttemptDetails());
-    }
-
-    private void saveIpDetails(
-            String username,
-            String activeIp,
-            UserAccessTracker userDetails,
-            IpAttemptDetails ipDetails) {
-
-        // save ip details to the user
-        userDetails.getIpAccessDetails().put(activeIp, ipDetails);
-
-        // save user details to the tracker
-        saveUserDetails(username, userDetails);
     }
 
     private UserAccessTracker trackerGet(String username) {

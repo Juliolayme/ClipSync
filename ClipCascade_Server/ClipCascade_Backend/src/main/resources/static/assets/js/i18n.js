@@ -29,7 +29,8 @@
   const tn = (key, count, vars) => t(`${key}.${count === 1 ? "one" : "other"}`, { count, ...vars });
 
   function apply(scope = document) {
-    for (const node of scope.querySelectorAll("[data-i18n]")) node.textContent = t(node.dataset.i18n);
+    // A page can fill a {placeholder} with a data attribute of the same name.
+    for (const node of scope.querySelectorAll("[data-i18n]")) node.textContent = t(node.dataset.i18n, node.dataset);
     for (const node of scope.querySelectorAll("[data-i18n-attr]")) {
       for (const pair of node.dataset.i18nAttr.split(";")) {
         const [attribute, key] = pair.split(":");

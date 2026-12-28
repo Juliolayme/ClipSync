@@ -68,6 +68,9 @@ STRINGS = {
             "even with the right password. Wait a few minutes, then try again, "
             "or ask the person who runs the server to check your account."
         ),
+        "login_error.locked": (
+            "Too many wrong tries. Try again in {minutes} min. Until then even the right password is refused."
+        ),
         "login_error.too_many_attempts": "Too many tries. Wait a few minutes, then try again.",
         "login_error.invalid_address": (
             "This server address is not valid. It should look like https://clip.example.com "
@@ -408,6 +411,10 @@ STRINGS = {
             "Đã đăng nhập sai {count} lần. Sai nhiều lần thì máy chủ có thể tạm khóa vài phút, "
             "kể cả khi mật khẩu đúng. Bạn đợi vài phút rồi thử lại, "
             "hoặc nhờ người quản lý máy chủ kiểm tra tài khoản."
+        ),
+        "login_error.locked": (
+            "Bạn đã thử sai quá nhiều lần. Thử lại sau {minutes} phút. "
+            "Trong lúc chờ, mật khẩu đúng cũng chưa vào được."
         ),
         "login_error.too_many_attempts": "Bạn đã thử quá nhiều lần. Đợi vài phút rồi thử lại.",
         "login_error.invalid_address": (
