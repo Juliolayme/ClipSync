@@ -169,9 +169,8 @@ def reveal(wanted, kind=None):
 
 
 def type_over(value):
-    # Ctrl+A, delete, type
-    adb("shell", "input keycombination 113 29; input keyevent 67; "
-        + shlex.join(["input", "text", value.replace(" ", "%s")]))
+    # Ctrl+A, then the new text replaces the old one
+    adb("shell", "input keycombination 113 29; " + shlex.join(["input", "text", value.replace(" ", "%s")]))
     time.sleep(0.4)
 
 
@@ -387,8 +386,18 @@ def copy_elsewhere(value, sensitive=False):
     wait_for(f"copied {tag}")
 
 
-def tile():
-    shell("cmd", "statusbar", "click-tile", f"{APP}/.QuickSendTileService")
+def tile(status):
+    """Opens Quick Settings and taps the tile there. Android ignores a tap that
+    a tile gets while the panel is closed and its process is gone."""
+    shell("cmd", "statusbar", "expand-settings")
+    end = time.time() + 30
+    while time.time() < end:
+        shown = [n for n in read_nodes() if n.package == "com.android.systemui"]
+        name = next((n for n in shown if t("tile_label") in (n.text or n.label)), None)
+        if name and any(t(status) in n.text or t(status) in n.label for n in shown):
+            tap_node(name)
+            return
+    fail(f"The tile is not in Quick Settings with: {t(status)}")
 
 
 def stop_server():
@@ -517,7 +526,7 @@ class Walk:
     def send_with_the_quick_settings_tile_from_another_app(self):
         shell("cmd", "statusbar", "add-tile", f"{APP}/.QuickSendTileService")
         copy_elsewhere("Sent with the tile")
-        tile()
+        tile("tile_ready")
         notice = wait_for(t("quick_send_sent"), timeout=20)
         print("ok: the tile says", repr(notice.text))
         expect_peer(self.peer, "Sent with the tile", "quick settings tile")
@@ -527,7 +536,7 @@ class Walk:
 
     def private_content_asked_once_never_kept(self):
         copy_elsewhere(self.secret, sensitive=True)
-        tile()
+        tile("tile_ready")
         wait_for(t("quick_send_sensitive"))
         screen("tile-sensitive", layout=False)
         if self.peer.has(self.secret):
@@ -584,11 +593,7 @@ class Walk:
     def settings_in_both_themes_languages_and_with_large_text(self):
         open_tab("settings")
         wait_for(t("settings.title"))
-        for page in range(1, 9):
-            nodes = screen(f"settings-vi-{page}", "light" if page == 1 else None)
-            if find(nodes, t("settings.source")):
-                break
-            scroll()
+        screen("settings-vi-light", "light")
         dark(True)
         screen("settings-vi-dark", "dark")
         dark(False)
@@ -610,6 +615,7 @@ class Walk:
             time.sleep(1)
             screen(f"{tab_name}-vi-large-text", "light")
         tap_node(reveal(t("settings.advanced")))
+        screen("settings-vi-large-text-end")
         tap_node(reveal(t("guide.open")))
         wait_for(t("common.back"))
         screen("guide-vi-large-text", "light")
@@ -656,7 +662,7 @@ class Walk:
         shell("kill", "-9", shell("pidof", APP).strip())
         time.sleep(2)
         copy_elsewhere("Sync is stopped now")
-        tile()
+        tile("tile_stopped")
         wait_for(t("quick_send_not_running"), timeout=40)
         screen("tile-stopped", layout=False)
         tap(t("quick_send_open_app"))

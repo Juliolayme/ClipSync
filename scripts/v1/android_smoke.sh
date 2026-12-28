@@ -88,7 +88,7 @@ fi
 # hangs of ClipCascade in the log.
 "$ADB" shell settings put global hide_error_dialogs 1
 timeout 120 bash -c "until '$ADB' shell dumpsys window 2>/dev/null | grep -q 'mCurrentFocus.*Launcher'; do sleep 2; done" || true
-sleep 20
+sleep 10
 "$ADB" install -r "$APK"
 "$ADB" logcat -c || true
 if ! python3 -u "$SMOKE/walk.py" "$ADB" "$OUT" "${WALK[@]}"; then
