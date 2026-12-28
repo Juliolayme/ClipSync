@@ -13,7 +13,7 @@ Ba nơi (máy tính, Android, web) dùng chung bảng màu, cách gọi tên và
 | text | `#263244` | `#e2e8f2` | chữ chính |
 | muted | `#5b6a7f` | `#9caac0` | chữ phụ |
 | border | `#dce3ed` | `#303c4e` | viền |
-| accent | `#2866c4` | `#3877d7` | nút chính, chữ trên nút màu trắng |
+| accent | `#2866c4` | `#3472d0` | nút chính, chữ trên nút màu trắng |
 | link | `#2563b8` | `#91baff` | liên kết |
 | ok | `#1a7f4b` | `#4cc38a` | đã kết nối |
 | warn | `#9a5b00` | `#f0b429` | đang kết nối lại |

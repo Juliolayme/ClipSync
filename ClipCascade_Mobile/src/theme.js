@@ -27,7 +27,7 @@ const dark = {
   text: '#e2e8f2',
   muted: '#9caac0',
   border: '#303c4e',
-  accent: '#3877d7',
+  accent: '#3472d0',
   onAccent: '#ffffff',
   link: '#91baff',
   ok: '#4cc38a',

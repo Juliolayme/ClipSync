@@ -22,7 +22,7 @@ LIGHT = {
 }
 DARK = {
     "bg": "#11151c", "surface": "#1a202a", "inset": "#151b24", "hover": "#242e3c",
-    "text": "#e2e8f2", "muted": "#9caac0", "border": "#303c4e", "accent": "#3877d7",
+    "text": "#e2e8f2", "muted": "#9caac0", "border": "#303c4e", "accent": "#3472d0",
     "link": "#91baff", "ok": "#4cc38a", "warn": "#f0b429", "danger": "#ff8a80",
 }
 ON_ACCENT = "#ffffff"
