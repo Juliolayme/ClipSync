@@ -55,11 +55,12 @@ class Report:
         if self.rows[-1][0] != "PASS":
             raise SystemExit("cannot go on")
 
-    def check(self, title, run, known_bug=None):
+    def check(self, title, run, known_bug=None, always=True):
+        """A known bug does not fail the run. One that no longer shows up does, unless it only shows up sometimes."""
         started = time.monotonic()
         try:
             detail = run() or ""
-            result = "PASS" if known_bug is None else "FIXED?"
+            result = "FIXED?" if known_bug and always else "PASS"
         except Exception as error:
             detail = f"{error}" if isinstance(error, AssertionError) else f"{type(error).__name__}: {error}"
             if not isinstance(error, AssertionError):

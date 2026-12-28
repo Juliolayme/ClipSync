@@ -246,11 +246,38 @@ def history():
     time.sleep(1)
     peer.forget()
     click(handle, 40, 60)
-    pc.type("ve")
+    pc.type("do 12 ve")
     time.sleep(1)
     pc.key(win32con.VK_RETURN)
-    assert peer.wait_for("đo 19 về", 10), f"copying again did not send it; got {peer.received}"
+    assert peer.wait_for("đo 12 về", 10), f"copying again did not send it; got {peer.received}"
     return f"right sources; window after {opened:.2f} s; copied again and sent on"
+
+
+def cells_from_excel():
+    """Excel offers copied cells as text and as a picture of the cells."""
+    time.sleep(1.5)
+    peer.forget()
+    sys.path.insert(0, str(HELPER.parent))
+    from windows_clipboard_source import dib, set_clipboard
+    set_clipboard((win32con.CF_UNICODETEXT, "Tên\tSố\r\nCám\t12\r\n"), (win32con.CF_DIB, dib(60)))
+    with peer.arrived:
+        peer.arrived.wait_for(lambda: peer.received, 10)
+    assert peer.received and peer.received[0][0] == "text", (
+        f"the other device got {[kind for kind, _ in peer.received]} and cannot paste the text")
+
+
+def password_changed():
+    server.change_password(ACCOUNT, PASSWORD, "Mat-khau-moi-2027")
+    wait(lambda: pc.ask("status").get("state") == "Cần đăng nhập lại", "the menu to say what to do", 20, 0.2)
+    pc.quit("logout")
+    pc.start()
+    handle = wait(lambda: window("ClipCascade"), "the sign-in window", 60, 0.1)
+    time.sleep(1)
+    click(handle)
+    pc.type("Mat-khau-moi-2027")
+    pc.key(win32con.VK_RETURN)
+    pc.wait_ready(60)
+    return "cut off, the menu says to sign in again, the new password works"
 
 
 def idle_cost(seconds=30):
@@ -297,6 +324,8 @@ def main():
     check("History", history)
     check("Idle cost", idle_cost)
     check("Restart the app", restart)
+    check("Cells copied from Excel", cells_from_excel, known_bug="CELLS-ARRIVE-AS-PICTURE")
+    check("Password changed on the web", password_changed)
     check("Quit", lambda: pc.quit() or "from the tray menu")
 
 

@@ -168,6 +168,7 @@ def network_lost():
         networks[name].down()
     wait(lambda: not an.ask("status")["connected"], "noticing the loss", 10)
     state = an.ask("status")["state"]
+    an.screen.copy("chép lúc mất mạng")
     time.sleep(12)
     for name in ("an", "binh"):
         networks[name].up()
@@ -175,11 +176,13 @@ def network_lost():
     an.wait_ready(40)
     binh.wait_ready(40)
     seconds = time.monotonic() - started
-    time.sleep(1)
+    time.sleep(2)
+    late = "arrived" if binh.screen.text() == "chép lúc mất mạng" else "never arrived"
     checks.arrives(an, binh, "có mạng lại rồi")
     checks.settle(an.screen, binh.screen)
     checks.arrives(binh, an, "network is back")
-    return f"menu said {state!r}; both back {seconds:.0f} s after the network; notifications: {an.notifications()[-2:]}"
+    return (f"menu said {state!r}; both back {seconds:.0f} s after the network; a copy made meanwhile {late}; "
+            f"notifications: {an.notifications()[-2:]}")
 
 
 def idle_while_the_other_is_cut_off():
@@ -190,11 +193,14 @@ def idle_while_the_other_is_cut_off():
 
 
 def silent_loss():
-    """The connection is dead but nobody was told. The app asks every 25 s and waits 20 s for an answer."""
+    """The connection is dead but nobody was told. The app asks every 25 s and waits 20 s for an answer.
+
+    websocket-client only looks at the clock every 20 s, so it can take two minutes (118 s measured).
+    """
     started = networks["an"].frozen_at
     try:
-        wait(lambda: not an.ask("status")["connected"], "noticing a dead connection",
-             started + 150 - time.monotonic(), 0.5)
+        wait(lambda: not an.ask("status")["connected"], "the menu still says connected 75 s after the network died",
+             started + 75 - time.monotonic(), 0.5)
     finally:
         networks["an"].thaw()
     noticed = time.monotonic() - started
@@ -202,7 +208,6 @@ def silent_loss():
     an.wait_ready(40)
     time.sleep(1)
     checks.arrives(binh, an, "sau khi mất mạng âm thầm")
-    assert noticed < 60, f"the app said it was connected for {noticed:.0f} s, then came back by itself"
     return f"noticed after {noticed:.0f} s, back {time.monotonic() - started:.0f} s after the network returned"
 
 
@@ -295,9 +300,9 @@ def main():
     pair = an, binh
     only = sys.argv[1:]  # Parts of titles, to repeat a few checks by hand.
 
-    def check(title, run, known_bug=None):
+    def check(title, run, known_bug=None, always=True):
         if not only or any(part in title for part in only):
-            report.check(title, run, known_bug)
+            report.check(title, run, known_bug, always)
 
     report.need("The server starts with a fresh database", first_start)
     report.need("Sign in on two computers", sign_in_on_two_computers)
@@ -319,7 +324,7 @@ def main():
     check("Text over the limit: the user is told", lambda: checks.over_the_limit_message(*pair))
     check("History window with 200 items", history_window_with_200)
     check("Idle cost", idle_while_the_other_is_cut_off)
-    check("Connection dies silently", silent_loss, known_bug="DEAD-LINK-2-MINUTES")
+    check("Connection dies silently", silent_loss, known_bug="DEAD-LINK-2-MINUTES", always=False)
     check("Another account sees nothing", another_account)
     check("One computer without encryption", without_encryption)
     check("One computer without encryption: the user is told", mismatch_message, known_bug="MISMATCH-NOT-TOLD")
