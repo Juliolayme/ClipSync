@@ -1,0 +1,105 @@
+name: Gate 1 Device Checks
+
+on:
+  push:
+    branches:
+      - claude/sweet-knuth-5cq02b
+      - feat/gate1-remediation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate1-device-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-clipboard:
+    name: Real Windows clipboard
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest pywin32==306 Pillow==13.0.0
+      - name: Run clipboard tests without mocks
+        run: python -m pytest -v -rs ClipCascade_Desktop/src/tests/test_gate1_windows_clipboard.py
+
+  android-build:
+    name: Build Android test APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ClipCascade_Mobile/src/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Encrypt fixtures with the desktop CipherManager
+        run: |
+          pip install pycryptodome==3.20.0
+          mkdir -p "$RUNNER_TEMP/assets"
+          python scripts/gate1_device/crypto_fixture.py make "$RUNNER_TEMP/assets/gate1_crypto_fixture.json"
+      - run: npm ci
+        working-directory: ClipCascade_Mobile/src
+      - name: Build app and instrumented tests
+        working-directory: ClipCascade_Mobile/src/android
+        run: |
+          cp gradle.properties.ci gradle.properties
+          sed -i '/^MYAPP_UPLOAD_/d' gradle.properties
+          ./gradlew --no-daemon --init-script "$GITHUB_WORKSPACE/scripts/gate1_device/android/androidTest.init.gradle" \
+            -Pgate1Assets="$RUNNER_TEMP/assets" -PreactNativeArchitectures=x86_64 \
+            :app:assembleDebug :app:assembleDebugAndroidTest
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/debug/app-debug.apk \
+             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+             "$RUNNER_TEMP/assets/gate1_crypto_fixture.json" "$RUNNER_TEMP/out/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gate1-device-apks
+          path: ${{ runner.temp }}/out
+          retention-days: 3
+          if-no-files-found: error
+
+  android-crypto:
+    name: Android crypto (API ${{ matrix.api }})
+    needs: android-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: gate1-device-apks
+          path: apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Desktop to Android, and Android encrypts
+        run: scripts/gate1_device/android/run_on_emulator.sh ${{ matrix.api }} apks android_output.json
+      - name: Android to Desktop
+        run: |
+          set -o pipefail
+          pip install pycryptodome==3.20.0
+          python scripts/gate1_device/crypto_fixture.py verify apks/gate1_crypto_fixture.json android_output.json | tee -a "$GITHUB_STEP_SUMMARY"
