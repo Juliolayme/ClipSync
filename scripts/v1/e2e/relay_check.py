@@ -342,7 +342,6 @@ def main():
     check("Password changed on the web: the user is told", lambda: told_to_sign_in(an, before_password["an"]))
     check("Sign in with the new password", sign_in_with_new_password)
     check("Quit", lambda: [app.quit() for app in pair] and "from the tray menu")
-    report.note("Quits that needed a push", f"{App.stuck_quits} of {App.quits} (LINUX-TRAY-STUCK, only without AppIndicator)")
 
 
 try:

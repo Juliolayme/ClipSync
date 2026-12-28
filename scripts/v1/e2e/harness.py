@@ -31,7 +31,7 @@ def wait(condition, what, seconds=20, step=0.02):
         if value:
             return value
         if time.monotonic() >= deadline:
-            raise AssertionError(f"timed out after {seconds:g} s: {what}")
+            raise AssertionError(f"timed out after {seconds:.0f} s: {what}")
         time.sleep(step)
 
 
@@ -233,8 +233,6 @@ class Network:
 class App:
     """One computer: its own display, home folder and copy of the app, started as `python main.py`."""
 
-    quits = stuck_quits = 0
-
     def __init__(self, name, language="en", settings=None, screen=None):
         self.name = name
         self.home = WORK / name / "home"
@@ -293,27 +291,15 @@ class App:
 
     def quit(self, key="quit"):
         self.ask("click", key=key)
-        App.quits += 1
         try:
             code = self.process.wait(12)
         except subprocess.TimeoutExpired:
-            if self._stuck_in_x11_tray():
-                # Not what the check is about: the sign-out itself is done, only the icon's loop goes on.
-                App.stuck_quits += 1
-                self.kill()
-                return
+            if not WINDOWS:
+                self.process.send_signal(signal.SIGUSR1)  # Prints what every thread is doing.
+                time.sleep(0.5)
+            self.kill()
             raise AssertionError(f"{self.name} was still running 12 s after {key!r}\n{self.output()[-4000:]}") from None
         assert code == 0, f"{self.name} ended with code {code}"
-
-    def _stuck_in_x11_tray(self):
-        """pystray's plain X11 icon can miss the request to stop: python-xlib loses a flush between threads."""
-        if WINDOWS:
-            return False
-        before = len(self.output())
-        self.process.send_signal(signal.SIGUSR1)
-        time.sleep(0.5)
-        main_thread = self.output()[before:].split("Current thread", 1)[-1]
-        return "pystray/_xorg.py" in main_thread and "next_event" in main_thread and "TrayShutdown" not in main_thread
 
     def kill(self):
         if self.process is not None and self.process.poll() is None:

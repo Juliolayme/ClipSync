@@ -739,10 +739,21 @@ class TaskbarPanel:
                 # Each backend schedules stop on its UI loop. On Windows, run()
                 # then destroys Tk on the thread that created it.
                 self.icon.stop()
+                if type(self.icon).__module__ == "pystray._xorg":
+                    # python-xlib can keep the request to close the icon's
+                    # window to itself while another thread reads events, and
+                    # the loop would never end. A round trip sends it.
+                    threading.Thread(target=self._sync_x11_icon, daemon=True).start()
 
         threading.Thread(
             target=finish_shutdown, name="TrayShutdown", daemon=False,
         ).start()
+
+    def _sync_x11_icon(self):
+        try:
+            self.icon._display.sync()
+        except Exception as error:  # The loop has ended and closed the display.
+            logging.debug("X11 icon was already gone: %s", error)
 
     def _on_logoff(self, icon, item):
         if PLATFORM == MACOS:

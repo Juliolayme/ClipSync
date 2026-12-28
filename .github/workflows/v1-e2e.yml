@@ -88,6 +88,7 @@ jobs:
       - name: Tests of the parts this check has covered
         # V1 Desktop runs them on feat/v1-app.
         if: github.ref_name == 'feat/v1-e2e' && matrix.check != 'p2p'
+        timeout-minutes: 4
         working-directory: ClipCascade_Desktop/src/tests
         env:
           CLIPCASCADE_REAL_DEPS: "1"
