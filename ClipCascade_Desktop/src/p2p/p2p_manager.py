@@ -201,7 +201,7 @@ class P2PManager(ReconnectMixin, WSInterface):
                 on_close=self._on_ws_close,
             )
 
-            ws_run_kw = {}
+            ws_run_kw = dict(WatchedSocket.RUN_OPTIONS)
             ws_sslopt = websocket_sslopt_for_config(self.config)
             if ws_sslopt:
                 ws_run_kw["sslopt"] = ws_sslopt

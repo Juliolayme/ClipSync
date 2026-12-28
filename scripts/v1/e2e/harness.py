@@ -239,6 +239,10 @@ class App:
         self.folder = WORK / name / "app"
         shutil.rmtree(WORK / name, ignore_errors=True)
         (self.home / "Downloads").mkdir(parents=True)
+        # Where the app keeps what belongs to this user alone.
+        self.user_data = self.home / ("AppData/Local" if WINDOWS else ".local/share")
+        self.user_data.mkdir(parents=True)
+        self.history_file = self.user_data / "ClipCascade" / "CLIPBOARD_HISTORY"
         shutil.copytree(DESKTOP_SRC, self.folder, ignore=shutil.ignore_patterns("tests", "__pycache__", "packaging"))
         (self.folder / "DATA").write_text(json.dumps({"language": language, **(settings or {})}))
         self.notifications_file = WORK / name / "notifications.txt"
@@ -246,10 +250,7 @@ class App:
         self.port_file = WORK / name / "probe.port"
         self.process = None
         self.screen = screen
-        # Where the app keeps what belongs to this user alone.
-        self.user_data = self.home / ("AppData/Local" if WINDOWS else ".local/share")
-        self.user_data.mkdir(parents=True)
-        self.history_file = self.user_data / "ClipCascade" / "CLIPBOARD_HISTORY"
+        self.answered = 0
         self.env = {
             **os.environ, "CLIPCASCADE_E2E_PROBE": str(self.port_file), "PYTHONUTF8": "1",
             "PYTHONPATH": os.pathsep.join(filter(None, (str(PROBE), os.environ.get("E2E_PYTHONPATH")))), "NO_PROXY": "127.0.0.1,localhost",
@@ -290,8 +291,20 @@ class App:
 
     def ready(self):
         assert self.process.poll() is None, f"{self.name} ended with code {self.process.returncode}\n" + self.log()
+        self._answer_where_to_keep_login()
         status = self.ask("status")
         return status if status["connected"] and status["tray"] else None
+
+    def _answer_where_to_keep_login(self):
+        """These computers have no credential store. The app then asks, and the tray icon waits for the answer."""
+        asked = self.log().count("The login was not saved.")
+        if WINDOWS or asked <= self.answered or not self.screen.window("ClipCascade"):
+            return
+        self.answered = asked
+        time.sleep(0.6)
+        self.screen.key("Tab", shift=True)  # The last of the three buttons: Save in a file.
+        time.sleep(0.1)
+        self.screen.key("Return")
 
     def wait_ready(self, seconds=40):
         return wait(self.ready, f"{self.name} to be connected", seconds, 0.1)

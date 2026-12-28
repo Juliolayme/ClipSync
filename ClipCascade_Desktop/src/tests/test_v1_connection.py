@@ -112,6 +112,9 @@ class TestConnection(unittest.TestCase):
             patcher = mock.patch.object(watched_socket, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(watched_socket.WatchedSocket.RUN_OPTIONS, ping_timeout=0.1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.server = Server(**options)
         self.addCleanup(self.server.close)
         self.lost_at = []
@@ -163,6 +166,12 @@ class TestConnection(unittest.TestCase):
             client.send("/app/cliptext", body="x" * 8_000_000)
         self.wait_for_loss(self.DEAD * 2)
         self.assertLess(self.lost_at[0] - started, self.DEAD * 3)
+
+    def test_a_connection_that_dies_in_the_middle_of_a_message_is_noticed(self):
+        self.connect()
+        self.server.answer_pings = False
+        self.server.connection.sendall(b"\x81\x7f" + struct.pack("!Q", 100_000) + b"x" * 5000)
+        self.wait_for_loss(self.DEAD * 2 + 4)
 
     def test_a_slow_large_upload_is_not_cut(self):
         size = 600_000

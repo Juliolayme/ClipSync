@@ -24,8 +24,13 @@ _PIECE = 32 * 1024
 class WatchedSocket:
     """Stands in for the socket of a connected WebSocketApp."""
 
-    def __init__(self, web_socket):
-        self._web_socket = web_socket
+    # Give this to run_forever. Windows does not wake a loop that waits for a
+    # socket when another thread shuts it down, so the loop has to look by itself.
+    RUN_OPTIONS = {"ping_timeout": 1}
+
+    def __init__(self, web_socket_app):
+        self._app = web_socket_app
+        self._web_socket = web_socket = web_socket_app.sock
         self._socket = web_socket.sock
         self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, _SEND_BUFFER)
         # The system may choose another size; Linux doubles it.
@@ -38,8 +43,7 @@ class WatchedSocket:
     @classmethod
     def watch(cls, web_socket_app):
         """Call this from on_open, before the app starts to read."""
-        web_socket = web_socket_app.sock
-        watched = web_socket.sock = cls(web_socket)
+        watched = web_socket_app.sock.sock = cls(web_socket_app)
         threading.Thread(target=watched._watch, name="ConnectionWatch", daemon=True).start()
 
     def __getattr__(self, name):
@@ -95,16 +99,22 @@ class WatchedSocket:
                         self._heard()  # It did answer. The app is still busy with what came before.
                         continue
                     logging.warning("Nothing heard from the server for %d s; connecting again", silent)
-                    self._dead = True
-                    # Wakes the threads that read and write. They close the connection. A TLS
-                    # socket's own shutdown() would first say goodbye to nobody.
-                    socket.socket.shutdown(self._socket, socket.SHUT_RDWR)
+                    self._give_up()
                     return
                 if silent >= CONNECTION_ASK_AFTER_SEC and now - asked_at >= CONNECTION_ASK_AFTER_SEC:
                     asked_at = now
                     self._ask()
         except (OSError, ValueError) as error:  # Closed at this very moment.
             logging.debug("Stopped watching a connection: %s", error)
+
+    def _give_up(self):
+        """End the loop that reads and any upload. The loop then closes the connection and says so."""
+        self._dead = True
+        self._app.keep_running = False
+        # A TLS socket's own shutdown() would first say goodbye to nobody.
+        socket.socket.shutdown(self._socket, socket.SHUT_RDWR)
+        if not self._closed.wait(3):
+            self._socket.close()  # Something still waits for data in the middle of a message.
 
     def _ask(self):
         """Send a ping, unless something is being sent anyway. Never waits."""
