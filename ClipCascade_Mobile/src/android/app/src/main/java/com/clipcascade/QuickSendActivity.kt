@@ -2,10 +2,12 @@ package com.clipcascade
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -59,7 +61,7 @@ class QuickSendActivity : AppCompatActivity() {
         when (result) {
             "sent" -> {
                 show(R.string.quick_send_sent)
-                handler.postDelayed({ finish() }, SUCCESS_VISIBLE_MS)
+                handler.postDelayed({ finish() }, readingTime())
             }
             "notRunning" -> show(R.string.quick_send_not_running, R.string.quick_send_open_app) { openApp() }
             "sensitive" -> show(R.string.quick_send_sensitive, R.string.quick_send_confirm) { send(true) }
@@ -86,6 +88,15 @@ class QuickSendActivity : AppCompatActivity() {
         }
     }
 
+    /** Longer for people who asked Android for more time to read messages. */
+    private fun readingTime(): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getSystemService(AccessibilityManager::class.java)
+                .getRecommendedTimeoutMillis(SUCCESS_VISIBLE_MS, AccessibilityManager.FLAG_CONTENT_TEXT).toLong()
+        } else {
+            SUCCESS_VISIBLE_MS.toLong()
+        }
+
     private fun openApp() {
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
@@ -98,7 +109,7 @@ class QuickSendActivity : AppCompatActivity() {
 
     companion object {
         private const val STARTED = "started"
-        private const val SUCCESS_VISIBLE_MS = 1800L
+        private const val SUCCESS_VISIBLE_MS = 1800
 
         fun intent(context: Context): Intent = Intent(context, QuickSendActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)

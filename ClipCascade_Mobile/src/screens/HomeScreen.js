@@ -103,9 +103,9 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
         </Card>
       )}
 
-      <Card title={t('send.title')}>
-        <Body muted>{running ? t('send.text') : t('sync.stoppedText')}</Body>
-        {running && (
+      {running && (
+        <Card title={t('send.title')}>
+          <Body muted>{t('send.text')}</Body>
           <Button
             kind="accent"
             label={sending ? t('send.busy') : t('send.action')}
@@ -113,8 +113,8 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
             disabled={state !== 'connected'}
             onPress={onSend}
           />
-        )}
-      </Card>
+        </Card>
+      )}
 
       <Card title={t('send.hintTitle')}>
         <Body muted>{t('send.hintShare')}</Body>

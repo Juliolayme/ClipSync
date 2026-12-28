@@ -75,7 +75,9 @@ export function Button({label, onPress, kind = 'plain', busy = false, disabled =
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{disabled: off, busy}}
+      // Without its own label, "busy" would replace the text for screen readers.
+      accessibilityLabel={label}
+      accessibilityState={{disabled: off}}
       disabled={off}
       onPress={onPress}
       android_ripple={{color: theme.hover}}

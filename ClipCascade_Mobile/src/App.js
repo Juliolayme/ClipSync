@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Alert,
   AppState,
@@ -289,8 +290,16 @@ export default function App() {
   const notify = useCallback((text, tone = 'info') => setNotice({text, tone}), []);
   useEffect(() => {
     if (!notice) return undefined;
-    const timer = setTimeout(() => setNotice(null), 5000);
-    return () => clearTimeout(timer);
+    let timer;
+    let active = true;
+    // Longer for people who asked Android for more time to read messages.
+    AccessibilityInfo.getRecommendedTimeoutMillis(5000).catch(() => 5000).then(duration => {
+      if (active) timer = setTimeout(() => setNotice(null), duration);
+    });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [notice]);
 
   const isMountedRef = useRef(true);

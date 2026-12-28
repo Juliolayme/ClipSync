@@ -87,7 +87,7 @@ export default function HistoryScreen({enabled, onEnable, notify, resend}) {
   useEffect(() => { setNow(Date.now()); }, [entries]);
   useEffect(() => {
     if (!copiedId) return undefined;
-    const timer = setTimeout(() => setCopiedId(''), 3000);
+    const timer = setTimeout(() => setCopiedId(''), 5000);
     return () => clearTimeout(timer);
   }, [copiedId]);
 
