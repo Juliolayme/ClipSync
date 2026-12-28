@@ -1,0 +1,13 @@
+// Adds the device tests to :app from outside, so the shipped Gradle files stay unchanged.
+// Usage: ./gradlew --init-script <this file> -Pgate1Assets=<dir> :app:assembleDebugAndroidTest
+def testSources = new File(initscript.sourceFile.parentFile, "java")
+
+gradle.allprojects { project ->
+    project.plugins.withId("com.android.application") {
+        project.android.defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        project.android.sourceSets.androidTest.java.srcDir testSources
+        project.android.sourceSets.androidTest.assets.srcDir project.property("gate1Assets")
+        project.dependencies.add("androidTestImplementation", "androidx.test:runner:1.6.2")
+        project.dependencies.add("androidTestImplementation", "androidx.test.ext:junit:1.2.1")
+    }
+}
