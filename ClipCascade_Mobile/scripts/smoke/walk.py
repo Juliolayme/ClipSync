@@ -8,6 +8,7 @@ The parts of the walk are listed in PARTS at the end.
 """
 import base64
 import json
+import os
 import re
 import shlex
 import sqlite3
@@ -537,8 +538,9 @@ def stop_server():
     subprocess.run([SERVER, "stop"], check=True)
 
 
-def start_server():
-    subprocess.run([SERVER, "start"], check=True)
+def start_server(forget_sign_ins=False):
+    env = dict(os.environ, CC_SESSION_PERSISTENCE_ENABLED="false") if forget_sign_ins else None
+    subprocess.run([SERVER, "start"], check=True, env=env)
 
 
 def expect_peer(peer, value, what):
@@ -936,8 +938,14 @@ class Walk:
         wait_for(t("sync.reconnecting"), timeout=60)
         wait_for(t("sync.detail.cannotReach"), timeout=60)
         screen("home-reconnecting", "light")
-        # A restarted server has forgotten who was signed in.
+        # A restarted server still knows who was signed in, so nobody has to do anything.
         start_server()
+        wait_for(t("sync.connected"), timeout=120)
+        print("ok: connected again by itself after the server restarted")
+        # One that forgot it, as after its data was lost, asks for the password again.
+        stop_server()
+        wait_for(t("sync.reconnecting"), timeout=60)
+        start_server(forget_sign_ins=True)
         wait_for(t("sync.detail.signInExpired"), timeout=120)
         screen("home-sign-in-expired", "light")
         tap(t("sync.signInAgain"))
@@ -1060,6 +1068,11 @@ for kind in ("interactive", "non_interactive"):
     shell("settings", "put", "secure", f"accessibility_{kind}_ui_timeout_ms", "8000")
 for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
     shell("settings", "put", "global", setting, "0")
+# Right after the start Android may not have drawn its own bars yet.
+for _ in range(30):
+    if {"status", "navigation"} <= set(system_areas()):
+        break
+    time.sleep(2)
 print("system bars:", system_areas())
 part = sys.argv[3] if len(sys.argv) > 3 else "screens"
 run_step("sign-in screens", signed_out_screens if part == "screens" else signed_out_screen)
