@@ -46,9 +46,10 @@
    * id          prefix; the page must have a heading with the id `${id}-title`
    * columns     [{ key, label (string key), type, width (px, makes the table wide and resizable) }]
    * load        (params) => Promise<PageResponse>
+   * searchKey   string key of the search box's name
    * rowActions  optional (row) => [buttons]
    */
-  function createDataTable({ mount, id, columns, load, sort, direction = "asc", rowActions, emptyKey = "table.empty" }) {
+  function createDataTable({ mount, id, columns, load, sort, direction = "asc", searchKey, rowActions, emptyKey = "table.empty" }) {
     const state = { rows: null, total: 0, pages: 1, page: 0, size: 10, sort, direction, search: "" };
     const wide = columns.some((column) => column.width);
     let requestNumber = 0;
@@ -56,7 +57,7 @@
     const error = el("div", { class: "notice", role: "alert", hidden: true });
     const search = el("input", {
       type: "search", id: `${id}-search`, class: "input", autocapitalize: "none", autocorrect: "off", spellcheck: "false",
-      "data-i18n-attr": "placeholder:common.search;aria-label:common.search",
+      "data-i18n-attr": `placeholder:common.search;aria-label:${searchKey}`,
     });
     const refresh = el("button", { type: "button", class: "btn", onclick: () => reload() }, icon("refresh"), el("span", { "data-i18n": "common.refresh" }));
     const headerRow = el("tr");
@@ -123,8 +124,24 @@
       } catch (failure) {
         if (number !== requestNumber) return;
         console.warn(`Could not load ${id}:`, failure);
-        showNotice(error, t("table.error"));
+        showNotice(error, t("table.error"), "danger", reload);
       }
+    }
+
+    /** Building the rows again drops the focused button, so note where it was. */
+    function focusedRow() {
+      const row = body.contains(document.activeElement) ? document.activeElement.closest("tr") : null;
+      if (!row) return null;
+      return {
+        name: row.cells[0].textContent, position: [...body.rows].indexOf(row),
+        button: [...row.querySelectorAll("button")].indexOf(document.activeElement),
+      };
+    }
+    /** Back to the same button, or after a deletion to the row that took its place, or to the search box. */
+    function focusRow({ name, position, button }) {
+      const same = [...body.rows].find((row) => row.cells[0].textContent === name);
+      const row = same || body.rows[Math.min(position, body.rows.length - 1)];
+      (row?.querySelectorAll("button")[same ? button : 0] || search).focus();
     }
 
     function render() {
@@ -133,11 +150,13 @@
         if (th.dataset.key === state.sort) th.setAttribute("aria-sort", state.direction === "asc" ? "ascending" : "descending");
         else th.removeAttribute("aria-sort");
       }
+      const focused = focusedRow();
       body.replaceChildren(...(state.rows || []).map((row) => el("tr", {},
         ...columns.map((column, index) => el("td", {},
           index > 0 && !wide ? el("span", { class: "cell-label" }, `${t(column.label)}: `) : null,
           cellContent(row[column.key], column))),
         rowActions ? el("td", {}, el("div", { class: "actions" }, ...rowActions(row))) : null)));
+      if (focused) focusRow(focused);
       empty.hidden = state.rows === null || state.rows.length > 0;
       empty.textContent = t(state.search ? "table.empty" : emptyKey);
 

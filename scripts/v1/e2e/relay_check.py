@@ -266,6 +266,16 @@ def told_to_sign_in(app, before):
     return f"status {status['state']!r}, notifications {shown}"
 
 
+def restart_without_saved_sessions():
+    """The server can be told to forget sign-ins when it stops. Then the user has to hear about it."""
+    before = len(an.notifications())
+    server.stop()
+    server.start(CC_SESSION_PERSISTENCE_ENABLED="false")
+    time.sleep(12)  # Longer than one retry.
+    assert not an.ask("status")["connected"], "an old session was let back in"
+    return told_to_sign_in(an, before)
+
+
 def sign_in_after_server_restart():
     for app in (an, binh):
         sign_in_again(app, PASSWORD)
@@ -331,13 +341,13 @@ def main():
     plain.kill()
     check("Network lost for 12 s", network_lost)
     check("Restart the app", app_restart)
-    before = len(an.notifications())
-    check("Server restart, default settings", lambda: restart_server(20), known_bug="RESTART-SIGNS-OUT")
-    check("Server restart, default settings: the user is told", lambda: told_to_sign_in(an, before))
+    check("Server restart, default settings", restart_server)
+    check("Server restart with saved sessions switched off: the user is told", restart_without_saved_sessions)
     server.stop()
-    server.start(CC_SESSION_PERSISTENCE_ENABLED="true")
+    server.settings.pop("CC_SESSION_PERSISTENCE_ENABLED", None)
+    server.start()
     check("Sign in again after that", sign_in_after_server_restart)
-    check("Server restart with saved sessions", restart_server)
+    check("Second server restart, default settings", restart_server)
     check("Password changed on the web cuts old sessions", password_changed)
     check("Password changed on the web: the user is told", lambda: told_to_sign_in(an, before_password["an"]))
     check("Sign in with the new password", sign_in_with_new_password)

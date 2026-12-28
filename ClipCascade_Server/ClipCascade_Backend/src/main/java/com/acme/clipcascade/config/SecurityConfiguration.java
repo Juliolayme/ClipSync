@@ -1,10 +1,14 @@
 package com.acme.clipcascade.config;
 
+import java.time.Duration;
+
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.springframework.session.security.SpringSessionBackedSessionRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -57,9 +61,21 @@ public class SecurityConfiguration {
 		return new HttpSessionEventPublisher();
 	}
 
+	/** Files and health checks belong to nobody, so they neither need nor leave a session. */
+	@Bean
+	@Order(1)
+	public SecurityFilterChain sessionlessFilterChain(HttpSecurity http) throws Exception {
+		return http
+				.securityMatcher("/assets/**", "/health", "/ping")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.build();
+	}
+
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry,
-			LiveWebSocketService liveWebSockets) throws Exception {
+			LiveWebSocketService liveWebSockets,
+			@Value("${server.servlet.session.timeout}") Duration sessionTimeout) throws Exception {
 		var logoutRedirect = new SimpleUrlLogoutSuccessHandler();
 		logoutRedirect.setDefaultTargetUrl("/login?logout");
 		return http
@@ -70,10 +86,7 @@ public class SecurityConfiguration {
 								"/signup",
 								"/captcha",
 								"/help",
-								"/donate",
-								"/health",
-								"/ping",
-								"/assets/**")
+								"/donate")
 						.permitAll() // <- Allow access to these URLs without authentication
 						.anyRequest().authenticated()) // All other requests require authentication
 				.formLogin(form -> form
@@ -82,7 +95,8 @@ public class SecurityConfiguration {
 						.successHandler(
 								new CustomAuthenticationSuccessHandler(
 										bruteForceProtectionService,
-										facadeUserService))) // <- Custom authentication success handler
+										facadeUserService,
+										sessionTimeout))) // <- Custom authentication success handler
 				.logout(logout -> logout
 						.logoutUrl("/logout") // The URL to submit a logout request
 						.addLogoutHandler((request, response, authentication) -> {

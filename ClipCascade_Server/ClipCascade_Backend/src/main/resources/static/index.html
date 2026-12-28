@@ -33,7 +33,7 @@
           data-i18n-attr="aria-label:controls.darkMode;title:controls.darkMode" aria-label="Dark mode"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#moon" /></svg></button>
       </div>
         <details class="menu" id="account-menu">
-          <summary class="btn" data-i18n-attr="aria-label:nav.account" aria-label="Account"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#user" /></svg><span id="user-name"></span><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg></summary>
+          <summary class="btn"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#user" /></svg><span class="visually-hidden" data-i18n="nav.account">Account</span> <span id="user-name"></span><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg></summary>
           <div class="menu-panel">
             <p class="muted small" id="account-name"></p>
             <button type="button" id="change-password-link" data-i18n="nav.changePassword">Change password</button>
@@ -68,9 +68,9 @@
               <h2 id="status-title">Connecting…</h2>
               <p id="status-body"></p>
             </div>
-            <p id="status-note" class="small" data-i18n="status.countNote" hidden>Other open ClipCascade web pages count as devices too. All your devices need the same encryption setting.</p>
+            <p id="status-note" class="small" data-i18n="status.countNote" hidden>All your devices need the same encryption setting.</p>
           </div>
-          <button type="button" id="status-action" class="btn" hidden></button>
+          <button type="button" id="status-action" class="btn" data-i18n="common.retry" hidden>Try again</button>
         </div>
 
         <div class="grid">
@@ -142,6 +142,8 @@
               <button type="button" id="disconnect" class="btn" data-i18n="adv.disconnect" disabled>Disconnect</button>
             </div>
             <dl class="facts">
+              <dt data-i18n="adv.state">This page</dt>
+              <dd id="connection-state" role="status"></dd>
               <dt data-i18n="adv.mode">How devices connect</dt>
               <dd id="server-mode"></dd>
               <dt data-i18n="adv.maxSize">Largest item</dt>
@@ -310,9 +312,11 @@
     <script src="/assets/js/relay-recipients.js"></script>
     <script src="/assets/js/ui.js"></script>
     <script src="/assets/js/api.js"></script>
+    <script src="/assets/js/devices.js"></script>
     <script src="/assets/js/sync.js"></script>
+    <script src="/assets/js/message-log.js"></script>
     <script src="/assets/js/data-table.js"></script>
     <script src="/assets/js/advance.js"></script>
-    <script src="/assets/js/main.js?v=3.5.0-v1.1"></script>
+    <script src="/assets/js/main.js?v=3.5.0-v1.2"></script>
   </body>
 </html>

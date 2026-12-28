@@ -250,7 +250,7 @@ public class ClipCascadeProperties {
     @Value("${CC_SESSION_TIMEOUT:525960m}")
     private String sessionTimeout;
 
-    @Value("${app.session.persistence.enabled:false}")
+    @Value("${app.session.persistence.enabled:true}")
     private boolean sessionPersistenceEnabled;
 
     /*

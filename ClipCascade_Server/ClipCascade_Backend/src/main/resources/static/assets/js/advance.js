@@ -32,7 +32,8 @@
       console.warn("Could not load the server page:", error);
       tools.replaceChildren();
       refreshAll = null;
-      showNotice(status, t(error.status === 403 ? "server.locked" : "server.error"));
+      if (error.status === 403) showNotice(status, t("server.locked"));
+      else showNotice(status, t("server.error"), "danger", open);
     } finally {
       loading = false;
     }
@@ -47,7 +48,7 @@
         { key: "username", label: "common.username" },
         { key: "connections", label: "server.connections" },
       ],
-      sort: "connections", direction: "desc",
+      sort: "connections", direction: "desc", searchKey: "server.onlineSearch",
       load: (params) => {
         loadOnlineSummary();
         return getPage("/admin/online-users/page", params);
@@ -88,7 +89,7 @@
         { key: "lastName", label: "server.lastName", width: 140 },
         { key: "notes", label: "server.notes", width: 200 },
       ],
-      sort: "lastLogin", direction: "desc",
+      sort: "lastLogin", direction: "desc", searchKey: "server.detailsSearch",
       load: (params) => getPage("/admin/user-details/page", params),
     });
 
@@ -103,7 +104,7 @@
         { key: "uniqueIpCount", label: "server.uniqueIps", width: 170 },
         { key: "userLockTimeout", label: "server.userLockTimeout", type: "date", width: 210 },
       ],
-      sort: "username",
+      sort: "username", searchKey: "server.protectionSearch",
       load: (params) => getPage("/admin/bfa-snapshot/page", params),
     });
 

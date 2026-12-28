@@ -59,6 +59,10 @@
             <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#check" /></svg>
             <div data-i18n="login.passwordChanged">Your password was changed. Sign in with the new password here and on each of your devices.</div>
           </div>
+          <div th:if="${param.renamed}" class="notice notice-ok" role="status">
+            <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#check" /></svg>
+            <div data-i18n="login.usernameChanged">Your username was changed. Sign in with the new name here and on each of your devices.</div>
+          </div>
           <div th:if="${param.everywhere}" class="notice notice-ok" role="status">
             <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#check" /></svg>
             <div data-i18n="login.signedOutEverywhere">You are signed out on every device.</div>

@@ -105,7 +105,7 @@ class WebPagesTests {
     @Test
     void theFailureTextAppearsNowhereElse() throws Exception {
         for (String path : List.of("/login", "/login?logout", "/login?expired", "/login?registered",
-                "/login?changed", "/login?everywhere", "/signup", "/logout")) {
+                "/login?changed", "/login?renamed", "/login?everywhere", "/signup", "/logout")) {
             HttpResponse<String> page = get(path);
             assertEquals(200, page.statusCode(), path);
             assertFalse(hasMarker(page), path + " would look like a failed sign-in to the apps");

@@ -40,10 +40,12 @@
   }
 
   /* ---- Notice boxes inside a page or dialog ---- */
-  function showNotice(box, message, tone = "danger") {
+  /** retry adds a "Try again" button that runs it. */
+  function showNotice(box, message, tone = "danger", retry = null) {
     if (!box) return;
     box.className = `notice notice-${tone}`;
-    box.replaceChildren(icon(tone === "ok" ? "check" : tone === "info" ? "info" : "alert"), el("div", {}, message));
+    box.replaceChildren(icon(tone === "ok" ? "check" : tone === "info" ? "info" : "alert"), el("div", {}, message),
+      retry ? el("button", { type: "button", class: "btn btn-sm", "data-i18n": "common.retry", onclick: () => retry() }, t("common.retry")) : "");
     box.hidden = false;
   }
   function hideNotice(box) {
@@ -52,6 +54,12 @@
   }
 
   /* ---- Dialogs ---- */
+  /** After a dialog the browser focuses what opened it. When that is gone or hidden, focus the page's heading. */
+  function keepFocusInPage() {
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    [...document.querySelectorAll("main h1")].find((heading) => heading.offsetParent)?.focus({ preventScroll: true });
+  }
   /** Asks a yes/no question. Resolves to true only when the action button is pressed. */
   function confirmDialog({ title, body, action, danger = false }) {
     return new Promise((resolve) => {
@@ -66,7 +74,7 @@
       }, action);
       const dialog = el("dialog", { role: "alertdialog", "aria-labelledby": "confirm-title", "aria-describedby": "confirm-body" },
         titleNode, bodyNode, el("div", { class: "actions actions-end" }, cancel, accept));
-      dialog.addEventListener("close", () => { dialog.remove(); resolve(confirmed); });
+      dialog.addEventListener("close", () => { dialog.remove(); keepFocusInPage(); resolve(confirmed); });
       document.body.append(dialog);
       dialog.showModal();
     });
@@ -88,7 +96,7 @@
     reset();
     dialog.querySelector("[data-close]").onclick = () => dialog.close();
     // Passwords must not stay in the page after the dialog is closed, by any route.
-    dialog.onclose = reset;
+    dialog.onclose = () => { reset(); keepFocusInPage(); };
     handleSubmit(form, async () => {
       hideNotice(error);
       try {
