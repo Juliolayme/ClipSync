@@ -40,7 +40,7 @@ jobs:
           end=$((SECONDS+480)); n=0
           while [ $SECONDS -lt $end ]; do
             n=$((n+1)); start=$SECONDS
-            timeout 100 python -m pytest -q -s -o faulthandler_timeout=60 -o faulthandler_exit_on_timeout=true \
-              "ClipCascade_Desktop/src/tests/test_v1_app.py" >out.txt 2>&1 || { echo "round $n failed"; tail -150 out.txt; exit 1; }
+            timeout 240 python -m pytest -q -s -o faulthandler_timeout=60 -o faulthandler_exit_on_timeout=true \
+              ClipCascade_Desktop/src/tests/test_gate1_security.py ClipCascade_Desktop/src/tests/test_gate1_windows_clipboard.py ClipCascade_Desktop/src/tests/test_v1_app.py >out.txt 2>&1 || { echo "round $n failed"; tail -150 out.txt; exit 1; }
             echo "round $n ok in $((SECONDS-start)) s"
           done
