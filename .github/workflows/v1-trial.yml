@@ -1,0 +1,165 @@
+name: V1 trial kit
+
+# Builds the kit people install: server with its own Java, Windows app,
+# Android app and the guide. Runs only when the kit's own files change.
+
+on:
+  push:
+    branches: [feat/v1-app]
+    paths:
+      - "docs/v1/trial/**"
+      - "scripts/v1/trial/**"
+      - ".github/workflows/v1-trial.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSIONS_JSON: '{"release":"3.9.0","android":"3.9.0","windows":"3.9.0","linux_gui":"3.9.0","linux_non_gui":"3.9.0","macos":"3.9.0","server":"3.9.0"}'
+
+jobs:
+  jar:
+    name: Server jar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/apply_app_version.py server
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - working-directory: ClipCascade_Server/ClipCascade_Backend
+        run: ./mvnw -B -DskipTests package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-jar
+          path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+          retention-days: 1
+          if-no-files-found: error
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/apply_app_version.py android
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ClipCascade_Mobile/src/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - run: npm ci
+        working-directory: ClipCascade_Mobile/src
+      # Signed with the template's public debug key, as in v1-android.yml.
+      - name: Build
+        working-directory: ClipCascade_Mobile/src/android
+        run: |
+          sed -e 's|^MYAPP_UPLOAD_STORE_FILE=.*|MYAPP_UPLOAD_STORE_FILE=debug.keystore|' \
+              -e 's|^MYAPP_UPLOAD_KEY_ALIAS=.*|MYAPP_UPLOAD_KEY_ALIAS=androiddebugkey|' \
+              -e 's|^MYAPP_UPLOAD_STORE_PASSWORD=.*|MYAPP_UPLOAD_STORE_PASSWORD=android|' \
+              -e 's|^MYAPP_UPLOAD_KEY_PASSWORD=.*|MYAPP_UPLOAD_KEY_PASSWORD=android|' \
+              gradle.properties.ci > gradle.properties
+          ./gradlew --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ClipCascade.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify --print-certs "$RUNNER_TEMP/ClipCascade.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2" dump badging "$RUNNER_TEMP/ClipCascade.apk" | head -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-apk
+          path: ${{ runner.temp }}/ClipCascade.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  kit:
+    name: Windows app and the finished kit
+    needs: [jar, android]
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: python .github/scripts/apply_app_version.py desktop
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+          cache-dependency-path: ClipCascade_Desktop/src/requirements_win.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      - name: Build ClipCascade.exe
+        working-directory: ClipCascade_Desktop/src
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller -r requirements_win.txt
+          python -m PyInstaller ClipCascade_win.spec --noconfirm
+      - name: Put the kit together
+        run: |
+          kit="kit/ClipCascade-dung-thu-3.9.0"
+          mkdir -p "$kit/May chu"
+          cp ClipCascade_Desktop/src/dist/ClipCascade.exe "$kit/"
+          cp parts/trial-apk/ClipCascade.apk "$kit/"
+          cp parts/trial-jar/ClipCascade-Server-JRE_21.jar scripts/v1/trial/start-server.bat "$kit/May chu/"
+          cp docs/v1/trial/*.md "$kit/"
+          cp LICENSE "$kit/LICENSE.txt"
+          jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
+            --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$kit/May chu/runtime"
+          du -sh "$kit"/* "$kit/May chu"/*
+      - name: Use the kit as the guide says
+        shell: pwsh
+        env:
+          CLIPCASCADE_NO_PAUSE: "1"
+        run: |
+          # A copy, so that the database made here is not shipped.
+          Copy-Item -Recurse "kit/ClipCascade-dung-thu-3.9.0" "$env:RUNNER_TEMP/thu app"
+          $home1 = "$env:RUNNER_TEMP/thu app/May chu"
+          $server = Start-Process -FilePath "$home1/start-server.bat" -PassThru -RedirectStandardOutput server.log -RedirectStandardError server.err
+          try {
+            $ready = $false
+            foreach ($i in 1..60) {
+              try { if ((Invoke-WebRequest http://localhost:8080/health -TimeoutSec 2).StatusCode -eq 200) { $ready = $true; break } } catch { Start-Sleep 1 }
+            }
+            if (-not $ready) { throw "The server did not start" }
+            $password = "$home1/database/initial_admin_password.txt"
+            if (-not (Test-Path $password)) { throw "The first password file is missing" }
+            $page = (Invoke-WebRequest http://localhost:8080/login).Content
+            if ($page -notmatch "ClipCascade" -or $page -notmatch "_csrf") { throw "The sign-in page is wrong" }
+            "The kit's server is up after $i s and wrote its first password file."
+            if ((Get-Content server.log -Raw) -notmatch "http://\d+\.\d+\.\d+\.\d+:8080") { throw "No address for the phone is shown" }
+          } finally {
+            Get-Content server.log -TotalCount 14 -Encoding utf8
+            Get-Process java -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*thu app*" } | Stop-Process -Force
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: Start the Windows app from the kit
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          cp kit/ClipCascade-dung-thu-3.9.0/ClipCascade.exe "$RUNNER_TEMP/app/"
+          python ClipCascade_Desktop/src/packaging/win_smoke_test.py "$RUNNER_TEMP/app/ClipCascade.exe" "$RUNNER_TEMP/screens"
+          sha256sum kit/ClipCascade-dung-thu-3.9.0/ClipCascade.exe kit/ClipCascade-dung-thu-3.9.0/ClipCascade.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipCascade-dung-thu-3.9.0
+          path: kit
+          retention-days: 30
+          if-no-files-found: error

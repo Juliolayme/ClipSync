@@ -316,6 +316,30 @@ def sign_in_after_server_restart():
     return "signed out from the menu, opened the app and typed only the password"
 
 
+def photos_with_trial_settings():
+    """The trial kit's server takes 20 MiB, so photos and screenshots pass."""
+    server.stop()
+    server.start(CC_MAX_MESSAGE_SIZE_IN_MiB="20")
+    for app in (an, binh):
+        app.wait_ready(45)
+    photo = checks.picture(7, (1700, 1700), noise=True)
+    assert len(photo) > 8 * 1024 * 1024, len(photo)
+    for source, target in ((an, binh), (binh, an)):
+        checks.arrives(source, target, f"trước ảnh lớn từ {source.name}")
+        checks.settle(an.screen, binh.screen)
+        started = time.monotonic()
+        source.screen.copy_image(photo)
+        wait(lambda: checks.same_picture(target.screen.image(), photo), f"the photo from {source.name}", 60)
+        seconds = time.monotonic() - started
+        checks.settle(an.screen, binh.screen)
+    server.stop()
+    server.settings.pop("CC_MAX_MESSAGE_SIZE_IN_MiB")
+    server.start()
+    for app in (an, binh):
+        app.wait_ready(45)
+    return f"{len(photo) / 1024 / 1024:.1f} MiB both ways, the second in {seconds:.1f} s"
+
+
 before_password = {}
 
 
@@ -382,6 +406,7 @@ def main():
     server.start()
     check("Sign in again after that", sign_in_after_server_restart)
     check("Second server restart, default settings", restart_server)
+    check("Photos with the trial kit's settings", photos_with_trial_settings)
     check("Password changed on the web cuts old sessions", password_changed)
     check("Password changed on the web: the user is told", lambda: told_to_sign_in(an, before_password["an"]))
     check("Sign in with the new password", sign_in_with_new_password)
