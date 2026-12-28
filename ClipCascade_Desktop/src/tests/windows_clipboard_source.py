@@ -1,4 +1,5 @@
 """Stands in for another Windows application that owns the clipboard (test helper)."""
+import ctypes
 import queue
 import struct
 import sys
@@ -34,7 +35,11 @@ def set_clipboard(*items, owner=0):
     try:
         win32clipboard.EmptyClipboard()
         for fmt, data in items:
-            win32clipboard.SetClipboardData(fmt, data)
+            if data is None:
+                # Delayed rendering returns NULL on success, which pywin32 reports as an error.
+                ctypes.windll.user32.SetClipboardData(fmt, None)
+            else:
+                win32clipboard.SetClipboardData(fmt, data)
     finally:
         win32clipboard.CloseClipboard()
 
@@ -85,8 +90,10 @@ def main():
     elif mode == "busy":
         set_clipboard(text)
         # The monitor waits 0.5 s, then retries for about 80 ms.
+        # A real owner window is needed: two openers without one do not exclude each other.
+        hwnd = win32gui.CreateWindow("STATIC", "", 0, 0, 0, 0, 0, 0, 0, 0, None)
         time.sleep(0.45)
-        win32clipboard.OpenClipboard()
+        win32clipboard.OpenClipboard(hwnd)
         time.sleep(0.09)
         win32clipboard.CloseClipboard()
     elif mode == "delayed-images":

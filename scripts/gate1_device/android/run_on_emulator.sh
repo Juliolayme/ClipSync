@@ -5,6 +5,9 @@ set -euo pipefail
 API=$1 APKS=$2 OUTPUT=$3
 TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
 ADB="$ANDROID_HOME/platform-tools/adb"
+# avdmanager and the emulator otherwise disagree when XDG_CONFIG_HOME is set.
+export ANDROID_AVD_HOME="$PWD/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 IMAGE="system-images;android-$API;google_apis;x86_64"
 
 (yes || true) | "$TOOLS/sdkmanager" --licenses >/dev/null || true
@@ -12,9 +15,10 @@ IMAGE="system-images;android-$API;google_apis;x86_64"
 echo no | "$TOOLS/avdmanager" create avd --force --name gate1 --package "$IMAGE" --device pixel_5
 "$ANDROID_HOME/emulator/emulator" -avd gate1 -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -memory 3072 >emulator.log 2>&1 &
+EMULATOR=$!
 trap '"$ADB" emu kill >/dev/null 2>&1 || true' EXIT
 
-if ! timeout 420 bash -c "until [ \"\$('$ADB' shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done"; then
+if ! timeout 420 bash -c "until [ \"\$('$ADB' shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do kill -0 $EMULATOR || exit 1; sleep 3; done"; then
   echo "::error::Emulator API $API did not boot"; tail -50 emulator.log; exit 1
 fi
 [ "$("$ADB" shell getprop ro.build.version.sdk | tr -d '\r')" = "$API" ] || { echo "::error::wrong API level"; exit 1; }
