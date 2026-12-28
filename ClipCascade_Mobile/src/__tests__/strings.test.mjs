@@ -69,7 +69,7 @@ test('keys built from a value exist for every value', () => {
 
 test('English shows no Vietnamese letters and Vietnamese is really translated', () => {
   const same = Object.keys(en).filter(key => en[key] === vi[key]);
-  assert.deepEqual(same, ['common.ok']);
+  assert.deepEqual(same, []);
   for (const key of Object.keys(en)) assert.doesNotMatch(en[key], /[ăâđêôơưạ-ỹ]/i, key);
 });
 

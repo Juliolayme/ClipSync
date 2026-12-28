@@ -7,11 +7,9 @@
 const en = {
   'common.cancel': 'Cancel',
   'common.close': 'Close',
-  'common.ok': 'OK',
   'common.wait': 'Please wait…',
   'common.details': 'Technical details',
   'common.back': 'Back',
-  'common.moreInfo': 'More information: {label}',
 
   'tab.home': 'Sync',
   'tab.history': 'History',
@@ -327,11 +325,9 @@ const en = {
 const vi = {
   'common.cancel': 'Hủy',
   'common.close': 'Đóng',
-  'common.ok': 'OK',
   'common.wait': 'Đợi một chút…',
   'common.details': 'Chi tiết kỹ thuật',
   'common.back': 'Quay lại',
-  'common.moreInfo': 'Xem thêm: {label}',
 
   'tab.home': 'Đồng bộ',
   'tab.history': 'Lịch sử',
