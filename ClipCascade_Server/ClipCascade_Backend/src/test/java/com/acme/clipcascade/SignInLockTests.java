@@ -154,4 +154,16 @@ class SignInLockTests {
             assertTrue(refused.body().contains("Bad credentials"));
         }
     }
+
+    @Test
+    void madeUpNamesCannotFillTheMemory() {
+        for (int attempt = 1; attempt <= 4; attempt++) {
+            bruteForceProtectionService.recordAndValidateUnknownName("first");
+        }
+        assertTrue(bruteForceProtectionService.secondsUntilUnlocked("first") > 0);
+        for (int number = 0; number < 10_000; number++) {
+            bruteForceProtectionService.recordAndValidateUnknownName("name" + number);
+        }
+        assertEquals(0, bruteForceProtectionService.secondsUntilUnlocked("first"), "the oldest name is forgotten");
+    }
 }
