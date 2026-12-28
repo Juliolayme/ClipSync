@@ -675,8 +675,13 @@ class SpringDebugLoggingLeakageTests {
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, pwResp.statusCode(), "PUT /update-password must succeed");
 
-            // 6. Inspect ALL events captured on the ROOT logger
-            for (ILoggingEvent ev : rootAppender.list) {
+            // 6. Detach appender and snapshot captured events safely before iterating
+            rootLogger.detachAppender(rootAppender);
+            List<ILoggingEvent> capturedEvents;
+            synchronized (rootAppender) {
+                capturedEvents = new java.util.ArrayList<>(rootAppender.list);
+            }
+            for (ILoggingEvent ev : capturedEvents) {
                 String msg = ev.getFormattedMessage();
                 assertFalse(msg.contains(clipMarker),
                         "Clipboard marker leaked to ROOT logger via " + ev.getLoggerName() + ": " + msg);
@@ -685,6 +690,7 @@ class SpringDebugLoggingLeakageTests {
             }
         } finally {
             rootLogger.detachAppender(rootAppender);
+            rootAppender.stop();
         }
     }
 }
