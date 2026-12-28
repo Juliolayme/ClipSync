@@ -207,7 +207,7 @@ function connectStomp(generation) {
     if (!current()) return;
     client._ccRecipients.reset();
     stompClient = null;
-    client.deactivate();
+    closeStomp(client);
     scheduleMonitoringReconnect(generation);
   };
   client.onWebSocketError = (error) => {
@@ -217,17 +217,22 @@ function connectStomp(generation) {
   client.onStompError = () => {
     if (!current()) return;
     stompClient = null;
-    client.deactivate();
+    closeStomp(client);
     scheduleMonitoringReconnect(generation);
   };
   client.activate();
+}
+
+/** Says goodbye to the server, unless the server is already closing the connection. */
+function closeStomp(client) {
+  client.deactivate({ force: client.webSocket?.readyState === WebSocket.CLOSING });
 }
 
 function disconnectStomp() {
   clipboardSendGeneration++;
   const client = stompClient;
   stompClient = null;
-  if (client) { client._ccRecipients.reset(); client.deactivate(); }
+  if (client) { client._ccRecipients.reset(); closeStomp(client); }
 }
 
 async function binaryRelayRecipients(client) {
