@@ -15,24 +15,41 @@ mkdir -p "$ANDROID_AVD_HOME"
 IMAGE="system-images;android-$API;google_apis;x86_64"
 
 BACKGROUND=()
+SERVER=
 stop_all() {
   "$ADB" emu kill >/dev/null 2>&1 || true
   for pid in "${BACKGROUND[@]}"; do kill "$pid" 2>/dev/null || true; done
+  if [ -n "$SERVER" ]; then "$SERVER" stop || true; fi
 }
 trap stop_all EXIT
 
-wait_for_url() { # url, seconds
-  timeout "$2" bash -c "until curl -skf -o /dev/null '$1'; do sleep 1; done"
-}
+# The slowest preparation runs beside the others.
+(
+  (yes || true) 2>/dev/null | "$TOOLS/sdkmanager" --licenses >/dev/null || true
+  "$TOOLS/sdkmanager" --install platform-tools emulator "$IMAGE" >/dev/null
+) &
+SDK=$!
 
 WALK=()
 if [ -n "$SERVER_JAR" ]; then
   # A throwaway server with a throwaway password, only on this runner.
   WORK=$(mktemp -d)
   PASSWORD="Trial-$(openssl rand -hex 8)"
-  JAR=$(realpath "$SERVER_JAR")
-  (cd "$WORK" && CC_ADMIN_INITIAL_PASSWORD="$PASSWORD" CC_PORT=8080 exec java -jar "$JAR") >"$OUT/server.log" 2>&1 &
-  BACKGROUND+=($!)
+  SERVER="$WORK/server.sh"
+  cat >"$SERVER" <<SH
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$WORK"
+if [ "\$1" = stop ]; then
+  kill "\$(cat pid)" 2>/dev/null || true
+  while kill -0 "\$(cat pid)" 2>/dev/null; do sleep 0.5; done
+  exit 0
+fi
+CC_ADMIN_INITIAL_PASSWORD="$PASSWORD" CC_PORT=8080 nohup java -jar "$(realpath "$SERVER_JAR")" >>"$(realpath "$OUT")/server.log" 2>&1 &
+echo \$! >pid
+timeout 120 bash -c "until curl -sf -o /dev/null http://localhost:8080/login; do sleep 1; done"
+SH
+  chmod +x "$SERVER"
   # Two wrong places to sign in to: an untrusted certificate, and a web page
   # that is not ClipCascade.
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=10.0.2.2" -addext "subjectAltName=IP:10.0.2.2" \
@@ -50,15 +67,14 @@ http.server.ThreadingHTTPServer(("0.0.0.0", 8090), handler).serve_forever()
 PY
   BACKGROUND+=($!)
   "$SMOKE/clip-helper/build.sh" "$WORK/helper.apk" "$ROOT/ClipCascade_Mobile/src/android/app/debug.keystore"
-  if ! wait_for_url http://localhost:8080/login 120; then
+  if ! "$SERVER" start; then
     echo "::error::The server did not start"; tail -50 "$OUT/server.log"; exit 1
   fi
   python3 "$SMOKE/peer.py" http://localhost:8080 admin "$PASSWORD"
-  WALK=(8080 "$PASSWORD" "$WORK/helper.apk")
+  WALK=(8080 "$PASSWORD" "$WORK/helper.apk" "$SERVER")
 fi
 
-(yes || true) | "$TOOLS/sdkmanager" --licenses >/dev/null || true
-"$TOOLS/sdkmanager" --install platform-tools emulator "$IMAGE" >/dev/null
+wait "$SDK"
 echo no | "$TOOLS/avdmanager" create avd --force --name v1 --package "$IMAGE" --device pixel_5
 "$ANDROID_HOME/emulator/emulator" -avd v1 -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -memory 3072 >emulator.log 2>&1 &

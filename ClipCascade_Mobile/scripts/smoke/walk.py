@@ -3,7 +3,7 @@ real server and a second device, and checks what is on screen.
 
 Called by scripts/v1/android_smoke.sh. Prints every visible text with its
 position; screenshots go to the output folder.
-Usage: walk.py <adb> <output-dir> [<server jar's port> <admin password> <clip helper apk>]
+Usage: walk.py <adb> <output-dir> [<server port> <admin password> <clip helper apk> <server start|stop command>]
 """
 import json
 import re
@@ -72,9 +72,7 @@ class Node:
 def read_nodes():
     # An old file must never pass for the current screen.
     for _ in range(6):
-        shell("rm", "-f", "/sdcard/ui.xml")
-        shell("uiautomator", "dump", "/sdcard/ui.xml")
-        raw = adb("exec-out", "cat", "/sdcard/ui.xml")
+        raw = adb("exec-out", "f=/sdcard/ui.xml; rm -f $f; uiautomator dump $f >/dev/null 2>&1; cat $f")
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
@@ -125,6 +123,17 @@ def wait_for(*wanted, timeout=30, kind=None):
         time.sleep(0.5)
 
 
+def wait_all(*wanted, timeout=30):
+    """For texts that are only on screen together for a moment."""
+    end = time.time() + timeout
+    while True:
+        nodes = read_nodes()
+        if all(find(nodes, item) for item in wanted):
+            return nodes
+        if time.time() > end:
+            fail(f"Not on screen together after {timeout} s: {' + '.join(wanted)}")
+
+
 def wait_gone(wanted, timeout=20):
     end = time.time() + timeout
     while find(read_nodes(), wanted):
@@ -160,9 +169,9 @@ def reveal(wanted, kind=None):
 
 
 def type_over(value):
-    shell("input", "keycombination", "113", "29")  # Ctrl+A
-    shell("input", "keyevent", "67")
-    shell("input", "text", value.replace(" ", "%s"))
+    # Ctrl+A, delete, type
+    adb("shell", "input keycombination 113 29; input keyevent 67; "
+        + shlex.join(["input", "text", value.replace(" ", "%s")]))
     time.sleep(0.4)
 
 
@@ -337,8 +346,7 @@ def signed_out_screens():
 
 def sign_in(server, password, expected, timeout=45, with_button=False):
     """Fills the form with the keyboard only: Enter moves on and signs in."""
-    for _ in range(2):
-        scroll(down=False)
+    scroll(down=False)
     enter(text("vi", "login.server"), server)
     for value in ("admin", password):
         shell("input", "keyevent", "66")  # Enter
@@ -381,6 +389,14 @@ def copy_elsewhere(value, sensitive=False):
 
 def tile():
     shell("cmd", "statusbar", "click-tile", f"{APP}/.QuickSendTileService")
+
+
+def stop_server():
+    subprocess.run([SERVER, "stop"], check=True)
+
+
+def start_server():
+    subprocess.run([SERVER, "start"], check=True)
 
 
 def expect_peer(peer, value, what):
@@ -454,11 +470,7 @@ class Walk:
         open_tab("history")
         self.peer.forget()
         tap(self.first)
-        wait_for(t("history.copied"))
-        notice = wait_for(t("history.copiedAndSent"), t("history.copiedNotice"))
-        if notice.text != t("history.copiedAndSent"):
-            problem("Copying from the history did not reach the other device")
-        screen("history-copied", layout=False)
+        print_nodes(wait_all(t("history.copied"), t("history.copiedAndSent"), timeout=15))
         expect_peer(self.peer, self.first, "copied again from the history")
         wait_gone(t("history.copiedAndSent"))
         nodes = read_nodes()
@@ -548,6 +560,13 @@ class Walk:
             problem("Sent items do not say they came from this device")
         self.peer.connect()
 
+    def files_wait_until_the_person_saves_them(self):
+        open_tab("home")
+        self.peer.send({"ghi chú.txt": b"hello"}, "files")
+        wait_for(t("files.available.one"))
+        wait_for(t("files.save"))
+        screen("home-files", "light")
+
     def receiving_while_the_screen_is_closed(self):
         open_tab("home")
         shell("input", "keyevent", "4")
@@ -576,10 +595,10 @@ class Walk:
         reveal(t("settings.tileAdd"))
         tap(t("settings.tileAdd"))
         wait_for(t("settings.tileAdded"))
-        wait_gone(t("settings.tileAdded"))
         reveal("English")
         tap("English")
         wait_for(text("en", "tab.history"))
+        wait_gone(t("settings.tileAdded"))
         screen("settings-en", "light")
         if "en" not in shell("cmd", "locale", "get-app-locales", APP, "--user", "0"):
             problem("Android does not know about the language chosen in the app")
@@ -633,7 +652,9 @@ class Walk:
             problem("Readable image in the history folder")
 
     def history_survives_a_restart_the_tile_explains_stopped_sync(self):
-        shell("am", "force-stop", APP)
+        # Killed the way Android does it when memory runs out.
+        shell("kill", "-9", shell("pidof", APP).strip())
+        time.sleep(2)
         copy_elsewhere("Sync is stopped now")
         tile()
         wait_for(t("quick_send_not_running"), timeout=40)
@@ -644,6 +665,22 @@ class Walk:
         wait_for(self.first)
         print("ok: items are readable again after the process restarted")
         wait_for(self.second)
+
+    def the_server_goes_away_and_comes_back(self):
+        open_tab("home")
+        tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=60)
+        stop_server()
+        wait_for(t("sync.reconnecting"), timeout=60)
+        wait_for(t("sync.detail.cannotReach"), timeout=60)
+        screen("home-reconnecting", "light")
+        # A restarted server has forgotten who was signed in.
+        start_server()
+        wait_for(t("sync.detail.signInExpired"), timeout=120)
+        screen("home-sign-in-expired", "light")
+        tap(t("sync.signInAgain"))
+        wait_for(t("login.title"), timeout=40)
+        sign_in(f"10.0.2.2:{self.port}", self.password, "sync.start", timeout=90)
 
     def clear_all_sign_out(self):
         open_tab("history")
@@ -672,11 +709,13 @@ class Walk:
         ("send with the quick settings tile, from another app", send_with_the_quick_settings_tile_from_another_app),
         ("private content: asked once, never kept", private_content_asked_once_never_kept),
         ("no other device, then sync stopped", no_other_device_then_sync_stopped),
+        ("files wait until the person saves them", files_wait_until_the_person_saves_them),
         ("receiving while the screen is closed", receiving_while_the_screen_is_closed),
         ("settings, in both themes, languages and with large text", settings_in_both_themes_languages_and_with_large_text),
         ("history can be turned off", history_can_be_turned_off),
         ("nothing readable on disk or in the log", nothing_readable_on_disk_or_in_the_log),
         ("history survives a restart; the tile explains stopped sync", history_survives_a_restart_the_tile_explains_stopped_sync),
+        ("the server goes away and comes back", the_server_goes_away_and_comes_back),
         ("clear all, sign out", clear_all_sign_out),
     ]
 
@@ -688,12 +727,13 @@ class Walk:
 density = int(re.findall(r"\d+", shell("wm", "density"))[-1])
 print("density", density, "size", shell("wm", "size").strip())
 # Messages stay on long enough for the slow screen reader of the emulator.
-shell("settings", "put", "secure", "accessibility_non_interactive_ui_timeout_ms", "8000")
+for kind in ("interactive", "non_interactive"):
+    shell("settings", "put", "secure", f"accessibility_{kind}_ui_timeout_ms", "8000")
 for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
     shell("settings", "put", "global", setting, "0")
 run_step("sign-in screens", signed_out_screens)
 if len(sys.argv) > 3:
-    server_port, admin_password, helper = sys.argv[3:6]
+    server_port, admin_password, helper, SERVER = sys.argv[3:7]
     adb("install", "-r", helper, check=True, timeout=120)
     launch()
     run_step("sign-in errors are told apart", lambda: sign_in_errors(server_port, admin_password))

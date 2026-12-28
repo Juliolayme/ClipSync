@@ -80,7 +80,10 @@ class Peer:
             return ("text", text) in self.received
 
     def send(self, content, kind="text", legacy=False):
-        size = len(content.encode() if isinstance(content, str) else content)
+        if kind == "files":
+            size = sum(map(len, content.values()))
+        else:
+            size = len(content.encode() if isinstance(content, str) else content)
         if legacy:
             envelope = CipherManager.encode_to_json_string(**self.cipher.encrypt(content))
             self.client.send(destination=SEND_DESTINATION, headers={}, body=json.dumps(
