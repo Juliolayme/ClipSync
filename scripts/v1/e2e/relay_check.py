@@ -1,5 +1,6 @@
 """Two real desktop apps on one account through the real server, in relay mode."""
 import sys
+import threading
 import time
 
 import linux_checks as checks
@@ -158,9 +159,11 @@ def without_encryption():
 
 
 def mismatch_message():
-    told = [line for app in (an, binh, plain) for line in app.notifications()]
-    assert any("ncrypt" in line or "ã hóa" in line for line in told), "nobody is told why it does not sync"
-    return told[-1]
+    """Both sides received something they could not read, more than once, and each is told once."""
+    told = {app.name: [line for line in app.notifications() if "ncrypt" in line or "ã hóa" in line]
+            for app in (an, binh, plain)}
+    assert all(len(lines) == 1 for lines in told.values()), f"told: {told}"
+    return told["an"][0]
 
 
 def network_lost():
@@ -188,22 +191,28 @@ def network_lost():
 def idle_while_the_other_is_cut_off():
     """Saves a minute: the next check needs one computer to be cut off for that long."""
     networks["an"].freeze()  # As when a laptop leaves the Wi-Fi.
-    networks["an"].frozen_at = time.monotonic()
+    network = networks["an"]
+    network.frozen_at, network.noticed_at = time.monotonic(), None
+
+    def watch():
+        while an.ask("status")["connected"]:
+            time.sleep(0.5)
+        network.noticed_at = time.monotonic()
+
+    threading.Thread(target=watch, daemon=True).start()
     return checks.idle_cost(binh)
 
 
 def silent_loss():
-    """The connection is dead but nobody was told. The app asks every 25 s and waits 20 s for an answer.
-
-    websocket-client only looks at the clock every 20 s, so it can take two minutes (118 s measured).
-    """
-    started = networks["an"].frozen_at
+    """The connection is dead but nobody was told. The app gives up after 30 s without a sign of life."""
+    network = networks["an"]
     try:
-        wait(lambda: not an.ask("status")["connected"], "the menu still says connected 75 s after the network died",
-             started + 75 - time.monotonic(), 0.5)
+        wait(lambda: network.noticed_at, "the menu still says connected 75 s after the network died",
+             network.frozen_at + 75 - time.monotonic(), 0.5)
     finally:
-        networks["an"].thaw()
-    noticed = time.monotonic() - started
+        network.thaw()
+    noticed = network.noticed_at - network.frozen_at
+    assert noticed < 40, f"noticed only after {noticed:.0f} s"
     started = time.monotonic()
     an.wait_ready(40)
     time.sleep(1)
@@ -229,8 +238,32 @@ def app_restart():
         assert text in kept, "the history is gone"
         return "still signed in, history kept"
     assert text not in kept, "an old copy came back as a new one"
-    assert not (binh.folder / "CLIPBOARD_HISTORY").exists(), "something was written to disk"
+    assert not (binh.folder / "CLIPBOARD_HISTORY").exists() and not binh.history_file.exists(), (
+        "something was written to disk")
     return "still signed in; without a keyring the history starts empty and nothing is on disk"
+
+
+def start_without_network():
+    """The computer is on before its Wi-Fi is."""
+    binh.quit()
+    networks["binh"].down()
+    binh.start()
+    wait(lambda: binh.ask("status")["tray"], "the tray without a connection", 30, 0.2)
+    state = binh.ask("status")["state"]
+    assert not binh.screen.window("ClipCascade"), "it asked to sign in although only the network was missing"
+    time.sleep(1.5)
+    binh.screen.copy("chép khi chưa có mạng")
+    wait(lambda: [item.get("text") for item in binh.history()][:1] == ["chép khi chưa có mạng"],
+         "the copy in the history", 10, 0.2)
+    networks["binh"].up()
+    started = time.monotonic()
+    binh.wait_ready(30)
+    seconds = time.monotonic() - started
+    time.sleep(1)
+    checks.arrives(an, binh, "có mạng rồi")
+    checks.settle(an.screen, binh.screen)
+    checks.arrives(binh, an, "gửi được luôn")
+    return f"menu said {state!r}; connected {seconds:.0f} s after the network came up, without a question"
 
 
 def restart_server(patience=45):
@@ -324,13 +357,14 @@ def main():
     check("Text over the limit: the user is told", lambda: checks.over_the_limit_message(*pair))
     check("History window with 200 items", history_window_with_200)
     check("Idle cost", idle_while_the_other_is_cut_off)
-    check("Connection dies silently", silent_loss, known_bug="DEAD-LINK-2-MINUTES", always=False)
+    check("Connection dies silently", silent_loss)
     check("Another account sees nothing", another_account)
     check("One computer without encryption", without_encryption)
-    check("One computer without encryption: the user is told", mismatch_message, known_bug="MISMATCH-NOT-TOLD")
+    check("One computer without encryption: the user is told", mismatch_message)
     plain.kill()
     check("Network lost for 12 s", network_lost)
     check("Restart the app", app_restart)
+    check("Start the app before the network is there", start_without_network)
     before = len(an.notifications())
     check("Server restart, default settings", lambda: restart_server(20), known_bug="RESTART-SIGNS-OUT")
     check("Server restart, default settings: the user is told", lambda: told_to_sign_in(an, before))
