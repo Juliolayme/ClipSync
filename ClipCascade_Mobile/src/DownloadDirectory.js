@@ -18,10 +18,10 @@ export const isDownloadDirectoryAvailable = uri =>
 export const chooseDownloadDirectory = async () => {
   const result = await pickDirectory({requestLongTermAccess: true});
   if (result.bookmarkStatus !== 'success') {
-    throw new Error(t('settings.folderNoAccess'));
+    throw Object.assign(new Error('No write access to the folder'), {code: 'FOLDER_NO_ACCESS'});
   }
   if (!(await isDownloadDirectoryAvailable(result.uri))) {
-    throw new Error(t('settings.folderNoAccess'));
+    throw Object.assign(new Error('No write access to the folder'), {code: 'FOLDER_NO_ACCESS'});
   }
   await setDataInAsyncStorage(PREFERENCE_KEY, result.uri);
   return result.uri;

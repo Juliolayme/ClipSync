@@ -16,14 +16,16 @@ const read = () => {
 let current = read();
 const listeners = new Set();
 
-const refresh = () => {
+// Also called when the screens open: the language may have changed while there
+// was no screen to hear about it.
+export const refreshLanguage = () => {
   const next = read();
   if (next.language === current.language && next.override === current.override) return;
   current = next;
   listeners.forEach(listener => listener());
 };
 
-DeviceEventEmitter.addListener('LANGUAGE_CHANGED', refresh);
+DeviceEventEmitter.addListener('LANGUAGE_CHANGED', refreshLanguage);
 
 const subscribe = listener => {
   listeners.add(listener);
@@ -43,5 +45,5 @@ export const useT = () => {
 // 'system' | 'en' | 'vi'
 export const setLanguage = async override => {
   await NativeModules.AppTools.setLanguage(override);
-  refresh();
+  refreshLanguage();
 };

@@ -93,6 +93,15 @@ test('search ignores case and Vietnamese marks, and đ matches d', () => {
   assert.equal(rules.searchEntries(list, '  ').length, 3);
 });
 
+test('long texts are looked through as a whole', () => {
+  const list = [text('short', 'one two'), text('long', 'the beginning', {hash: 'h'}), image('pic', 'x')];
+  assert.deepEqual(rules.longTextsToSearch(list, 'the end'), ['long']);
+  assert.deepEqual(rules.longTextsToSearch(list, 'BEGINNING'), [], 'already found in the beginning');
+  assert.deepEqual(rules.longTextsToSearch(list, ' '), []);
+  assert.deepEqual(ids(rules.searchEntries(list, 'the end', new Set(['long']))), ['long']);
+  assert.deepEqual(ids(rules.searchEntries(list, 'the end')), []);
+});
+
 test('sensitive, empty, oversized and file content is not recorded', () => {
   assert.equal(rules.canRecord({type: 'text', length: 5}), true);
   assert.equal(rules.canRecord({type: 'text', length: 5, sensitive: true}), false);

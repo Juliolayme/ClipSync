@@ -65,3 +65,8 @@ export const isClipboardSyncEnabled = async field => {
   const raw = await AsyncStorage.getItem(field);
   return raw === null || JSON.parse(raw) !== 'false';
 };
+
+// Images and files can be turned off on their own. Text follows the main switch.
+export const isTypeSharingEnabled = async type =>
+  type === 'image' ? isClipboardSyncEnabled('enable_image_sharing')
+    : type === 'files' ? isClipboardSyncEnabled('enable_file_sharing') : true;

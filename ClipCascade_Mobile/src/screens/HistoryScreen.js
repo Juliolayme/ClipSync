@@ -1,11 +1,12 @@
-import {memo, useCallback, useEffect, useMemo, useState} from 'react';
+import {memo, useCallback, useEffect, useState} from 'react';
 import {ActivityIndicator, Alert, FlatList, Image, Pressable, StyleSheet, TextInput, View} from 'react-native';
 import {Banner, Body, Button, Card, Heading, IconButton, Small, TextButton} from '../components/ui';
 import Icon from '../components/Icon';
 import {
   clearHistory, copyFromHistory, deleteFromHistory, historyThumbnail, refreshHistory, togglePinned, useHistory,
+  useHistorySearch,
 } from '../ClipboardHistory';
-import {searchEntries, timeAgo} from '../HistoryRules';
+import {timeAgo} from '../HistoryRules';
 import {useT} from '../I18n';
 import {RADIUS, TOUCH, useTheme} from '../theme';
 
@@ -91,7 +92,7 @@ export default function HistoryScreen({enabled, onEnable, notify, resend}) {
     return () => clearTimeout(timer);
   }, [copiedId]);
 
-  const shown = useMemo(() => searchEntries(entries, query), [entries, query]);
+  const shown = useHistorySearch(entries, query);
 
   const change = useCallback(action => {
     action.catch(() => notify(t('history.changeFailed'), 'danger'));
@@ -100,8 +101,8 @@ export default function HistoryScreen({enabled, onEnable, notify, resend}) {
   const copy = useCallback(async entry => {
     try {
       await copyFromHistory(entry);
-    } catch {
-      notify(t('history.copyFailed'), 'danger');
+    } catch (error) {
+      notify(t(error?.code === 'IMAGE_TOO_LARGE' ? 'history.imageTooLarge' : 'history.copyFailed'), 'danger');
       return;
     }
     setCopiedId(entry.id);

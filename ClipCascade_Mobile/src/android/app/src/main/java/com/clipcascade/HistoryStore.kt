@@ -15,6 +15,8 @@ import java.io.IOException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.text.Normalizer
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -35,6 +37,9 @@ internal object HistoryStore {
     private const val TAG_BITS = 128
     private const val THUMBNAIL_SIZE = 256
     private val validId = Regex("[a-z0-9-]{1,64}")
+    private val itemFile = Regex("([a-z0-9-]{1,64})\\.(?:txt|img|thumb)(?:\\.new|\\.bak)?")
+    private val marks = Regex("[\\u0300-\\u036f]")
+    private val spaces = Regex("[\\s\\u00a0\\ufeff\\p{Z}]+")
 
     data class StoredText(val hash: String, val bytes: Int)
     data class StoredImage(val hash: String, val bytes: Int, val width: Int, val height: Int)
@@ -83,6 +88,21 @@ internal object HistoryStore {
     fun delete(context: Context, id: String) {
         for (kind in listOf("txt", "img", "thumb")) AtomicFile(File(folder(context), item(id, kind))).delete()
     }
+
+    /** Deletes what no listed item owns, also files that were only half written. */
+    @Synchronized
+    fun deleteExcept(context: Context, ids: Set<String>) {
+        folder(context).listFiles()?.forEach { file ->
+            val id = itemFile.matchEntire(file.name)?.groupValues?.get(1)
+            if (id != null && id !in ids && !file.delete()) throw IOException("Could not delete a history file")
+        }
+    }
+
+    /** `needle` has been through normalizeSearch() in HistoryRules.js; this does the same to the text. */
+    fun containsText(context: Context, id: String, needle: String): Boolean =
+        Normalizer.normalize(readText(context, id), Normalizer.Form.NFD)
+            .replace(marks, "").replace('đ', 'd').replace('Đ', 'd').lowercase(Locale.ROOT)
+            .replace(spaces, " ").contains(needle)
 
     /** Also recovers from a lost key: the next item starts a new history. */
     @Synchronized

@@ -31,6 +31,10 @@ internal object QuickSend {
         val clip = try { clipboard.primaryClip } catch (_: SecurityException) { null }
         val content = clip?.let { ClipboardContent.fromClipboard(it, context.contentResolver) } ?: return done("empty")
         if (content.sensitive && !sensitiveConfirmed) return done("sensitive")
+        // "false" until this run reaches the server for the first time. Before
+        // that nothing picks up the item. After a lost connection the service
+        // answers by itself: in direct mode it may still reach other devices.
+        if (AsyncStorageBridge(context).getValue("wsConnected") == "false") return done("notConnected")
 
         val id = UUID.randomUUID().toString()
         synchronized(waiting) { waiting[id] = done }
@@ -39,6 +43,10 @@ internal object QuickSend {
         val baseline = ClipboardObservations.beginShare(clip, context.contentResolver)
         PendingShares.add(content, baseline, origin, id)
         main.postDelayed({ finish(id, "timeout") }, TIMEOUT_MS)
+        // Too old to be sent by then, so nobody should keep waiting for it.
+        main.postDelayed({
+            if (PendingShares.withdraw(id)) finish(id, "notConnected")
+        }, PendingShares.STARTUP_TIMEOUT_MS)
         try {
             (context.applicationContext as MainApplication).reactNativeHost.reactInstanceManager.currentReactContext
                 ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)

@@ -12,7 +12,7 @@ const DETAILS = [
   [/Encryption must be enabled|Encryption settings differ|Failed to decrypt|authentication or cipher failed|Invalid encrypted/, 'encryption'],
   [/^⚠️ (?:Outbound clipboard ignored|Clipboard not sent: content exceeds)/u, 'tooLargeToSend'],
   [/^⚠️ (?:Inbound|Incoming) clipboard ignored/u, 'tooLargeToReceive'],
-  [/too large for a system clipboard/, 'tooLargeForAndroid'],
+  [/too large for (?:a system clipboard|this phone)/, 'tooLargeForAndroid'],
   [/^❌ (?:P2P )?Inbound Error/u, 'receiveFailed'],
   [/^❌ (?:Share failed|Outbound Error|Clipboard error)/u, 'sendFailed'],
   // The server answers an expired session with its sign-in page, not JSON.

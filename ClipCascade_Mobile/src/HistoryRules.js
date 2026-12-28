@@ -28,11 +28,22 @@ const normalizeSearch = value =>
 const sortEntries = entries =>
   [...entries].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
 
-function searchEntries(entries, query) {
+// `more` holds ids found in the part of long texts that is not in the list.
+function searchEntries(entries, query, more = new Set()) {
   const needle = normalizeSearch(query);
   if (!needle) return entries;
-  return entries.filter(entry => entry.type === 'text' && normalizeSearch(entry.text).includes(needle));
+  return entries.filter(entry =>
+    entry.type === 'text' && (more.has(entry.id) || normalizeSearch(entry.text).includes(needle)));
 }
+
+// Long texts whose beginning does not match: only their file can tell.
+const longTextsToSearch = (entries, query) => {
+  const needle = normalizeSearch(query);
+  if (!needle) return [];
+  return entries
+    .filter(entry => entry.type === 'text' && entry.hash && !normalizeSearch(entry.text).includes(needle))
+    .map(entry => entry.id);
+};
 
 const sameContent = (a, b) =>
   a.type === b.type &&
@@ -120,6 +131,6 @@ function timeAgo(at, now) {
 
 module.exports = {
   MAX_UNPINNED, MAX_AGE_MS, INLINE_TEXT, MAX_TEXT, MAX_IMAGE_BYTES, MAX_STORED_BYTES,
-  normalizeSearch, sortEntries, searchEntries, pruneEntries, addEntry, touchEntry,
+  normalizeSearch, sortEntries, searchEntries, longTextsToSearch, pruneEntries, addEntry, touchEntry,
   togglePin, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
 };

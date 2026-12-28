@@ -7,7 +7,7 @@ import com.facebook.react.bridge.WritableMap
 object PendingShares {
     /** Shared from another app through the share sheet or the text menu. */
     const val FROM_SHARE = "share"
-    private const val STARTUP_TIMEOUT_MS = 10_000L
+    const val STARTUP_TIMEOUT_MS = 10_000L
     private data class Entry(
         val content: ClipboardContent, val createdAt: Long, val clipboardBaselineRevision: String,
         val origin: String, val requestId: String?,
@@ -33,6 +33,14 @@ object PendingShares {
             putString("requestId", entry.requestId)
             putBoolean("expired", SystemClock.elapsedRealtime() - entry.createdAt >= STARTUP_TIMEOUT_MS)
         }
+    }
+
+    /** Takes a send back that nobody picked up. False when the service has it. */
+    @Synchronized
+    fun withdraw(requestId: String): Boolean {
+        if (pending?.requestId != requestId) return false
+        pending = null
+        return true
     }
 
     @Synchronized
