@@ -20,8 +20,11 @@ class QuickSendTileService : TileService() {
         tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = getString(R.string.tile_label)
         val status = getString(if (running) R.string.tile_ready else R.string.tile_stopped)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = status
-        tile.contentDescription = "${tile.label}. $status"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = status
+        } else {
+            tile.contentDescription = "${tile.label}. $status"
+        }
         tile.updateTile()
     }
 
