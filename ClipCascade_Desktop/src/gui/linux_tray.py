@@ -58,7 +58,10 @@ class LinuxTrayIcon(Icon):
             current.set_label(entry.text)
             current.set_sensitive(entry.enabled)
             if entry.checked is not None:
+                # GTK reports this like a click, which would choose the entry again.
+                current.handler_block(current._clipcascade_activate)
                 current.set_active(entry.checked)
+                current.handler_unblock(current._clipcascade_activate)
                 current.set_draw_as_radio(entry.radio)
             if entry.default:
                 current.get_children()[0].set_markup(

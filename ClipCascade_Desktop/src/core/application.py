@@ -7,7 +7,13 @@ import sys
 
 from core.constants import *
 
+import i18n
+from i18n import t
 from core.config import Config
+from history.panel import HistoryPanel
+from history.service import HistoryService
+from utils.global_hotkey import GlobalHotkey
+from utils.login_errors import LoginFailure, SYNC_FAILED
 from utils.request_manager import RequestManager
 from utils.transport_manager import TransportManager
 from utils.cipher_manager import CipherManager
@@ -32,6 +38,8 @@ else:
     from gui.info import CustomDialog
     from gui.tray import TaskbarPanel
 
+USE_CLI = PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI
+
 
 class Application:
     def __init__(
@@ -41,6 +49,9 @@ class Application:
         mutex_identifier=MUTEX_NAME,
     ):
         self._macos_shutdown_complete = False
+        self.history_service = None
+        self.history_panel = None
+        self.history_hotkey = None
         self.update_checker = UpdateChecker(self.get_version_update_status)
         try:
             self.log_file_path = os.path.join(
@@ -60,6 +71,7 @@ class Application:
             self.config = Config(
                 file_name=self.data_file_path
             )  # Maintain a single configuration instance for the entire application lifecycle.
+            self.apply_language()
 
             self.request_manager = RequestManager(self.config)
             self.stomp_manager = STOMPManager(self.config)
@@ -69,10 +81,42 @@ class Application:
             )
             self.cipher_manager = CipherManager(self.config)
         except Exception as e:
-            CustomDialog(
-                f"An error occurred during application initialization: {e}",
-                msg_type="error",
-            ).mainloop()
+            CustomDialog(t("init_failed", error=e), msg_type="error").mainloop()
+
+    def apply_language(self):
+        # The terminal interface has no translation yet.
+        i18n.set_language("en" if USE_CLI else self.config.data["language"])
+
+    def start_history(self):
+        """Keep copies for the history window. The terminal interface has no such window."""
+        if USE_CLI:
+            return
+        self.history_service = HistoryService(
+            self.config, os.path.join(get_program_files_directory(), HISTORY_FILE_NAME))
+        clipboards = [manager.clipboard_manager for manager in (self.stomp_manager, self.p2p_manager)]
+        for clipboard in clipboards:
+            clipboard.history = self.history_service
+
+        def copy(kind, content):
+            # Only the transport in use knows about texts it just received.
+            for clipboard in clipboards:
+                clipboard.forget_received()
+            clipboards[0].copy_from_history(kind, content)
+
+        def switched():
+            for clipboard in clipboards:
+                clipboard.update_history_monitor()
+
+        self.history_panel = HistoryPanel(self.history_service, copy)
+        self.history_service.on_switched = switched
+        self.history_service.start()
+
+    def stop_history(self):
+        if self.history_hotkey is not None:
+            self.history_hotkey.stop()
+        if self.history_panel is not None:
+            self.history_service.begin_shutdown()
+            self.history_panel.close()
 
     def setup_logging(self):
         LOG_FORMAT = "%(asctime)s - %(levelname)s - %(message)s"
@@ -87,10 +131,7 @@ class Application:
         if PLATFORM == WINDOWS:
             ctypes.windll.kernel32.CreateMutexW(None, False, self.mutex_identifier)
             if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-                CustomDialog(
-                    "Another instance of ClipCascade is already running.",
-                    msg_type="warning",
-                ).mainloop()
+                CustomDialog(t("already_running"), msg_type="warning").mainloop()
                 sys.exit(0)
         elif PLATFORM == MACOS or PLATFORM.startswith(LINUX):
             if PLATFORM == MACOS:
@@ -100,8 +141,7 @@ class Application:
                         os.makedirs(app_dir)
                     except Exception as e:
                         CustomDialog(
-                            f"An error occurred while creating the directory '{app_dir}'. Error: {e}",
-                            msg_type="error",
+                            t("folder_not_created", path=app_dir, error=e), msg_type="error",
                         ).mainloop()
                         sys.exit(1)
 
@@ -112,10 +152,7 @@ class Application:
             except OSError as error:
                 if error.errno not in (errno.EAGAIN, errno.EWOULDBLOCK):
                     raise
-                CustomDialog(
-                    "Another instance of ClipCascade is already running.",
-                    msg_type="warning",
-                ).mainloop()
+                CustomDialog(t("already_running"), msg_type="warning").mainloop()
                 sys.exit(0)
 
             # Backup cleanup paths for crashes / signals — finally in run() only
@@ -181,7 +218,7 @@ class Application:
         # enable login form
         used_saved_credentials = False
         display_login_success_dialog = False
-        if PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI:
+        if USE_CLI:
             Echo("═" * 14 + "\n║ LOGIN FORM ║\n" + "═" * 14)
         while True:
             if (
@@ -192,67 +229,72 @@ class Application:
             ):
                 # Attempt to connect with password when using saved credentials
                 used_saved_credentials = True
+                error = self._sign_in()
             else:
                 display_login_success_dialog = True
                 self.config.data["password"] = ""  # Clear the password
-                login_form = LoginForm(self.config)
-                if not (PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI):
-                    login_form.watch_updates(self.update_checker)
-                login_form.mainloop()  # wait until login form is closed
-                if not (PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI) and login_form.cancelled:
-                    # Exit outside Tk's callback: SystemExit inside a callback
-                    # can be intercepted by Tcl while wait_window is running.
-                    sys.exit(0)
-                raw_password = self.config.data[
-                    "password"
-                ]  # Store the raw password temporarily for hashing
-                self.config.data["password"] = (
-                    CipherManager.string_to_sha3_512_lowercase_hex(raw_password)
-                )  # Hash the password
-
-            login_successful, msg_login, self.config.data["cookie"] = (
-                self.request_manager.login()
-            )
-            if login_successful:
-                self.config.data["csrf_token"] = self.request_manager.get_csrf_token()
-                # Connecting installs clipboard listeners immediately. Prepare the
-                # key before either transport can send or receive clipboard data.
-                if self.config.data["cipher_enabled"]:
-                    self.config.data["hashed_password"] = (
-                        self.cipher_manager.hash_password(raw_password)
-                    )
-                ws_conn_successful, msg = self._get_ws_manager().connect()
-                if ws_conn_successful:
-                    self._get_ws_manager().is_login_phase = False
-                    if self.config.data["cipher_enabled"] or not self.config.data["save_password"]:
-                        self.config.data["password"] = ""
-                    if display_login_success_dialog and not self.config.data.get("hide_login_success_dialog", False):
-                        dialog_options = {}
-                        if not (PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI):
-                            dialog_options["on_dont_show_again"] = lambda: self.config.save_preferences(
-                                {"hide_login_success_dialog": True}
-                            )
-                        CustomDialog(
-                            "Success! ClipCascade will now run in the task bar/menu bar.",
-                            msg_type="success",
-                            timeout=5000,
-                            **dialog_options,
-                        ).mainloop()
-                    break
+                if USE_CLI:
+                    LoginForm(self.config).mainloop()
+                    error = self._sign_in_with_form_data()
                 else:
-                    CustomDialog(
-                        "Login successful but websocket connection failed. \nPlease check websocket-url\n"
-                        + msg,
-                        msg_type="error",
-                    ).mainloop()
-            else:
-                CustomDialog("Login Failed\n" + msg_login, msg_type="error").mainloop()
+                    # The form stays open while signing in and shows its errors itself.
+                    login_form = LoginForm(self.config, on_submit=self._sign_in_with_form_data)
+                    login_form.watch_updates(self.update_checker)
+                    login_form.mainloop()  # wait until login form is closed
+                    if login_form.cancelled:
+                        # Exit outside Tk's callback: SystemExit inside a callback
+                        # can be intercepted by Tcl while wait_window is running.
+                        sys.exit(0)
+                    error = None
 
-            raw_password = None  # Clear the raw password
-            if PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI:
+            if error is None:
+                if display_login_success_dialog and not self.config.data.get("hide_login_success_dialog", False):
+                    dialog_options = {}
+                    if not USE_CLI:
+                        dialog_options["on_dont_show_again"] = lambda: self.config.save_preferences(
+                            {"hide_login_success_dialog": True}
+                        )
+                    CustomDialog(
+                        t("sign_in_success"), msg_type="success", timeout=5000, **dialog_options,
+                    ).mainloop()
+                break
+
+            CustomDialog(error, msg_type="error").mainloop()
+            if USE_CLI:
                 Echo("-" * 53)
 
         return display_login_success_dialog  # A form login commits the storage choice.
+
+    def _sign_in_with_form_data(self):
+        """Sign in with what the form left in the configuration. Runs on the form's worker thread."""
+        raw_password = self.config.data["password"]
+        self.config.data["password"] = (
+            CipherManager.string_to_sha3_512_lowercase_hex(raw_password)
+        )  # Hash the password
+        return self._sign_in(raw_password)
+
+    def _sign_in(self, raw_password=None):
+        """Sign in and connect. Returns None, or the message to show."""
+        login_successful, msg_login, self.config.data["cookie"] = (
+            self.request_manager.login()
+        )
+        if not login_successful:
+            return msg_login
+        self.config.data["csrf_token"] = self.request_manager.get_csrf_token()
+        # Connecting installs clipboard listeners immediately. Prepare the
+        # key before either transport can send or receive clipboard data.
+        if self.config.data["cipher_enabled"]:
+            self.config.data["hashed_password"] = (
+                self.cipher_manager.hash_password(raw_password)
+            )
+        ws_conn_successful, msg = self._get_ws_manager().connect()
+        if not ws_conn_successful:
+            logging.error("Signed in, but could not connect: %s", msg)
+            return LoginFailure(SYNC_FAILED)
+        self._get_ws_manager().is_login_phase = False
+        if self.config.data["cipher_enabled"] or not self.config.data["save_password"]:
+            self.config.data["password"] = ""
+        return None
 
     def _get_ws_manager(self):
         return self.transport_manager
@@ -309,7 +351,7 @@ class Application:
             raise Exception(f"Error during logging off: {e}")
 
     def banner(self):
-        if PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI:
+        if USE_CLI:
             Echo(pyfiglet.figlet_format(APP_NAME))
             Echo("*" * 53)
             Echo("Real-Time Clipboard Syncing".center(53))
@@ -333,20 +375,18 @@ class Application:
                 self._macos_shutdown_complete = True
 
     def load_saved_config(self):
-        while not self.config.load():
+        while not self._load_config():
             if self.config.credential_load_error is None:
                 return  # First run: there is no saved login to recover.
             dialog = CustomDialog(
-                "ClipCascade is not connected because saved login data could not be accessed.\n\n"
-                + self.config.credential_load_error
-                + (
-                    "\n\nRetry may show an OS unlock or permission prompt. "
-                    if self.config.credentials_use_keyring
-                    else "\n\nRetry after checking the saved DATA file. "
-                )
-                + "You can also sign in manually or exit.",
+                "\n\n".join((
+                    t("saved_login_unavailable"),
+                    t("saved_login_retry_keyring" if self.config.credentials_use_keyring
+                      else "saved_login_retry_file"),
+                    t("saved_login_detail", detail=self.config.credential_load_error),
+                )),
                 msg_type="warning",
-                actions=[("Retry", "retry"), ("Sign in", "sign_in"), ("Exit", "exit")],
+                actions=[(t("retry"), "retry"), (t("sign_in"), "sign_in"), (t("exit"), "exit")],
             )
             dialog.mainloop()
             if dialog.result == "sign_in":
@@ -354,26 +394,33 @@ class Application:
             if dialog.result != "retry":
                 sys.exit(0)
 
+    def _load_config(self):
+        loaded = self.config.load()
+        self.apply_language()  # Saved preferences are read even if the login is not.
+        return loaded
+
     def run(self):
         try:
             self.banner()
             self.setup_logging()
             self.ensure_single_instance()
             self.load_saved_config()
-            self.update_checker.start()
+            if UPDATE_CHECK_ENABLED:
+                self.update_checker.start()
+            self.start_history()  # Connecting starts the clipboard monitor.
             manual_login = self.authenticate_and_connect()
             if not self.config.save(commit_storage=manual_login):
-                storage_help = (
-                    "Check that the OS credential store is available, unlocked, and allows ClipCascade access. "
-                    "If running from source, also check that the Python 'keyring' package is installed "
-                    "in the same environment used to run ClipCascade."
-                    if (self.config.data["use_keyring"] if manual_login else self.config.credentials_use_keyring)
-                    else "Check that the DATA file location is writable."
+                uses_keyring = (
+                    self.config.data["use_keyring"] if manual_login else self.config.credentials_use_keyring
                 )
+                if uses_keyring:
+                    logging.error(
+                        "The login was not saved. When running from source, check that the Python 'keyring' "
+                        "package is installed in the environment used to run ClipCascade."
+                    )
                 CustomDialog(
-                    "ClipCascade is connected, but the login could not be saved. "
-                    "Automatic login may not work next time. Existing saved data has been preserved.\n\n"
-                    + storage_help,
+                    t("login_not_saved") + "\n\n"
+                    + t("login_not_saved_keyring" if uses_keyring else "login_not_saved_file"),
                     msg_type="warning",
                 ).mainloop()
             donation_url = self.get_donation_url()
@@ -388,18 +435,23 @@ class Application:
                 ws_interface=self._get_ws_manager(),
                 config=self.config,
                 **({"on_shutdown_callback": self._shutdown_macos} if PLATFORM == MACOS else {}),
+                **({} if USE_CLI else {"history_panel": self.history_panel}),
             )
+            if PLATFORM == WINDOWS:
+                self.history_hotkey = GlobalHotkey(
+                    self.config.data["history_hotkey"], self.history_panel.open)
+                if self.history_hotkey.start():
+                    sys_tray.history_hotkey = self.history_hotkey.text
+                    sys_tray.update_menu()
             sys_tray.update_checker = self.update_checker
             self._get_ws_manager().set_tray_ref(sys_tray)
             sys_tray.run()
         except Exception as e:
-            msg = f"An unexpected error has occurred: {e}"
-            logging.error(msg)
-            CustomDialog(
-                msg + "\nCheck logs in project directory", msg_type="error"
-            ).mainloop()
+            logging.exception("An unexpected error has occurred")
+            CustomDialog(t("unexpected_error", error=e), msg_type="error").mainloop()
         finally:
             self.update_checker.stop()
+            self.stop_history()
             if not (PLATFORM == MACOS and self._macos_shutdown_complete):
                 try:
                     self._get_ws_manager().disconnect()
@@ -407,3 +459,5 @@ class Application:
                     pass
                 if PLATFORM == MACOS or PLATFORM.startswith(LINUX):
                     self._cleanup_lock_file()
+            if self.history_service is not None:
+                self.history_service.close()

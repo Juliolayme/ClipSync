@@ -44,6 +44,11 @@ def _shape(menu):
     )
 
 
+def _fixed(checked):
+    """MenuItem takes a function here, or None for a row without a check mark."""
+    return None if checked is None else lambda _: checked
+
+
 def _keep_layout(displayed, latest):
     """Refresh existing rows without moving or replacing any displayed action."""
     incoming = {_key(entry): entry for entry in latest if entry is not Menu.SEPARATOR}
@@ -64,7 +69,7 @@ def _keep_layout(displayed, latest):
         row = MenuItem(
             current.text if current is not None else old.text, action,
             enabled=current.enabled if current is not None else False,
-            checked=current.checked if current is not None else old.checked,
+            checked=_fixed(current.checked if current is not None else old.checked),
             radio=current.radio if current is not None else old.radio,
             default=current.default if current is not None else old.default,
         )

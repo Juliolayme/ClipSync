@@ -1,91 +1,55 @@
-import re
+import logging
 import threading
 import webbrowser
 import tkinter as tk
-from tkinter import ttk, font, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox
 import gc
 import time
 import os
 
+import i18n
+from i18n import t
 from utils.window_manager import center_window
 from utils.notification_manager import NotificationManager
-from utils.secret_storage import STORAGE_HELP
+from utils.login_errors import normalize_server_url
 from core.config import Config
 from core.clipboard_limit import (
     LIMIT_UNITS, NO_LOCAL_LIMIT, format_clipboard_limit, parse_clipboard_limit,
 )
 from gui.info import CustomDialog
+from gui.theme import Theme, Tooltip
 from gui.tk_owner import GuiWindow
 from core.constants import *
 
-
-class HoverTooltip:
-    """Simple hover tooltip for Tk widgets."""
-
-    def __init__(self, widget, text, wraplength=520):
-        self.widget = widget
-        self.text = text
-        self.wraplength = wraplength
-        self.tooltip_window = None
-        self.widget.bind("<Enter>", self._show, add="+")
-        self.widget.bind("<Leave>", self._hide, add="+")
-        self.widget.bind("<ButtonPress>", self._hide, add="+")
-
-    def _show(self, _event=None):
-        if self.tooltip_window or not self.text.strip():
-            return
-
-        # Position tooltip near the widget with an offset.
-        x = self.widget.winfo_rootx() + 18
-        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 8
-
-        self.tooltip_window = tw = tk.Toplevel(self.widget)
-        tw.wm_overrideredirect(True)
-        tw.wm_geometry(f"+{x}+{y}")
-
-        label = tk.Label(
-            tw,
-            text=self.text,
-            justify=tk.LEFT,
-            relief=tk.SOLID,
-            borderwidth=1,
-            background="#ffffe0",
-            foreground="#202020",
-            font=("Helvetica", 10),
-            wraplength=self.wraplength,
-            padx=8,
-            pady=6,
-        )
-        label.pack()
-        tw.update_idletasks()
-        # Long storage help must remain visible near the bottom/right edge.
-        x = max(0, min(x, tw.winfo_screenwidth() - tw.winfo_reqwidth()))
-        y = max(0, min(y, tw.winfo_screenheight() - tw.winfo_reqheight()))
-        tw.wm_geometry(f"+{x}+{y}")
-
-    def _hide(self, _event=None):
-        if self.tooltip_window:
-            self.tooltip_window.destroy()
-            self.tooltip_window = None
+DEFAULT_HOTKEY = "Ctrl+Alt+H"
 
 
 class LoginForm(GuiWindow):
+    CONTENT_WIDTH = 392
+    ADVANCED_HEIGHT = 440
+    # Saved as soon as they change, like before; the rest is saved by signing in.
+    PREFERENCE_FLAGS = (
+        "notification", "update_notifications", "download_notifications", "clipboard_notifications",
+        "save_password", "use_keyring", "send_clipboard", "receive_clipboard",
+        "enable_image_sharing", "enable_file_sharing", "history_enabled",
+    )
+
     def watch_updates(self, checker):
         """Poll on Tk's UI thread; never touch Tk from the network worker."""
         def poll():
             status = checker.claim_alert(self.config.data.get("update_notifications", True))
             if status:
-                message = f"ClipCascade {status[1]} is available (installed: {status[2]})."
+                message = t("update_message", latest=status[1], current=status[2])
                 if self.focus_displayof() is not None:
                     if messagebox.askyesnocancel(
-                        "Update available", message + "\nOpen the download page?",
+                        t("update_title"), message + "\n" + t("update_open_page"),
                         parent=self, default=messagebox.CANCEL,
                     ) is True:
                         webbrowser.open(status[3])
                 else:
                     threading.Thread(
                         target=NotificationManager(self.config).notify,
-                        args=("ClipCascade update available", message + " Use the tray menu to open the download page."),
+                        args=(t("update_title"), message + " " + t("update_use_tray")),
                         kwargs={"preference": "update_notifications"}, daemon=True,
                     ).start()
             # A native alert runs a nested event loop; the user may have
@@ -97,588 +61,44 @@ class LoginForm(GuiWindow):
     def __init__(
         self,
         config: Config,
-        on_login_callback=None,
+        on_submit=None,
         on_quit_callback=None,
     ):
+        """`on_submit` signs in on a worker thread and returns None, or the error to show.
+
+        The window stays open, busy, until it returns, and closes on success.
+        """
         super().__init__()
         self.config = config
-        self.on_login_callback = on_login_callback
+        self.on_submit = on_submit
         self.on_quit_callback = on_quit_callback
         self.cancelled = False
+        self.busy = False
+        self.show_extra = False
 
-        if PLATFORM == MACOS or PLATFORM.startswith(LINUX):
-            # Set an initial size to avoid 0 size issue
-            # self.geometry("800x450")
-            self.update_idletasks()
-
-        self.withdraw()  # Hide the root window
+        self.withdraw()  # Hide the window until it is laid out
         self.title("ClipCascade")
-        self._tooltips = []
+        self.theme = Theme.current(self.master)
+        self.theme.apply(self)
 
         # Make the window appear on top and grab focus
         self.attributes("-topmost", True)
-        self.focus_force()
 
-        # Configure styles
-        style = ttk.Style(self)
-        # Use default theme (may vary by OS); consider 'clam', 'alt', or 'default'
-        style.configure("TLabel", font=("Helvetica", 13), padding=5)
-        style.configure("TEntry", font=("Helvetica", 13), padding=5)
-        style.configure("TButton", font=("Helvetica", 13), padding=5)
-        style.configure("Path.TButton", font=("Helvetica", 11), padding=(2, 1))
-
-        # Draw a small trash icon without depending on platform emoji fonts.
-        self.clear_path_icon = tk.PhotoImage(master=self, width=12, height=14)
-        for rectangle in (
-            (4, 0, 8, 1), (1, 2, 11, 3),
-            (2, 4, 3, 12), (9, 4, 10, 12), (2, 12, 10, 13),
-            (5, 5, 6, 10), (7, 5, 8, 10),
-        ):
-            self.clear_path_icon.put("#888888", to=rectangle)
-        style.configure("TCheckbutton", font=("Helvetica", 13), padding=5)
-
-        # Main frame with padding
-        main_frame = ttk.Frame(self, padding=20)
-        main_frame.pack(fill=tk.BOTH, expand=True)
-
-        # Title Label
-        title_label = ttk.Label(
-            main_frame,
-            text="Log in",
-            font=("Helvetica", 16, "bold"),
-            takefocus=False,
-        )
-        title_label.pack(pady=(0, 10))
-
-        # Create a frame for the fields
-        self.field_frame = ttk.Frame(main_frame)
-        self.field_frame.pack(padx=10, pady=10, fill=tk.X)
-
-        # Username
-        user_label = ttk.Label(self.field_frame, text="Username:")
-        user_label.grid(row=0, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.username_entry = ttk.Entry(self.field_frame, width=50, font=("Helvetica", 13))
-        self.username_entry.insert(0, self.config.data["username"])
-        self.username_entry.grid(row=0, column=1, padx=10, pady=5, sticky=tk.W + tk.E)
-        self._add_tooltip(
-            [user_label, self.username_entry],
-            "Username used to log in to your ClipCascade account.\n"
-            "\n"
-            "Use the same account name on all devices that should share clipboard data.",
-        )
-
-        # Password
-        pass_label = ttk.Label(self.field_frame, text="Password:")
-        pass_label.grid(row=1, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.password_frame = ttk.Frame(self.field_frame)
-        self.password_frame.grid(row=1, column=1, padx=10, pady=5, sticky=tk.W + tk.E)
-        self.password_entry = ttk.Entry(
-            self.password_frame, show="*", width=47, font=("Helvetica", 13)
-        )
-        self.password_entry.insert(0, self.config.data["password"])
-        self.password_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        self.eye_icon = ttk.Label(
-            self.password_frame, text="🙈", cursor="hand2", takefocus=False
-        )
-        self.eye_icon.pack(side=tk.RIGHT, padx=(5, 0))
-        self.eye_icon.bind("<Button-1>", self._toggle_password)
-        self._add_tooltip(
-            [pass_label, self.password_entry, self.eye_icon],
-            "Account password used for server authentication.\n"
-            "\n"
-            "When encryption is enabled, this password also derives your encryption key. Use the same password on every device.\n"
-            "\n"
-            "Note: after changing your account password, log in again on each device so their encryption keys match.",
-        )
-
-        # Server URL
-        server_label = ttk.Label(self.field_frame, text="Server URL:")
-        server_label.grid(row=2, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.server_url_entry = ttk.Entry(self.field_frame, width=50, font=("Helvetica", 13))
-        self.server_url_entry.insert(0, self.config.data["server_url"])
-        self.server_url_entry.grid(row=2, column=1, padx=10, pady=5, sticky=tk.W + tk.E)
-        self._add_tooltip(
-            [server_label, self.server_url_entry],
-            "Address of your ClipCascade server.\n\n"
-            "Examples:\n"
-            "- Local server: http://localhost:8080\n"
-            "- LAN server: http://192.168.1.50:8080\n"
-            "- Reverse proxy/domain: https://clipcascade.example.com\n\n"
-            "Include protocol (http/https). Do not add /login or /clipsocket.",
-        )
-
-        # Configure grid weights to ensure entries expand
-        self.field_frame.columnconfigure(1, weight=1)
-
-        # Checkboxes frame
-        checks_frame = ttk.Frame(main_frame)
-        checks_frame.pack(pady=(5, 10), fill=tk.X)
-
-        # Encryption Checkbox
-        self.cipher_var = tk.BooleanVar(value=self.config.data["cipher_enabled"])
-        self.cipher_checkbox = ttk.Checkbutton(
-            checks_frame,
-            text="Enable encryption (recommended)",
-            variable=self.cipher_var,
-            takefocus=False,
-        )
-        self.cipher_checkbox.pack(pady=3, anchor=tk.W)
-        self._add_tooltip(
-            [self.cipher_checkbox],
-            "Encrypts clipboard content on your device before sending it. Recommended.\n"
-            "\n"
-            "Note: all devices sharing clipboard data must use matching encryption settings, including the password, encryption salt, and key derivation iterations.",
-        )
-
-        # Notification Checkbox
-        self.notification_var = tk.BooleanVar(value=self.config.data["notification"])
-        self.notification_checkbox = ttk.Checkbutton(
-            checks_frame,
-            text="Show connection status notifications",
-            variable=self.notification_var,
-            takefocus=False,
-        )
-        self.notification_checkbox.pack(pady=3, anchor=tk.W)
-        self._add_tooltip(
-            [self.notification_checkbox],
-            "Shows local notifications when the server connection is lost or restored.\n"
-            "\n"
-            "Turn this off if you prefer fewer popups.",
-        )
-
-        # Button frame
-        button_frame = ttk.Frame(main_frame)
-        button_frame.pack(pady=(10, 0))
-
-        # Login Button
-        self.login_button = ttk.Button(button_frame, text="Log in", command=self.on_login)
-        self.login_button.pack()
-
-        # Extra Configurations Toggle Label
-        self.show_extra = False
-        self.toggle_normal_color = "#007acc"  # neutral blue with strong contrast
-        self.toggle_hover_color = "#005a9e"  # slightly darker for hover feedback
-        self.toggle_label = tk.Label(
-            main_frame,
-            text="Show advanced settings",
-            fg=self.toggle_normal_color,
-            cursor="hand2",
-            font=font.Font(family="Helvetica", size=13, underline=True),
-            takefocus=False,
-        )
-        self.toggle_label.pack(pady=(5, 10))
-        self.toggle_label.bind("<Button-1>", self._toggle_extra_config)
-        self._add_tooltip(
-            [self.toggle_label],
-            "Shows advanced settings for encryption, clipboard limits, sharing, download location, and certificate trust.\n"
-            "\n"
-            "Most users can keep the defaults.",
-        )
-
-        # hover effects for the toggle label
-        self.toggle_label.bind("<Enter>", self._on_hover)
-        self.toggle_label.bind("<Leave>", self._on_leave)
-
-        # Extra Configuration Frame with Scrollbar
-        self.extra_frame_container = ttk.Frame(main_frame)
-
-        # Create a canvas inside the extra_frame_container
-        self.extra_canvas = tk.Canvas(
-            self.extra_frame_container,
-            borderwidth=0,
-            highlightthickness=0,
-            background="#f0f0f0",
-            takefocus=False,
-        )
-
-        # Add a vertical scrollbar to the canvas
-        self.scrollbar = ttk.Scrollbar(
-            self.extra_frame_container,
-            orient="vertical",
-            command=self.extra_canvas.yview,
-            takefocus=False,
-        )
-        self.scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        # Reserve the scrollbar's space before the expanding canvas is packed.
-        self.extra_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        # Configure the canvas to use the scrollbar
-        self.extra_canvas.configure(yscrollcommand=self.scrollbar.set)
-
-        # Create a frame inside the canvas to hold the extra configuration widgets
-        self.extra_frame = ttk.Frame(self.extra_canvas, padding=10)
-        self.extra_frame_window = self.extra_canvas.create_window(
-            (0, 0), window=self.extra_frame, anchor="nw"
-        )
-
-        # Bind the configure event to update the scrollregion
-        self.extra_frame.bind(
-            "<Configure>",
-            lambda event: self.extra_canvas.configure(scrollregion=self.extra_canvas.bbox("all")),
-        )
-
-        # Use the actual viewport width, including on the first layout pass.
-        self.extra_canvas.bind("<Configure>", self._on_extra_canvas_configure)
-
-        # Native labeled borders separate related advanced settings.
-        for row, attribute, title in (
-            (0, "security_settings_frame", "Security"),
-            (1, "clipboard_settings_frame", "Clipboard sharing"),
-            (2, "notification_settings_frame", "Notifications"),
-        ):
-            group = ttk.LabelFrame(self.extra_frame, text=title, padding=(10, 8))
-            group.grid(row=row, column=0, sticky=tk.EW, pady=(0, 12))
-            group.columnconfigure(1, weight=1)
-            setattr(self, attribute, group)
-
-        # Hash Rounds
-        hash_rounds_label = ttk.Label(self.security_settings_frame, text="Key derivation iterations:")
-        hash_rounds_label.grid(row=0, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.hash_rounds_entry = ttk.Entry(self.security_settings_frame, width=50, font=("Helvetica", 13))
-        self.hash_rounds_entry.insert(0, str(self.config.data["hash_rounds"]))
-        self.hash_rounds_entry.grid(row=0, column=1, padx=10, pady=5, sticky=tk.W + tk.E)
-        self._add_tooltip(
-            [hash_rounds_label, self.hash_rounds_entry],
-            "Number of iterations used to derive your encryption key. Higher values increase resistance to password guessing, but take longer.\n"
-            "\n"
-            "Default: 664937. Keep the default unless you need a different value.\n"
-            "\n"
-            "Note: must be a positive integer and must match on every device.",
-        )
-
-        # Salt
-        salt_label = ttk.Label(self.security_settings_frame, text="Encryption salt:")
-        salt_label.grid(row=1, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.salt_entry = ttk.Entry(self.security_settings_frame, width=50, font=("Helvetica", 13))
-        self.salt_entry.insert(0, self.config.data["salt"])
-        self.salt_entry.grid(row=1, column=1, padx=10, pady=5, sticky=tk.W + tk.E)
-        self._add_tooltip(
-            [salt_label, self.salt_entry],
-            "Optional extra text mixed into encryption key derivation. Letters, numbers, symbols, and spaces are allowed.\n"
-            "\n"
-            "Example: myCustomSalt123\n"
-            "\n"
-            "Note: use exactly the same salt on every device, including capitalization and spaces. Leave blank to keep the default. Changing it on only one device prevents decryption between devices.",
-        )
-
-        # Save Password Locally Checkbox
-        save_password_label = ttk.Label(
-            self.security_settings_frame,
-            text="Store Password Locally\n(not recommended; \nonly works if encryption is disabled):",
-        )
-        save_password_label.grid(row=2, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.save_password_var = tk.BooleanVar(value=self.config.data["save_password"])
-        self.save_password_checkbox = ttk.Checkbutton(
-            self.security_settings_frame,
-            variable=self.save_password_var,
-            takefocus=False,
-        )
-        self.save_password_checkbox.grid(row=2, column=1, padx=10, pady=5, sticky=tk.W)
-        self._add_tooltip(
-            [save_password_label, self.save_password_checkbox],
-            "Stores your password locally for automatic login convenience.\n"
-            "\n"
-            "Note: only works when encryption is disabled. Not recommended on shared or untrusted devices.",
-        )
-
-        keyring_label = ttk.Label(self.security_settings_frame, text="Use OS credential storage:")
-        keyring_label.grid(row=3, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.use_keyring_var = tk.BooleanVar(value=self.config.data["use_keyring"])
-        self.use_keyring_checkbox = ttk.Checkbutton(
-            self.security_settings_frame, variable=self.use_keyring_var, takefocus=False,
-        )
-        self.use_keyring_checkbox.grid(row=3, column=1, padx=10, pady=5, sticky=tk.W)
-        self._add_tooltip([keyring_label, self.use_keyring_checkbox], STORAGE_HELP)
-
-        # Keep the saved preference in bytes while editing in readable units.
-        local_clipboard_size_label = ttk.Label(
-            self.clipboard_settings_frame, text="Local clipboard size limit:"
-        )
-        local_clipboard_size_label.grid(row=0, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        limit_frame = ttk.Frame(self.clipboard_settings_frame)
-        limit_frame.grid(row=0, column=1, padx=10, pady=5, sticky=tk.EW)
-        limit_frame.columnconfigure(0, weight=1)
-        amount, unit = format_clipboard_limit(
-            self.config.data["max_clipboard_size_local_limit_bytes"],
-            self.config.data["clipboard_limit_display"],
-        )
-        self.clipboard_limit_amount_var = tk.StringVar(value=amount)
-        self.clipboard_limit_unit_var = tk.StringVar(value=unit)
-        self.local_clipboard_size_entry = ttk.Entry(
-            limit_frame, width=12, textvariable=self.clipboard_limit_amount_var,
-            font=("Helvetica", 13),
-        )
-        self.local_clipboard_size_entry.grid(row=0, column=0, sticky=tk.EW)
-        self.clipboard_limit_unit = ttk.Combobox(
-            limit_frame, textvariable=self.clipboard_limit_unit_var,
-            values=(NO_LOCAL_LIMIT, *LIMIT_UNITS), state="readonly", width=12,
-        )
-        self.clipboard_limit_unit.grid(row=0, column=1, padx=(6, 0), sticky=tk.EW)
-        # Scroll the settings, without letting the combobox class binding edit
-        # and immediately save the selected unit as the pointer passes over it.
-        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.clipboard_limit_unit.bind(sequence, self._on_clipboard_unit_mousewheel)
-        self.clipboard_limit_error_var = tk.StringVar()
-        ttk.Label(limit_frame, textvariable=self.clipboard_limit_error_var,
-                  foreground="#b42318", wraplength=300).grid(
-            row=1, column=0, columnspan=2, sticky=tk.W,
-        )
-        self.local_clipboard_size_entry.configure(
-            state="disabled" if unit == NO_LOCAL_LIMIT else "normal"
-        )
-        self._add_tooltip(
-            [local_clipboard_size_label, self.local_clipboard_size_entry, self.clipboard_limit_unit],
-            "Limit incoming and outgoing clipboard content. Choose a number and unit, "
-            "or leave blank for no local limit.\n\n1 KiB = 1024 bytes; 1 MiB = 1024 KiB. "
-            "Decimals such as 1.5 MiB are supported and rounded to the nearest byte.\n\n"
-            "Server and platform limits still apply.",
-        )
-        self.clipboard_limit_amount_var.trace_add("write", self._save_clipboard_limit)
-        self.clipboard_limit_unit_var.trace_add("write", self._change_clipboard_limit_unit)
-
-        for row, field, label, help_text in (
-            (1, "send_clipboard", "Send Clipboard:", "Share clipboard changes from this device."),
-            (2, "receive_clipboard", "Receive Clipboard:", "Apply clipboard updates from other devices."),
-        ):
-            variable = tk.BooleanVar(value=self.config.data[field])
-            setattr(self, field + "_var", variable)
-            label_widget = ttk.Label(self.clipboard_settings_frame, text=label)
-            label_widget.grid(row=row, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-            checkbox = ttk.Checkbutton(self.clipboard_settings_frame, variable=variable, takefocus=False)
-            checkbox.grid(row=row, column=1, padx=10, pady=5, sticky=tk.W)
-            self._add_tooltip([label_widget, checkbox], help_text)
-
-        # Enable Image Sharing Checkbox
-        enable_image_sharing_label = ttk.Label(self.clipboard_settings_frame, text="Enable Image Sharing:")
-        enable_image_sharing_label.grid(row=3, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.enable_image_sharing_var = tk.BooleanVar(
-            value=self.config.data["enable_image_sharing"]
-        )
-        self.enable_image_sharing_checkbox = ttk.Checkbutton(
-            self.clipboard_settings_frame,
-            variable=self.enable_image_sharing_var,
-            takefocus=False,
-        )
-        self.enable_image_sharing_checkbox.grid(row=3, column=1, padx=10, pady=5, sticky=tk.W)
-        self._add_tooltip(
-            [enable_image_sharing_label, self.enable_image_sharing_checkbox],
-            "Allows this device to send copied images to other devices.\n"
-            "\n"
-            "Note: turning this off does not prevent receiving images from other devices.",
-        )
-
-        # Enable File Sharing Checkbox
-        enable_file_sharing_label = ttk.Label(self.clipboard_settings_frame, text="Enable File Sharing:")
-        enable_file_sharing_label.grid(row=4, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.enable_file_sharing_var = tk.BooleanVar(value=self.config.data["enable_file_sharing"])
-        self.enable_file_sharing_checkbox = ttk.Checkbutton(
-            self.clipboard_settings_frame,
-            variable=self.enable_file_sharing_var,
-            takefocus=False,
-        )
-        self.enable_file_sharing_checkbox.grid(row=4, column=1, padx=10, pady=5, sticky=tk.W)
-        self._add_tooltip(
-            [enable_file_sharing_label, self.enable_file_sharing_checkbox],
-            "Allows this device to send copied or shared files to other devices.\n"
-            "\n"
-            "Note: turning this off does not prevent receiving files from other devices.",
-        )
-
-        # Default File Download Location
-        default_file_download_location_label = ttk.Label(
-            self.clipboard_settings_frame, text="Default download folder:"
-        )
-        default_file_download_location_label.grid(
-            row=5, column=0, padx=(0, 10), pady=5, sticky=tk.W
-        )
-        download_path_frame = ttk.Frame(self.clipboard_settings_frame)
-        download_path_frame.grid(row=5, column=1, padx=10, pady=5, sticky=tk.EW)
-        download_path_frame.columnconfigure(0, weight=1)
-        self.default_file_download_location_entry = ttk.Entry(
-            download_path_frame, width=30, font=("Helvetica", 13)
-        )
-        self.default_file_download_location_entry.insert(
-            0, self.config.data["default_file_download_location"]
-        )
-        self.default_file_download_location_entry.grid(row=0, column=0, sticky=tk.EW)
-        self.download_folder_browse_button = ttk.Button(
-            download_path_frame,
-            text="Browse…",
-            width=0,
-            style="Path.TButton",
-            command=lambda: self._browse_path(
-                self.default_file_download_location_entry, directory=True
-            ),
-        )
-        self.download_folder_browse_button.grid(row=0, column=1, padx=(4, 0))
-        self.download_folder_clear_button = ttk.Button(
-            download_path_frame,
-            image=self.clear_path_icon,
-            width=0,
-            style="Path.TButton",
-            command=lambda: self._clear_path(self.default_file_download_location_entry),
-        )
-        self.download_folder_clear_button.grid(row=0, column=2, padx=(4, 0))
-        self._add_tooltip(
-            [default_file_download_location_label, self.default_file_download_location_entry,
-             self.download_folder_browse_button],
-            "Optional default folder for saving incoming files. Type a path or use Browse… to select an existing folder.\n"
-            "\n"
-            "Examples:\n"
-            "- Windows: C:\\Users\\YourName\\Downloads\n"
-            "- macOS: /Users/yourname/Downloads\n"
-            "- Linux: /home/yourname/Downloads\n"
-            "\n"
-            "Use the trash button or leave blank to choose a folder for each download.",
-        )
-
-        # SSL CA bundle (private / corporate PKI)
-        ssl_ca_label = ttk.Label(self.security_settings_frame, text="Custom CA certificate bundle:")
-        ssl_ca_label.grid(row=4, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        ca_path_frame = ttk.Frame(self.security_settings_frame)
-        ca_path_frame.grid(row=4, column=1, padx=10, pady=5, sticky=tk.EW)
-        ca_path_frame.columnconfigure(0, weight=1)
-        self.ssl_ca_bundle_entry = ttk.Entry(
-            ca_path_frame, width=30, font=("Helvetica", 13)
-        )
-        self.ssl_ca_bundle_entry.insert(
-            0, self.config.data.get("ssl_ca_bundle") or ""
-        )
-        self.ssl_ca_bundle_entry.grid(row=0, column=0, sticky=tk.EW)
-        self.ca_bundle_browse_button = ttk.Button(
-            ca_path_frame,
-            text="Browse…",
-            width=0,
-            style="Path.TButton",
-            command=lambda: self._browse_path(self.ssl_ca_bundle_entry),
-        )
-        self.ca_bundle_browse_button.grid(row=0, column=1, padx=(4, 0))
-        self.ca_bundle_clear_button = ttk.Button(
-            ca_path_frame,
-            image=self.clear_path_icon,
-            width=0,
-            style="Path.TButton",
-            command=lambda: self._clear_path(self.ssl_ca_bundle_entry),
-        )
-        self.ca_bundle_clear_button.grid(row=0, column=2, padx=(4, 0))
-        self._add_tooltip(
-            [ssl_ca_label, self.ssl_ca_bundle_entry, self.ca_bundle_browse_button],
-            "Path to a PEM-encoded certificate bundle for a private or internal certificate authority. Used to verify HTTPS/WSS connections.\n"
-            "\n"
-            "Type a path or use Browse… to select a file.\n"
-            "\n"
-            "Examples:\n"
-            "- Windows: C:\\certs\\corp-root.pem\n"
-            "- macOS/Linux: /etc/ssl/corp-root.pem\n"
-            "\n"
-            "Use the trash button or leave blank, then log in, to use default certificate trust.",
-        )
-
-        self._add_tooltip(
-            [self.download_folder_clear_button],
-            "Clear the default download folder.\nChoose a folder for each download instead.",
-        )
-        self._add_tooltip(
-            [self.ca_bundle_clear_button],
-            "Clear the custom CA certificate bundle.\nLog in to use default certificate trust.",
-        )
-
-        update_label = ttk.Label(self.notification_settings_frame, text="Notify when an update is available:")
-        update_label.grid(row=0, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.update_notifications_var = tk.BooleanVar(value=self.config.data["update_notifications"])
-        update_checkbox = ttk.Checkbutton(
-            self.notification_settings_frame, variable=self.update_notifications_var, takefocus=False,
-        )
-        update_checkbox.grid(row=0, column=1, padx=10, pady=5, sticky=tk.W)
-        self._add_tooltip(
-            [update_label, update_checkbox],
-            "Checks at startup and once a day while running.\n"
-            "Alerts once per new version each session. Enabled by default.",
-        )
-
-        clipboard_label = ttk.Label(self.notification_settings_frame, text="Notify when clipboard content is received:")
-        clipboard_label.grid(row=1, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.clipboard_notifications_var = tk.BooleanVar(
-            value=self.config.data["clipboard_notifications"]
-        )
-        clipboard_checkbox = ttk.Checkbutton(
-            self.notification_settings_frame, variable=self.clipboard_notifications_var, takefocus=False,
-        )
-        clipboard_checkbox.grid(row=1, column=1, padx=10, pady=5, sticky=tk.W)
-        self._add_tooltip(
-            [clipboard_label, clipboard_checkbox],
-            "Shows a notification for clipboard content received from another device.\n"
-            "Includes a text preview, image dimensions, or file names.\n"
-            "Clipboard content may appear on your lock screen. Disabled by default.",
-        )
-
-        download_label = ttk.Label(self.notification_settings_frame, text="Notify when downloads finish:")
-        download_label.grid(row=2, column=0, padx=(0, 10), pady=5, sticky=tk.W)
-        self.download_notifications_var = tk.BooleanVar(value=self.config.data["download_notifications"])
-        download_checkbox = ttk.Checkbutton(
-            self.notification_settings_frame, variable=self.download_notifications_var, takefocus=False,
-        )
-        download_checkbox.grid(row=2, column=1, padx=10, pady=5, sticky=tk.W)
-        self._add_tooltip(
-            [download_label, download_checkbox],
-            "Shows a notification after files are saved. Enabled by default.\n"
-            "Saving progress and download failures remain visible when disabled.",
-        )
-
-        # Configure grid weights for extra_frame
-        self.extra_frame.columnconfigure(0, weight=1)
-
-        # Bind after initialization so opening the form never writes defaults.
-        for field, variable in (
-            ("notification", self.notification_var),
-            ("update_notifications", self.update_notifications_var),
-            ("download_notifications", self.download_notifications_var),
-            ("clipboard_notifications", self.clipboard_notifications_var),
-            ("save_password", self.save_password_var),
-            ("use_keyring", self.use_keyring_var),
-            ("send_clipboard", self.send_clipboard_var),
-            ("receive_clipboard", self.receive_clipboard_var),
-            ("enable_image_sharing", self.enable_image_sharing_var),
-            ("enable_file_sharing", self.enable_file_sharing_var),
-        ):
-            variable.trace_add(
-                "write", lambda *_, key=field, var=variable:
-                self._save_preference(key, var.get())
-            )
-        self._preference_entries = []
-        for field, entry in (
-            ("default_file_download_location", self.default_file_download_location_entry),
-        ):
-            variable = tk.StringVar(value=entry.get())
-            entry.configure(textvariable=variable)
-            variable.trace_add(
-                "write", lambda *_, key=field, var=variable:
-                self._save_preference_entry(key, var.get())
-            )
-            self._preference_entries.append(variable)
-
-        # Bind mouse wheel events for scrolling
+        self._create_variables()
+        self._build()
         self._bind_mousewheel()
 
         # Handle window close
         self.protocol("WM_DELETE_WINDOW", self.on_quit)
+        self.bind("<Return>", self._on_return)
+        self.bind("<Escape>", self._on_escape)
 
-        # Update idle tasks to calculate widget sizes
-        self.update_idletasks()
-
-        # Set a maximum height for the window
-        self.max_window_height = 600
-
-        # on press enter key
-        self.bind("<Return>", lambda event: self.on_login())
-        self.bind("<Escape>", lambda event: self.on_quit())
-
-        self._sync_login_tab_order()
-
+        self.resizable(False, False)
         self.deiconify()  # Show window
         self.update_idletasks()
-        center_window(self, self.max_window_height)
+        center_window(self)
+        self.focus_force()
+        self._focus_first_empty()
 
         # Drop always-on-top after showing
         self.after(300, lambda: self.attributes("-topmost", False))
@@ -686,74 +106,380 @@ class LoginForm(GuiWindow):
         if PLATFORM == MACOS:
             self.after(400, self._macos_restore_focus)
 
-    def _sync_login_tab_order(self):
-        """Tab cycles through login fields and visible advanced entries/pickers.
-        Checkboxes and chrome are excluded from keyboard focus."""
-        extra_entries = (
-            self.hash_rounds_entry,
-            self.salt_entry,
-            self.local_clipboard_size_entry,
-            self.clipboard_limit_unit,
-            self.default_file_download_location_entry,
-            self.download_folder_browse_button,
-            self.download_folder_clear_button,
-            self.ssl_ca_bundle_entry,
-            self.ca_bundle_browse_button,
-            self.ca_bundle_clear_button,
-        )
-        for w in extra_entries:
-            w.configure(takefocus=bool(self.show_extra) and (
-                w is not self.local_clipboard_size_entry
-                or self.clipboard_limit_unit_var.get() != NO_LOCAL_LIMIT
-            ))
+    # Values -----------------------------------------------------------------
 
-    def _clear_path(self, entry):
-        # Entry deletion also updates its StringVar and saved device preference.
-        entry.delete(0, tk.END)
+    def _create_variables(self):
+        """Values live outside the widgets, so changing the language keeps what was typed."""
+        data = self.config.data
+
+        def text(value):
+            return tk.StringVar(master=self, value=value)
+
+        self.server_url_var = text(data["server_url"])
+        self.username_var = text(data["username"])
+        self.password_var = text(data["password"])
+        self.hash_rounds_var = text(str(data["hash_rounds"]))
+        self.salt_var = text(data["salt"])
+        self.ssl_ca_bundle_var = text(data.get("ssl_ca_bundle") or "")
+        self.download_folder_var = text(data["default_file_download_location"])
+        self.cipher_var = tk.BooleanVar(master=self, value=data["cipher_enabled"])
+        self.flags = {
+            field: tk.BooleanVar(master=self, value=data[field]) for field in self.PREFERENCE_FLAGS
+        }
+        self._hotkey = data.get("history_hotkey") or DEFAULT_HOTKEY
+        self.hotkey_var = tk.BooleanVar(master=self, value=bool(data.get("history_hotkey")))
+
+        # Keep the saved preference in bytes while editing in readable units.
+        amount, unit = format_clipboard_limit(
+            data["max_clipboard_size_local_limit_bytes"], data["clipboard_limit_display"],
+        )
+        self.clipboard_limit_amount_var = text(amount)
+        self.clipboard_limit_unit = unit
+        self.clipboard_limit_unit_var = text("")  # The translated name of the unit.
+        self.clipboard_limit_error_var = text("")
+        self.error_var = text("")
+        self.password_shown = False
+
+        # Bind after initialization so opening the form never writes defaults.
+        for field, variable in self.flags.items():
+            variable.trace_add(
+                "write", lambda *_, key=field, var=variable: self._save_preference(key, var.get()))
+        self.hotkey_var.trace_add("write", lambda *_: self._save_preference(
+            "history_hotkey", self._hotkey if self.hotkey_var.get() else ""))
+        self.download_folder_var.trace_add("write", self._save_download_folder)
+        self.clipboard_limit_amount_var.trace_add("write", self._save_clipboard_limit)
+
+    # Layout -----------------------------------------------------------------
+
+    def _build(self):
+        px = self.theme.px
+        self.main_page = ttk.Frame(self, padding=px(24))
+        self.advanced_page = ttk.Frame(self, padding=px(24))
+        self._build_main_page()
+        self._build_advanced_page()
+        (self.advanced_page if self.show_extra else self.main_page).pack(fill="both", expand=True)
+
+    def _build_main_page(self):
+        theme, px, page = self.theme, self.theme.px, self.main_page
+        ttk.Frame(page, width=px(self.CONTENT_WIDTH)).pack()  # Sets the width of the window.
+
+        header = ttk.Frame(page)
+        header.pack(fill="x")
+        ttk.Label(header, text=APP_NAME, style="Title.TLabel").pack(side="left")
+        other = "en" if i18n.current_language() == "vi" else "vi"
+        self.language_button = ttk.Button(
+            header, text=i18n.LANGUAGES[other], style="SmallLink.TButton", takefocus=False,
+            command=lambda: self._change_language(other),
+        )
+        self.language_button.pack(side="right")
+        ttk.Label(page, text=t("app_tagline"), style="Muted.TLabel").pack(anchor="w", pady=(px(4), px(20)))
+
+        self.server_url_entry = self._main_entry("server_address", self.server_url_var, "help_server")
+        self.username_entry = self._main_entry("username", self.username_var, "help_username")
+        self.password_entry = self._main_entry("password", self.password_var, "help_password")
+        self.password_button = ttk.Button(
+            self.password_entry, style="FieldLink.TButton", takefocus=False, cursor="hand2",
+            command=self._toggle_password,
+        )
+        self.password_button.place(relx=1.0, rely=0.5, x=-px(6), anchor="e")
+        self._show_password_state()
+
+        self.error_label = ttk.Label(
+            page, textvariable=self.error_var, style="Error.TLabel",
+            wraplength=px(self.CONTENT_WIDTH), justify="left",
+        )
+        self.login_button = ttk.Button(
+            page, text=t("sign_in"), style="Accent.TButton", command=self.on_login)
+        self.login_button.pack(fill="x", pady=(px(8), px(12)))
+
+        footer = ttk.Frame(page)
+        footer.pack(fill="x")
+        self.status_dot = tk.Canvas(
+            footer, width=px(10), height=px(10), background=theme.surface, highlightthickness=0)
+        self.status_dot.pack(side="left", padx=(0, px(8)))
+        self.status_label = ttk.Label(footer, style="Muted.TLabel")
+        self.status_label.pack(side="left")
+        self.toggle_button = ttk.Button(
+            footer, text=t("advanced_show"), style="SmallLink.TButton", command=self._toggle_extra_config)
+        self.toggle_button.pack(side="right")
+        self._show_error(self.error_var.get())
+
+    def _main_entry(self, label, variable, help_key):
+        px, page = self.theme.px, self.main_page
+        label_widget = ttk.Label(page, text=t(label), style="Small.TLabel")
+        label_widget.pack(anchor="w", pady=(0, px(4)))
+        entry = ttk.Entry(page, textvariable=variable, font=self.theme.body)
+        entry.pack(fill="x", pady=(0, px(12)))
+        Tooltip(self.theme, [label_widget, entry], t(help_key))
+        return entry
+
+    def _build_advanced_page(self):
+        theme, px, page = self.theme, self.theme.px, self.advanced_page
+        header = ttk.Frame(page)
+        header.pack(fill="x", pady=(0, px(12)))
+        ttk.Label(header, text=t("advanced_show"), style="Title.TLabel").pack(side="left")
+
+        # Pack the button first, so a short screen shrinks the list and not the button.
+        self.back_button = ttk.Button(page, text=t("advanced_back"), command=self._toggle_extra_config)
+        self.back_button.pack(side="bottom", fill="x", pady=(px(16), 0))
+        self.advanced_error_label = ttk.Label(
+            page, textvariable=self.error_var, style="Error.TLabel",
+            wraplength=px(self.CONTENT_WIDTH), justify="left",
+        )
+
+        container = self.extra_frame_container = ttk.Frame(page)
+        container.pack(fill="both", expand=True)
+        height = min(px(self.ADVANCED_HEIGHT), self.winfo_screenheight() - px(280))
+        self.extra_canvas = tk.Canvas(
+            container, borderwidth=0, highlightthickness=0, background=theme.surface, takefocus=False,
+            width=px(self.CONTENT_WIDTH - 14), height=height,
+        )
+        self.scrollbar = ttk.Scrollbar(
+            container, orient="vertical", command=self.extra_canvas.yview, takefocus=False)
+        self.scrollbar.pack(side="right", fill="y")
+        self.extra_canvas.pack(side="left", fill="both", expand=True)
+        self.extra_canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.extra_frame = ttk.Frame(self.extra_canvas, padding=(0, 0, px(12), 0))
+        self.extra_frame_window = self.extra_canvas.create_window((0, 0), window=self.extra_frame, anchor="nw")
+        self.extra_frame.bind("<Configure>", lambda event: self.extra_canvas.configure(
+            scrollregion=self.extra_canvas.bbox("all")))
+        # Use the actual viewport width, including on the first layout pass.
+        self.extra_canvas.bind("<Configure>", lambda event: self.extra_canvas.itemconfigure(
+            self.extra_frame_window, width=max(1, event.width)))
+
+        self._group("group_history", first=True)
+        self._flag("history_enabled", "history_enabled", "help_history")
+        if PLATFORM == WINDOWS:
+            self._check(self.hotkey_var, t("history_hotkey", hotkey=self._hotkey), "help_hotkey")
+
+        self._group("group_sharing")
+        self._flag("send_clipboard", "send_clipboard", "help_send")
+        self._flag("receive_clipboard", "receive_clipboard", "help_receive")
+        self._flag("enable_image_sharing", "send_images", "help_images")
+        self._flag("enable_file_sharing", "send_files", "help_files")
+        self.default_file_download_location_entry = self._path_setting(
+            "download_folder", self.download_folder_var, "help_download_folder", directory=True)
+        self._size_limit_setting()
+
+        self._group("group_notifications")
+        self._flag("notification", "notify_connection")
+        self._flag("clipboard_notifications", "notify_received", "help_notify_received")
+        self._flag("download_notifications", "notify_download")
+        self._flag("update_notifications", "notify_update", "help_notify_update")
+
+        self._group("group_security")
+        self._check(self.cipher_var, t("enable_encryption"), "help_encryption")
+        self._flag("use_keyring", "use_keyring", "help_keyring")
+        self._flag("save_password", "save_password", "help_save_password")
+        self.hash_rounds_entry = self._entry_setting("hash_rounds", self.hash_rounds_var, "help_hash_rounds")
+        self.salt_entry = self._entry_setting("salt", self.salt_var, "help_salt")
+        self.ssl_ca_bundle_entry = self._path_setting("ca_bundle", self.ssl_ca_bundle_var, "help_ca_bundle")
+
+        self._group("group_general")
+        self._language_setting()
+
+        for widget in self._descendants(self.extra_frame):
+            widget.bind("<FocusIn>", self._scroll_to_focus, add="+")
+
+    def _group(self, title, first=False):
+        px = self.theme.px
+        if not first:
+            tk.Frame(self.extra_frame, height=1, background=self.theme.border).pack(fill="x", pady=(px(16), 0))
+        ttk.Label(self.extra_frame, text=t(title), style="Heading.TLabel").pack(
+            anchor="w", pady=(0 if first else px(16), px(6)))
+
+    def _check(self, variable, label, help_key=None):
+        checkbox = ttk.Checkbutton(self.extra_frame, text=label, variable=variable, style="Setting.TCheckbutton")
+        checkbox.pack(anchor="w", fill="x")
+        if help_key:
+            Tooltip(self.theme, [checkbox], t(help_key))
+        return checkbox
+
+    def _flag(self, field, label, help_key=None):
+        return self._check(self.flags[field], t(label), help_key)
+
+    def _setting_label(self, label):
+        px = self.theme.px
+        widget = ttk.Label(self.extra_frame, text=t(label), style="Small.TLabel")
+        widget.pack(anchor="w", pady=(px(10), px(4)))
+        return widget
+
+    def _entry_setting(self, label, variable, help_key):
+        label_widget = self._setting_label(label)
+        entry = ttk.Entry(self.extra_frame, textvariable=variable, font=self.theme.body)
+        entry.pack(fill="x")
+        Tooltip(self.theme, [label_widget, entry], t(help_key))
+        return entry
+
+    def _path_setting(self, label, variable, help_key, directory=False):
+        px = self.theme.px
+        label_widget = self._setting_label(label)
+        row = ttk.Frame(self.extra_frame)
+        row.pack(fill="x")
+        row.columnconfigure(0, weight=1)
+        entry = ttk.Entry(row, textvariable=variable, font=self.theme.body, width=10)
+        entry.grid(row=0, column=0, sticky="ew")
+        ttk.Button(
+            row, text=t("browse"), style="Small.TButton", command=lambda: self._browse_path(variable, entry, directory),
+        ).grid(row=0, column=1, sticky="ns", padx=(px(6), 0))
+        ttk.Button(
+            row, text=t("clear"), style="SmallLink.TButton", command=lambda: self._clear_path(variable, entry),
+        ).grid(row=0, column=2, sticky="ns", padx=(px(2), 0))
+        Tooltip(self.theme, [label_widget, entry], t(help_key))
+        return entry
+
+    def _size_limit_setting(self):
+        px = self.theme.px
+        self._unit_names = {unit: unit for unit in LIMIT_UNITS}
+        self._unit_names[NO_LOCAL_LIMIT] = t("no_limit")
+        label_widget = self._setting_label("size_limit")
+        row = ttk.Frame(self.extra_frame)
+        row.pack(fill="x")
+        row.columnconfigure(0, weight=1)
+        self.local_clipboard_size_entry = ttk.Entry(
+            row, textvariable=self.clipboard_limit_amount_var, font=self.theme.body, width=10)
+        self.local_clipboard_size_entry.grid(row=0, column=0, sticky="ew")
+        self.clipboard_limit_unit_var.set(self._unit_names[self.clipboard_limit_unit])
+        unit_box = self.clipboard_limit_unit_box = ttk.Combobox(
+            row, textvariable=self.clipboard_limit_unit_var, state="readonly", width=14, font=self.theme.body,
+            values=[self._unit_names[unit] for unit in (NO_LOCAL_LIMIT, *LIMIT_UNITS)],
+        )
+        unit_box.grid(row=0, column=1, padx=(px(6), 0))
+        unit_box.bind("<<ComboboxSelected>>", self._change_clipboard_limit_unit)
+        self._keep_wheel_for_scrolling(unit_box)
+        ttk.Label(
+            self.extra_frame, textvariable=self.clipboard_limit_error_var, style="Error.TLabel",
+            wraplength=px(self.CONTENT_WIDTH - 30),
+        ).pack(anchor="w")
+        self._show_limit_state()
+        Tooltip(self.theme, [label_widget, self.local_clipboard_size_entry, unit_box], t("help_size_limit"))
+
+    def _language_setting(self):
+        self._setting_label("language")
+        choices = {i18n.AUTO: t("language_auto"), **i18n.LANGUAGES}
+        box = self.language_box = ttk.Combobox(
+            self.extra_frame, state="readonly", values=list(choices.values()), font=self.theme.body)
+        box.set(choices.get(self.config.data.get("language"), choices[i18n.AUTO]))
+        box.pack(fill="x", pady=(0, self.theme.px(4)))
+        box.bind("<<ComboboxSelected>>", lambda event: self._change_language(list(choices)[box.current()]))
+        self._keep_wheel_for_scrolling(box)
+
+    @classmethod
+    def _descendants(cls, widget):
+        for child in widget.winfo_children():
+            yield child
+            yield from cls._descendants(child)
+
+    def _change_language(self, language):
+        self._save_preference("language", language)
+        i18n.set_language(language)
+        self.error_var.set("")
+        self.clipboard_limit_error_var.set("")
+        self.main_page.destroy()
+        self.advanced_page.destroy()
+        self._build()
+        self._fit_window()
+
+    def _fit_window(self):
+        """Resize to the visible page without moving the window."""
+        self.update_idletasks()
+        self.geometry("")
+
+    # Status -----------------------------------------------------------------
+
+    def _show_status(self, text, color):
+        px = self.theme.px
+        self.status_label.configure(text=text)
+        self.status_dot.delete("all")
+        self.status_dot.create_oval(1, 1, px(10) - 2, px(10) - 2, fill=color, outline=color)
+
+    def _show_error(self, message):
+        self.error_var.set(message)
+        if message:
+            self.error_label.pack(fill="x", pady=(0, self.theme.px(8)), before=self.login_button)
+            self.advanced_error_label.pack(
+                side="bottom", fill="x", pady=(self.theme.px(8), 0), before=self.extra_frame_container)
+            self._show_status(t("status_sign_in_failed"), self.theme.danger)
+        else:
+            self.error_label.pack_forget()
+            self.advanced_error_label.pack_forget()
+            self._show_status(t("status_not_signed_in"), self.theme.muted)
+        self._fit_window()
+
+    def _refuse(self, message, entry, advanced=False):
+        """Point at the field that has to be corrected first."""
+        if advanced != self.show_extra:
+            self._toggle_extra_config()
+        self._show_error(message)
+        entry.focus_set()
+        entry.state(["invalid"])
+        entry.bind("<Key>", lambda event: entry.state(["!invalid"]), add="+")
+
+    def _set_busy(self, busy):
+        self.busy = busy
+        widgets = [
+            self.server_url_entry, self.username_entry, self.password_entry, self.password_button,
+            self.login_button, self.toggle_button, self.language_button,
+        ]
+        for widget in widgets:
+            widget.state(["disabled" if busy else "!disabled"])
+        self.login_button.configure(text=t("status_signing_in") if busy else t("sign_in"))
+        self.configure(cursor="watch" if busy else "")
+        if busy:
+            self._show_error("")
+            self._show_status(t("status_signing_in"), self.theme.warn)
+
+    def _focus_first_empty(self):
+        for entry in (self.server_url_entry, self.username_entry, self.password_entry):
+            if not entry.get():
+                entry.focus_set()
+                return
+        self.password_entry.focus_set()
+
+    # Small actions ----------------------------------------------------------
+
+    def _on_return(self, event):
+        focused = self.focus_get()
+        if isinstance(focused, ttk.Button):
+            focused.invoke()
+        elif not isinstance(focused, ttk.Combobox):
+            self.on_login()
+        return "break"
+
+    def _on_escape(self, event):
+        if self.show_extra:
+            self._toggle_extra_config()
+        else:
+            self.on_quit()
+
+    def _clear_path(self, variable, entry):
+        # Clearing also updates the saved device preference.
+        variable.set("")
         entry.focus_set()
 
-    def _browse_path(self, entry, directory=False):
-        current_path = os.path.expanduser(entry.get().strip())
+    def _browse_path(self, variable, entry, directory=False):
+        current_path = os.path.expanduser(variable.get().strip())
         initial_dir = current_path if directory else os.path.dirname(current_path)
         if not os.path.isdir(initial_dir):
             initial_dir = os.path.expanduser("~")
         options = {"parent": self, "initialdir": initial_dir}
         try:
             if directory:
-                selected = filedialog.askdirectory(
-                    title="Select default download folder", mustexist=True, **options
-                )
+                selected = filedialog.askdirectory(title=t("choose_download_folder"), mustexist=True, **options)
             else:
                 selected = filedialog.askopenfilename(
-                    title="Select custom CA certificate bundle",
-                    filetypes=(
-                        ("PEM certificates", "*.pem"),
-                        ("CRT certificates", "*.crt"),
-                        ("All files", "*"),
-                    ),
+                    title=t("choose_ca_file"),
+                    filetypes=((t("pem_files"), "*.pem"), (t("crt_files"), "*.crt"), (t("all_files"), "*")),
                     **options,
                 )
         except (tk.TclError, RuntimeError, OSError) as error:
-            CustomDialog(
-                f"Unable to open the path picker: {error}\n\n"
-                "You can still enter the path manually.",
-                msg_type="error",
-            ).mainloop()
+            CustomDialog(t("picker_failed", error=error), msg_type="error").mainloop()
             return
         if selected:
-            variable = entry.cget("textvariable")
-            if variable:
-                # Update once so download-folder preference saving never sees a
-                # temporary empty path between deleting and inserting text.
-                self.setvar(variable, selected)
-            else:
-                entry.delete(0, tk.END)
-                entry.insert(0, selected)
+            # Update once so download-folder preference saving never sees a
+            # temporary empty path between deleting and inserting text.
+            variable.set(selected)
             entry.focus_set()
-
-    def _add_tooltip(self, widgets, text):
-        for widget in widgets:
-            self._tooltips.append(HoverTooltip(widget, text))
 
     def _macos_restore_focus(self):
         """Force macOS to properly activate and focus the window.
@@ -766,98 +492,76 @@ class LoginForm(GuiWindow):
             pass
         self.lift()
         self.focus_force()
-        self.username_entry.focus_set()
+        self._focus_first_empty()
 
-    def _toggle_password(self, event=None):
-        if self.password_entry.cget("show") == "*":
-            self.password_entry.config(show="")
-            self.eye_icon.config(text="🐵")
-        else:
-            self.password_entry.config(show="*")
-            self.eye_icon.config(text="🙈")
+    def _toggle_password(self):
+        self.password_shown = not self.password_shown
+        self._show_password_state()
+
+    def _show_password_state(self):
+        self.password_entry.configure(show="" if self.password_shown else "•")
+        self.password_button.configure(text=t("hide") if self.password_shown else t("show"))
+        # Typed text must not run underneath the button.
+        px = self.theme.px
+        self.theme.style.configure(
+            "Password.TEntry", padding=(px(12), px(9), self.password_button.winfo_reqwidth() + px(10), px(9)))
+        self.password_entry.configure(style="Password.TEntry")
 
     def _toggle_extra_config(self, event=None):
-        """Toggle the visibility of the extra configuration fields."""
-        extra_entries = (
-            self.hash_rounds_entry,
-            self.salt_entry,
-            self.local_clipboard_size_entry,
-            self.clipboard_limit_unit,
-            self.default_file_download_location_entry,
-            self.download_folder_browse_button,
-            self.download_folder_clear_button,
-            self.ssl_ca_bundle_entry,
-            self.ca_bundle_browse_button,
-            self.ca_bundle_clear_button,
-        )
+        """Switch between the simple form and the advanced settings."""
+        hidden, shown = self.main_page, self.advanced_page
         if self.show_extra:
-            focused = self.focus_get()
-            if focused in extra_entries:
-                self.login_button.focus_set()
-            self.extra_frame_container.pack_forget()
-            self.toggle_label.config(text="Show advanced settings")
-        else:
-            self.extra_frame_container.pack(fill=tk.BOTH, expand=True)
-            self.toggle_label.config(text="Hide advanced settings")
+            hidden, shown = shown, hidden
         self.show_extra = not self.show_extra
-        self._sync_login_tab_order()
+        hidden.pack_forget()
+        shown.pack(fill="both", expand=True)
+        (self.back_button if self.show_extra else self.login_button).focus_set()
+        self._fit_window()
 
-        self.update_idletasks()
-        self.geometry("")
-        self.update_idletasks()
-        center_window(self)
-
-    def _on_hover(self, event=None):
-        """Change text color on hover."""
-        self.toggle_label.config(fg=self.toggle_hover_color)
-
-    def _on_leave(self, event=None):
-        """Revert text color when not hovered."""
-        self.toggle_label.config(fg=self.toggle_normal_color)
+    # Scrolling --------------------------------------------------------------
 
     def _bind_mousewheel(self):
-        """Scroll login settings without installing application-wide handlers."""
-        if PLATFORM == WINDOWS:
-            self.bind("<MouseWheel>", self._on_mousewheel_windows)
-        elif PLATFORM == MACOS:
-            self.bind("<MouseWheel>", self._on_mousewheel_mac)
-        elif PLATFORM.startswith(LINUX):
+        """Scroll advanced settings without installing application-wide handlers."""
+        if PLATFORM.startswith(LINUX):
             # Linux uses Button-4 and Button-5 for scroll up/down
-            self.bind("<Button-4>", self._on_mousewheel_linux)
-            self.bind("<Button-5>", self._on_mousewheel_linux)
+            self.bind("<Button-4>", self._on_mousewheel)
+            self.bind("<Button-5>", self._on_mousewheel)
+        else:
+            self.bind("<MouseWheel>", self._on_mousewheel)
 
-    def _on_clipboard_unit_mousewheel(self, event):
-        """Route wheel input to the settings instead of changing the unit."""
-        if PLATFORM == WINDOWS:
-            self._on_mousewheel_windows(event)
+    def _on_mousewheel(self, event):
+        if not self.show_extra:
+            return
+        if PLATFORM.startswith(LINUX):
+            units = -1 if event.num == 4 else 1
         elif PLATFORM == MACOS:
-            self._on_mousewheel_mac(event)
-        elif PLATFORM.startswith(LINUX):
-            self._on_mousewheel_linux(event)
-        return "break"
+            units = int(-1 * event.delta)
+        else:
+            units = int(-1 * (event.delta / 120))
+        self.extra_canvas.yview_scroll(units, "units")
 
-    def _on_mousewheel_windows(self, event):
-        """Handle mouse wheel scrolling on Windows."""
-        self.extra_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+    def _keep_wheel_for_scrolling(self, box):
+        """Scroll the settings instead of changing a drop-down the pointer passes over."""
+        def scroll(event):
+            self._on_mousewheel(event)
+            return "break"
 
-    def _on_mousewheel_mac(self, event):
-        """Handle mouse wheel scrolling on macOS."""
-        self.extra_canvas.yview_scroll(int(-1 * event.delta), "units")
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            box.bind(sequence, scroll)
 
-    def _on_mousewheel_linux(self, event):
-        """Handle mouse wheel scrolling on Linux."""
-        if event.num == 4:
-            self.extra_canvas.yview_scroll(-1, "units")
-        elif event.num == 5:
-            self.extra_canvas.yview_scroll(1, "units")
+    def _scroll_to_focus(self, event):
+        """Keep the setting reached with the Tab key in view."""
+        canvas, widget = self.extra_canvas, event.widget
+        total = max(1, self.extra_frame.winfo_height())
+        top = widget.winfo_rooty() - self.extra_frame.winfo_rooty()
+        bottom = top + widget.winfo_height()
+        margin = self.theme.px(24)
+        if top < canvas.canvasy(0):
+            canvas.yview_moveto(max(0, top - margin) / total)
+        elif bottom > canvas.canvasy(0) + canvas.winfo_height():
+            canvas.yview_moveto((bottom + margin - canvas.winfo_height()) / total)
 
-    def _on_extra_canvas_configure(self, event):
-        """Keep the settings groups inside the canvas viewport when resized."""
-        self.extra_canvas.itemconfigure(self.extra_frame_window, width=max(1, event.width))
-
-    @staticmethod
-    def remove_trailing_slash(entry):
-        return re.sub(r"/+$", "", entry)
+    # Saving -----------------------------------------------------------------
 
     def _save_preference(self, field, value):
         if getattr(self, "_restoring_storage_preference", False):
@@ -866,29 +570,33 @@ class LoginForm(GuiWindow):
             if field == "use_keyring":
                 self._restoring_storage_preference = True
                 try:
-                    self.use_keyring_var.set(self.config.data["use_keyring"])
+                    self.flags["use_keyring"].set(self.config.data["use_keyring"])
                 finally:
                     self._restoring_storage_preference = False
-                CustomDialog(
-                    "Unable to save the credential storage preference. Existing saved data has been preserved. "
-                    "Check that the DATA file location is writable.",
-                    msg_type="error",
-                ).mainloop()
+                CustomDialog(t("storage_choice_not_saved"), msg_type="error").mainloop()
                 return
-            CustomDialog("Unable to save device preferences.", msg_type="error").mainloop()
+            CustomDialog(t("preferences_not_saved"), msg_type="error").mainloop()
 
-    def _change_clipboard_limit_unit(self, *_):
-        unlimited = self.clipboard_limit_unit_var.get() == NO_LOCAL_LIMIT
-        self.local_clipboard_size_entry.configure(state="disabled" if unlimited else "normal")
-        if unlimited:
-            self.clipboard_limit_amount_var.set("")
+    def _save_download_folder(self, *_):
+        value = self.download_folder_var.get().strip()
+        if not value or os.path.isdir(value):  # Incomplete paths are not saved.
+            self._save_preference("default_file_download_location", value)
+
+    def _show_limit_state(self):
+        unlimited = self.clipboard_limit_unit == NO_LOCAL_LIMIT
+        self.local_clipboard_size_entry.state(["disabled" if unlimited else "!disabled"])
+
+    def _change_clipboard_limit_unit(self, _event=None):
+        names = {name: unit for unit, name in self._unit_names.items()}
+        self.clipboard_limit_unit = names[self.clipboard_limit_unit_var.get()]
+        self._show_limit_state()
+        if self.clipboard_limit_unit == NO_LOCAL_LIMIT and self.clipboard_limit_amount_var.get():
+            self.clipboard_limit_amount_var.set("")  # Also saves, through the trace.
         else:
             self._save_clipboard_limit()
-        self._sync_login_tab_order()
 
     def _clipboard_limit_preferences(self):
-        amount = self.clipboard_limit_amount_var.get().strip()
-        unit = self.clipboard_limit_unit_var.get()
+        amount, unit = self.clipboard_limit_amount_var.get().strip(), self.clipboard_limit_unit
         return {
             "max_clipboard_size_local_limit_bytes": parse_clipboard_limit(amount, unit),
             "clipboard_limit_display": {"amount": amount, "unit": unit},
@@ -902,93 +610,99 @@ class LoginForm(GuiWindow):
             return  # Incomplete edits must not overwrite the last saved limit.
         self.clipboard_limit_error_var.set("")
         if not self.config.save_preferences(preferences):
-            CustomDialog("Unable to save device preferences.", msg_type="error").mainloop()
-
-    def _save_preference_entry(self, field, value):
-        value = value.strip()
-        if field == "max_clipboard_size_local_limit_bytes":
-            if value and not self.is_positive_integer(value):
-                return  # Keep incomplete/invalid edits out of persistent settings.
-            value = int(value) if value else None
-        elif value and not os.path.isdir(value):
-            return
-        self._save_preference(field, value)
+            CustomDialog(t("preferences_not_saved"), msg_type="error").mainloop()
 
     @staticmethod
     def is_positive_integer(value):
-        if value.isdigit() and int(value) > 0:
-            return True
-        else:
+        return value.isdigit() and int(value) > 0
+
+    # Signing in -------------------------------------------------------------
+
+    def _collect(self):
+        """Move the form into the configuration, or point at the first problem."""
+        data = self.config.data
+        server_url = normalize_server_url(self.server_url_var.get())
+        for value, message, entry in (
+            (server_url, "server_missing", self.server_url_entry),
+            (self.username_var.get(), "username_missing", self.username_entry),
+            (self.password_var.get(), "password_missing", self.password_entry),
+        ):
+            if not value:
+                self._refuse(t(message), entry)
+                return False
+        self.server_url_var.set(server_url)
+
+        hash_rounds = self.hash_rounds_var.get().strip()
+        if not self.is_positive_integer(hash_rounds):
+            self._refuse(t("invalid_rounds"), self.hash_rounds_entry, advanced=True)
+            return False
+        try:
+            limit = self._clipboard_limit_preferences()
+        except ValueError as error:
+            self._refuse(str(error), self.local_clipboard_size_entry, advanced=True)
+            return False
+        download_folder = self.download_folder_var.get().strip()
+        if download_folder and not os.path.isdir(download_folder):
+            self._refuse(
+                t("invalid_download_folder"), self.default_file_download_location_entry, advanced=True)
+            return False
+        ssl_ca_bundle = self.ssl_ca_bundle_var.get().strip()
+        if ssl_ca_bundle and not os.path.isfile(ssl_ca_bundle):
+            self._refuse(t("invalid_ca_file"), self.ssl_ca_bundle_entry, advanced=True)
             return False
 
+        data["server_url"] = server_url
+        data["username"] = self.username_var.get()
+        data["password"] = self.password_var.get()
+        data["cipher_enabled"] = self.cipher_var.get()
+        data["hash_rounds"] = int(hash_rounds)
+        data["salt"] = self.salt_var.get()
+        data["default_file_download_location"] = download_folder
+        data["ssl_ca_bundle"] = ssl_ca_bundle
+        data.update(limit)
+        for field, variable in self.flags.items():
+            data[field] = variable.get()
+        return True
+
     def on_login(self):
-        # save data to config
-        self.config.data["username"] = self.username_entry.get()
-        self.config.data["password"] = self.password_entry.get()
-        self.config.data["server_url"] = LoginForm.remove_trailing_slash(
-            self.server_url_entry.get().strip()
-        )
-        self.config.data["cipher_enabled"] = self.cipher_var.get()
-        self.config.data["notification"] = self.notification_var.get()
-        self.config.data["update_notifications"] = self.update_notifications_var.get()
-        self.config.data["download_notifications"] = self.download_notifications_var.get()
-        self.config.data["clipboard_notifications"] = self.clipboard_notifications_var.get()
-
-        # extra fields
-
-        # Validate hash_rounds
-        hash_rounds_input = self.hash_rounds_entry.get().strip()
-        if not LoginForm.is_positive_integer(hash_rounds_input):
-            CustomDialog(
-                "Invalid Input\nKey derivation iterations must be a positive integer.",
-                msg_type="error",
-            ).mainloop()
-            return  # retry login
-        self.config.data["hash_rounds"] = int(hash_rounds_input)
-
-        self.config.data["salt"] = self.salt_entry.get()
-        self.config.data["save_password"] = self.save_password_var.get()
-        self.config.data["use_keyring"] = self.use_keyring_var.get()
-
-        try:
-            self.config.data.update(self._clipboard_limit_preferences())
-        except ValueError as error:
-            CustomDialog(f"Invalid Input\n{error}", msg_type="error").mainloop()
+        if self.busy or not self._collect():
+            return
+        if self.show_extra:
+            self._toggle_extra_config()
+        if self.on_submit is None:
+            self.close()
             return
 
-        self.config.data["send_clipboard"] = self.send_clipboard_var.get()
-        self.config.data["receive_clipboard"] = self.receive_clipboard_var.get()
-        self.config.data["enable_image_sharing"] = self.enable_image_sharing_var.get()
-        self.config.data["enable_file_sharing"] = self.enable_file_sharing_var.get()
+        # The network must not freeze the window, and Tk must not be touched
+        # from the worker: it only leaves its answer for the timer below.
+        self._set_busy(True)
+        answers = []
 
-        # Validate file download location
-        default_file_download_location = self.default_file_download_location_entry.get().strip()
-        if default_file_download_location == "":
-            self.config.data["default_file_download_location"] = ""
-        else:
-            if not os.path.isdir(default_file_download_location):
-                CustomDialog(
-                    "Invalid Input\nDefault download folder does not exist.",
-                    msg_type="error",
-                ).mainloop()
-                return  # retry login
-            self.config.data["default_file_download_location"] = default_file_download_location
+        def work():
+            try:
+                answers.append(self.on_submit())
+            except Exception as error:
+                logging.exception("Sign-in failed unexpectedly")
+                answers.append(t("unexpected_error", error=error))
 
-        ssl_ca_bundle = self.ssl_ca_bundle_entry.get().strip()
-        if ssl_ca_bundle:
-            if not os.path.isfile(ssl_ca_bundle):
-                CustomDialog(
-                    "Invalid Input\nCustom CA certificate bundle path is not a file or does not exist.",
-                    msg_type="error",
-                ).mainloop()
+        threading.Thread(target=work, name="SignIn", daemon=True).start()
+
+        def poll():
+            if not answers:
+                self.after(50, poll)
                 return
-        self.config.data["ssl_ca_bundle"] = ssl_ca_bundle
+            error = answers[0]
+            if error is None:
+                self.close()
+                return
+            self._set_busy(False)
+            # The server address can change to https:// while signing in.
+            self.server_url_var.set(self.config.data["server_url"])
+            self._show_error(error)
+            self.password_entry.focus_set()
+            self.password_entry.selection_range(0, "end")
 
-        # call login callback
-        if self.on_login_callback:
-            self.on_login_callback()
-
-        self.close()
+        self.after(50, poll)
 
     def on_quit(self):
         self.cancelled = True
@@ -1000,6 +714,7 @@ class LoginForm(GuiWindow):
         if getattr(self, "_update_poll_id", None):
             self.after_cancel(self._update_poll_id)
             self._update_poll_id = None
+        self.password_var.set("")
         self.destroy()
         gc.collect()
         time.sleep(0.5)

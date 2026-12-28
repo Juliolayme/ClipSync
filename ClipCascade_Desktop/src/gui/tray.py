@@ -8,6 +8,8 @@ import webbrowser
 from pystray import Icon, MenuItem, Menu
 from PIL import Image, ImageDraw
 
+import i18n
+from i18n import t, tn
 from utils.main_thread import on_main_thread
 from utils.notification_manager import NotificationManager
 from core.config import Config
@@ -33,10 +35,11 @@ if PLATFORM != WINDOWS:
 MACOS_SHUTDOWN_TIMEOUT = 15
 
 
-def item(text, action, *, key=None, **kwargs):
+def item(key, text, action, **kwargs):
     entry = MenuItem(text, action, **kwargs)
-    # Dynamic labels need an identity independent of their displayed text.
-    entry._clipcascade_key = key if key is not None else text
+    # Labels change with the state and the language, so rows need an identity
+    # independent of their displayed text.
+    entry._clipcascade_key = key
     return entry
 
 
@@ -52,6 +55,7 @@ class TaskbarPanel:
         ws_interface=None,  # type= interfaces.ws_interface.WSInterface
         config: Config = None,
         on_shutdown_callback: callable = None,
+        history_panel=None,  # type= history.panel.HistoryPanel
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -62,6 +66,8 @@ class TaskbarPanel:
         self.ws_interface = ws_interface
         self.config = config
         self.on_shutdown_callback = on_shutdown_callback
+        self.history_panel = history_panel
+        self.history_hotkey = ""  # Shown next to the menu entry once registered.
         self._shutdown_done = threading.Event()
         self._shutdown_watchdog = None
 
@@ -138,6 +144,7 @@ class TaskbarPanel:
         self._shutdown_watchdog.daemon = True
         self._shutdown_watchdog.start()
 
+        self._close_history()
         # Release native pasteboard objects on the main thread before workers
         # start closing connections. Their later stop() calls are idempotent.
         clipboard_monitor_mac.stop()
@@ -246,105 +253,131 @@ class TaskbarPanel:
             Menu: The menu for the tray icon.
         """
         # Menu items
-        version_suffix = (
-            " (latest)"
-            if self.new_version_available is not None
-            and self.new_version_available[1] == APP_VERSION
-            else ""
-        )
+        latest = self.new_version_available is not None and self.new_version_available[1] == APP_VERSION
         menu_items = [
             Menu.SEPARATOR,
-            item("🗒️ Open logs", self._open_logs),
-            item("📂 Program files", self._open_program_location),
-            item("❓ Help / About", Menu(
-                item("❓ Help", self._open_help),
-                item("🏠 Homepage", self._open_homepage),
-                item("🌐 GitHub", self._open_github),
-                item("💟 Donate", self._open_donate),
+            item("language", t("tray_language"), self._create_language_menu()),
+            item("help_menu", t("tray_help_menu"), Menu(
+                item("help", t("tray_help"), self._open_help),
+                item("homepage", t("tray_homepage"), self._open_homepage),
+                item("logs", t("tray_logs"), self._open_logs),
+                item("folder", t("tray_folder"), self._open_program_location),
                 Menu.SEPARATOR,
+                item("github", t("tray_github"), self._open_github),
+                item("donate", t("tray_donate"), self._open_donate),
                 item(
-                    f"ℹ️ Version {APP_VERSION}{version_suffix}", None,
-                    enabled=False, key="version",
+                    "version", t("tray_version_latest" if latest else "tray_version", version=APP_VERSION),
+                    None, enabled=False,
                 ),
             )),
             Menu.SEPARATOR,
-            item("🔒 Log out and quit", self._on_logoff),
-            item("❌ Quit", self._on_quit),
+            item("logout", t("tray_logout"), self._on_logoff),
+            item("quit", t("tray_quit"), self._on_quit),
         ]
 
         # Add connect/disconnect option (top of the menu - 0 index)
         if not self.is_connected:
-            menu_items.insert(0, item("🔗 Start sync", self._on_connect, default=True))
+            menu_items.insert(0, item("start_sync", t("tray_start_sync"), self._on_connect))
         else:
             if self.is_disconnecting and self.disconnecting_items is not None:
                 menu_items.insert(
                     self.disconnecting_items[1],
                     item(
-                        self.disconnecting_items[0], self.disconnecting_items[2],
-                        enabled=False, key="stop_sync",
+                        "stop_sync", self.disconnecting_items[0], self.disconnecting_items[2],
+                        enabled=False,
                     ),
                 )
             else:
-                menu_items.insert(0, item("⛓️‍💥 Stop sync", self._on_disconnect, key="stop_sync"))
+                menu_items.insert(0, item("stop_sync", t("tray_stop_sync"), self._on_disconnect))
 
         # Add update option (before the last 3 items)
         if self.new_version_available is not None and self.new_version_available[0]:
             menu_items.insert(
                 len(menu_items) - 3,
                 item(
-                    f"🔄 Update ({self.new_version_available[2]} ➞ {self.new_version_available[1]})",
+                    "update",
+                    t("tray_update", current=self.new_version_available[2], latest=self.new_version_available[1]),
                     self._on_update,
-                    key="update",
                 ),
             )
 
+        # A waiting file is what a double-click should handle first.
+        file_waiting = self.is_file_download_enabled and self.file_download_items is not None
+
+        # Add history option (top of the menu - 0 index)
+        if self.history_panel is not None:
+            label = t("tray_history")
+            if self.history_hotkey:
+                label += f"\t{self.history_hotkey}"  # Windows aligns text after a tab as a shortcut.
+            menu_items.insert(0, item("history", label, self._open_history, default=not file_waiting))
         # Add files download option (top of the menu - 0 index)
-        if self.is_file_download_enabled and self.file_download_items is not None:
+        if file_waiting:
             menu_items.insert(
                 self.file_download_items[1],
                 item(
+                    "download",
                     self.file_download_items[0],
                     self.file_download_items[2],
                     default=True,
                     enabled=not self._download_in_progress,
-                    key="download",
                 ),
             )
 
         if self.download_status:
-            menu_items.insert(0, item(
-                self.download_status, None, enabled=False, key="download_status",
-            ))
+            menu_items.insert(0, item("download_status", self.download_status, None, enabled=False))
 
         # Add stats option (top of the menu - 0 index)
-        if self.previous_stats_items is not None:
+        status = self._connection_status()
+        plain = [t(f"status_{name}") for name in ("connected", "reconnecting", "disconnected")]
+        if self.previous_stats_items is not None and self.previous_stats_items[0] not in plain:
             menu_items.insert(
                 self.previous_stats_items[1],
                 item(
+                    "stats",
                     self.previous_stats_items[0],
                     self.previous_stats_items[2],
                     enabled=self.previous_stats_items[2] is not None,
-                    key="stats",
                 ),
             )
 
-        status, status_dot = self._connection_status()
-        menu_items.insert(0, item(
-            f"{status_dot} Clipboard sync: {status}", None,
-            enabled=False, key="connection_status",
-        ))
+        menu_items.insert(0, item("connection_status", t("tray_status", status=status), None, enabled=False))
         return Menu(*menu_items)
+
+    def _create_language_menu(self):
+        choices = {i18n.AUTO: t("language_auto"), **i18n.LANGUAGES}
+
+        def choice(code, label):
+            return item(
+                f"language_{code}", label, lambda icon, entry: self._set_language(code), radio=True,
+                checked=lambda entry: self.config.data.get("language", i18n.AUTO) == code,
+            )
+
+        return Menu(*(choice(code, label) for code, label in choices.items()))
+
+    def _set_language(self, language):
+        if not self.config.save_preferences({"language": language}):
+            self._show_tray_message(t("preferences_not_saved"))
+            return
+        i18n.set_language(language)
+        # A waiting file keeps its label otherwise, until the next copy.
+        if self.file_download_items is not None:
+            self.file_download_items = (
+                tn("tray_download", self._waiting_files), *self.file_download_items[1:])
+        self.update_menu()
+
+    def _open_history(self, icon=None, item=None):
+        self.history_panel.open()
 
     def _connection_status(self):
         if self.is_disconnecting:
-            return "Stopping…", "🟠"
+            return t("status_stopping")
         if not self.is_connected:
-            return "Stopped", "🔴"
+            return t("status_stopped")
         if self.ws_interface is not None and self.ws_interface.is_connected:
-            return "Connected", "🟢"
+            return t("status_connected")
         if self.ws_interface is not None and self.ws_interface.disconnected:
-            return "Disconnected", "🔴"
-        return "Reconnecting…", "🔴"
+            return t("status_disconnected")
+        return t("status_reconnecting")
 
     @on_main_thread
     def update_menu(self, item_: tuple = None):
@@ -365,8 +398,8 @@ class TaskbarPanel:
                 if status:
                     # The desktop client has no visible main window in tray mode.
                     NotificationManager(self.config).notify(
-                        "ClipCascade update available",
-                        f"Version {status[1]} is available. Open the tray menu to update.",
+                        t("update_title"),
+                        t("update_message", latest=status[1], current=status[2]) + " " + t("update_use_tray"),
                         preference="update_notifications",
                     )
             current_stats = self.ws_interface.get_stats()
@@ -383,7 +416,7 @@ class TaskbarPanel:
     def _show_tray_message(self, message, msg_type="error", timeout=None):
         if PLATFORM in (WINDOWS, MACOS) or PLATFORM.startswith(LINUX):
             NotificationManager(self.config).notify(
-                f"ClipCascade: {'Error' if msg_type == 'error' else 'Information'}",
+                t("error" if msg_type == "error" else "info"),
                 message, preference=None,
             )
             return
@@ -395,11 +428,10 @@ class TaskbarPanel:
     def open_webbrowser(self, url):
         try:
             if not webbrowser.open(url):
-                self._show_tray_message(f"Unable to open the browser. Here is the URL: {url}")
+                self._show_tray_message(t("browser_failed", url=url))
         except Exception as e:
-            self._show_tray_message(
-                f"Failed to open the browser. Here is the URL: {url}\nError: {e}",
-            )
+            logging.error(f"Failed to open the browser: {e}")
+            self._show_tray_message(t("browser_failed", url=url))
 
     def _on_update(self, icon, item):
         self.open_webbrowser(self.new_version_available[3])
@@ -435,7 +467,7 @@ class TaskbarPanel:
         while timeout > 0:
             self.is_disconnecting = True
             self.disconnecting_items = (
-                f"⏳ Disconnecting... ({timeout} sec)",
+                t("tray_stopping", seconds=timeout),
                 0,
                 None,
             )  # text, location, callback
@@ -475,20 +507,18 @@ class TaskbarPanel:
             try:
                 self.open_location(log_file_path)
             except Exception as e:
-                self._show_tray_message(
-                    f"Failed to open the log file '{log_file_path}'.\nError: {e}",
-                )
+                logging.error(f"Failed to open the log file: {e}")
+                self._show_tray_message(t("log_open_failed", path=log_file_path))
         else:
-            self._show_tray_message(f"Log file not found at '{log_file_path}'.")
+            self._show_tray_message(t("log_missing", path=log_file_path))
 
     def _open_program_location(self, icon, item):
         try:
             program_location = get_program_files_directory()
             self.open_location(program_location)
         except Exception as e:
-            self._show_tray_message(
-                f"Failed to open the program location '{program_location}'.\nError: {e}",
-            )
+            logging.error(f"Failed to open the program location: {e}")
+            self._show_tray_message(t("folder_open_failed", path=program_location))
 
     @on_main_thread
     def enable_files_download(self, files):
@@ -498,8 +528,9 @@ class TaskbarPanel:
             self.download_status = ""
         self.is_file_download_enabled = True
         self.icon.icon = self.create_clipboard_icon_with_dot()
+        self._waiting_files = len(files)
         self.file_download_items = (
-            f"📥 Download {'File' if len(files) == 1 else 'Files'}",
+            tn("tray_download", len(files)),
             0,
             lambda icon, item: self._on_download(icon, item, files),
         )
@@ -535,7 +566,7 @@ class TaskbarPanel:
             from Foundation import NSURL
 
             panel = NSOpenPanel.openPanel()
-            panel.setTitle_(f"Select location to save {'file' if len(files) == 1 else 'files'}")
+            panel.setTitle_(tn("choose_save_folder", len(files)))
             panel.setCanChooseDirectories_(True)
             panel.setCanChooseFiles_(False)
             panel.setAllowsMultipleSelection_(False)
@@ -544,7 +575,7 @@ class TaskbarPanel:
             if panel.runModal() == NSModalResponseOK:
                 return str(panel.URL().path())
             return ""
-        title = f"Select location to save {'file' if len(files) == 1 else 'files'}"
+        title = tn("choose_save_folder", len(files))
         if PLATFORM == WINDOWS:
             # Downloads run on a worker. A temporary Tk root can outlive that
             # worker through Python cycles and crash Tcl when another thread
@@ -616,17 +647,17 @@ class TaskbarPanel:
                     f"Failed to open the download directory picker. Error: {error}.\n"
                     + f"Setting the default location to the program directory '{target_directory}'."
                 )
-                message = f"ClipCascade 📥: Saving files to the program directory '{target_directory}'."
+                message = t("saving_to_app_folder", folder=target_directory)
                 if PLATFORM == WINDOWS:
                     NotificationManager(self.config).notify(
-                        "ClipCascade: Download location", message, preference=None,
+                        t("notify_download_folder"), message, preference=None,
                     )
                 else:
                     self._show_tray_message(message, msg_type="info", timeout=5000)
 
             pending_files = list(files.items())
             total = len(pending_files)
-            self._set_download_status(f"Saving 0 of {total} {'file' if total == 1 else 'files'}…")
+            self._set_download_status(tn("saving_progress", total, saved=0))
 
             def save_files():
                 saved = 0
@@ -638,14 +669,14 @@ class TaskbarPanel:
                             target_directory, filename, file_obj.getvalue(), files.keys()
                         )
                         saved += 1
-                        self._set_download_status(f"Saving {saved} of {total} {'file' if total == 1 else 'files'}…")
-                    message = f"Downloaded {saved} {'file' if saved == 1 else 'files'} to: {target_directory}"
-                    title = "ClipCascade: Download complete"
+                        self._set_download_status(tn("saving_progress", total, saved=saved))
+                    message = tn("saved_to", saved, folder=target_directory)
+                    title = t("notify_download_done")
                 except Exception as error:
                     failed = True
                     logging.exception("Failed to download files")
-                    message = f"Download failed. Saved {saved} of {total} {'file' if total == 1 else 'files'}. {error}"
-                    title = "ClipCascade: Download failed"
+                    message = t("save_failed_partial", saved=saved, count=total, error=error)
+                    title = t("notify_download_failed")
                 finally:
                     self._download_in_progress = False
                 self._set_download_status(message)
@@ -667,13 +698,19 @@ class TaskbarPanel:
         except Exception as e:
             self._download_in_progress = False
             logging.exception("Failed to start file download")
-            self._set_download_status(f"Download failed: {e}")
+            message = t("save_failed", error=e)
+            self._set_download_status(message)
             if PLATFORM == WINDOWS:
                 NotificationManager(self.config).notify(
-                    "ClipCascade: Download failed", str(e), preference=None,
+                    t("notify_download_failed"), message, preference=None,
                 )
             else:
-                self._show_tray_message(f"Download failed: {e}")
+                self._show_tray_message(message)
+
+    def _close_history(self):
+        # First of all, so that stopping sync below also stops the monitor.
+        if self.history_panel is not None:
+            self.history_panel.service.begin_shutdown()
 
     def _wait_for_file_save(self):
         save_thread = self._save_thread
@@ -686,6 +723,7 @@ class TaskbarPanel:
             if self._stopped.is_set():
                 return
             self._stopped.set()
+        self._close_history()
 
         def finish_shutdown():
             try:
@@ -694,7 +732,7 @@ class TaskbarPanel:
                     self.on_logoff_callback()
             except Exception as error:
                 logging.exception("Tray shutdown cleanup failed")
-                self._show_tray_message(f"Failed to finish logging off: {error}")
+                self._show_tray_message(t("tray_logout_failed", error=error))
             finally:
                 # Each backend schedules stop on its UI loop. On Windows, run()
                 # then destroys Tk on the thread that created it.
