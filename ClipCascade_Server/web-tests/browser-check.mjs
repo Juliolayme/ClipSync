@@ -281,7 +281,8 @@ async function main() {
     await admin.fill('edit-user-enabled', 'false');
     await admin.click('#edit-user-dialog [type=submit]');
     await admin.waitFor(`${row('bich.moi')}?.querySelector('.badge:not(.badge-ok)')`, 'renamed and disabled user');
-    await admin.evaluate(`${row('bich.moi')}.querySelector('.btn-danger').click()`);
+    // Focused first, as a real press does. The browser gives the focus back to this button.
+    await admin.evaluate(`(button => { button.focus(); button.click(); })(${row('bich.moi')}.querySelector('.btn-danger'))`);
     await admin.click('dialog[role=alertdialog] .btn-danger-fill');
     await admin.waitFor(`document.querySelectorAll('#users-body tr').length === 2`, 'two users left');
     same(await focused(admin), 'users', 'focus after deleting');
