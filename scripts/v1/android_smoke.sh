@@ -2,9 +2,9 @@
 # Boots an emulator and walks through the trial APK in Vietnamese and English,
 # saves screenshots and prints every visible text with its position.
 # With a server jar it also signs in and syncs with a second device.
-# Usage: android_smoke.sh <api-level> <apk> <output-dir> [<server.jar>]
+# Usage: android_smoke.sh <api-level> <apk> <output-dir> [<server.jar> <part of the walk>]
 set -euo pipefail
-API=$1 APK=$2 OUT=$3 SERVER_JAR=${4:-}
+API=$1 APK=$2 OUT=$3 SERVER_JAR=${4:-} PART=${5:-use}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SMOKE="$ROOT/ClipCascade_Mobile/scripts/smoke"
 mkdir -p "$OUT"
@@ -19,7 +19,7 @@ SERVER=
 stop_all() {
   "$ADB" emu kill >/dev/null 2>&1 || true
   for pid in "${BACKGROUND[@]}"; do kill "$pid" 2>/dev/null || true; done
-  if [ -n "$SERVER" ]; then "$SERVER" stop || true; fi
+  if [ -n "$SERVER" ]; then "$SERVER" stop || true; "$SERVER" stop direct || true; fi
 }
 trap stop_all EXIT
 
@@ -39,15 +39,24 @@ if [ -n "$SERVER_JAR" ]; then
   cat >"$SERVER" <<SH
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$WORK"
+# "direct" is a second server that only introduces the devices to each other.
+if [ "\${2:-}" = direct ]; then
+  mkdir -p "$WORK/direct"; cd "$WORK/direct"
+  export CC_PORT=8081 CC_P2P_ENABLED=true CC_P2P_STUN_URL=
+else
+  cd "$WORK"
+  export CC_PORT=8080
+fi
 if [ "\$1" = stop ]; then
+  [ -f pid ] || exit 0
   kill "\$(cat pid)" 2>/dev/null || true
   while kill -0 "\$(cat pid)" 2>/dev/null; do sleep 0.5; done
   exit 0
 fi
-CC_ADMIN_INITIAL_PASSWORD="$PASSWORD" CC_PORT=8080 nohup java -jar "$(realpath "$SERVER_JAR")" >>"$(realpath "$OUT")/server.log" 2>&1 &
+# Blocked names stay blocked for as long as the walk needs to look at them.
+CC_ADMIN_INITIAL_PASSWORD="$PASSWORD" CC_LOCK_TIMEOUT_SECONDS=600 nohup java -jar "$(realpath "$SERVER_JAR")" >>"$(realpath "$OUT")/server.log" 2>&1 &
 echo \$! >pid
-timeout 120 bash -c "until curl -sf -o /dev/null http://localhost:8080/login; do sleep 1; done"
+timeout 120 bash -c "until curl -sf -o /dev/null http://localhost:\$CC_PORT/login; do sleep 1; done"
 SH
   chmod +x "$SERVER"
   # Two wrong places to sign in to: an untrusted certificate, and a web page
@@ -71,7 +80,12 @@ PY
     echo "::error::The server did not start"; tail -50 "$OUT/server.log"; exit 1
   fi
   python3 "$SMOKE/peer.py" http://localhost:8080 admin "$PASSWORD"
-  WALK=(8080 "$PASSWORD" "$WORK/helper.apk" "$SERVER")
+  if [[ $PART == *direct ]]; then
+    "$SERVER" start direct
+    python3 "$SMOKE/peer.py" http://localhost:8081 admin "$PASSWORD" direct
+    "$SERVER" stop direct
+  fi
+  WALK=("$PART" 8080 "$PASSWORD" "$WORK/helper.apk" "$SERVER")
 fi
 
 wait "$SDK"
@@ -79,8 +93,19 @@ echo no | "$TOOLS/avdmanager" create avd --force --name v1 --package "$IMAGE" --
 "$ANDROID_HOME/emulator/emulator" -avd v1 -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -memory 3072 >emulator.log 2>&1 &
 EMULATOR=$!
-if ! timeout 420 bash -c "until [ \"\$('$ADB' shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do kill -0 $EMULATOR || exit 1; sleep 3; done"; then
-  echo "::error::Emulator API $API did not boot"; tail -50 emulator.log; exit 1
+wait_for_boot() {
+  if ! timeout 420 bash -c "until [ \"\$('$ADB' shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do kill -0 $EMULATOR || exit 1; sleep 3; done"; then
+    echo "::error::Emulator API $API did not boot"; tail -50 emulator.log; exit 1
+  fi
+}
+wait_for_boot
+if [ "$API" -lt 33 ]; then
+  # No language for each app yet, so the whole phone speaks Vietnamese.
+  "$ADB" root; sleep 3; "$ADB" wait-for-device
+  "$ADB" shell "settings put system system_locales vi-VN; setprop persist.sys.locale vi-VN; sync"
+  "$ADB" reboot; sleep 10; "$ADB" wait-for-device
+  wait_for_boot
+  echo "phone language: $("$ADB" shell getprop persist.sys.locale)"
 fi
 
 # On a slow runner parts of Android itself can stop responding right after the

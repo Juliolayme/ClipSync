@@ -3,13 +3,13 @@
 // also while no screen is open. Everything on disk goes through the native
 // ClipboardHistory module, which encrypts it with a key from AndroidKeyStore.
 import {NativeModules} from 'react-native';
-import {useEffect, useSyncExternalStore} from 'react';
+import {useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {legacyContent} from './BinaryProtocol';
 import {base64ContentSize} from './TransferLimits';
 import {isClipboardSyncEnabled} from './DevicePreferences';
 import {
-  INLINE_TEXT, addEntry, canRecord, parseEntries, pruneEntries, removeEntry,
-  serializeEntries, togglePin, touchEntry,
+  INLINE_TEXT, addEntry, canRecord, longTextsToSearch, normalizeSearch, parseEntries, pruneEntries, removeEntry,
+  searchEntries, serializeEntries, togglePin, touchEntry,
 } from './HistoryRules';
 
 const store = NativeModules.ClipboardHistory;
@@ -38,6 +38,10 @@ const load = async () => {
       await store.writeIndex(serializeEntries(entries));
       await store.deleteItems(removed);
     }
+    // Android can end the app between writing the list and a file. Such a file
+    // belongs to no item, so nobody could ever see or delete it.
+    await store.deleteItemsExcept(entries.map(entry => entry.id))
+      .catch(() => { console.warn('Could not tidy up the copy history'); });
     publish({status: 'ready', entries});
     return entries;
   } catch (error) {
@@ -112,6 +116,9 @@ export const clearHistory = () => enqueue(async () => {
   await store.clear();
   thumbnails.clear();
   publish({status: 'ready', entries: []});
+  // A picture copied from the list lies unencrypted in the cache, where other
+  // apps read it when pasting.
+  await NativeModules.NativeBridgeModule.forgetClipboardImage();
 });
 
 const subscribe = listener => {
@@ -123,6 +130,27 @@ export function useHistory() {
   const value = useSyncExternalStore(subscribe, () => state);
   useEffect(() => { refreshHistory(); }, []);
   return {status: value.status, entries: value.entries};
+}
+
+// The list holds only the beginning of a long text. The rest is looked through
+// on the native side, a moment after the person stops typing.
+export function useHistorySearch(entries, query) {
+  const [found, setFound] = useState({query: '', ids: new Set()});
+  useEffect(() => {
+    const ids = longTextsToSearch(entries, query);
+    if (!ids.length) return undefined;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const matches = await store.findInTexts(ids, normalizeSearch(query)).catch(() => []);
+      if (active) setFound({query, ids: new Set(matches)});
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [entries, query]);
+  return useMemo(
+    () => searchEntries(entries, query, found.query === query ? found.ids : undefined), [entries, query, found]);
 }
 
 // Small previews, kept in memory only.

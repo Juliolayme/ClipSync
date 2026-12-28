@@ -26,9 +26,9 @@ export const handleDownloadNotification = async ({type, detail}) => {
   }
   try {
     await NativeModules.NativeBridgeModule.openDownloadDirectory(uri);
-  } catch (error) {
+  } catch {
     handledDownloads.delete(key);
-    Alert.alert(t('files.openFailedTitle'), `${downloadDirectoryLabel(uri)}\n\n${error.message || String(error)}`);
+    Alert.alert(t('files.openFailedTitle'), `${downloadDirectoryLabel(uri)}\n\n${t('files.openFailedText')}`);
   }
 };
 

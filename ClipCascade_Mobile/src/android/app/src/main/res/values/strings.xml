@@ -15,7 +15,8 @@
     <string name="quick_send_sensitive">The app you copied from marked this as private, for example a password. Send it to your other devices? It will not be kept in the history.</string>
     <string name="quick_send_no_device">Not sent: none of your other devices is connected right now.</string>
     <string name="quick_send_too_large">Not sent: this is larger than the size limit.</string>
-    <string name="quick_send_off">Not sent: sending this is turned off in Settings.</string>
+    <string name="quick_send_type_off">Not sent: sending this kind of content is turned off in Settings.</string>
+    <string name="quick_send_all_off">Not sent: sending is turned off in Settings.</string>
     <string name="quick_send_superseded">Something newer was copied, so this was not sent.</string>
     <string name="quick_send_slow">This is taking longer than usual. It may still arrive.</string>
     <string name="quick_send_failed">Not sent. Try again.</string>

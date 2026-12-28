@@ -21,12 +21,12 @@ import {pick, errorCodes, isErrorWithCode} from '@react-native-documents/picker'
 import {sha3_512} from 'js-sha3';
 import {DOMParser} from 'react-native-html-parser';
 
-import {getDataFromAsyncStorage, setDataInAsyncStorage} from './AsyncStorageManagement';
+import {forgetUnreadableData, getDataFromAsyncStorage, setDataInAsyncStorage} from './AsyncStorageManagement';
 import StartForegroundService from './StartForegroundService';
 import {stopServiceRun} from './ServiceLifecycle';
 import {serviceStatus} from './ServiceStatus';
 import {discoverServer} from './ServerDiscovery';
-import {normalizeServerAddress} from './ServerAddress';
+import {mayBePlain, parseServerAddress} from './ServerAddress';
 import {authenticateSession} from './LoginSession';
 import {loginFailureReason, isWorthRetrying} from './LoginErrors';
 import {NO_LOCAL_LIMIT, formatClipboardLimit, parseClipboardLimit} from './ClipboardLimit';
@@ -43,7 +43,8 @@ import {
   DEVICE_PREFERENCE_FIELDS, isValidClipboardLimit, saveClipboardLimit, saveDevicePreference, waitForPreferenceWrites,
 } from './DevicePreferences';
 import {clearHistory} from './ClipboardHistory';
-import {useT} from './I18n';
+import {fileErrorKey} from './FileErrors';
+import {refreshLanguage, useT} from './I18n';
 import {RADIUS, useTheme} from './theme';
 import Icon from './components/Icon';
 import {Body, Heading} from './components/ui';
@@ -79,6 +80,7 @@ const isCancel = error =>
  * (file) DevicePreferences.js
  * (file) DownloadDirectory.js
  * (file) DownloadNotifications.js
+ * (file) FileErrors.js
  * (file) FileTransfer.js
  * (file) HeadlessTask.js
  * (file) HistoryRules.js
@@ -153,9 +155,7 @@ const HELP_URL = `${GITHUB_URL}/blob/main/README.md`;
 const METADATA_URL = 'https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/metadata.json';
 
 // The sync service reads these once, when it starts.
-const NEEDS_SYNC_RESTART = new Set([
-  'enable_image_sharing', 'enable_file_sharing', 'enable_websocket_status_notification',
-]);
+const NEEDS_SYNC_RESTART = new Set(['enable_websocket_status_notification']);
 
 const DEFAULTS = {
   cipher_enabled: 'true',
@@ -190,7 +190,8 @@ const DEFAULTS = {
  * downloadFiles, filesAvailableToDownload, dirPath, wsStatusMessage, p2pStatusMessage, echo, wsIsRunning,
  * wsConnected (whether the server connection is up: 'true', 'lost' or 'false'),
  * sync_requested (user intent, preserved across unexpected service failures),
- * enableWSButton, foreground_service_stopped_running, password, wsForegroundServiceTerminated
+ * enableWSButton, foreground_service_stopped_running, password, wsForegroundServiceTerminated,
+ * plain_server_accepted (the unprotected address on the internet a person agreed to)
  */
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -366,6 +367,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    refreshLanguage();
     openInitialDownloadNotification();
   }, []);
 
@@ -601,6 +603,35 @@ export default function App() {
     });
   };
 
+  // Signing in over plain http:// on the internet shows the sign-in to anyone
+  // on the way. Asked once for each address.
+  const agreesToPlain = async address => {
+    if ((await getDataFromAsyncStorage('plain_server_accepted')) === address) return true;
+    const agreed = await new Promise(resolve => {
+      Alert.alert(t('login.plainTitle'), t('login.plainText', {server: address}), [
+        {text: t('common.cancel'), style: 'cancel', onPress: () => resolve(false)},
+        {text: t('login.plainAction'), onPress: () => resolve(true)},
+      ], {cancelable: true, onDismiss: () => resolve(false)});
+    });
+    if (agreed) await setDataInAsyncStorage('plain_server_accepted', address);
+    return agreed;
+  };
+
+  // Tries again only while the server may still answer.
+  const signInAt = async (values, passwordHash, plain = '') => {
+    await NativeModules.ServerTlsModule.configure(values.server_url, values.ssl_ca_bundle);
+    let result;
+    let probe;
+    for (let attempt = 1; attempt <= MAX_LOGIN_ATTEMPTS; attempt++) {
+      probe = undefined;
+      result = await attemptSignIn(values, passwordHash, password);
+      if (!result.failure || !isWorthRetrying(result.failure)) break;
+      probe = await NativeModules.ServerTlsModule.probe(values.server_url);
+      if (!['ok', 'timeout'].includes(probe) || (plain && mayBePlain(plain, probe))) break;
+    }
+    return {...result, probe};
+  };
+
   // `saved` signs in with the remembered password, without the form.
   const signIn = async (saved = null) => {
     if (loginInProgressRef.current) return;
@@ -610,8 +641,8 @@ export default function App() {
       setLoginFailure({reason: 'missing'});
       return;
     }
-    const serverUrl = normalizeServerAddress(source.server_url);
-    if (!serverUrl) {
+    const address = parseServerAddress(source.server_url);
+    if (!address) {
       setLoginFailure({reason: 'address'});
       return;
     }
@@ -629,24 +660,29 @@ export default function App() {
     setLoginFailure(null);
     try {
       await waitForPreferenceWrites();
+      let serverUrl = address.url;
+      // Nobody typed https:// here, so the app may offer http:// after it failed.
+      const guessed = address.plain !== '' && address.plain !== serverUrl;
+      if (address.plain === serverUrl && !(await agreesToPlain(serverUrl))) return;
       await NativeBridgeModule.clearCookies();
       const passwordHash = saved ? saved.passwordHash : sha3_512(password).toLowerCase();
       const values = {...source, server_url: serverUrl, username};
-      setData(previous => ({...previous, server_url: serverUrl, username}));
-      await NativeModules.ServerTlsModule.configure(serverUrl, values.ssl_ca_bundle);
+      setData(previous => ({...previous, username, ...(guessed ? {} : {server_url: serverUrl})}));
 
-      let result;
-      let probe;
-      for (let attempt = 1; attempt <= MAX_LOGIN_ATTEMPTS; attempt++) {
-        result = await attemptSignIn(values, passwordHash, password);
-        if (!result.failure || !isWorthRetrying(result.failure)) break;
-        probe = await NativeModules.ServerTlsModule.probe(serverUrl);
-        if (!['ok', 'timeout'].includes(probe)) break;
+      let result = await signInAt(values, passwordHash, guessed ? address.plain : '');
+      if (guessed && result.failure && mayBePlain(address.plain, result.probe)
+        && (await NativeModules.ServerTlsModule.probe(address.plain)) === 'ok') {
+        if (!(await agreesToPlain(address.plain))) {
+          setLoginFailure({reason: 'notSecure'});
+          return;
+        }
+        serverUrl = address.plain;
+        result = await signInAt({...values, server_url: serverUrl}, passwordHash);
       }
 
       if (result.failure) {
         if (result.failure.reason === 'credentials') setPassword('');
-        failSignIn(result.failure, `${username}@${serverUrl}`, probe);
+        failSignIn(result.failure, `${username}@${serverUrl}`, result.probe);
         return;
       }
       refusals.current = {account: '', count: 0};
@@ -747,6 +783,7 @@ export default function App() {
         isMountedRef.current = true;
         pollServiceFlags();
 
+        const signInLost = await forgetUnreadableData();
         const saved = await readSavedData();
         setData(saved);
         setHistoryEnabled((await getDataFromAsyncStorage('history_enabled')) !== 'false');
@@ -759,14 +796,17 @@ export default function App() {
         const restartRequested =
           (await getDataFromAsyncStorage('foreground_service_stopped_running')) === 'true';
 
-        if (await isServiceAlive()) {
+        const alive = await isServiceAlive();
+        if (alive && signInLost) await stopServiceRun(NativeBridgeModule);
+        if (alive && !signInLost) {
           setRunning('true');
           setPhase('main');
         } else {
           setRunning('false');
           await setDataInAsyncStorage('p2pStatusMessage', '');
           setLoadingText('start.checkingSignIn');
-          const session = await checkSession(saved);
+          // A cookie alone is not enough: the encryption key is gone as well.
+          const session = signInLost ? 'invalid' : await checkSession(saved);
           // Without a network nobody can tell; the saved sign-in may be fine.
           if (session === 'valid' || (session === 'unknown' && saved.csrf_token)) {
             setPhase('main');
@@ -774,6 +814,7 @@ export default function App() {
           } else {
             await setDataInAsyncStorage('wsStatusMessage', '');
             setPhase('signIn');
+            if (signInLost) setLoginFailure({reason: 'signInLost'});
             if (saved.save_password === 'true' && saved.cipher_enabled !== 'true') {
               const passwordHash = await getDataFromAsyncStorage('password');
               if (passwordHash) signIn({values: saved, passwordHash});
@@ -904,7 +945,7 @@ export default function App() {
     try {
       await action();
     } catch (error) {
-      if (!isCancel(error)) Alert.alert(t('files.failedTitle'), error.message || String(error));
+      if (!isCancel(error)) Alert.alert(t('files.failedTitle'), t(fileErrorKey(error)));
     } finally {
       folderActionInProgress.current = false;
       setIsChoosingFolder(false);

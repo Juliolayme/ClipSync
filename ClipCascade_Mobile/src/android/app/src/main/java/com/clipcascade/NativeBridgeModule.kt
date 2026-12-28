@@ -15,6 +15,8 @@ import android.os.Build
 import android.view.inputmethod.EditorInfo
 import android.provider.OpenableColumns
 import android.util.Base64
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.provider.DocumentsContract
@@ -33,6 +35,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -43,6 +46,8 @@ import android.util.Base64OutputStream
 class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
     companion object {
+        private const val CLIPBOARD_IMAGE = "clipboard_image_"
+
         // Shared across module reloads: startup cleanup must also protect files
         // owned by another live module in this process, including finished streams.
         private val cipherFileLock = Any()
@@ -137,6 +142,16 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
             promise.resolve(null)
         } catch (error: Exception) {
             promise.reject("PROTECTED_STORAGE_WRITE", "Could not save protected ClipCascade data", error)
+        }
+    }
+
+    @ReactMethod
+    fun resetProtectedValues(promise: Promise) {
+        try {
+            ProtectedStorage.reset(asyncBridge)
+            promise.resolve(null)
+        } catch (error: Exception) {
+            promise.reject("PROTECTED_STORAGE_WRITE", "Could not reset protected ClipCascade data", error)
         }
     }
 
@@ -561,21 +576,38 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
         }
     }
 
-    fun convertAnySupportedImageToPng(imageBytes: ByteArray): ByteArray? {
-        // 1. Decode to a Bitmap
-        val bitmap: Bitmap? = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+    // Formats that apps commonly accept when pasting, by the ending that makes
+    // FileProvider announce the right type.
+    private val pasteableImages = mapOf(
+        "image/png" to "png", "image/jpeg" to "jpg", "image/webp" to "webp", "image/gif" to "gif",
+    )
 
-        if (bitmap == null) {
-            // The data might be corrupted or in an unsupported format
-            return null
+    /**
+     * Writes the picture as it is, without unpacking it: a photo needs far more
+     * memory unpacked than as a file. Only other formats are turned into PNG.
+     * Returns null when the bytes are not a picture.
+     */
+    private fun writeClipboardImage(bytes: ByteArray): File? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val ending = pasteableImages[bounds.outMimeType]
+        val file = File(reactApplicationContext.cacheDir, "$CLIPBOARD_IMAGE${System.currentTimeMillis()}.${ending ?: "png"}")
+        try {
+            FileOutputStream(file).use { output ->
+                if (ending != null) {
+                    output.write(bytes)
+                } else {
+                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: throw IOException("Unreadable picture")
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) throw IOException("Could not write PNG")
+                }
+            }
+        } catch (error: Throwable) {
+            file.delete()
+            throw error
         }
-
-        // 2. Compress as PNG into an in-memory stream
-        val outputStream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream) // 100% quality
-        
-        // 3. Retrieve the PNG bytes
-        return outputStream.toByteArray()
+        return file
     }
 
     private fun writeAndroidClipboard(clipData: ClipData, contentType: String, promise: Promise) {
@@ -651,24 +683,15 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
             // Clear existing cached images to prevent accumulation
             clearImageCacheInternal()
 
-            // Validate and convert to png
-            val imageBytes = convertAnySupportedImageToPng(load())
-            if (imageBytes == null) {
-                promise.reject("INVALID_IMAGE", "The provided bytes do not represent a valid image.")
-                return
-            }
+            val imageBytes = load()
             if (generation != clipboardReadGeneration.get()) {
                 promise.reject("CLIPBOARD_SUPERSEDED", "Clipboard superseded")
                 return
             }
-
-            // Create a unique file in the cache directory
-            val fileName = "clipboard_image_${System.currentTimeMillis()}.png"
-            val cacheFile = File(reactApplicationContext.cacheDir, fileName)
-
-            // Use a FileOutputStream to write the byte array
-            FileOutputStream(cacheFile).use { output ->
-                output.write(imageBytes)
+            val cacheFile = writeClipboardImage(imageBytes)
+            if (cacheFile == null) {
+                promise.reject("INVALID_IMAGE", "The provided bytes do not represent a valid image.")
+                return
             }
 
             // Convert file path to a content URI via FileProvider
@@ -687,6 +710,25 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
 
         } catch (e: Exception) {
             promise.reject("IMAGE_PREPARATION_ERROR", "Could not prepare the image for the clipboard: ${e.message}", e)
+        } catch (_: OutOfMemoryError) {
+            // SyncStatus.js and HistoryScreen.js explain this one to people.
+            promise.reject("IMAGE_TOO_LARGE", "The image is too large for this phone")
+        }
+    }
+
+    /** Leaves no picture of ours behind, neither as a file nor as a dead clipboard entry. */
+    @ReactMethod
+    fun forgetClipboardImage(promise: Promise) {
+        try {
+            if (!clearImageCacheInternal()) throw IOException("Could not delete a copied picture")
+            val clipboard = reactApplicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val shown = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri?.toString()
+            if (shown != null && shown == ownClipboardImageUri && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                clipboard.clearPrimaryClip()
+            }
+            promise.resolve(null)
+        } catch (error: Exception) {
+            promise.reject("ERROR", "Could not remove the copied picture", error)
         }
     }
 
@@ -700,18 +742,10 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
         }
     }
 
-    fun clearImageCacheInternal() {
-        val cacheDir = reactApplicationContext.cacheDir
-        val files = cacheDir.listFiles { file ->
-            file.name.startsWith("clipboard_image_") && file.name.endsWith(".png")
-        }
-
-        if (files != null) {
-            for (file in files) {
-                file.delete()
-            }
-        }
-    }
+    /** False when a file could not be deleted. */
+    private fun clearImageCacheInternal(): Boolean =
+        reactApplicationContext.cacheDir.listFiles { file -> file.name.startsWith(CLIPBOARD_IMAGE) }
+            .orEmpty().map { it.delete() || !it.exists() }.all { it }
 
     @ReactMethod
     fun isDownloadDirectoryAvailable(contentUri: String, promise: Promise) {
@@ -803,7 +837,16 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
 
             promise.resolve("Files saved successfully.")
         } catch (e: Exception) {
-            promise.reject("ERROR", "Failed to save files: ${e.message}")
+            // FileErrors.js turns the codes into sentences.
+            val causes = generateSequence(e as Throwable) { it.cause }.take(10).toList()
+            val code = when {
+                causes.any { it is ErrnoException && it.errno == OsConstants.ENOSPC } -> "STORAGE_FULL"
+                causes.any { it is SecurityException || it is FileNotFoundException } -> "FOLDER_NO_ACCESS"
+                else -> "ERROR"
+            }
+            promise.reject(code, "Failed to save files: ${e.message}")
+        } catch (_: OutOfMemoryError) {
+            promise.reject("FILE_TOO_LARGE", "Failed to save files: out of memory")
         }
     }
 

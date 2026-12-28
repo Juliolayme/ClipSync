@@ -24,6 +24,8 @@ class HistoryModule(private val context: ReactApplicationContext) : ReactContext
                 promise.resolve(task())
             } catch (error: Exception) {
                 promise.reject("HISTORY_ERROR", "Copy history is unavailable (${error.javaClass.simpleName})")
+            } catch (_: OutOfMemoryError) {
+                promise.reject("HISTORY_ITEM_TOO_LARGE", "This item is too large for this phone")
             }
         }
     }
@@ -69,6 +71,23 @@ class HistoryModule(private val context: ReactApplicationContext) : ReactContext
     fun deleteItems(ids: ReadableArray, promise: Promise) = run(promise) {
         for (index in 0 until ids.size()) ids.getString(index)?.let { HistoryStore.delete(context, it) }
         null
+    }
+
+    @ReactMethod
+    fun deleteItemsExcept(ids: ReadableArray, promise: Promise) = run(promise) {
+        HistoryStore.deleteExcept(context, (0 until ids.size()).mapNotNull { ids.getString(it) }.toSet())
+        null
+    }
+
+    // A damaged file must not hide matches in the others.
+    @ReactMethod
+    fun findInTexts(ids: ReadableArray, needle: String, promise: Promise) = run(promise) {
+        val found = Arguments.createArray()
+        for (index in 0 until ids.size()) {
+            val id = ids.getString(index) ?: continue
+            if (runCatching { HistoryStore.containsText(context, id, needle) }.getOrDefault(false)) found.pushString(id)
+        }
+        found
     }
 
     @ReactMethod

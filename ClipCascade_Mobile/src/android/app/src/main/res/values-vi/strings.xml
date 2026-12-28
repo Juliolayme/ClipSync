@@ -13,7 +13,8 @@
     <string name="quick_send_sensitive">Ứng dụng bạn vừa chép đánh dấu nội dung này là riêng tư, ví dụ mật khẩu. Gửi sang thiết bị khác của bạn? Nội dung sẽ không lưu vào lịch sử.</string>
     <string name="quick_send_no_device">Chưa gửi: hiện không có thiết bị nào khác của bạn đang kết nối.</string>
     <string name="quick_send_too_large">Chưa gửi: nội dung vượt giới hạn dung lượng.</string>
-    <string name="quick_send_off">Chưa gửi: bạn đã tắt gửi loại nội dung này trong Cài đặt.</string>
+    <string name="quick_send_all_off">Chưa gửi: bạn đã tắt gửi trong Cài đặt.</string>
+    <string name="quick_send_type_off">Chưa gửi: bạn đã tắt gửi loại nội dung này trong Cài đặt.</string>
     <string name="quick_send_superseded">Có nội dung mới hơn vừa được chép nên nội dung này không gửi.</string>
     <string name="quick_send_slow">Việc gửi lâu hơn bình thường. Nội dung có thể vẫn đến.</string>
     <string name="quick_send_failed">Chưa gửi được. Hãy thử lại.</string>

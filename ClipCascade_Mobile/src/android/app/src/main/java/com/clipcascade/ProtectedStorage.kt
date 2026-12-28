@@ -50,6 +50,13 @@ internal object ProtectedStorage {
         check(storage.setValue(name, stored)) { "Could not save protected data" }
     }
 
+    /** For values that can no longer be decrypted. The next write makes a new key. */
+    @Synchronized
+    fun reset(storage: AsyncStorageBridge) {
+        for (name in keys) check(storage.setValue(name, "")) { "Could not reset protected data" }
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY_ALIAS)
+    }
+
     private fun key(create: Boolean): SecretKey {
         val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (keystore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }

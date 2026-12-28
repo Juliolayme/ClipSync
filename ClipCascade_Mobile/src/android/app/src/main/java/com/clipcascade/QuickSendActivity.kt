@@ -69,7 +69,8 @@ class QuickSendActivity : AppCompatActivity() {
             "empty" -> show(R.string.quick_send_empty)
             "noDevice" -> show(R.string.quick_send_no_device)
             "tooLarge" -> show(R.string.quick_send_too_large)
-            "typeOff", "sendOff" -> show(R.string.quick_send_off, R.string.quick_send_open_app) { openApp() }
+            "typeOff" -> show(R.string.quick_send_type_off, R.string.quick_send_open_app) { openApp() }
+            "sendOff" -> show(R.string.quick_send_all_off, R.string.quick_send_open_app) { openApp() }
             "superseded" -> show(R.string.quick_send_superseded)
             "timeout" -> show(R.string.quick_send_slow)
             else -> show(R.string.quick_send_failed)

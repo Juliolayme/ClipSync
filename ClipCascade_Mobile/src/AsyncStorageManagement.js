@@ -3,6 +3,24 @@ import {NativeModules} from 'react-native';
 
 const protectedKeys = new Set(['password', 'hashed_password', 'csrf_token']);
 
+// These values are encrypted with a key that never leaves the phone. After a
+// move to a new phone, or a restored copy, that key is gone and they can never
+// be read again. Forgets them and answers true, so that people can sign in.
+export const forgetUnreadableData = async () => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      for (const key of protectedKeys) await getDataFromAsyncStorage(key);
+      return false;
+    } catch {
+      // The key store of a phone that has just started may need a moment.
+      if (attempt === 1) await new Promise(resolve => setTimeout(resolve, 500));
+      else break;
+    }
+  }
+  await NativeModules.NativeBridgeModule.resetProtectedValues();
+  return true;
+};
+
 // Save data in async storage
 export const setDataInAsyncStorage = async (key, value) => {
   if (protectedKeys.has(key)) {

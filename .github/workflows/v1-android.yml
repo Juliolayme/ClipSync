@@ -36,6 +36,9 @@ jobs:
           cache: gradle
       - run: npm ci
         working-directory: ClipCascade_Mobile/src
+      - name: Screens and sync service on a stand-in phone
+        run: npx jest --ci
+        working-directory: ClipCascade_Mobile/src
       # Trial builds are signed with the public debug key that ships with the
       # template. The owner's release key stays in the release workflow.
       - name: Build trial APK
@@ -77,10 +80,20 @@ jobs:
           if-no-files-found: error
 
   smoke:
-    name: Use the app on Android 14
+    name: Use the app on ${{ matrix.android }}
     needs: [build, server]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {android: Android 14, api: 34, part: use}
+          - {android: "Android 14, screens and problems", api: 34, part: screens}
+          # Draws behind the system bars and the keyboard.
+          - {android: "Android 15, also direct mode", api: 35, part: short-direct}
+          # No language for each app, no clipboard preview.
+          - {android: Android 11, api: 30, part: short}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -99,17 +112,17 @@ jobs:
         with:
           python-version: "3.12"
       # The second device reuses the desktop app's protocol code.
-      - run: pip install Requests==2.32.3 websocket_client==1.8.0 pycryptodome==3.20.0 beautifulsoup4==4.12.3
+      - run: pip install -q -r ClipCascade_Desktop/src/requirements_linux_cli.txt
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Use the app and read the screen
-        run: scripts/v1/android_smoke.sh 34 apks/ClipCascade-trial.apk screens server/ClipCascade-Server-JRE_21.jar
+        run: scripts/v1/android_smoke.sh ${{ matrix.api }} apks/ClipCascade-trial.apk screens server/ClipCascade-Server-JRE_21.jar ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: clipcascade-android-screens
+          name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}
           path: screens
           retention-days: 7

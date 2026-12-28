@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const {normalizeServerAddress} = require('../ServerAddress.js');
+const {mayBePlain, parseServerAddress} = require('../ServerAddress.js');
 const {loginFailureReason, isWorthRetrying, REFUSALS_BEFORE_LOCK_HINT} = require('../LoginErrors.js');
 const {STRINGS} = require('../Strings.js');
 
@@ -15,29 +15,61 @@ const {STRINGS} = require('../Strings.js');
 const source = fs.readFileSync(path.join(here, '../LoginSession.js'), 'utf8');
 const {authenticateSession} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
+const HOME = [
+  '192.168.1.10:8080', '192.168.1.10', '10.0.2.2:8080', '172.16.0.1', '172.31.255.254', '127.0.0.1:8080', '169.254.7.7',
+  '100.64.0.1', '100.127.255.254:8080', // Tailscale
+  'localhost:8080', 'my-pc:8080', 'nas.local', 'nas.lan:8080', 'box.home.arpa',
+  '[fd00::1]:8080', '[fe80::1]', '[::1]:8080',
+];
+// Everything here can be on the public internet, also the lookalikes.
+const PUBLIC = [
+  'clip.example.com', 'clip.example.com:8080', '203.0.113.5', '203.0.113.5:8080', '8.8.8.8:8080',
+  '172.15.0.1', '172.32.0.1', '100.63.0.1', '100.128.0.1', '169.253.0.1', '192.169.1.1', '10.1', '134744072', '0x08080808',
+  'localhost.example.com', '192.168.1.10.example.com', 'local.example.com:8080', '[2001:db8::1]:8080', '[fec0::1]',
+];
+
+test('plain http is assumed only for addresses that stay inside a network', () => {
+  for (const typed of HOME) {
+    assert.deepEqual(parseServerAddress(typed), {url: `http://${typed}`, plain: ''}, typed);
+    assert.deepEqual(parseServerAddress(`http://${typed}`), {url: `http://${typed}`, plain: ''}, typed);
+  }
+  for (const typed of PUBLIC) {
+    assert.deepEqual(parseServerAddress(typed), {url: `https://${typed}`, plain: `http://${typed}`}, typed);
+    assert.deepEqual(parseServerAddress(`http://${typed}`), {url: `http://${typed}`, plain: `http://${typed}`}, typed);
+  }
+  for (const typed of [...HOME, ...PUBLIC]) {
+    assert.deepEqual(parseServerAddress(`https://${typed}`), {url: `https://${typed}`, plain: ''}, typed);
+  }
+  assert.deepEqual(parseServerAddress('clip.example.com:443'), {url: 'https://clip.example.com:443', plain: ''});
+});
+
+test('http is offered after https failed only when it could work and protection was not at stake', () => {
+  assert.equal(mayBePlain('http://a.example:8080', 'tlsNotSupported'), true);
+  assert.equal(mayBePlain('http://a.example', 'tlsNotSupported'), true);
+  // Port 443 is closed, port 80 may be open. With a port typed there is only that one.
+  assert.equal(mayBePlain('http://a.example/clip', 'refused'), true);
+  assert.equal(mayBePlain('http://[2001:db8::1]', 'timeout'), true);
+  assert.equal(mayBePlain('http://a.example:8080', 'refused'), false);
+  assert.equal(mayBePlain('http://[2001:db8::1]:8080', 'timeout'), false);
+  for (const probe of ['tlsUntrusted', 'tlsHostname', 'tlsExpired', 'tlsOther', 'unknownHost', 'offline', 'unreachable', 'ok', undefined]) {
+    assert.equal(mayBePlain('http://a.example', probe), false, probe);
+  }
+});
+
 test('accepts the ways people type a server address', () => {
   const cases = {
-    '192.168.1.10:8080': 'http://192.168.1.10:8080',
     ' 192.168.1.10 ': 'http://192.168.1.10',
-    'localhost:8080': 'http://localhost:8080',
-    'my-pc:8080': 'http://my-pc:8080',
-    'nas.local': 'http://nas.local',
-    'clip.example.com': 'https://clip.example.com',
-    'clip.example.com:443': 'https://clip.example.com:443',
-    'clip.example.com:8080': 'http://clip.example.com:8080',
-    'http://clip.example.com': 'http://clip.example.com',
     'HTTPS://Clip.Example.com/': 'https://clip.example.com',
     'https://clip.example.com/login': 'https://clip.example.com',
     'https://clip.example.com/login?error': 'https://clip.example.com',
     'https://example.com/Clip/login/': 'https://example.com/Clip',
-    'http://[fd00::1]:8080': 'http://[fd00::1]:8080',
   };
-  for (const [typed, expected] of Object.entries(cases)) assert.equal(normalizeServerAddress(typed), expected, typed);
+  for (const [typed, expected] of Object.entries(cases)) assert.equal(parseServerAddress(typed)?.url, expected, typed);
 });
 
 test('rejects what cannot be an address', () => {
   for (const typed of ['', '   ', null, 'http://', 'ftp://a.b', 'a b.com', 'http://a:99999', 'http://a:0', 'http://user@host', 'file:///etc']) {
-    assert.equal(normalizeServerAddress(typed), '', String(typed));
+    assert.equal(parseServerAddress(typed), null, String(typed));
   }
 });
 

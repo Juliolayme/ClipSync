@@ -44,6 +44,7 @@ test('messages of the service get the right explanation', () => {
     '❌ Inbound Error: Error: Encryption settings differ between devices': 'encryption',
     '❌ P2P Inbound Error: Error: bad': 'receiveFailed',
     '❌ Inbound Error: Error: Android could not copy this text because it is too large for a system clipboard transaction.': 'tooLargeForAndroid',
+    '❌ Inbound Error: Error: The image is too large for this phone': 'tooLargeForAndroid',
     '❌ Share failed: Error: Share expired during startup. Share it again.': 'sendFailed',
     '❌ Outbound Error: Error: x': 'sendFailed',
     '❌ Error: Error: Sync is still stopping. Wait and try again. A replacement was not started.': 'busy',

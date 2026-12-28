@@ -21,8 +21,9 @@ import {recordHistory} from './ClipboardHistory';
 import {t} from './I18n';
 import {downloadDirectoryLabel} from './DownloadDirectory';
 import {webSocketErrorMessage, webSocketCloseMessage} from './WebSocketStatus';
-import {isClipboardSyncEnabled} from './DevicePreferences';
+import {isClipboardSyncEnabled, isTypeSharingEnabled} from './DevicePreferences';
 import {readClipboardStream, readClipboardBytes, fileUris, encodeFiles, deliverPendingShare} from './FileTransfer';
+import {fileErrorKey} from './FileErrors';
 import {acquireServiceRun, serviceRun} from './ServiceLifecycle';
 import {deactivateStompClient} from './StompShutdown';
 import {StompSocket} from './StompSocket';
@@ -191,8 +192,7 @@ module.exports = async (inputData = null) => {
         // Discover in the service too: Android can start it without the app UI.
         const keys = [
           'server_url', 'websocket_url', 'cipher_enabled', 'maxsize',
-          'server_mode', 'stun_url', 'enable_image_sharing',
-          'enable_file_sharing', 'enable_websocket_status_notification',
+          'server_mode', 'stun_url', 'enable_websocket_status_notification',
           'max_clipboard_size_local_limit_bytes',
         ];
         let settings = await getMultipleDataFromAsyncStorage(keys);
@@ -219,8 +219,7 @@ module.exports = async (inputData = null) => {
         }
         const {
           server_url, websocket_url, cipher_enabled, maxsize: maxsizeStr, server_mode,
-          stun_url, enable_image_sharing, enable_file_sharing,
-          enable_websocket_status_notification,
+          stun_url, enable_websocket_status_notification,
           max_clipboard_size_local_limit_bytes: maxClipboardLimitStr,
         } = settings;
         const prepareReconnect = async () => {
@@ -836,10 +835,7 @@ module.exports = async (inputData = null) => {
                 // another. Superseded waiters must not prepare more files.
                 await socket.flush();
                 checkCurrent();
-                if (
-                  (type_ === 'image' && enable_image_sharing === 'false') ||
-                  (type_ === 'files' && enable_file_sharing === 'false')
-                ) {
+                if (!(await isTypeSharingEnabled(type_))) {
                   outcome.status = 'typeOff';
                   return true;
                 }
@@ -916,6 +912,11 @@ module.exports = async (inputData = null) => {
                         checkCurrent();
                         if (!(await isClipboardSyncEnabled('send_clipboard'))) {
                           outcome.status = 'sendOff';
+                          return true;
+                        }
+                        // A large item can take a while to get ready.
+                        if (!(await isTypeSharingEnabled(type_))) {
+                          outcome.status = 'typeOff';
                           return true;
                         }
                         if (!run.isCurrent() || transportStopped) return false;
@@ -1322,10 +1323,7 @@ module.exports = async (inputData = null) => {
             try {
               if (!isShareTransportReady()) return false;
               await clearFiles();
-              if (
-                (type_ === 'image' && enable_image_sharing === 'false') ||
-                (type_ === 'files' && enable_file_sharing === 'false')
-              ) {
+              if (!(await isTypeSharingEnabled(type_))) {
                 outcome.status = 'typeOff';
                 return;
               }
@@ -1443,7 +1441,9 @@ module.exports = async (inputData = null) => {
                           if (sendingFragmentId !== metadata.id) throw new ClipboardSuperseded();
                         },
                         async () => {
-                          if (!(await isClipboardSyncEnabled('send_clipboard'))) throw new ClipboardSuperseded();
+                          if (!(await isClipboardSyncEnabled('send_clipboard')) || !(await isTypeSharingEnabled(type_))) {
+                            throw new ClipboardSuperseded();
+                          }
                         },
                         (index, total) => {
                           if (generation === clipboardJobs.generation && sendingFragmentId === metadata.id) {
@@ -2289,7 +2289,7 @@ module.exports = async (inputData = null) => {
                 await setDataInAsyncStorage('downloadFiles', 'false');
                 dirPath = await getDataFromAsyncStorage('dirPath');
                 if (!total || latest.filesAvailableToDownload !== 'true') {
-                  throw new Error(t('files.gone'));
+                  throw Object.assign(new Error('No files to save'), {code: 'FILES_GONE'});
                 }
                 await reportDownload(t('files.progress', {saved, total}), true);
                 for (const [name, content] of entries) {
@@ -2303,7 +2303,7 @@ module.exports = async (inputData = null) => {
                 await reportDownload(t('files.saved', {count: saved, folder: downloadDirectoryLabel(dirPath)}), false, true);
               } catch (e) {
                 await reportDownload(
-                  t('files.failed', {saved, total, reason: e.message || String(e)}),
+                  t('files.failed', {saved, total, reason: t(fileErrorKey(e))}),
                   false,
                   saved > 0,
                   true,
