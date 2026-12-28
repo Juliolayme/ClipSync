@@ -313,7 +313,6 @@ def gradient_png(width, height):
 
 def signed_out_screens():
     for language, tag in (("vi", "vi-VN"), ("en", "en-US")):
-        print(f"\n##### sign-in screen, {language}", flush=True)
         shell("am", "force-stop", APP)
         set_language(tag)
         launch()
@@ -692,7 +691,7 @@ print("density", density, "size", shell("wm", "size").strip())
 shell("settings", "put", "secure", "accessibility_non_interactive_ui_timeout_ms", "8000")
 for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
     shell("settings", "put", "global", setting, "0")
-signed_out_screens()
+run_step("sign-in screens", signed_out_screens)
 if len(sys.argv) > 3:
     server_port, admin_password, helper = sys.argv[3:6]
     adb("install", "-r", helper, check=True, timeout=120)
