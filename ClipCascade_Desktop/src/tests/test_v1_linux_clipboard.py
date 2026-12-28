@@ -24,6 +24,13 @@ class TestClipboardTool(unittest.TestCase):
                     self.assertEqual(monitor.is_x_clipboard_owner(), answer[0])
 
 
+    @unittest.skipIf(os.name == "nt", "a Linux command")
+    def test_a_tool_that_never_answers_does_not_end_the_watching(self):
+        """xclip hangs when what it reads is replaced halfway."""
+        with mock.patch.object(monitor, "_COMMAND_TIMEOUT_SEC", 0.1):
+            self.assertEqual(monitor.execute_command("sleep", "60"), (False, "No answer from sleep"))
+
+
 class TestCells(unittest.TestCase):
     """LibreOffice and Excel offer copied cells as text and as a picture of the cells."""
 

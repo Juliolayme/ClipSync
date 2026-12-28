@@ -14,6 +14,7 @@ _block_image_once = False
 
 # KeePassXC, Bitwarden and others add this next to a copied password.
 PASSWORD_HINT = "x-kde-passwordManagerHint"
+_COMMAND_TIMEOUT_SEC = 30  # Enough for a large picture.
 
 _is_gdk_running = False
 _run_poll = threading.Event()
@@ -414,7 +415,14 @@ def execute_command(*args) -> tuple:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    output, error = process.communicate()
+    try:
+        output, error = process.communicate(timeout=_COMMAND_TIMEOUT_SEC)
+    except subprocess.TimeoutExpired:
+        # xclip waits forever when a large content is replaced while it reads.
+        # Without an end to that, no later copy would be noticed.
+        process.kill()
+        process.communicate()
+        return (False, f"No answer from {args[0]}")
     if process.returncode == 0:  # Success
         return (True, output)
     else:  # Failure

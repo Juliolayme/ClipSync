@@ -2,7 +2,9 @@
 import base64
 import hashlib
 import socket
+import ssl
 import struct
+import tempfile
 import threading
 import time
 import unittest
@@ -19,13 +21,15 @@ except ImportError:
 
 from core import constants  # noqa: E402
 from stomp_ws.client import Client  # noqa: E402
+from test_v1_login_errors import make_certificate  # noqa: E402
 from utils import watched_socket  # noqa: E402
 
 
 class Server:
     """Just enough of a WebSocket server. It answers pings, until it is told to stop reading."""
 
-    def __init__(self, bytes_per_second=None):
+    def __init__(self, bytes_per_second=None, tls=None):
+        self.tls = tls
         self.bytes_per_second = bytes_per_second
         self.frozen = threading.Event()
         self.pings = self.received = 0
@@ -35,7 +39,7 @@ class Server:
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16 * 1024)
         self._listener.bind(("127.0.0.1", 0))
         self._listener.listen()
-        self.url = f"ws://127.0.0.1:{self._listener.getsockname()[1]}"
+        self.url = f"{'wss' if tls else 'ws'}://127.0.0.1:{self._listener.getsockname()[1]}"
         self.connection = None
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
@@ -61,6 +65,8 @@ class Server:
     def _serve(self):
         try:
             self.connection, _ = self._listener.accept()
+            if self.tls:
+                self.connection = self.tls.wrap_socket(self.connection, server_side=True)
             request = b""
             while not request.endswith(b"\r\n\r\n"):
                 request += self.connection.recv(4096)
@@ -105,20 +111,17 @@ class TestConnection(unittest.TestCase):
 
     ASK, DEAD = 0.33, 1.0
 
-    def connect(self, **options):
+    def connect(self, sslopt=None, **options):
         for name, value in (
                 ("CONNECTION_ASK_AFTER_SEC", self.ASK), ("CONNECTION_DEAD_AFTER_SEC", self.DEAD),
-                ("_SEND_BUFFER", 16 * 1024), ("_PIECE", 4 * 1024)):
+                ("_TICK_SEC", 1 / 30), ("_SEND_BUFFER", 16 * 1024), ("_PIECE", 4 * 1024)):
             patcher = mock.patch.object(watched_socket, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = mock.patch.dict(watched_socket.WatchedSocket.RUN_OPTIONS, ping_timeout=0.1)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.server = Server(**options)
         self.addCleanup(self.server.close)
         self.lost_at = []
-        client = Client(self.server.url, on_close_callback=lambda: self.lost_at.append(time.monotonic()))
+        client = Client(self.server.url, sslopt=sslopt, on_close_callback=lambda: self.lost_at.append(time.monotonic()))
         client.connect(timeout=5000)
         self.addCleanup(client.disconnect)
         return client
@@ -171,7 +174,7 @@ class TestConnection(unittest.TestCase):
         self.connect()
         self.server.answer_pings = False
         self.server.connection.sendall(b"\x81\x7f" + struct.pack("!Q", 100_000) + b"x" * 5000)
-        self.wait_for_loss(self.DEAD * 2 + 4)
+        self.wait_for_loss(self.DEAD * 2)
 
     def test_a_slow_large_upload_is_not_cut(self):
         size = 600_000
@@ -205,6 +208,28 @@ class TestConnection(unittest.TestCase):
         time.sleep(self.DEAD * 2.5)
         self.assertFalse(self.lost_at)
         self.assertGreater(self.server.pings, 0)
+
+    def test_the_same_with_encryption(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        certificate, key = make_certificate(folder.name)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate, key)
+        size = 400_000
+        client = self.connect(tls=context, sslopt={"ca_certs": certificate}, bytes_per_second=150_000)
+        client.send("/app/cliptext", body="x" * size)
+        deadline = time.monotonic() + 30
+        while not self.server.messages and time.monotonic() < deadline and not self.lost_at:
+            time.sleep(0.05)
+        self.assertGreater(self.server.messages[0], size)
+        time.sleep(self.DEAD * 1.5)
+        self.assertFalse(self.lost_at, "a slow upload was cut")
+        self.server.frozen.set()
+        started = time.monotonic()
+        with self.assertRaises(Exception):
+            client.send("/app/cliptext", body="x" * 8_000_000)
+        self.wait_for_loss(self.DEAD * 2)
+        self.assertLess(self.lost_at[0] - started, self.DEAD * 3)
 
     def test_nothing_keeps_running_after_the_end(self):
         client = self.connect()

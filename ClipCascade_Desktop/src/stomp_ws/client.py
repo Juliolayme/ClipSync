@@ -38,7 +38,7 @@ class Client:
         self.errorCallback = None
 
     def _connect(self, timeout=0):
-        kwargs = dict(WatchedSocket.RUN_OPTIONS)
+        kwargs = WatchedSocket.run_options()
         if self._ws_sslopt:
             kwargs["sslopt"] = self._ws_sslopt
         thread = Thread(target=self.ws.run_forever, kwargs=kwargs)

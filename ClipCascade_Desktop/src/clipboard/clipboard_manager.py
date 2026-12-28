@@ -1,4 +1,5 @@
 import base64
+import collections
 import io
 import json
 import logging
@@ -64,7 +65,8 @@ class ClipboardManager:
         self.sys_tray: TaskbarPanel = None
         self.is_files_download_enabled = False
         self._update_worker = None
-        self._remote_text = None
+        self._received_texts = collections.deque(maxlen=8)  # Written here, not yet seen by the monitor.
+        self._received_lock = threading.Lock()  # The monitor and the connection have threads of their own.
         self._can_send_content = None
         self._attachment_loading = None
 
@@ -168,10 +170,17 @@ class ClipboardManager:
         return False
 
     def _is_own_text(self, kind, content):
-        """An OS notification for our own received text write, reported once."""
-        own = kind == "text" and content == self._remote_text
-        self._remote_text = None
-        return own
+        """An OS notification for our own received text write, reported once.
+
+        While texts arrive quickly, the monitor can report one after the next
+        was already written.
+        """
+        with self._received_lock:
+            texts = self._received_texts
+            own = kind == "text" and content in texts
+            while texts and texts.popleft() != content:
+                pass  # Replaced before the monitor looked.
+            return own
 
     @staticmethod
     def _forget_replaced_image(kind):
@@ -443,7 +452,7 @@ class ClipboardManager:
 
     def forget_received(self):
         """Drop leftover echo marks, so the next clipboard change counts as the user's own."""
-        self._remote_text = None
+        self._received_texts.clear()
         clipboard_monitor.disable_block_image_once()
 
     def copy_from_history(self, kind, content):
@@ -465,11 +474,12 @@ class ClipboardManager:
             return False
         try:
             if payload_type != "text":
-                self._remote_text = None
+                self._received_texts.clear()
             self.reset_files_download()
 
             if payload_type == "text":
-                self._remote_text = payload
+                with self._received_lock:
+                    self._received_texts.append(payload)
                 self._write_text(payload)
 
             elif payload_type == "image":

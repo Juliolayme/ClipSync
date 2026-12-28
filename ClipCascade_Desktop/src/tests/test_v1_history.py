@@ -799,6 +799,23 @@ class TestClipboardManager(ServiceCase):
                          [("image", "remote"), ("text", "remote")])
         self.assertEqual(self.sent, [])
 
+    def test_a_received_text_that_is_noticed_late_is_not_sent_back(self):
+        """Several arrive quickly; the monitor reports one just after the next was written."""
+        self.connect()
+        report, reports = self.monitor.copied, []
+        self.monitor.copied = lambda *event: reports.append(event)
+        for number in range(4):
+            self.manager.content_to_clipboard(f"nhanh {number}", "text")
+        for number in (1, 3):  # It did not see the others at all.
+            report(*reports[number])
+        self.settle(0)
+        self.assertEqual(self.sent, [])
+        # From here on, the same texts are the user's own again.
+        for count, number in enumerate((3, 1), 1):
+            report("text", f"nhanh {number}")
+            self.settle(count)
+        self.assertEqual([payload for _, payload in self.sent], ["nhanh 3", "nhanh 1"])
+
     def test_received_items_that_were_refused_are_not_recorded(self):
         self.connect()
         self.config.data["receive_clipboard"] = False
@@ -814,7 +831,7 @@ class TestClipboardManager(ServiceCase):
         self.manager.content_to_clipboard("đã nhận", "text")
         self.manager.content_to_clipboard(encoded(picture()), "image")
         # Marks left over from receiving must not swallow the user's own action.
-        self.manager._remote_text = "đã nhận"
+        self.manager._received_texts.append("đã nhận")
         self.monitor.blocked = True
         self.settle(0)
         for count, item in enumerate(self.history.list(), 1):
