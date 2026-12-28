@@ -274,8 +274,8 @@ def run_step(title, action, needed=False):
     print(f"\n##### {title}", flush=True)
     try:
         action()
-    except StepFailed as error:
-        problem(f"{title}: {error}")
+    except Exception as error:  # whatever it was, it is reported below
+        problem(f"{title}: {type(error).__name__}: {error}")
         if needed:
             raise SystemExit(1)
         hide_keyboard()
@@ -384,17 +384,28 @@ def copy_elsewhere(value, sensitive=False):
     shell("am", "start", "-n", f"{APP}.cliphelper/.ClipHelper", "--es", "text", value, "--es", "tag", tag,
           "--ez", "sensitive", "true" if sensitive else "false")
     wait_for(f"copied {tag}")
+    # Android shows what was copied in a corner for a while, right on top of
+    # the app's tabs. Swipe it away like a person would.
+    for _ in range(10):
+        if "ClipboardOverlay" not in shell("dumpsys", "window", "windows"):
+            return
+        shell("input", "swipe", "500", "2080", "10", "2080", "120")
+        time.sleep(0.8)
 
 
 def tile(status):
     """Opens Quick Settings and taps the tile there. Android ignores a tap that
     a tile gets while the panel is closed and its process is gone."""
     shell("cmd", "statusbar", "expand-settings")
-    end = time.time() + 30
-    while time.time() < end:
+    for swipe in (None, "back", "back", "back", "on", "on", "on"):
+        if swipe:  # the panel has pages
+            x1, x2 = (200, 900) if swipe == "back" else (900, 200)
+            shell("input", "swipe", str(x1), "900", str(x2), "900", "200")
+            time.sleep(1)
         shown = [n for n in read_nodes() if n.package == "com.android.systemui"]
         name = next((n for n in shown if t("tile_label") in (n.text or n.label)), None)
         if name and any(t(status) in n.text or t(status) in n.label for n in shown):
+            print("ok: the tile reads", repr(name.text or name.label))
             tap_node(name)
             return
     fail(f"The tile is not in Quick Settings with: {t(status)}")
@@ -553,8 +564,14 @@ class Walk:
         wait_for(t("send.result.sent"))
         expect_peer(self.peer, self.secret, "private content after a yes")
 
-    def no_other_device_then_sync_stopped(self):
+    def no_other_device(self):
         self.peer.disconnect()
+        try:
+            self.send_to_nobody()
+        finally:
+            self.peer.connect()
+
+    def send_to_nobody(self):
         time.sleep(3)
         wait_gone(t("send.result.sent"))
         copy_elsewhere("Nobody is listening")
@@ -562,12 +579,11 @@ class Walk:
         tap(t("send.action"))
         wait_for(t("send.result.noDevice"))
         tap(t("tab.history"))
-        nodes = wait_for("Sent with the tile") and read_nodes()
+        nodes = wait_for("Nobody is listening") and read_nodes()
         if any(self.secret in n.text for n in nodes):
             problem("Private content is in the history")
         if not any(n.text.startswith(t("history.fromHere")) for n in nodes):
             problem("Sent items do not say they came from this device")
-        self.peer.connect()
 
     def files_wait_until_the_person_saves_them(self):
         open_tab("home")
@@ -714,7 +730,7 @@ class Walk:
         ("send with the button", send_with_the_button),
         ("send with the quick settings tile, from another app", send_with_the_quick_settings_tile_from_another_app),
         ("private content: asked once, never kept", private_content_asked_once_never_kept),
-        ("no other device, then sync stopped", no_other_device_then_sync_stopped),
+        ("no other device", no_other_device),
         ("files wait until the person saves them", files_wait_until_the_person_saves_them),
         ("receiving while the screen is closed", receiving_while_the_screen_is_closed),
         ("settings, in both themes, languages and with large text", settings_in_both_themes_languages_and_with_large_text),
