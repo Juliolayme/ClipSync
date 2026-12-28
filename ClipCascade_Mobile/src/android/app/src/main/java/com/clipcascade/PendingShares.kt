@@ -5,13 +5,22 @@ import com.facebook.react.bridge.WritableMap
 
 /** One short-lived startup slot, not an offline/retry queue. */
 object PendingShares {
+    /** Shared from another app through the share sheet or the text menu. */
+    const val FROM_SHARE = "share"
     private const val STARTUP_TIMEOUT_MS = 10_000L
-    private data class Entry(val content: ClipboardContent, val createdAt: Long, val clipboardBaselineRevision: String)
+    private data class Entry(
+        val content: ClipboardContent, val createdAt: Long, val clipboardBaselineRevision: String,
+        val origin: String, val requestId: String?,
+    )
     private var pending: Entry? = null
 
     @Synchronized
-    fun add(content: ClipboardContent, clipboardBaselineRevision: String) {
-        pending = Entry(content, SystemClock.elapsedRealtime(), clipboardBaselineRevision)
+    fun add(
+        content: ClipboardContent, clipboardBaselineRevision: String,
+        origin: String = FROM_SHARE, requestId: String? = null,
+    ) {
+        clear()
+        pending = Entry(content, SystemClock.elapsedRealtime(), clipboardBaselineRevision, origin, requestId)
     }
 
     @Synchronized
@@ -20,12 +29,16 @@ object PendingShares {
         pending = null
         return entry.content.toMap().apply {
             putString("clipboardBaselineRevision", entry.clipboardBaselineRevision)
+            putString("origin", entry.origin)
+            putString("requestId", entry.requestId)
             putBoolean("expired", SystemClock.elapsedRealtime() - entry.createdAt >= STARTUP_TIMEOUT_MS)
         }
     }
 
     @Synchronized
     fun clear() {
+        // Whoever waits for this send must not wait for the timeout.
+        pending?.requestId?.let { QuickSend.finish(it, "superseded") }
         pending = null
     }
 }

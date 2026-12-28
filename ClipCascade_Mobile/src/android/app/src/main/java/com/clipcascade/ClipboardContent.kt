@@ -1,16 +1,21 @@
 package com.clipcascade
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 
-/** Keep URI collections structured: commas are valid characters inside a URI. */
-data class ClipboardContent(val type: String, val values: List<String>) {
+/**
+ * Keep URI collections structured: commas are valid characters inside a URI.
+ * [sensitive] is what the copying app declared; apps are free not to declare it.
+ */
+data class ClipboardContent(val type: String, val values: List<String>, val sensitive: Boolean = false) {
     fun toMap(): WritableMap = Arguments.createMap().apply {
         putString("type", type)
+        putBoolean("sensitive", sensitive)
         if (type == "files") {
             putArray("content", Arguments.fromList(values))
         } else {
@@ -24,7 +29,15 @@ data class ClipboardContent(val type: String, val values: List<String>) {
             return mime?.startsWith("image/") ?: fallback
         }
 
+        // ClipDescription.EXTRA_IS_SENSITIVE exists from Android 13 on. Password
+        // managers set the same key on older versions, so read it everywhere.
+        private const val SENSITIVE_KEY = "android.content.extra.IS_SENSITIVE"
+
+        private fun isSensitive(description: ClipDescription): Boolean =
+            description.extras?.getBoolean(SENSITIVE_KEY, false) ?: false
+
         fun fromClipboard(clip: ClipData, resolver: ContentResolver): ClipboardContent? {
+            val sensitive = isSensitive(clip.description)
             val items = (0 until clip.itemCount).map { clip.getItemAt(it) }
             // A content/file URI identifies an attachment. A web link accompanying
             // text does not turn copied text into a file transfer.
@@ -34,10 +47,10 @@ data class ClipboardContent(val type: String, val values: List<String>) {
                 val image = uris.size == 1 && isImage(
                     uris.first(), resolver, clip.description.hasMimeType("image/*")
                 )
-                return ClipboardContent(if (image) "image" else "files", uris.map(Uri::toString))
+                return ClipboardContent(if (image) "image" else "files", uris.map(Uri::toString), sensitive)
             }
             val text = items.mapNotNull { it.text?.toString() ?: it.uri?.toString() }.joinToString("\n")
-            return text.takeIf { it.isNotEmpty() }?.let { ClipboardContent("text", listOf(it)) }
+            return text.takeIf { it.isNotEmpty() }?.let { ClipboardContent("text", listOf(it), sensitive) }
         }
 
         @Suppress("DEPRECATION")

@@ -118,11 +118,12 @@ class ScheduleService(context: Context, workerParams: WorkerParameters) : Corout
 
     private fun showNotificationIfNotPresent(generation: Long) {
         val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val texts = AppLanguage.wrap(applicationContext)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
-                "ClipCascade Alerts",
+                texts.getString(R.string.sync_stopped_channel),
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             notificationManager.createNotificationChannel(channel)
@@ -142,8 +143,8 @@ class ScheduleService(context: Context, workerParams: WorkerParameters) : Corout
 
             val notification = NotificationCompat.Builder(applicationContext, NOTIFICATION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_failure)
-                .setContentTitle("ClipCascade Service Inactive")
-                .setContentText("ClipCascade monitoring is inactive. Tap to restart.")
+                .setContentTitle(texts.getString(R.string.sync_stopped_title))
+                .setContentText(texts.getString(R.string.sync_stopped_text))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)

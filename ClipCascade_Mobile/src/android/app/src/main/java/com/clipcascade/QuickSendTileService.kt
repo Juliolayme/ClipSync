@@ -1,0 +1,43 @@
+package com.clipcascade
+
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.Context
+import android.os.Build
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+
+/**
+ * Quick settings tile. It never reads the clipboard itself: a tap opens
+ * [QuickSendActivity], which is visible while it reads and sends.
+ */
+class QuickSendTileService : TileService() {
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
+
+    override fun onStartListening() {
+        val tile = qsTile ?: return
+        val running = QuickSend.isSyncRunning()
+        tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = getString(R.string.tile_label)
+        val status = getString(if (running) R.string.tile_ready else R.string.tile_stopped)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = status
+        tile.contentDescription = "${tile.label}. $status"
+        tile.updateTile()
+    }
+
+    override fun onClick() {
+        // The clipboard may hold private content, so ask for the unlock first.
+        if (isLocked) unlockAndRun { open() } else open()
+    }
+
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    private fun open() {
+        val intent = QuickSendActivity.intent(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
+    }
+}
