@@ -1,10 +1,17 @@
 """A second device for the emulator check, built from the desktop app's own
-protocol modules: real sign-in, real encryption, real STOMP frames."""
+protocol modules: real sign-in, real encryption, real STOMP frames, and for
+direct mode the real WebRTC code.
+Run by hand, two of them talk to each other: peer.py <server> <name> <password> [direct]
+"""
 import json
+import logging
+import re
 import sys
 import threading
 import time
 from pathlib import Path
+
+import requests
 
 DESKTOP = Path(__file__).resolve().parents[3] / "ClipCascade_Desktop" / "src"
 sys.path.insert(0, str(DESKTOP))
@@ -98,13 +105,93 @@ class Peer:
         )
 
 
+def lock_name(server, username):
+    """Signs in wrongly until the server blocks the name. Returns how many tries that took."""
+    session = requests.Session()
+    page = session.get(server + "/login", timeout=10).text
+    wrong = CipherManager.string_to_sha3_512_lowercase_hex("wrong")
+    for number in range(1, 61):
+        token = re.search(r'name="_csrf"[^>]*value="([^"]+)"', page).group(1)
+        page = session.post(server + "/login", timeout=10, data={"username": username, "password": wrong, "_csrf": token}).text
+        if "data-lock-minutes" in page:
+            return number
+    raise RuntimeError("the server never blocked the name")
+
+
+class DirectPeer(Peer):
+    """The same person's computer in direct mode, where the server only
+    introduces the devices. Needs requirements_linux_cli.txt of the desktop app."""
+
+    def connect(self):
+        from core import constants
+        constants.LINUX_USE_CLI_UI, constants.XMODE = True, False  # there is no window system here
+        from clipboard.clipboard_manager import ClipboardManager
+        from p2p.p2p_manager import P2PManager
+        from utils.server_discovery import discover_server
+
+        peer = self
+
+        class Clipboard(ClipboardManager):
+            """Everything but the clipboard of this computer."""
+
+            def on_copy(self, *_):
+                pass
+
+            def stop(self):
+                pass
+
+            def content_to_clipboard(self, content, type_="text", is_current=lambda: True):
+                with peer.arrived:
+                    peer.received.append((type_, content))
+                    peer.arrived.notify_all()
+
+        discover_server(self.config, RequestManager(self.config))
+        if self.config.data["server_mode"] != "P2P":
+            raise RuntimeError("this server is not in direct mode")
+        self.client = P2PManager(self.config, is_login_phase=False)
+        self.client.clipboard_manager = Clipboard(self.config)
+        connected, message = self.client._connect_once()
+        if not connected:
+            raise RuntimeError(f"second device could not connect: {message}")
+
+    def disconnect(self):
+        self.client.disconnect()
+        self.client.shutdown(timeout=20)
+
+    def linked(self, timeout=60):
+        """Until there is a direct connection to exactly one other device."""
+        end = time.time() + timeout
+        while time.time() < end:
+            self.client._sync_live_connections_count()
+            if self.client.live_connections == 1:
+                return True
+            time.sleep(0.2)
+        for name, connection in self.client.peer_connections.items():
+            print(name, connection.connectionState, connection.iceConnectionState, connection.signalingState)
+        return False
+
+    def send(self, content, kind="text"):
+        self.client.send(content, kind)
+
+
 if __name__ == "__main__":
     # Two peers talking to each other: checks this file without a phone.
-    first, second = (Peer(*sys.argv[1:4]) for _ in range(2))
+    logging.basicConfig(level=logging.WARNING)
+    direct = sys.argv[4:] == ["direct"]
+    first, second = ((DirectPeer if direct else Peer)(*sys.argv[1:4]) for _ in range(2))
     for device in (first, second):
         device.connect()
-    time.sleep(1)
-    first.send("Xin chào", legacy=True)
-    first.send("Đường Nguyễn Huệ")
-    assert second.wait_for("Xin chào") and second.wait_for("Đường Nguyễn Huệ")
-    print("second device protocol: ok")
+    if direct:
+        assert first.linked() and second.linked()
+        first.send("Xin chào")
+        assert second.wait_for("Xin chào")
+        second.send("Đường Nguyễn Huệ")
+        assert first.wait_for("Đường Nguyễn Huệ")
+    else:
+        time.sleep(1)
+        first.send("Xin chào", legacy=True)
+        first.send("Đường Nguyễn Huệ")
+        assert second.wait_for("Xin chào") and second.wait_for("Đường Nguyễn Huệ")
+    for device in (first, second):
+        device.disconnect()
+    print(f"second device protocol{' in direct mode' if direct else ''}: ok")

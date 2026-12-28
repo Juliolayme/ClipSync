@@ -3,14 +3,18 @@ real server and a second device, and checks what is on screen.
 
 Called by scripts/v1/android_smoke.sh. Prints every visible text with its
 position; screenshots go to the output folder.
-Usage: walk.py <adb> <output-dir> [<server port> <admin password> <clip helper apk> <server start|stop command>]
+Usage: walk.py <adb> <output-dir> [<part> <server port> <admin password> <clip helper apk> <server start|stop command>]
+The parts of the walk are listed in PARTS at the end.
 """
+import base64
 import json
 import re
 import shlex
+import sqlite3
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zlib
@@ -26,6 +30,13 @@ for language, folder in (("en", "values"), ("vi", "values-vi")):
     for item in ET.parse(SOURCES / "android/app/src/main/res" / folder / "strings.xml").iter("string"):
         STRINGS[language][item.get("name")] = item.text
 problems = []
+# A photo, small enough to keep here: 64 x 48 pixels.
+PHOTO = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5mo"
+    "q6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wAARCAAwAEADASIAAhEB"
+    "AxEB/8QAFwABAQEBAAAAAAAAAAAAAAAAAgMEBf/EABYQAAMAAAAAAAAAAAAAAAAAAAABAv/EABcBAQEBAQAAAAAAAAAAAAAAAAIEBgP/xAAWEQEBAQAA"
+    "AAAAAAAAAAAAAAACAAH/2gAMAwEAAhEDEQA/AOCoGoKKBqCzVAumoGoKKBqAaqkumoGoKKBqAaqkukoGoKKBqAaqkuxKBqCigagWqzRdNQNQUUDUHPVV"
+    "F01AlBVQJQDVUl01A1BRQNQDVUl2JQNQUUDUC1WaLpqBqCigagGqpLpqBKCqgSgGqpLpqBqCigagGqpLv//Z")
 
 
 def text(language, key, **values):
@@ -55,6 +66,7 @@ class Node:
         self.clickable = element.get("clickable") == "true"
         self.scrollable = element.get("scrollable") == "true"
         self.checked = element.get("checked") == "true"
+        self.focused = element.get("focused") == "true"
         self.box = tuple(map(int, re.findall(r"-?\d+", element.get("bounds", "[0,0][0,0]"))))
         self.parent = parent
 
@@ -139,6 +151,14 @@ def wait_all(*wanted, timeout=30):
             fail(f"Not on screen together after {timeout} s: {' + '.join(wanted)}")
 
 
+def wait_until(condition, what, timeout=30):
+    end = time.time() + timeout
+    while not condition(read_nodes()):
+        if time.time() > end:
+            fail(f"Not after {timeout} s: {what}")
+        time.sleep(0.5)
+
+
 def wait_gone(wanted, timeout=20):
     end = time.time() + timeout
     while find(read_nodes(), wanted):
@@ -174,8 +194,10 @@ def reveal(wanted, kind=None):
 
 
 def type_over(value):
-    # Ctrl+A, then the new text replaces the old one
-    adb("shell", "input keycombination 113 29; " + shlex.join(["input", "text", value.replace(" ", "%s")]))
+    # Ctrl+A, then the new text replaces the old one. Before Android 12 there
+    # is no such command: go to the end and delete backwards.
+    clear = "input keycombination 113 29" if SDK >= 31 else "input keyevent 123" + " 67" * 80
+    adb("shell", f"{clear}; " + shlex.join(["input", "text", value.replace(" ", "%s")]))
     time.sleep(0.4)
 
 
@@ -211,6 +233,31 @@ def pixels(points):
     return [tuple(raw[header + (y * width + x) * 4:][:3]) for x, y in ((x % width, y % height) for x, y in points)]
 
 
+def system_areas():
+    """What Android draws itself right now: {'status': box, 'navigation': box, 'ime': box}."""
+    areas = {}
+    for kind, x1, y1, x2, y2, visible in re.findall(
+            r"InsetsSource\b[^\n]*?type=(\S+) frame=\[(-?\d+),\s*(-?\d+)\]\[(-?\d+),\s*(-?\d+)\] [^\n]*?visible=(\w+)", shell("dumpsys", "window")):
+        name = next((n for n, pattern in (("status", r"status_?bars?"), ("navigation", r"navigation_?bars?"), ("ime", r"(?:^|_)ime$"))
+                     if re.search(pattern, kind, re.I)), None)
+        box = tuple(map(int, (x1, y1, x2, y2)))
+        if name and visible == "true" and box[3] > box[1] and box[2] > box[0]:
+            areas.setdefault(name, box)
+    return areas
+
+
+def check_keyboard():
+    """The box being typed in must stay above the keyboard."""
+    keyboard = system_areas().get("ime")
+    field = next((n for n in read_nodes() if n.focused and n.kind == "EditText"), None)
+    if not keyboard or not field:
+        print("note: no keyboard on screen while typing", keyboard, field and field.box)
+    elif field.box[3] > keyboard[1]:
+        problem(f"The keyboard {keyboard} covers the box being typed in {field.box}")
+    else:
+        print("ok: the box being typed in is above the keyboard", field.box, keyboard)
+
+
 def ancestors(node):
     while node.parent:
         node = node.parent
@@ -233,6 +280,15 @@ def check_layout(name, nodes):
             h = min(a.box[3], b.box[3]) - max(a.box[1], b.box[1])
             if w > 4 and h > 4:
                 problem(f"{name}: texts overlap: {a.text!r} {a.box} and {b.text!r} {b.box}")
+    bars = {name: box for name, box in system_areas().items() if name != "ime"}
+    if "status" not in bars or "navigation" not in bars:
+        problem(f"{name}: the system bars could not be found: {bars}")
+    for node in texts + [n for n in ours if n.clickable and (n.text or n.label)]:
+        for bar, box in bars.items():
+            w = min(node.box[2], box[2]) - max(node.box[0], box[0])
+            h = min(node.box[3], box[3]) - max(node.box[1], box[1])
+            if w > 4 and h > 4:
+                problem(f"{name}: {node.text or node.label!r} {node.box} lies behind the {bar} bar {box}")
     smallest = round(48 * density / 160) - 2
     for node in ours:
         if not node.clickable or node.kind == "ScrollView":
@@ -288,6 +344,9 @@ def run_step(title, action, needed=False):
 
 
 def set_language(tag):
+    if SDK < 33:
+        # Set for the whole phone in android_smoke.sh; in Settings people can choose.
+        raise RuntimeError("This Android version has no language setting for each app")
     shell("cmd", "locale", "set-app-locales", APP, "--user", "0", "--locales", tag)
 
 
@@ -316,12 +375,33 @@ def check_log():
 
 
 def gradient_png(width, height):
+    rows = b"".join(b"\0" + b"".join(bytes((x * 255 // width, y * 255 // height, 160)) for x in range(width)) for y in range(height))
+    return png(width, height, rows)
+
+
+def huge_png(width, height):
+    """A few KB as a file, but more than 100 MB when unpacked."""
+    return png(width, height, b"".join(b"\0" + bytes((y * 255 // height, 90, 160)) * width for y in range(height)))
+
+
+def png(width, height, rows):
     def chunk(kind, body):
         data = kind + body
         return struct.pack(">I", len(body)) + data + struct.pack(">I", zlib.crc32(data))
-    rows = b"".join(b"\0" + b"".join(bytes((x * 255 // width, y * 255 // height, 160)) for x in range(width)) for y in range(height))
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def signed_out_screen():
+    shell("am", "force-stop", APP)
+    if SDK >= 33:
+        set_language("vi-VN")
+    launch()
+    wait_for(text("vi", "login.title"), timeout=60)
+    screen("login-vi-light", "light")
+    dark(True)
+    screen("login-vi-dark", "dark")
+    dark(False)
 
 
 def signed_out_screens():
@@ -348,28 +428,29 @@ def signed_out_screens():
     wait_for(text("vi", "login.title"), timeout=30)
 
 
-def sign_in(server, password, expected, timeout=45, with_button=False):
+def sign_in(server, password, *expected, name="admin", timeout=45, with_button=False):
     """Fills the form with the keyboard only: Enter moves on and signs in."""
     scroll(down=False)
     enter(text("vi", "login.server"), server)
-    for value in ("admin", password):
+    for value in (name, password):
         shell("input", "keyevent", "66")  # Enter
         time.sleep(0.4)
         type_over(value)
     if with_button:
+        check_keyboard()
         hide_keyboard()
         # The title has the same words; the button is the lower one.
         nodes = [n for n in read_nodes() if text("vi", "login.submit") in (n.text, n.label)]
         tap_node(max(nodes, key=lambda n: n.box[1]))
     else:
         shell("input", "keyevent", "66")
-    return wait_for(text("vi", expected), timeout=timeout)
+    return wait_for(*expected, timeout=timeout)
 
 
 def sign_in_errors(port, password):
     cases = [
         ("nothing listens there", "10.0.2.2:9", password, "login.error.refused"),
-        ("no such host", "http://khong-co.invalid", password, "login.error.unknownHost"),
+        ("no such host", "khong-co.invalid", password, "login.error.unknownHost"),
         ("https to a plain http server", f"https://10.0.2.2:{port}", password, "login.error.tlsNotSupported"),
         ("certificate nobody trusts", "https://10.0.2.2:8443", password, "login.error.tlsUntrusted"),
         ("another web page", "10.0.2.2:8090", password, "login.error.notClipCascade"),
@@ -377,11 +458,30 @@ def sign_in_errors(port, password):
         ("wrong password", f"10.0.2.2:{port}", "wrong-password", "login.error.credentials"),
     ]
     for number, (name, server, secret, expected) in enumerate(cases, 1):
-        sign_in(server, secret, expected)
+        sign_in(server, secret, text("vi", expected))
         hide_keyboard()
         print(f"ok: {name} -> {text('vi', expected)}")
         if number in (1, 7):
             screen(f"login-error-{number}", "light")
+
+
+def unprotected_address_is_questioned():
+    """http:// typed for a server on the internet. Nothing is sent before a yes."""
+    sign_in("http://clip.example.com:8080", "wrong-password", t("login.plainTitle"))
+    screen("login-plain-question", layout=False)
+    tap_dialog(t("common.cancel"))
+    wait_gone(t("login.plainTitle"))
+    wait_for(t("login.title"))
+
+
+def too_many_attempts(port):
+    from peer import lock_name
+
+    print("wrong tries until the server blocked the name:", lock_name(f"http://localhost:{port}", "nguoi-la"))
+    shown = sign_in(f"10.0.2.2:{port}", "wrong-password", *(t("login.error.locked", minutes=n) for n in range(1, 61)), name="nguoi-la")
+    print("ok:", repr(shown.text))
+    hide_keyboard()
+    screen("login-error-locked", "light")
 
 
 def copy_elsewhere(value, sensitive=False):
@@ -432,6 +532,35 @@ def t(key, **values):
     return text("vi", key, **values)
 
 
+def as_root():
+    adb("root")
+    time.sleep(3)
+    adb("wait-for-device", timeout=60)
+
+
+def rewrite_saved(key, value):
+    """Changes a saved setting while the app is closed. Keeps the file itself, with its owner."""
+    database = f"/data/data/{APP}/databases/RKStorage"
+    shell("am", "force-stop", APP)
+    with tempfile.TemporaryDirectory() as folder:
+        local = Path(folder, "db")
+        for ending in ("", "-wal"):
+            Path(f"{local}{ending}").write_bytes(adb("exec-out", f"cat {database}{ending} 2>/dev/null"))
+        connection = sqlite3.connect(local)
+        changed = connection.execute("UPDATE catalystLocalStorage SET value = ? WHERE key = ?", (json.dumps(value), key)).rowcount
+        connection.commit()
+        connection.execute("PRAGMA journal_mode = DELETE")
+        connection.close()
+        adb("push", str(local), "/data/local/tmp/saved", check=True)
+    adb("shell", f"cat /data/local/tmp/saved > {database}; rm -f {database}-wal {database}-shm /data/local/tmp/saved")
+    if changed != 1:
+        fail(f"{key} is not saved")
+
+
+def airplane_mode(on):
+    shell("cmd", "connectivity", "airplane-mode", "enable" if on else "disable")
+
+
 def open_tab(name):
     if not find(read_nodes(), t(f"tab.{name}")):
         launch()
@@ -453,7 +582,7 @@ class Walk:
         self.peer = Peer(f"http://localhost:{port}", "admin", password)
 
     def sign_in_and_start_sync(self):
-        sign_in(f"10.0.2.2:{self.port}", self.password, "sync.start", timeout=90, with_button=True)
+        sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
         screen("home-stopped-vi", "light")
         self.peer.connect()
         tap(t("sync.start"))
@@ -509,6 +638,34 @@ class Walk:
         if not self.peer.wait_for_image():
             problem("The image from the history did not reach the other device")
         wait_gone(t("history.copiedAndSent"))
+        # Unpacking it would take more memory than the app may use.
+        self.peer.send(huge_png(6000, 6000), "image")
+        for picture, width, height in ((None, 6000, 6000), (PHOTO, 64, 48)):
+            if picture:
+                self.peer.send(picture, "image")
+            size = t("history.imageSize", width=width, height=height)
+            wait_for(size, timeout=60)
+            self.peer.forget()
+            tap(size)
+            wait_for(t("history.copiedAndSent"), timeout=40)
+            if not self.peer.wait_for_image():
+                problem(f"The image did not reach the other device: {size}")
+            wait_gone(t("history.copiedAndSent"))
+        if ("image", PHOTO) not in self.peer.received:
+            problem("The photo from the history did not arrive unchanged")
+
+    def search_reaches_the_end_of_a_long_text(self):
+        open_tab("history")
+        start = "Biên bản họp"
+        self.peer.send(start + " lorem" * 2000 + " kết thúc ở Quy Nhơn")
+        wait_until(lambda nodes: any(n.text.startswith(start) for n in nodes), "the long text in the history")
+        enter(t("history.search"), "o quy nhon")
+        hide_keyboard()
+        wait_until(lambda nodes: any(n.text.startswith(start) for n in nodes) and not find(nodes, self.first),
+                   "only the long text among the results")
+        tap(t("history.clearSearch"))
+        hide_keyboard()
+        wait_for(self.second)
 
     def pin_search_without_accents_unpin(self):
         open_tab("history")
@@ -540,7 +697,7 @@ class Walk:
     def send_with_the_quick_settings_tile_from_another_app(self):
         # A short panel: ours beside two of Android's own, all on one page.
         shell("settings", "put", "secure", "sysui_qs_tiles",
-              f"internet,custom({APP}/.QuickSendTileService),flashlight")
+              f"{'internet' if SDK >= 31 else 'wifi'},custom({APP}/.QuickSendTileService),flashlight")
         time.sleep(2)
         copy_elsewhere("Sent with the tile")
         tile("tile_ready")
@@ -591,6 +748,20 @@ class Walk:
         if not any(n.text.startswith(t("history.fromHere")) for n in nodes):
             problem("Sent items do not say they came from this device")
 
+    def switched_off_sending_is_named(self):
+        for on in (False, True):
+            open_tab("settings")
+            tap_node(reveal(t("settings.send")))
+            time.sleep(1)
+            if on:
+                return
+            copy_elsewhere("Sending is off")
+            tile("tile_ready")
+            wait_for(t("quick_send_all_off"))
+            tap(t("quick_send_close"))
+            if self.peer.has("Sending is off"):
+                problem("Something was sent although sending is off")
+
     def files_wait_until_the_person_saves_them(self):
         open_tab("home")
         self.peer.send({"ghi chú.txt": b"hello"}, "files")
@@ -619,17 +790,22 @@ class Walk:
         dark(True)
         screen("settings-vi-dark", "dark")
         dark(False)
-        reveal(t("settings.tileAdd"))
-        tap(t("settings.tileAdd"))
-        wait_for(t("settings.tileAdded"))
+        if SDK >= 33:
+            tap_node(reveal(t("settings.tileAdd")))
+            wait_for(t("settings.tileAdded"))
+        else:
+            reveal(t("settings.tileManual"))
         reveal("English")
         tap("English")
         wait_for(text("en", "tab.history"))
         wait_gone(t("settings.tileAdded"))
         screen("settings-en", "light")
-        if "en" not in shell("cmd", "locale", "get-app-locales", APP, "--user", "0"):
-            problem("Android does not know about the language chosen in the app")
-        set_language("vi-VN")
+        if SDK >= 33:
+            if "en" not in shell("cmd", "locale", "get-app-locales", APP, "--user", "0"):
+                problem("Android does not know about the language chosen in the app")
+            set_language("vi-VN")
+        else:
+            tap_node(reveal("Tiếng Việt"))
         wait_for(t("tab.history"))
         font_scale(1.3)
         for tab_name in ("home", "history", "settings"):
@@ -663,9 +839,7 @@ class Walk:
         wait_gone(t("history.offTitle"))
 
     def nothing_readable_on_disk_or_in_the_log(self):
-        adb("root")
-        time.sleep(3)
-        adb("wait-for-device", timeout=60)
+        as_root()
         listing = shell("ls", "-l", f"{self.folder}/no_backup/history")
         print(listing)
         if "index" not in listing or ".img" not in listing:
@@ -678,11 +852,26 @@ class Walk:
                 problem("Clipboard content in the log")
         if shell("grep", "-rlF", "JFIF", f"{self.folder}/no_backup").strip() or shell("grep", "-rl", "IHDR", f"{self.folder}/no_backup").strip():
             problem("Readable image in the history folder")
+        # Other apps read a copied picture from the cache when pasting. Only the
+        # last one may lie there, nothing else and nowhere else.
+        pictures = shell("grep", "-rlE", "JFIF|IHDR", self.folder).split()
+        print("readable pictures:", pictures)
+        allowed = [p for p in pictures if re.fullmatch(re.escape(self.folder) + r"/cache/clipboard_image_\d+\.\w+", p)]
+        if len(pictures) > 1 or pictures != allowed:
+            problem(f"Readable pictures on disk: {pictures}")
+        if self.expects_photo:
+            if not pictures or not pictures[0].endswith(".jpg") or adb("exec-out", f"cat {pictures[0]}") != PHOTO:
+                problem("The copied photo is not in the cache as it was sent")
 
     def history_survives_a_restart_the_tile_explains_stopped_sync(self):
-        # Killed the way Android does it when memory runs out.
+        # Killed the way Android does it when memory runs out, here in the
+        # middle of adding an item: its files are there, the list has no entry.
         shell("kill", "-9", shell("pidof", APP).strip())
         time.sleep(2)
+        history = f"{self.folder}/no_backup/history"
+        adb("shell", f"cd {history} && for name in lost-1.img lost-1.thumb lost-2.txt.new; do "
+            "cat index > $name; chown $(stat -c %u:%g index) $name; chcon $(stat -c %C index) $name; done")
+        print(shell("ls", "-lZ", history))
         copy_elsewhere("Sync is stopped now")
         tile("tile_stopped")
         wait_for(t("quick_send_not_running"), timeout=40)
@@ -692,10 +881,32 @@ class Walk:
         tap(t("tab.history"))
         reveal(self.first)
         print("ok: items are readable again after the process restarted")
+        left = shell("ls", history)
+        if "lost-" in left or "index" not in left:
+            problem(f"Files that no item owns are still there: {left}")
+
+    def the_tile_answers_at_once_before_the_first_connection(self):
+        open_tab("home")
+        airplane_mode(True)
+        try:
+            tap(t("sync.start"))
+            wait_for(t("sync.connecting"))
+            copy_elsewhere("No network yet")
+            tile("tile_ready")
+            wait_for(t("quick_send_not_connected"), timeout=6)
+            screen("tile-not-connected", layout=False)
+            tap(t("quick_send_close"))
+        finally:
+            airplane_mode(False)
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+        if self.peer.has("No network yet"):
+            problem("Something was sent after the person was told that it was not")
 
     def the_server_goes_away_and_comes_back(self):
         open_tab("home")
-        tap(t("sync.start"))
+        if not find(read_nodes(), t("sync.connected")):
+            tap(t("sync.start"))
         wait_for(t("sync.connected"), timeout=60)
         stop_server()
         wait_for(t("sync.reconnecting"), timeout=60)
@@ -707,7 +918,42 @@ class Walk:
         screen("home-sign-in-expired", "light")
         tap(t("sync.signInAgain"))
         wait_for(t("login.title"), timeout=40)
-        sign_in(f"10.0.2.2:{self.port}", self.password, "sync.start", timeout=90)
+        sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90)
+
+    def a_sign_in_that_cannot_be_decrypted_can_be_repeated(self):
+        """As after moving to a new phone, where the key of the old one is missing."""
+        as_root()
+        rewrite_saved("csrf_token", "keystore:v1:" + base64.b64encode(bytes(60)).decode())
+        launch()
+        wait_for(t("login.error.signInLost"), timeout=60)
+        screen("login-sign-in-lost", "light")
+        sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90)
+
+    def direct_mode(self):
+        """The server only introduces the devices; the text goes from one to the other."""
+        from peer import DirectPeer
+
+        port = int(self.port) + 1
+        subprocess.run([SERVER, "start", "direct"], check=True)
+        sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90)
+        computer = DirectPeer(f"http://localhost:{port}", "admin", self.password)
+        computer.connect()
+        try:
+            tap(t("sync.start"))
+            wait_for(t("sync.directPeers.one"), timeout=90)
+            if not computer.linked(20):
+                fail("The computer has no direct connection to the phone")
+            screen("home-direct", "light")
+            computer.send("Thẳng từ máy tính")
+            open_tab("history")
+            wait_for("Thẳng từ máy tính")
+            copy_elsewhere("Straight from the phone")
+            open_tab("home")
+            tap(t("send.action"))
+            wait_for(t("send.result.sent"))
+            expect_peer(computer, "Straight from the phone", "direct mode")
+        finally:
+            computer.disconnect()
 
     def clear_all_sign_out(self):
         open_tab("history")
@@ -718,6 +964,9 @@ class Walk:
         left = shell("ls", f"{self.folder}/no_backup/history")
         if ".img" in left or ".txt" in left:
             problem(f"Files left after clearing the history: {left}")
+        pictures = shell("grep", "-rlE", "JFIF|IHDR", self.folder).split()
+        if pictures:
+            problem(f"Pictures left after clearing the history: {pictures}")
         tap(t("tab.settings"))
         tap(t("signOut.action"))
         wait_for(t("signOut.title"))
@@ -725,32 +974,61 @@ class Walk:
         wait_for(t("login.title"), timeout=40)
         self.peer.disconnect()
 
-    STEPS = [
-        ("sign in and start sync", sign_in_and_start_sync),
-        ("history starts empty and explains itself", history_starts_empty_and_explains_itself),
-        ("texts and an image arrive from another device", texts_and_an_image_arrive_from_another_device),
-        ("tap copies again, marks it and sends it on", tap_copies_again_marks_it_and_sends_it_on),
-        ("image from the history", image_from_the_history),
-        ("pin, search without accents, unpin", pin_search_without_accents_unpin),
-        ("send with the button", send_with_the_button),
-        ("send with the quick settings tile, from another app", send_with_the_quick_settings_tile_from_another_app),
-        ("private content: asked once, never kept", private_content_asked_once_never_kept),
-        ("no other device", no_other_device),
-        ("files wait until the person saves them", files_wait_until_the_person_saves_them),
-        ("receiving while the screen is closed", receiving_while_the_screen_is_closed),
-        ("settings, in both themes, languages and with large text", settings_in_both_themes_languages_and_with_large_text),
-        ("history can be turned off", history_can_be_turned_off),
-        ("nothing readable on disk or in the log", nothing_readable_on_disk_or_in_the_log),
-        ("history survives a restart; the tile explains stopped sync", history_survives_a_restart_the_tile_explains_stopped_sync),
-        ("the server goes away and comes back", the_server_goes_away_and_comes_back),
-        ("clear all, sign out", clear_all_sign_out),
-    ]
+    # What each part of the walk does, in this order. The first step is needed
+    # for all others.
+    PARTS = {
+        "use": [
+            sign_in_and_start_sync,
+            history_starts_empty_and_explains_itself,
+            texts_and_an_image_arrive_from_another_device,
+            tap_copies_again_marks_it_and_sends_it_on,
+            image_from_the_history,
+            pin_search_without_accents_unpin,
+            search_reaches_the_end_of_a_long_text,
+            send_with_the_button,
+            send_with_the_quick_settings_tile_from_another_app,
+            private_content_asked_once_never_kept,
+            no_other_device,
+            files_wait_until_the_person_saves_them,
+            receiving_while_the_screen_is_closed,
+            switched_off_sending_is_named,
+            nothing_readable_on_disk_or_in_the_log,
+            history_survives_a_restart_the_tile_explains_stopped_sync,
+            the_tile_answers_at_once_before_the_first_connection,
+            clear_all_sign_out,
+        ],
+        "screens": [
+            sign_in_and_start_sync,
+            texts_and_an_image_arrive_from_another_device,
+            settings_in_both_themes_languages_and_with_large_text,
+            history_can_be_turned_off,
+            the_server_goes_away_and_comes_back,
+            a_sign_in_that_cannot_be_decrypted_can_be_repeated,
+        ],
+        "short": [
+            sign_in_and_start_sync,
+            texts_and_an_image_arrive_from_another_device,
+            tap_copies_again_marks_it_and_sends_it_on,
+            send_with_the_button,
+            send_with_the_quick_settings_tile_from_another_app,
+            private_content_asked_once_never_kept,
+            receiving_while_the_screen_is_closed,
+            settings_in_both_themes_languages_and_with_large_text,
+            nothing_readable_on_disk_or_in_the_log,
+            history_survives_a_restart_the_tile_explains_stopped_sync,
+            clear_all_sign_out,
+        ],
+    }
+    PARTS["short-direct"] = PARTS["short"] + [direct_mode]
 
-    def run(self):
-        for number, (title, action) in enumerate(self.STEPS):
-            run_step(title, lambda: action(self), needed=number == 0)
+    def run(self, part):
+        self.expects_photo = part == "use"
+        for number, action in enumerate(self.PARTS[part]):
+            run_step(action.__name__.replace("_", " "), lambda: action(self), needed=number == 0)
 
 
+SDK = int(shell("getprop", "ro.build.version.sdk"))
+print("Android API", SDK)
 density = int(re.findall(r"\d+", shell("wm", "density"))[-1])
 print("density", density, "size", shell("wm", "size").strip())
 # Messages stay on long enough for the slow screen reader of the emulator.
@@ -758,14 +1036,21 @@ for kind in ("interactive", "non_interactive"):
     shell("settings", "put", "secure", f"accessibility_{kind}_ui_timeout_ms", "8000")
 for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
     shell("settings", "put", "global", setting, "0")
-run_step("sign-in screens", signed_out_screens)
+print("system bars:", system_areas())
+part = sys.argv[3] if len(sys.argv) > 3 else "screens"
+run_step("sign-in screens", signed_out_screens if part == "screens" else signed_out_screen)
 if len(sys.argv) > 3:
-    server_port, admin_password, helper, SERVER = sys.argv[3:7]
+    server_port, admin_password, helper, SERVER = sys.argv[4:8]
     adb("install", "-r", helper, check=True, timeout=120)
+    if part == "screens":
+        launch()
+        run_step("sign-in errors are told apart", lambda: sign_in_errors(server_port, admin_password))
+        launch()
+        run_step("an unprotected address is questioned", unprotected_address_is_questioned)
+        launch()
+        run_step("too many attempts", lambda: too_many_attempts(server_port))
     launch()
-    run_step("sign-in errors are told apart", lambda: sign_in_errors(server_port, admin_password))
-    launch()
-    Walk(server_port, admin_password).run()
+    Walk(server_port, admin_password).run(part)
 print("\n##### end", flush=True)
 check_log()
 if problems:
