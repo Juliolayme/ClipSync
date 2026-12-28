@@ -1,0 +1,46 @@
+name: V1 hang hunt
+
+# Temporary: repeats the whole-app test on Windows until it sticks and prints where.
+on:
+  push:
+    branches: [feat/v1-hang]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-hang
+  cancel-in-progress: true
+
+jobs:
+  repeat:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3]
+    defaults:
+      run:
+        shell: bash
+    env:
+      CLIPCASCADE_REAL_DEPS: "1"
+      PYTHONUTF8: "1"
+      PYTHONFAULTHANDLER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ClipCascade_Desktop/src/requirements_*.txt
+      - run: pip install -q -r ClipCascade_Desktop/src/requirements_win.txt pytest
+      - name: Repeat
+        run: |
+          end=$((SECONDS+480)); n=0
+          while [ $SECONDS -lt $end ]; do
+            n=$((n+1)); start=$SECONDS
+            timeout 100 python -m pytest -q -s -o faulthandler_timeout=60 -o faulthandler_exit_on_timeout=true \
+              "ClipCascade_Desktop/src/tests/test_v1_app.py" >out.txt 2>&1 || { echo "round $n failed"; tail -150 out.txt; exit 1; }
+            echo "round $n ok in $((SECONDS-start)) s"
+          done
