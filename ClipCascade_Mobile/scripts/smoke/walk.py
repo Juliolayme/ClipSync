@@ -385,7 +385,11 @@ def launch():
 
 def check_log():
     log = adb("logcat", "-d").decode(errors="replace")
-    crash = re.search(r"FATAL EXCEPTION|ANR in com\.clipcascade|ReactNativeJS.*(?:TypeError|ReferenceError)", log)
+    # Android's own tools, such as the screen reader of this check, crash now and
+    # then too. Android names the app on the line after "FATAL EXCEPTION".
+    crash = re.search(
+        r"Process: com\.clipcascade(?![.\w])|Fatal signal.*pid \d+ \(\S*clipcascade\)|ANR in com\.clipcascade(?![.\w])"
+        r"|ReactNativeJS.*(?:TypeError|ReferenceError)", log)
     if crash:
         lines = [line for line in log.splitlines() if re.search(r"AndroidRuntime|ReactNativeJS|ANR in", line)]
         print("\n".join(lines[-80:]))
