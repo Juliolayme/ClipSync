@@ -208,7 +208,7 @@ module.exports = async (inputData = null) => {
           return false;
         }
         const {
-          websocket_url, cipher_enabled, maxsize: maxsizeStr, server_mode,
+          server_url, websocket_url, cipher_enabled, maxsize: maxsizeStr, server_mode,
           stun_url, enable_image_sharing, enable_file_sharing,
           enable_websocket_status_notification,
           max_clipboard_size_local_limit_bytes: maxClipboardLimitStr,
