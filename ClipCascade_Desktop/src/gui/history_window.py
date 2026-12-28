@@ -247,6 +247,7 @@ class HistoryWindow:
         self._callbacks = {}
         self._latest_list = None
         self._loading = set()
+        self._timers = set()
         self._search_timer = self._status_timer = None
         self._closing = False
         self._total = None
@@ -261,6 +262,19 @@ class HistoryWindow:
         self._place()
         self._poll()
         self._tick()
+
+    def _after(self, delay, action):
+        def run():
+            self._timers.discard(timer)
+            action()
+
+        timer = self.root.after(delay, run)
+        self._timers.add(timer)
+        return timer
+
+    def _cancel(self, timer):
+        self._timers.discard(timer)
+        self.root.after_cancel(timer)
 
     # Layout -----------------------------------------------------------------
 
@@ -322,7 +336,7 @@ class HistoryWindow:
         root.focus_force()
         self.search_entry.focus_set()
         self.search_entry.selection_range(0, "end")
-        root.after(300, lambda: root.attributes("-topmost", False))
+        self._after(300, lambda: root.attributes("-topmost", False))
 
     def _bind_keys(self):
         root = self.root
@@ -398,7 +412,7 @@ class HistoryWindow:
         except (EOFError, OSError):  # The app has quit.
             self.close()
         if not self._closing:
-            self.root.after(15, self._poll)
+            self._after(15, self._poll)
 
     def _on_message(self, message):
         event = message.get("event")
@@ -450,7 +464,7 @@ class HistoryWindow:
 
     def _tick(self):
         """Keep "2 minutes ago" true while the window stays open."""
-        self.root.after(30_000, self._tick)
+        self._after(30_000, self._tick)
         self.list.redraw()
 
     # Status line ------------------------------------------------------------
@@ -467,17 +481,17 @@ class HistoryWindow:
 
     def _flash(self, text, color):
         if self._status_timer is not None:
-            self.root.after_cancel(self._status_timer)
+            self._cancel(self._status_timer)
         self.status_label.configure(text=text, foreground=color)
-        self._status_timer = self.root.after(4000, self._show_status)
+        self._status_timer = self._after(4000, self._show_status)
 
     # Actions ----------------------------------------------------------------
 
     def _on_search(self, *_):
         self._show_search_label()
         if self._search_timer is not None:
-            self.root.after_cancel(self._search_timer)
-        self._search_timer = self.root.after(SEARCH_DELAY_MS, self._search)
+            self._cancel(self._search_timer)
+        self._search_timer = self._after(SEARCH_DELAY_MS, self._search)
 
     def _show_search_label(self):
         if self.search_var.get():
@@ -494,7 +508,7 @@ class HistoryWindow:
         def copied(done):
             if done:
                 self._flash(t("history_copied"), self.theme.ok)
-                self.root.after(CLOSE_DELAY_MS, self.close)
+                self._after(CLOSE_DELAY_MS, self.close)
             else:
                 self._flash(t("history_copy_failed"), self.theme.danger)
 
@@ -564,6 +578,8 @@ class HistoryWindow:
             self.connection.close()
         except OSError:
             pass
+        for timer in tuple(self._timers):
+            self._cancel(timer)
         self.root.destroy()
 
 

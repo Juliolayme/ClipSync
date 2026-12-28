@@ -133,6 +133,8 @@ class LoginForm(GuiWindow):
         amount, unit = format_clipboard_limit(
             data["max_clipboard_size_local_limit_bytes"], data["clipboard_limit_display"],
         )
+        if not amount:
+            unit = NO_LOCAL_LIMIT  # Blank means the same, but says so less clearly.
         self.clipboard_limit_amount_var = text(amount)
         self.clipboard_limit_unit = unit
         self.clipboard_limit_unit_var = text("")  # The translated name of the unit.
@@ -158,6 +160,7 @@ class LoginForm(GuiWindow):
         self._build_main_page()
         self._build_advanced_page()
         (self.advanced_page if self.show_extra else self.main_page).pack(fill="both", expand=True)
+        self._show_error(self.error_var.get())
 
     def _build_main_page(self):
         theme, px, page = self.theme, self.theme.px, self.main_page
@@ -202,7 +205,6 @@ class LoginForm(GuiWindow):
         self.toggle_button = ttk.Button(
             footer, text=t("advanced_show"), style="SmallLink.TButton", command=self._toggle_extra_config)
         self.toggle_button.pack(side="right")
-        self._show_error(self.error_var.get())
 
     def _main_entry(self, label, variable, help_key):
         px, page = self.theme.px, self.main_page

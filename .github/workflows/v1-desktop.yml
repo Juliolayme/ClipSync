@@ -59,7 +59,8 @@ jobs:
           CLIPCASCADE_SCREENSHOTS: ${{ github.workspace }}/screens/${{ runner.os }}
         run: |
           run=""; if [ "$RUNNER_OS" = "Linux" ]; then run='xvfb-run -a -s "-screen 0 1280x900x24 -dpi 96"'; fi
-          eval "$run python -m pytest -v -s ClipCascade_Desktop/src/tests/test_v1_ui.py"
+          # A stuck window prints where it is stuck instead of using up the time limit.
+          eval "$run python -m pytest -v -s -o faulthandler_timeout=90 -o faulthandler_exit_on_timeout=true ClipCascade_Desktop/src/tests/test_v1_ui.py"
       - name: The same windows at 150% display scaling
         if: runner.os == 'Linux'
         env:

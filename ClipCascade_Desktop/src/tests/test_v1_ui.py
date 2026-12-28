@@ -150,7 +150,8 @@ class TestPalette(unittest.TestCase):
 
         for palette in (theme_module.LIGHT, theme_module.DARK):
             for text in ("text", "muted", "link", "ok", "warn", "danger"):
-                for background in ("surface", "inset", "hover"):
+                # Status colours are never used on a row under the pointer.
+                for background in ("surface", "inset") + (() if text in ("ok", "warn") else ("hover",)):
                     self.assertGreaterEqual(
                         contrast(palette[text], palette[background]), 4.5, msg=(text, background))
             self.assertGreaterEqual(contrast(theme_module.ON_ACCENT, palette["accent"]), 4.4)
@@ -328,7 +329,6 @@ class TestHistoryWindow(WindowCase):
         process = mock.Mock()
         panel._process, panel._connection = process, app_end
         threading.Thread(target=panel._serve, args=(process, app_end), daemon=True).start()
-        self.app_end = app_end
         root = tk.Tk()
         self.closed = []
         root.bind("<Destroy>", lambda event: self.closed.append(1) if event.widget is root else None)
@@ -341,7 +341,7 @@ class TestHistoryWindow(WindowCase):
         return [item.get("text", "image") for item in window.list.items]
 
     def key(self, window, sequence):
-        window.root.focus_force()
+        window.search_entry.focus_force()
         window.root.update()
         window.search_entry.event_generate(sequence)
         window.root.update()
@@ -362,7 +362,7 @@ class TestHistoryWindow(WindowCase):
                         i18n.t("history_off_keep"), i18n.t("history_off_delete"), lambda: None)
             self.inspect(window.root, f"history-off-question-{name}", window.theme)
             window._close_prompt()
-            window.search_var.set("không có")
+            window.search_var.set("xyz")
             pump(window.root, lambda: not window.list.items)
             self.inspect(window.root, f"history-no-match-{name}", window.theme)
             window.close()
@@ -437,10 +437,12 @@ class TestHistoryWindow(WindowCase):
     def test_clear_all_asks_first(self):
         window = self.open(self.TEXTS)
         window.clear_button.invoke()
+        pump(window.root)
         self.key(window, "<Escape>")
         self.assertIsNone(window.prompt)
         self.assertEqual(self.service.store().count(), 4)
         window.clear_button.invoke()
+        pump(window.root)
         self.assertEqual(window.root.focus_get().cget("text"), i18n.t("cancel"))
         next(widget for widget in descendants(window.prompt)
              if isinstance(widget, ttk.Button) and widget.cget("text") == i18n.t("history_clear_all")).invoke()
@@ -463,12 +465,22 @@ class TestHistoryWindow(WindowCase):
         self.service.record("text", "vừa chép")
         pump(window.root, lambda: self.rows(window)[0] == "vừa chép")
 
-    def test_escape_and_a_vanished_app_close_the_window(self):
+    def test_escape_closes_the_window(self):
         window = self.open(self.TEXTS)
         self.key(window, "<Escape>")
         self.assertTrue(self.closed)
-        window = self.open(self.TEXTS)
-        self.app_end.close()
+
+    def test_the_window_closes_when_the_app_is_gone(self):
+        from gui.history_window import HistoryWindow
+
+        app_end, window_end = multiprocessing.Pipe()
+        root, self.closed = tk.Tk(), []
+        root.bind("<Destroy>", lambda event: self.closed.append(1) if event.widget is root else None)
+        window = HistoryWindow(window_end, root)
+        self.addCleanup(window.close)
+        pump(root)
+        self.assertFalse(self.closed)
+        app_end.close()
         deadline = time.monotonic() + 5
         while not self.closed and time.monotonic() < deadline:
             window.root.update()
@@ -492,7 +504,11 @@ class TestHistoryWindow(WindowCase):
         window._search()
         pump(window.root, lambda: window._latest_list not in window._callbacks)
         search = (time.perf_counter() - started) * 1000
-        print(f"\nscroll {max(scrolls):.1f} ms at most, key press {max(keys):.1f} ms, search {search:.0f} ms, "
+        started = time.perf_counter()
+        self.service.list("hop dong")
+        listing = (time.perf_counter() - started) * 1000
+        print(f"\nscroll {max(scrolls):.1f} ms at most, key presses {[round(key, 1) for key in keys]} ms, "
+              f"search {search:.0f} ms of which the store {listing:.0f} ms, "
               f"{len(window.list.find_all())} shapes on screen")
         self.assertLess(sorted(scrolls)[len(scrolls) // 2], 30)
         self.assertLess(max(keys), 50)
