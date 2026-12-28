@@ -562,6 +562,22 @@ class TestClipboardManager(ServiceCase):
         self.settle(0)
         self.assertEqual((self.texts(self.history), self.sent), (["chỉ giữ ở đây"], []))
 
+    def test_a_received_image_replaced_at_once_does_not_swallow_the_next_own_image(self):
+        """The monitor only sees what came after it, so the mark for the received image stays behind."""
+        self.connect()
+        for kind, content in (("text", "chép ngay sau đó"), ("text", None)):
+            self.sent.clear()
+            self.monitor.enable_block_image_once()  # Received, and gone before the monitor looked.
+            if content is None:
+                self.manager.content_to_clipboard("lại nhận chữ", "text")
+            else:
+                self.monitor.copied(kind, content)
+                self.settle(1)
+            own = encoded(picture((1, 2, 3 if content else 4)))
+            self.monitor.copied("image", own)
+            self.settle(2 if content else 1)
+            self.assertEqual(self.sent[-1:], [("image", own)])
+
     def test_received_items_are_recorded_once_and_not_sent_back(self):
         self.connect()
         self.manager.content_to_clipboard("từ điện thoại", "text")

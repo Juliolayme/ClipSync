@@ -377,6 +377,8 @@ class TaskbarPanel:
             return t("status_connected")
         if self.ws_interface is not None and self.ws_interface.disconnected:
             return t("status_disconnected")
+        if getattr(self.ws_interface, "sign_in_needed", False):
+            return t("status_sign_in_needed")
         return t("status_reconnecting")
 
     @on_main_thread
