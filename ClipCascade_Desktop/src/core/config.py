@@ -16,6 +16,7 @@ class Config:
         "enable_image_sharing", "enable_file_sharing", "default_file_download_location",
         "send_clipboard", "receive_clipboard",
         "hide_login_success_dialog", "use_keyring",
+        "language", "history_enabled", "history_hotkey",
     })
 
     def __init__(self, file_name=DATA_FILE_NAME):
@@ -49,6 +50,9 @@ class Config:
             "server_mode": "P2S",
             "stun_url": "",
             "ssl_ca_bundle": "",
+            "language": "auto",  # auto, en or vi
+            "history_enabled": True,
+            "history_hotkey": "Ctrl+Alt+H",  # Windows only; leave empty to turn it off
         }
         self._saved_data = self.data.copy()
         self._secret_ref = None

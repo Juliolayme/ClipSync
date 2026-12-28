@@ -198,6 +198,7 @@ P2P_FRAGMENT_TTL_SEC = 60
 LOG_FILE_NAME = "clipcascade_log.log"
 LOG_LEVEL = logging.INFO  # Use valid levels: DEBUG, INFO, WARNING, ERROR, CRITICAL
 DATA_FILE_NAME = "DATA"
+HISTORY_FILE_NAME = "CLIPBOARD_HISTORY"
 MAX_SIZE = 1048576  # 1 MiB
 FRAGMENT_SIZE = 15360  # 15 KiB
 SUBSCRIPTION_DESTINATION = "/user/queue/cliptext"
@@ -213,6 +214,9 @@ STUN_URL = "/stun-url"
 
 VERSION_URL = "https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/version.json"
 RELEASE_URL = "https://github.com/Sathvik-Rao/ClipCascade/releases/latest"
+# Both addresses belong to the upstream project, whose installer would replace
+# this trial build. Set to True once they point at this project's own releases.
+UPDATE_CHECK_ENABLED = False
 GITHUB_URL = "https://github.com/Sathvik-Rao/ClipCascade"
 APP_NAME = "ClipCascade"
 HELP_URL = f"{GITHUB_URL}/blob/main/README.md"
