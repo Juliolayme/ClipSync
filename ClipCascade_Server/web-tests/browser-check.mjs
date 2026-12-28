@@ -233,7 +233,7 @@ async function main() {
     await admin.click('#add-user-dialog [type=submit]');
     await admin.waitFor(`!document.querySelector('#add-user-dialog [data-form-error]').hidden`, 'message about the taken name');
     await admin.click('#add-user-dialog [data-close]');
-    same(await admin.evaluate(`document.getElementById('add-password-input').value`), '', 'password after closing the dialog');
+    await admin.waitFor(`document.getElementById('add-password-input').value === ''`, 'the password to be cleared with the dialog');
   });
   await step('administrator pages', async () => {
     await shoot(admin, 'users', '/#users', {ready: `document.querySelectorAll('#users-body tr').length === 3`});
