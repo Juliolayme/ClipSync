@@ -97,7 +97,8 @@ let isStarting = false;
 let words = '';
 
 export const isSharing = () => PAIRED.includes(phaseNow());
-const mustStay = () => isSharing() || (phaseNow() === 'waiting' && inBackground());
+// Without a gap while somebody comes: in the background Android would not let it start again.
+const mustStay = () => isSharing() || (['waiting', 'greeting', 'renewing'].includes(phaseNow()) && inBackground());
 
 // As long as this task runs, Android keeps the app and React Native its timers.
 AppRegistry.registerHeadlessTask('ShareSession', () => () => new Promise(resolve => {
@@ -113,7 +114,7 @@ const keepRunning = () => {
     finishers.clear();
     return;
   }
-  const paired = phaseNow() !== 'waiting';
+  const paired = isSharing();
   const title = paired ? t('pair.staying', {name: otherName()}) : t('pair.stayingAlone');
   const text = t(paired ? 'pair.stayingText' : 'pair.stayingAloneText');
   const isRunning = finishers.size > 0;

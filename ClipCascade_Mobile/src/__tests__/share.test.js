@@ -348,6 +348,25 @@ test('in the background the app keeps running, tells what comes, and stops at th
   expect(other.state.ending.reason).toBe('left');
 });
 
+test('a code that waits behind another app keeps the app running until somebody has come and gone', async () => {
+  await myCode();
+  const {NativeModules} = require('react-native');
+  expect(phone.staying).toBe(null);
+  await appState('background');
+  expect(phone.staying).toBe(en['pair.stayingAlone']);
+  const done = jest.fn();
+  task()({}).then(done);
+  const other = server.somebody('guest', {code: server.rooms[0].code});
+  await until(() => phone.staying === say('pair.staying', {name: 'Chrome, Windows'}), 'the name in the notification');
+  await until(() => notifee.displayNotification.mock.calls.some(([{title}]) => title === say('pair.askHeading', {name: 'Chrome, Windows'})), 'the question');
+  await act(async () => { other.session.leave(); });
+  await until(() => phone.staying === en['pair.stayingAlone'], 'a new code');
+  expect(NativeModules.ShareTools.stay.mock.calls.map(([isRunning]) => isRunning)).toEqual([false, true, true]);
+  expect(done).not.toHaveBeenCalled();
+  await appState('active');
+  await until(() => done.mock.calls.length, 'the end of the task');
+});
+
 test('when Android does not allow it, the screen says to keep the app open', async () => {
   const {NativeModules} = require('react-native');
   NativeModules.ShareTools.stay.mockRejectedValue(new Error('NOT_ALLOWED'));
