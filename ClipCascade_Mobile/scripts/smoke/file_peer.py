@@ -29,6 +29,25 @@ def read_exactly(connection, count):
     return data
 
 
+def pass_on(connection, head, port):
+    """To the real server, with everything that follows on this connection."""
+    with socket.create_connection(("127.0.0.1", port)) as real:
+        real.sendall(head)
+
+        def copy(source, target):
+            try:
+                while data := source.recv(65536):
+                    target.sendall(data)
+                target.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+
+        back = threading.Thread(target=copy, args=(real, connection), daemon=True)
+        back.start()
+        copy(connection, real)
+        back.join()
+
+
 def hkdf(key, salt, info):
     return hmac.digest(hmac.digest(salt or bytes(32), key, "sha256"), info.encode() + b"\1", "sha256")
 
@@ -90,7 +109,7 @@ class Computer:
                     return
                 head += part
             if not head.startswith(b"GET /file"):
-                self._pass_on(connection, head)
+                pass_on(connection, head, self.server)
                 return
             # The phone keeps this connection for its next request.
             while head.startswith(b"GET /file-sharing "):
@@ -104,23 +123,6 @@ class Computer:
             pass
         finally:
             connection.close()
-
-    def _pass_on(self, connection, head):
-        with socket.create_connection(("127.0.0.1", self.server)) as real:
-            real.sendall(head)
-
-            def copy(source, target):
-                try:
-                    while data := source.recv(65536):
-                        target.sendall(data)
-                    target.shutdown(socket.SHUT_WR)
-                except OSError:
-                    pass
-
-            back = threading.Thread(target=copy, args=(real, connection), daemon=True)
-            back.start()
-            copy(connection, real)
-            back.join()
 
     def _web_socket(self, connection, head):
         key = next(line.split(b":", 1)[1].strip() for line in head.split(b"\r\n") if line.lower().startswith(b"sec-websocket-key:"))

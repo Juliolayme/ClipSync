@@ -43,7 +43,7 @@ jobs:
         run: npx jest --ci
         working-directory: ClipCascade_Mobile/src
       # The build below uses the same Gradle; its libraries run these tests.
-      - name: Sending files, without a phone
+      - name: Sending files and QR sign-in, without a phone
         run: |
           (cd ClipCascade_Mobile/src/android && ./gradlew --version)
           scripts/v1/android_core_tests.sh

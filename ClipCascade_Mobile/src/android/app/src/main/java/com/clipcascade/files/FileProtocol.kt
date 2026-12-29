@@ -158,7 +158,7 @@ internal object FileCrypto {
     }
 
     /** HKDF-SHA256 for 32 bytes, which is a single round. No salt counts as 32 zeros. */
-    private fun hkdf(input: ByteArray, salt: ByteArray?, info: String): ByteArray =
+    internal fun hkdf(input: ByteArray, salt: ByteArray?, info: String): ByteArray =
         hmac(hmac(salt ?: ByteArray(32), input), info.toByteArray(), byteArrayOf(1))
 
     fun signalKey(shared: ByteArray) = hkdf(shared, null, "clipcascade files signal v1")

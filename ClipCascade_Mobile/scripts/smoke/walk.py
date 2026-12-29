@@ -1078,6 +1078,141 @@ class Walk:
     def downloaded(self):
         return [line for line in shell("ls", "-a", self.downloads).splitlines() if line not in (".", "..")]
 
+    def open_link(self, link):
+        # As the browser does it: no app is named, so this also checks that
+        # ClipCascade is the one that answers.
+        started = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-c", "android.intent.category.BROWSABLE", "-d", link)
+        if "Error" in started:
+            fail(f"No app opens the link: {started}")
+
+    def a_code_from_the_computer_is_asked_about_first(self):
+        """With a stand-in for the part of the server that newer versions have."""
+        from link_computer import LinkComputer
+
+        computer = self.link = LinkComputer(int(self.port) + 3, int(self.port), "admin", self.password)
+        launch()
+        if wait_for(t("login.title"), t("tab.settings")).text != t("login.title"):
+            self.sign_out()  # because the step before did not get that far
+        # The app is off the screen and its process is gone, as for most people.
+        shell("am", "force-stop", APP)
+        self.open_link(computer.new_code())
+        wait_for(t("link.title"), timeout=60)
+        for shown in (computer.address, t("link.warning")):
+            if not find(read_nodes(), shown):
+                problem(f"The question does not show: {shown}")
+        screen("link-question-vi-light", "light")
+        dark(True)
+        screen("link-question-vi-dark", "dark")
+        dark(False)
+        # Turning the phone keeps the question, and it is still the only one.
+        for turned in ("1", "0"):
+            shell("settings", "put", "system", "accelerometer_rotation", "0")
+            shell("settings", "put", "system", "user_rotation", turned)
+            time.sleep(3)
+            wait_for(t("link.title"))
+        if computer.requests or computer.state != "waiting":
+            problem(f"Something was sent before the person agreed: {computer.requests}")
+        tap(t("common.cancel"))
+        wait_for(t("login.title"))
+        # Android's list of recent apps repeats how the app was opened.
+        recents = shell("dumpsys", "activity", "recents")
+        if computer.id in recents or "clipcascade://" in recents:
+            problem("The code is still in the list of recent apps")
+
+        def from_recents():
+            shell("input", "keyevent", "187")
+            time.sleep(3)
+            screen("recents", layout=False)
+            shell("input", "tap", "540", "1000")
+
+        for again in (from_recents, launch, from_recents):
+            shell("input", "keyevent", "3")
+            time.sleep(2)
+            shell("am", "kill", APP)  # the way Android does it when memory runs out
+            again()
+            wait_for(t("login.title"), timeout=60)
+            time.sleep(2)
+            if find(read_nodes(), t("link.title")):
+                problem(f"The code came back: {again.__name__}")
+        if computer.requests:
+            problem(f"Something was sent after Cancel: {computer.requests}")
+
+    def a_no_on_the_computer_is_explained(self):
+        computer = self.link
+        font_scale(1.3)
+        self.open_link(computer.new_code())
+        wait_for(t("link.title"), timeout=60)
+        screen("link-question-vi-large-text", "light")
+        tap_node(reveal(t("login.submit")))
+        print("the phone calls itself", computer.wait_claimed())
+        wait_for(computer.number)
+        screen("link-number-vi-large-text", "light")
+        computer.state = "gone"
+        wait_for(t("link.error.refused"))
+        font_scale(1.0)
+        self.open_link(computer.new_code())
+        wait_for(t("link.title"), timeout=60)
+        time.sleep(1)
+        tap(t("login.submit"))
+        computer.wait_claimed()
+        computer.state = "gone"
+        wait_for(t("link.error.refused"))
+        screen("link-refused-vi", "light")
+        tap(t("common.close"))
+        wait_for(t("login.title"))
+
+    def the_phone_signs_in_with_a_code_and_syncs(self):
+        computer = self.link
+        self.open_link(computer.new_code())
+        wait_for(t("link.title"), timeout=60)
+        time.sleep(1)
+        tap(t("login.submit"))
+        computer.wait_claimed()
+        wait_for(computer.number)
+        for wanted in ("link.numberTitle", "link.numberText"):
+            if not find(read_nodes(), t(wanted)):
+                problem(f"Not beside the number: {t(wanted)}")
+        screen("link-number-vi-light", "light")
+        dark(True)
+        screen("link-number-vi-dark", "dark")
+        dark(False)
+        computer.state = "approved"
+        wait_for(t("sync.start"), t("sync.stop"), timeout=60)
+        screen("link-signed-in-vi", "light")
+        if computer.state != "done":
+            problem(f"The phone did not take the sign-in: {computer.state}")
+        # What the computer sends opens only with the key from the code, and
+        # the other way round.
+        self.peer.connect()
+        self.peer.forget()
+        if find(read_nodes(), t("sync.start")):
+            tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=60)
+        open_tab("history")
+        self.peer.send("Đi cùng khóa của máy tính")
+        wait_for("Đi cùng khóa của máy tính")
+        copy_elsewhere("Back with the shared key")
+        open_tab("home")
+        tap(t("send.action"))
+        wait_for(t("send.result.sent"))
+        expect_peer(self.peer, "Back with the shared key", "with the key from the code")
+        # Signed in now: another code changes nothing by itself.
+        self.open_link(computer.new_code())
+        wait_for(t("link.signedInTitle"))
+        screen("link-already-signed-in-vi", "light")
+        tap(t("link.keep"))
+        wait_for(t("sync.connected"))
+        if any("device-links" in request for request in computer.requests):
+            problem(f"A signed-in phone used the code: {computer.requests}")
+        for secret in (computer.id, computer.secret):
+            if secret in check_log():
+                lines = [line.replace(secret, "***") for line in check_log().splitlines() if secret in line]
+                problem("The code is in the log: " + " / ".join(lines[:3]))
+        self.sign_out()
+        self.peer.disconnect()
+        for found in computer.problems:
+            problem(f"Signing in with a code: {found}")
+
     def files_arrive_straight_from_a_computer(self):
         """With a stand-in for the part of the server that newer versions have."""
         from file_peer import Computer
@@ -1315,6 +1450,9 @@ class Walk:
             history_survives_a_restart_the_tile_explains_stopped_sync,
             sync_goes_on_after_an_update,
             clear_all_sign_out,
+            a_code_from_the_computer_is_asked_about_first,
+            a_no_on_the_computer_is_explained,
+            the_phone_signs_in_with_a_code_and_syncs,
             files_arrive_straight_from_a_computer,
             a_shared_file_goes_to_one_device,
             a_picked_file_goes_to_one_device,

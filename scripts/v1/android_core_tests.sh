@@ -29,9 +29,9 @@ LIBRARIES=$(jars 'kotlin-stdlib-[0-9]*.jar' 'kotlinx-serialization-core-jvm-*.ja
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-mapfile -t SOURCES < <(ls "$APP"/main/java/com/clipcascade/files/*.kt | grep -v '/Android[^/]*$'; ls "$APP"/test/java/com/clipcascade/files/*.kt)
+mapfile -t SOURCES < <(ls "$APP"/main/java/com/clipcascade/{files,link}/*.kt | grep -v '/Android[^/]*$'; ls "$APP"/test/java/com/clipcascade/{files,link}/*.kt)
 java -cp "$COMPILER" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -jvm-target 17 -cp "$LIBRARIES" -d "$WORK" "${SOURCES[@]}"
-mapfile -t TESTS < <(cd "$APP/test/java" && ls com/clipcascade/files/*Test.kt | sed 's|/|.|g; s|\.kt$||')
+mapfile -t TESTS < <(cd "$APP/test/java" && ls com/clipcascade/{files,link}/*Test.kt | sed 's|/|.|g; s|\.kt$||')
 # Little memory, so that a file kept in it would not go unnoticed.
 java -Xmx400m -Dclipcascade.root="$ROOT" -cp "$WORK:$LIBRARIES" org.junit.runner.JUnitCore "${TESTS[@]}"
