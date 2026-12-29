@@ -20,7 +20,7 @@ ACCOUNT, PASSWORD, NEW_PASSWORD = "lan", "Mat-khau-2026", "Mat-khau-moi-2027"
 TITLES = ("Thêm điện thoại", "Add a phone")
 
 report = Report(f"Sign in with a code, {'Windows' if WINDOWS else 'Linux'}")
-server = Server(18200)
+server = Server(18200, CC_SHARE_ENABLED="true")
 app_phones = []
 
 if WINDOWS:
@@ -232,6 +232,18 @@ def the_apps_own_phone():
     return f"at {end['address']}, text both ways"
 
 
+def share_entry(app, there):
+    """The tray menu follows what the server offers."""
+    wait(lambda: ("share" in app.ask("status")["keys"]) == there, f"the entry for the Share page to be {there}", 20, 0.2)
+
+
+def share_page_in_the_tray():
+    share_entry(computer, True)
+    info = requests.get(server.url + "/share-info", timeout=10).json()
+    assert info["enabled"] is True and requests.get(server.url + "/share", timeout=10).ok, info
+    return "the server offers it and the menu has it"
+
+
 def refused():
     code = open_window(computer)
     phone = Phone(code)
@@ -323,11 +335,12 @@ def server_restarts():
     phone.next("number")
     reach(computer, "claimed")
     server.stop()
-    server.start()
+    server.start(CC_SHARE_ENABLED="false")
     end = phone.next("end", 30)
     assert end["reason"] in ("interrupted", "refused"), end
     found = reach(computer, "failed", "left", "connection", seconds=30)
     computer.wait_ready(45)
+    share_entry(computer, False)
     again = Phone(new_code(computer, code))
     again.claim()
     reach(computer, "claimed")
@@ -335,7 +348,7 @@ def server_restarts():
     wait(lambda: again.finish() == 200, "a phone after the restart", 10, 0.2)
     close_window(computer)
     assert signs_in.phone.signed_in(), "a phone that was let in before has to sign in again"
-    return f"the phone says {end['reason']!r}, the computer {found['reason']!r}; a new code works"
+    return f"the phone says {end['reason']!r}, the computer {found['reason']!r}; a new code works; the Share page, now off, left the menu"
 
 
 def signing_out():
@@ -412,6 +425,7 @@ def main():
     report.need("Sign in on the computer, with the server at localhost", start)
     check("A phone signs in with what the window shows", signs_in)
     check("The Android app's own code signs in", the_apps_own_phone)
+    check("The Share page in the tray menu", share_page_in_the_tray)
     check("Not my phone", refused)
     check("A second phone with the same code", second_phone)
     check("Closing the window ends it", closing_the_window)

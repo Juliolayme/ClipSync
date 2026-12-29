@@ -57,6 +57,7 @@ class TaskbarPanel:
         history_panel=None,  # type= history.panel.HistoryPanel
         files_panel=None,  # type= files.panel.FilesPanel
         link_panel=None,  # type= link.panel.LinkPanel
+        share_page=None,  # type= utils.share_page.SharePage
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -70,6 +71,8 @@ class TaskbarPanel:
         self.history_panel = history_panel
         self.files_panel = files_panel
         self.link_panel = link_panel
+        self.share_page = share_page
+        self.share_address = None  # What the menu shows an entry for.
         self.files_status = ""  # What is being sent or received now.
         self.history_hotkey = ""  # Shown next to the menu entry once registered.
         self._shutdown_done = threading.Event()
@@ -263,6 +266,8 @@ class TaskbarPanel:
             # Another phone needs a sign-in here that still counts.
             *([item("link", t("tray_link"), self._open_link)]
               if self.link_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
+            *([item("share", t("tray_share"), self._open_share)]
+              if self.share_address and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             item("language", t("tray_language"), self._create_language_menu()),
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
@@ -387,6 +392,10 @@ class TaskbarPanel:
     def _open_link(self, icon=None, item=None):
         self.link_panel.open()
 
+    def _open_share(self, icon=None, item=None):
+        # Starting a browser can take a while, and the menu has to go on working.
+        threading.Thread(target=self.open_webbrowser, args=(self.share_address,), daemon=True).start()
+
     def _connection_status(self):
         if self.is_disconnecting:
             return t("status_stopping")
@@ -409,6 +418,7 @@ class TaskbarPanel:
         threading.Thread(target=self._update_stats_thread, daemon=True).start()
 
     def _update_stats_thread(self):
+        was_connected = False
         while not self._stopped.is_set():
             checker = getattr(self, "update_checker", None)
             if checker:
@@ -432,10 +442,19 @@ class TaskbarPanel:
             files_status = ""
             if self.files_panel is not None:
                 files_status = present.tray_text(self.files_panel.service.transfers())
+            share_address = None
+            if self.share_page is not None:
+                # The server can be another one after each connection, or set up in another way.
+                connected = bool(self.ws_interface.is_connected)
+                if connected and not was_connected:
+                    self.share_page.ask()
+                was_connected = connected
+                share_address = self.share_page.address
             if (stats_changed or connection_status != self.previous_connection_status
-                    or files_status != self.files_status):
+                    or files_status != self.files_status or share_address != self.share_address):
                 self.previous_connection_status = connection_status
                 self.files_status = files_status
+                self.share_address = share_address
                 self.update_menu()
             self._stopped.wait(1)
 

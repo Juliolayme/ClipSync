@@ -59,7 +59,7 @@ class TestTrayMenu(unittest.TestCase):
             disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
             file_download_items=None, download_status="", previous_stats_items=None,
             ws_interface=self.connection, history_panel=self.history, history_hotkey="",
-            files_panel=self.files, files_status="", link_panel=self.link,
+            files_panel=self.files, files_status="", link_panel=self.link, share_page=None, share_address=None,
             _stopped=mock.Mock(is_set=lambda: False), icon=types.SimpleNamespace(menu=None, icon=None),
         )
 
@@ -108,6 +108,41 @@ class TestTrayMenu(unittest.TestCase):
         self.connection.is_connected, self.connection.sign_in_needed = False, True
         self.assertNotIn("Thêm điện thoại…", self.texts(), "this sign-in counts no more, so it cannot let anyone in")
         self.assertIn("Gửi tệp…", self.texts())
+
+    def test_sharing_with_someone_else(self):
+        """Only where the server offers it, asked anew after each connection."""
+        self.assertNotIn("Chia sẻ với người khác…", self.texts())
+        self.connection.get_stats, self.files.service.transfers.return_value = lambda: None, []
+        self.panel.previous_connection_status, self.panel.previous_stats = self.panel._connection_status(), ""
+        page = self.panel.share_page = mock.Mock(address=None)
+        seconds = iter([(True, None), (True, None), (True, "https://clip.example/share"), (True, "https://clip.example/share"),
+                        (False, "https://clip.example/share"), (True, "https://clip.example/share"), (True, None)])
+        seen = []
+
+        def next_second():
+            found = next(seconds, None)
+            if found is not None:
+                self.connection.is_connected, page.address = found
+            return found is None
+
+        self.panel.update_menu = lambda: seen.append((self.connection.is_connected, "Chia sẻ với người khác…" in self.texts()))
+        self.panel._stopped = mock.Mock(is_set=next_second)
+        self.panel._update_stats_thread()
+        self.assertEqual(seen, [(True, True), (False, True), (True, True), (True, False)])
+        self.assertEqual(page.ask.call_count, 2)
+
+    def test_the_share_page_opens_in_the_browser(self):
+        self.panel.share_address = "https://clip.example/share"
+        opened, go_on = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+        with mock.patch.object(tray.webbrowser, "open", side_effect=lambda url: (opened.set(), go_on.wait(5))[1]) as browser:
+            entry = next(entry for entry in self.rows() if entry.text == "Chia sẻ với người khác…")
+            entry(self.panel.icon)  # Comes back although the browser has not.
+            self.assertTrue(opened.wait(5))
+            browser.assert_called_once_with("https://clip.example/share")
+            go_on.set()
+        self.connection.is_connected, self.connection.sign_in_needed = False, True
+        self.assertNotIn("Chia sẻ với người khác…", self.texts())
 
     def test_a_transfer_changes_the_menu_only_when_it_starts_and_ends(self):
         """On Windows a new menu closes the open one."""

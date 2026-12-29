@@ -520,6 +520,7 @@ STRINGS = {
 
         # Adding a phone with a QR code (gui/link_window.py)
         "tray_link": "Add a phone…",
+        "tray_share": "Share with someone else…",
         "link_title": "Add a phone",
         "link_step.1": "Open ClipCascade on your phone and tap “Scan the code”, or use the phone’s camera.",
         "link_step.2": "If a page opens, tap “Open ClipCascade” there.",
@@ -1078,6 +1079,7 @@ STRINGS = {
 
         # Thêm điện thoại bằng mã QR
         "tray_link": "Thêm điện thoại…",
+        "tray_share": "Chia sẻ với người khác…",
         "link_title": "Thêm điện thoại",
         "link_step.1": "Mở ClipCascade trên điện thoại rồi bấm “Quét mã”, hoặc dùng camera của điện thoại.",
         "link_step.2": "Nếu có trang web hiện ra, bấm “Mở ClipCascade” ở đó.",
