@@ -1,0 +1,11 @@
+{
+  "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "claimKey": "_azQgOqmLLXx_xlCPrCpI_adsHB5y48UoqOsS6xdVIg",
+  "boxKey": "bxzCnrpUvgi0h3twWiJilyx3clwnKPAz_NjHiRlBLaQ",
+  "verifier": "IZdf9MJrJ6zHOX_LNwlc9YqJFENBSqjdE26i0oooPG8",
+  "nonce": "AAECAwQFBgcICQoL",
+  "plain": "{\"v\":1,\"username\":\"lan.nguyễn\",\"encryption\":true,\"key\":\"ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoM=\",\"salt\":\"muối\",\"hashRounds\":664937}",
+  "box": "AAECAwQFBgcICQoLcDs8_cdQdA72LVZHm0oRCsgK07LsbOTj8BghPvpZvcfJaZVP5MJUbd_F6JNqVpEnU7C2jOc6P2h4pjMVzNA2aTA6dvgJyP6qY_4woFS5hRj-K0uEYM7aM7fr5jYe6iYmuCRJwUaoTW0XjAYhEXJ6gMjQw6XUaIMXNCO71yGSEyo15gsqOt_t1DM5EiQuFsjnL4jwm32iz6OeWyFr",
+  "id": "yMnKy8zNzs_Q0dLT1NXW1w",
+  "code": "http://192.168.1.5:8080/link#1,yMnKy8zNzs_Q0dLT1NXW1w,AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8,100.101.102.103"
+}
