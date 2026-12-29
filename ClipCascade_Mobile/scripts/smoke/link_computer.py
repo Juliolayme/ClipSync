@@ -49,6 +49,7 @@ class LinkComputer:
         self.verifier = hashlib.sha256(hkdf(secret, b"", "clipcascade link claim v1")).digest()
         self.number, self.ticket, self.name, self.state = f"{int.from_bytes(os.urandom(4), 'big') % 10000:04}", None, None, "waiting"
         self.requests.clear()
+        self.code = f"{self.address}/link#1,{self.id},{self.secret}"  # What the QR code says.
         return f"clipcascade://link?u={quote(self.address, safe='')}#1,{self.id},{self.secret}"
 
     def wait_claimed(self, timeout=30):

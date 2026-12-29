@@ -66,6 +66,7 @@ class Node:
         self.label = element.get("content-desc") or ""
         self.kind = element.get("class", "").split(".")[-1]
         self.package = element.get("package")
+        self.id = element.get("resource-id", "").split("/")[-1]
         self.clickable = element.get("clickable") == "true"
         self.scrollable = element.get("scrollable") == "true"
         self.checked = element.get("checked") == "true"
@@ -429,6 +430,84 @@ def gradient_png(width, height):
 def huge_png(width, height):
     """A few KB as a file, but more than 100 MB when unpacked."""
     return png(width, height, b"".join(b"\0" + bytes((y * 255 // height, 90, 160)) * width for y in range(height)))
+
+
+def code_png(value):
+    """A QR code by the desktop app in the middle of a white sheet, about 1000 pixels wide."""
+    from link import qr  # Known since peer.py was imported.
+
+    code = qr.encode(value.encode())
+    border = len(code) // 2
+    side = len(code) + 2 * border
+    zoom = 1000 // side
+    pixel = {True: b"\0\0\0", False: b"\xff\xff\xff"}
+    lines = []
+    for y in range(side):
+        row = code[y - border] if border <= y < side - border else [False] * len(code)
+        lines.append((b"\0" + b"".join(
+            pixel[bool(module)] * zoom for module in [False] * border + list(row) + [False] * border)) * zoom)
+    return png(side * zoom, side * zoom, b"".join(lines))
+
+
+def show_to_camera(image):
+    """Hangs a picture in front of the camera of the emulator, see android_smoke.sh."""
+    # Under a name of its own, because the emulator reads each file only once.
+    picture = Path(os.environ["SCENE_FOLDER"], f"clipcascade-{hashlib.sha256(image).hexdigest()[:12]}.png")
+    picture.write_bytes(image)
+    print("a new picture on the wall:", adb("emu", "virtualscene-image", "wall", str(picture)).decode(errors="replace").split())
+
+
+def print_picture():
+    """The picture of the camera in letters, to see in the log what was in front of it."""
+    x1, y1, x2, y2 = wait_for(t("scan.picture")).box
+    columns, rows = 54, 36
+    values = pixels([(x1 + (x2 - x1) * (2 * column + 1) // (2 * columns), y1 + (y2 - y1) * (2 * row + 1) // (2 * rows))
+                     for row in range(rows) for column in range(columns)])
+    for row in range(rows):
+        print("|" + "".join(" .:-=+*#%@"[sum(value) * 10 // 766] for value in values[row * columns:(row + 1) * columns]) + "|")
+
+
+def brightness_around_the_middle():
+    """How bright the picture of the camera is above, below, left and right of its middle, 0 to 255."""
+    node = wait_for(t("scan.picture"))
+    (x, y), reach = node.center, min(node.size) // 6
+    spread = [reach * step // 8 for step in range(-8, 9, 2)]
+    sides = {
+        "above": [(x + across, y - reach) for across in spread], "below": [(x + across, y + reach) for across in spread],
+        "left": [(x - reach, y + down) for down in spread], "right": [(x + reach, y + down) for down in spread]}
+    found = iter(pixels([point for points in sides.values() for point in points]))
+    return {side: sum(sum(next(found)) for _ in points) // (3 * len(points)) for side, points in sides.items()}
+
+
+def camera_users():
+    """Who has a camera open right now."""
+    clients = re.search(r"Active Camera Clients:(.*?)(?:Allowed user IDs|\n\s*\n)", shell("dumpsys", "media.camera"), re.S)
+    if not clients:
+        fail("Android does not say who uses the camera")
+    return re.findall(r"Package Name: ([\w.]+)", clients.group(1))
+
+
+def wait_camera(on, when, timeout=20):
+    end = time.time() + timeout
+    while (APP in camera_users()) != on:
+        if time.time() > end:
+            fail(f"The camera is {'not open' if on else 'still open'} {when}")
+        time.sleep(0.5)
+    print(f"ok: the camera is {'open' if on else 'closed'} {when}")
+
+
+def answer_android(button, timeout=20):
+    """Android's own question for a permission, in whatever language the phone speaks."""
+    end = time.time() + timeout
+    while True:
+        found = next((n for n in read_nodes() if re.fullmatch(button, n.id)), None)
+        if found:
+            print("Android's question is answered with:", found.text)
+            tap_node(found)
+            return
+        if time.time() > end:
+            fail(f"Android did not ask: {button}")
+        time.sleep(0.5)
 
 
 def png(width, height, rows):
@@ -1164,6 +1243,122 @@ class Walk:
         tap(t("common.close"))
         wait_for(t("login.title"))
 
+    def the_scanner_asks_for_the_camera(self):
+        launch()
+        tap_node(reveal(t("scan.action")))
+        wait_for(t("scan.why"))
+        screen("scan-why-vi-light", "light")
+        dark(True)
+        screen("scan-why-vi-dark", "dark")
+        dark(False)
+        tap(t("common.cancel"))
+        tap(t("scan.action"))
+        tap(t("scan.continue"))
+        answer_android("permission_deny_button")
+        wait_for(t("link.scanRefused"))
+        screen("scan-refused-vi", "light")
+        tap(t("scan.askAgain"))
+        answer_android("permission_deny(_and_dont_ask_again)?_button")
+        wait_for(t("scan.blocked"))
+        screen("scan-blocked-vi", "light")
+        if camera_users():
+            problem(f"A camera is open without a permission: {camera_users()}")
+        tap(t("scan.settings"))
+        wait_until(lambda nodes: nodes[0].package == "com.android.settings", "the settings of the app")
+        # What the switch there does.
+        shell("pm", "grant", APP, "android.permission.CAMERA")
+        shell("input", "keyevent", "4")
+        wait_for(t("scan.picture"))
+        wait_camera(True, "after it was allowed in the settings")
+
+    def the_camera_is_open_only_while_scanning(self):
+        launch()
+        shell("input", "keyevent", "4")  # Closes the scanner, if it is open.
+        launch()
+        wait_for(t("login.title"))
+        # White above, black below.
+        show_to_camera(png(400, 400, b"".join(b"\0" + (b"\xff" if y < 200 else b"\0") * 1200 for y in range(400))))
+        tap_node(reveal(t("scan.action")))
+        wait_for(t("scan.picture"))
+        time.sleep(3)
+        for shown in (t("link.scanText"), t("common.cancel")):
+            if not find(read_nodes(), shown):
+                problem(f"Not beside the picture: {shown}")
+        print("a light:", bool(find(read_nodes(), t("scan.torchOn"))))
+        screen("scan-vi-light")
+        dark(True)
+        screen("scan-vi-dark")
+        dark(False)
+        shell("settings", "put", "system", "accelerometer_rotation", "0")
+        for turned in ("1", "3", "0"):
+            shell("settings", "put", "system", "user_rotation", turned)
+            time.sleep(4)
+            wait_for(t("scan.picture"))
+            wait_camera(True, f"with the phone turned ({turned})")
+            screen(f"scan-vi-turned-{turned}")
+            # Only the screen turns here, not the phone, so what is above for
+            # the camera stays at the end where the phone has its top.
+            bright, dim = {"0": ("above", "below"), "1": ("left", "right"), "3": ("right", "left")}[turned]
+            seen = brightness_around_the_middle()
+            print("the picture is bright", seen)
+            if seen[bright] - seen[dim] < 60:
+                problem(f"The picture is not upright with the phone turned ({turned}): {seen}, expected {bright} to be bright")
+        shell("input", "keyevent", "3")
+        wait_camera(False, "after leaving the app")
+        launch()
+        wait_for(t("scan.picture"))
+        wait_camera(True, "after coming back")
+        tap(t("common.cancel"))
+        wait_for(t("login.title"))
+        wait_camera(False, "after Cancel")
+        tap(t("scan.action"))
+        wait_camera(True, "on the second scan")
+        shell("input", "keyevent", "4")
+        wait_for(t("login.title"))
+        wait_camera(False, "after Back")
+        font_scale(1.3)
+        tap_node(reveal(t("scan.action")))
+        wait_for(t("scan.picture"))
+        time.sleep(3)
+        screen("scan-vi-large-text")
+        font_scale(1.0)
+        wait_camera(False, "after the size of the text has changed")
+
+    def a_code_is_scanned(self):
+        computer = self.link
+        launch()
+        wait_for(t("login.title"))
+        show_to_camera(code_png("https://example.org/a-code-for-something-else"))
+        tap_node(reveal(t("scan.action")))
+        time.sleep(3)
+        print_picture()
+        wait_for(t("link.scanForeign"), timeout=60)
+        if any("example.org" in node.text + node.label for node in read_nodes()):
+            problem("The text of another code is on the screen")
+        screen("scan-another-code-vi")
+        wait_camera(True, "after another code")
+        tap(t("common.cancel"))
+        computer.new_code()
+        show_to_camera(code_png(computer.code))
+        tap(t("scan.action"))
+        wait_for(t("link.title"), timeout=60)
+        wait_camera(False, "after the code was found")
+        if not find(read_nodes(), computer.address):
+            problem("The question does not show the server of the code")
+        screen("scan-found-vi", "light")
+        if computer.requests:
+            problem(f"Something was sent before the person agreed: {computer.requests}")
+        log = check_log()
+        if any(part in log for part in (computer.id, computer.secret, "example.org")):
+            problem("The text of a code is in the log")
+        time.sleep(1)
+        tap(t("login.submit"))
+        computer.wait_claimed()
+        wait_for(computer.number)
+        computer.state = "gone"
+        wait_for(t("link.error.refused"))
+        tap(t("common.close"))
+
     def the_phone_signs_in_with_a_code_and_syncs(self):
         computer = self.link
         self.open_link(computer.new_code())
@@ -1179,18 +1374,16 @@ class Walk:
         dark(True)
         screen("link-number-vi-dark", "dark")
         dark(False)
+        self.peer.connect()
+        self.peer.forget()
         computer.state = "approved"
-        wait_for(t("sync.start"), t("sync.stop"), timeout=60)
+        # The person has said yes on both devices, so nothing is left to press.
+        wait_for(t("sync.connected"), timeout=60)
         screen("link-signed-in-vi", "light")
         if computer.state != "done":
             problem(f"The phone did not take the sign-in: {computer.state}")
         # What the computer sends opens only with the key from the code, and
         # the other way round.
-        self.peer.connect()
-        self.peer.forget()
-        if find(read_nodes(), t("sync.start")):
-            tap(t("sync.start"))
-        wait_for(t("sync.connected"), timeout=60)
         open_tab("history")
         self.peer.send("Đi cùng khóa của máy tính")
         wait_for("Đi cùng khóa của máy tính")
@@ -1489,6 +1682,9 @@ class Walk:
             clear_all_sign_out,
             a_code_from_the_computer_is_asked_about_first,
             a_no_on_the_computer_is_explained,
+            the_scanner_asks_for_the_camera,
+            the_camera_is_open_only_while_scanning,
+            a_code_is_scanned,
             the_phone_signs_in_with_a_code_and_syncs,
             a_code_of_the_real_computer_at_the_real_server,
             files_arrive_straight_from_a_computer,
@@ -1499,6 +1695,10 @@ class Walk:
             files_with_the_real_server_and_the_real_computer,
         ],
     }
+    # Only what has to do with codes, for work on them.
+    PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
+                                          the_scanner_asks_for_the_camera, the_camera_is_open_only_while_scanning,
+                                          a_code_is_scanned, the_phone_signs_in_with_a_code_and_syncs]
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]
 
     def run(self, part):

@@ -89,9 +89,19 @@ PY
 fi
 
 wait "$SDK"
+# The camera of the emulator looks into a room. This hangs a picture right in
+# front of it, which the walk replaces with the QR codes to scan.
+export SCENE_FOLDER="$ANDROID_HOME/emulator/resources"
+cat >"$SCENE_FOLDER/Toren1BD.posters" <<'POSTERS'
+poster wall
+size 1.2 1.2
+position 0.28 -0.19 -1.8
+rotation 0 0 0
+default poster.png
+POSTERS
 echo no | "$TOOLS/avdmanager" create avd --force --name v1 --package "$IMAGE" --device pixel_5
 "$ANDROID_HOME/emulator/emulator" -avd v1 -no-window -no-audio -no-boot-anim -no-snapshot \
-  -gpu swiftshader_indirect -memory 3072 >emulator.log 2>&1 &
+  -camera-back virtualscene -camera-front emulated -gpu swiftshader_indirect -memory 3072 >emulator.log 2>&1 &
 EMULATOR=$!
 wait_for_boot() {
   if ! timeout 420 bash -c "until [ \"\$('$ADB' shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do kill -0 $EMULATOR || exit 1; sleep 3; done"; then
@@ -122,6 +132,8 @@ sleep 10
 "$ADB" install -r "$APK"
 "$ADB" logcat -c || true
 if ! python3 -u "$SMOKE/walk.py" "$ADB" "$OUT" "${WALK[@]}"; then
+  echo "The emulator about its camera:"; grep -iE "camera|scene|poster" emulator.log | tail -20 || true
+  "$ADB" logcat -d | grep -iE "The camera |camera.*( E | F )" | tail -20 || true
   "$ADB" logcat -d | grep -E " E AndroidRuntime|ReactNativeJS|ReactNative:|TileService|CustomTile|ActivityTaskManager.*clipcascade" | tail -60 || true
   exit 1
 fi

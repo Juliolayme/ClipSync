@@ -3,6 +3,8 @@ package com.clipcascade
 
 import com.clipcascade.files.AndroidFileSharingModule
 import com.clipcascade.link.AndroidLinkModule
+import com.clipcascade.scan.AndroidScannerManager
+import com.clipcascade.scan.AndroidScannerModule
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.uimanager.ViewManager
@@ -13,11 +15,11 @@ class NativeBridgePackage : ReactPackage {
         return listOf(
             NativeBridgeModule(reactContext), ServerTlsModule(reactContext), ShizukuPermissionsModule(reactContext),
             HistoryModule(reactContext), AppToolsModule(reactContext), AndroidFileSharingModule(reactContext),
-            AndroidLinkModule(reactContext),
+            AndroidLinkModule(reactContext), AndroidScannerModule(reactContext),
         )
     }
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
-        return emptyList()
+        return listOf(AndroidScannerManager())
     }
 }

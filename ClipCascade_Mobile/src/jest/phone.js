@@ -22,6 +22,7 @@ const phone = {
   probes: {}, // address → what ServerTls.probe() finds
   runId: null,
   openedLink: null, // from another app, until the screen takes it
+  camera: true,
 };
 
 const unreadable = () => {
@@ -112,6 +113,9 @@ NativeModules.FileSharing = {
   dismiss: jest.fn(),
   openDownloads: jest.fn(async () => {}),
 };
+
+// scan/AndroidScannerModule.kt. Tests send the events of the picture themselves.
+NativeModules.CodeScanner = {hasCameraSync: () => phone.camera};
 
 NativeModules.ServerTlsModule = {
   configure: jest.fn(async () => {}),
