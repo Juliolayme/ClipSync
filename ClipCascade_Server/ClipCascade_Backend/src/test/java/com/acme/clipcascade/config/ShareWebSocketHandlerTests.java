@@ -648,7 +648,7 @@ class ShareWebSocketHandlerTests {
         }
         Pair second = pair(new Visitor("c"), new Visitor("d", "lan"), ((224 << 10) - (64 << 10)) / 1_001 * 1_000);
         pair.host.relay(200 << 10);
-        pair.host.nothing();
+        assertTrue(pair.host.texts.isEmpty());
         second.host.relay(100 << 10); // The first pair has used it up meanwhile.
         for (Visitor visitor : List.of(second.host, second.guest)) {
             assertEquals("day", visitor.next("RELAY_REFUSED").get("usedUp").asText());

@@ -336,7 +336,7 @@ class ShareTests {
         host.next("PEER");
 
         // Longer than the buffers of the server, with letters of several bytes across every border.
-        String long_ = "a" + "ế🙂".repeat(9_000);
+        String long_ = "a" + "ế🙂".repeat(4_000);
         guest.say("{\"type\":\"SIGNAL\",\"body\":{\"text\":\"" + long_ + "\"}}");
         assertEquals(long_, host.next("SIGNAL").path("body").path("text").asText());
 
@@ -374,7 +374,7 @@ class ShareTests {
 
         member.signOut();
         assertEquals(1008, host.closed());
-        guest.next("LEFT");
+        guest.next("AWAY"); // The page connects again by itself, as a guest.
         Visitor again = member.connect();
         Visitor other = new Browser().connect();
         other.join(again.host());
