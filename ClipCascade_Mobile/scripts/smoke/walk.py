@@ -1127,6 +1127,19 @@ class Walk:
             time.sleep(3)
             if any(n.package == APP for n in read_nodes()):
                 break
+        if any("documentsui" in (n.package or "") for n in read_nodes()):
+            print(shell("sh", "-c", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"))
+            xml = adb("exec-out", "uiautomator dump /dev/tty").decode(errors="replace")
+            for part in re.findall(r"<node [^>]*>", xml):
+                if "ghi ch" in part or "item_root" in part or "Button" in part or "dir_list" in part:
+                    print("RAW", part[:700])
+            node = reveal("ghi chú (3).txt")
+            x, y = map(str, node.center)
+            shell("input", "swipe", x, y, x, y, "1200")
+            time.sleep(3)
+            print("after a long press:")
+            print_nodes(read_nodes())
+            screen("picker-long-press", layout=False)
         wait_for(t("share.chosen.one", size="1 KB"))
         self.send_to_the_computer("ghi chú (3).txt", b"two")
 
@@ -1294,6 +1307,8 @@ class Walk:
             files_with_the_real_server_and_the_real_computer,
         ],
     }
+    PARTS["probe"] = [sign_in_and_start_sync, texts_and_an_image_arrive_from_another_device, sync_goes_on_after_an_update,
+                      files_arrive_straight_from_a_computer, a_picked_file_goes_to_one_device]
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]
 
     def run(self, part):
