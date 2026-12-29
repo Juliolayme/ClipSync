@@ -2,16 +2,30 @@ package com.clipcascade
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.util.Log
 
 /**
  * Quick settings tile. It never reads the clipboard itself: a tap opens
  * [QuickSendActivity], which is visible while it reads and sends.
  */
 class QuickSendTileService : TileService() {
+    companion object {
+        /** Sync started or stopped, so the tile has to say so, also while the panel is open. */
+        fun refresh(context: Context) {
+            try {
+                TileService.requestListeningState(context, ComponentName(context, QuickSendTileService::class.java))
+            } catch (e: RuntimeException) {
+                // Some profiles have no tiles. The tile also asks when the panel opens.
+                Log.w("QuickSendTile", "Not refreshed", e)
+            }
+        }
+    }
+
     override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
 
     override fun onStartListening() {

@@ -939,7 +939,7 @@ class Walk:
     def sync_goes_on_after_an_update(self):
         """The same app installed over itself, as an update does it."""
         open_tab("home")
-        if not find(read_nodes(), t("sync.connected")):
+        if find(read_nodes(), t("sync.start")):
             tap(t("sync.start"))
         wait_for(t("sync.connected"), timeout=60)
         shell("input", "keyevent", "3")
