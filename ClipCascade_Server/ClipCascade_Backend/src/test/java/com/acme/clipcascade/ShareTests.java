@@ -324,7 +324,9 @@ class ShareTests {
         assertEquals(long_, host.next("SIGNAL").path("body").path("text").asText());
 
         byte[] record = new byte[300 << 10];
-        Arrays.setAll(record, i -> (byte) (i * 31));
+        for (int i = 0; i < record.length; i++) {
+            record[i] = (byte) (i * 31);
+        }
         host.socket.sendBinary(ByteBuffer.wrap(record), true).join();
         host.socket.sendBinary(ByteBuffer.wrap(record, 0, 100), true).join();
         assertArrayEquals(record, guest.records.poll(10, TimeUnit.SECONDS));

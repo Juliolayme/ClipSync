@@ -1109,6 +1109,33 @@ Defines the STOMP broker password for external message handling.
   <td>100</td>
 </tr>
 
+<!-- 39 -->
+<tr>
+  <td>CC_SHARE_ENABLED</td>
+  <td>
+    Switches on the Share page (<code>/share</code>), where two devices pair with a QR code or six digits and send each other files, links and messages. Nobody needs an account for it, and nothing is stored on the server.
+    <br><br>
+    <strong>Note:</strong><br>
+    - Everybody who can reach the server can open this page.<br>
+    - Browsers only allow it over HTTPS (or on <code>localhost</code>).<br>
+    - Set <code>CC_P2P_STUN_URL</code> so that devices in different networks find each other.
+  </td>
+  <td>false</td>
+</tr>
+
+<!-- 40 -->
+<tr>
+  <td>CC_SHARE_GUEST_RELAY_MiB</td>
+  <td>
+    When the two devices on the Share page cannot reach each other directly, the server can pass on what they send. This is how much, in MiB, for two people who both have no account. When one of them is signed in, <code>CC_FILE_RELAY_LIMIT_MiB</code> counts if it is larger.
+    <br><br>
+    <strong>Note:</strong><br>
+    - <code>0</code> means nothing, so that strangers cannot use up your traffic.<br>
+    - <code>-1</code> means unlimited.
+  </td>
+  <td>0</td>
+</tr>
+
 </tbody>
 </table>
 
