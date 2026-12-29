@@ -192,7 +192,7 @@ class FilesCase(unittest.TestCase):
         return tuple(self.last(device)["reason"] for device in devices)
 
     def files(self, device):
-        """What is in its folder; a part file would show too."""
+        """What is in its folder; a part file would show too. Only after a transfer: Windows locks what is open."""
         result = {}
         for name in os.listdir(device.test_folder):
             with open(os.path.join(device.test_folder, name), "rb") as source:
@@ -295,7 +295,7 @@ class TestTransfers(FilesCase):
         self.assertEqual(self.finish(one, two), ("done", "done"))
         wait(lambda: one.signals.devices and two.signals.devices, "connecting again by itself")
         self.send(one, two, self.write("b.bin", b"b"))
-        wait(lambda: self.files(two).get("b.bin") == b"b", "the next one")
+        wait(lambda: "b.bin" in os.listdir(two.test_folder), "the next one")
 
     def test_a_relayed_transfer_ends_with_the_server(self):
         self.only_relay()
@@ -433,7 +433,7 @@ class TestCancelling(FilesCase):
                     self.assertEqual(self.files(two), {"first.txt": b"kept"}, "a finished file stays, a part does not")
                     self.assertEqual(self.last(two)["finished"], 1)
                     self.send(one, two, self.write("next.txt", b"n"))
-                    wait(lambda: "next.txt" in self.files(two), "the next one")
+                    wait(lambda: "next.txt" in os.listdir(two.test_folder), "the next one")
                     one.stop()
                     two.stop()
                     shutil.rmtree(two.test_folder)
