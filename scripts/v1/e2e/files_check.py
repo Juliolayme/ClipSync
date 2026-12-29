@@ -148,9 +148,11 @@ def long_file(name, mib):
     for old in long_files:
         old.unlink(missing_ok=True)
     long_files[:] = [path]
-    with open(path, "wb") as target:
-        target.write(b"start")
-        target.truncate(mib * MIB)
+    path.write_bytes(b"start")
+    if WINDOWS:
+        desktop.stretch(path, mib * MIB)  # Python's own way writes every zero, and the disk is busy for minutes.
+    else:
+        os.truncate(path, mib * MIB)
     return path
 
 
@@ -247,7 +249,8 @@ class Clipboard:
         self._thread.join(25)
 
     def __str__(self):
-        assert self.delays and not self.lost, f"texts that did not arrive: {self.lost}; {len(self.delays)} arrived"
+        assert len(self.delays) >= 5 and not self.lost, f"texts that did not arrive: {self.lost}; delays: {self.delays}"
+        assert max(self.delays) < 3, f"too slow: {self.delays}"
         return (f"{len(self.delays)} texts copied meanwhile arrived after {statistics.median(self.delays) * 1000:.0f} ms, "
                 f"at worst {max(self.delays) * 1000:.0f} ms")
 
@@ -369,6 +372,7 @@ def clipboard_meanwhile():
         files(an, "cancel", id=transfer_id)
     ends({an: "cancelled_here", binh: "cancelled_there"}, transfer_id)
     nothing_left(binh)
+    assert done > 300 * MIB, f"only {done / MIB:.0f} MiB moved meanwhile, too little to tell"
     return f"{clipboard}; {done / MIB:.0f} MiB went by"
 
 
@@ -495,6 +499,8 @@ def server_restarts(way):
     stopping.join()
     server.start()
     seconds = see_each_other(an, binh, seconds=60)
+    if isinstance(binh, Device):
+        binh.ask("reconnect")  # Its clipboard does not do that by itself.
     arrives_whole(an, binh, source / "a.bin", way=way)
     arrives_whole(binh, an, source / "a.bin", way=way)
     global web

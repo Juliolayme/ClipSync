@@ -46,6 +46,7 @@ probe.start({
     "files": lambda found, request: file_operations.run(service, request),
     "copy": lambda found, request: peer.send(request["text"]),
     "texts": received,
+    "reconnect": lambda found, request: peer.connect(),
     "quit": quit_,
 }, lambda: None)
 done.wait()

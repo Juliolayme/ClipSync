@@ -10,6 +10,7 @@ import time
 import win32api
 import win32clipboard
 import win32con
+import win32file
 import win32gui
 import win32process
 
@@ -62,7 +63,8 @@ class PackagedApp(WindowsApp):
 
     def main_pid(self):
         """The process that does the work, not the one that unpacked it: the larger one."""
-        return max({win32process.GetWindowThreadProcessId(handle)[1] for handle in self._tray_windows()}, key=memory)
+        windows = wait(self._tray_windows, "its icon in the notification area", 60, 0.2)
+        return max({win32process.GetWindowThreadProcessId(handle)[1] for handle in windows}, key=memory)
 
     @staticmethod
     def _tray_windows():
@@ -90,6 +92,18 @@ class PackagedApp(WindowsApp):
         time.sleep(0.3)
         win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
         win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+
+
+def stretch(path, size):
+    """Make a file longer without writing anything."""
+    handle = win32file.CreateFile(
+        str(path), win32con.GENERIC_READ | win32con.GENERIC_WRITE, 0, None, win32con.OPEN_EXISTING, 0, None)
+    try:
+        win32file.DeviceIoControl(handle, 0x900C4, b"", 0)  # FSCTL_SET_SPARSE: it takes no room either.
+        win32file.SetFilePointer(handle, size, win32con.FILE_BEGIN)
+        win32file.SetEndOfFile(handle)
+    finally:
+        handle.Close()
 
 
 def window(title):
