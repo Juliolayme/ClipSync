@@ -4,6 +4,8 @@ title ClipCascade - May chu
 cd /d "%~dp0"
 rem Anh chup man hinh va anh dien thoai thuong lon hon 1 MiB, muc mac dinh cua may chu.
 if not defined CC_MAX_MESSAGE_SIZE_IN_MiB set CC_MAX_MESSAGE_SIZE_IN_MiB=20
+rem Bat muc Chia se: ghep hai may bang ma.
+if not defined CC_SHARE_ENABLED set CC_SHARE_ENABLED=true
 if not defined CC_PORT set CC_PORT=8080
 echo.
 echo  Máy chủ ClipCascade đang khởi động. Giữ cửa sổ này mở trong lúc dùng.

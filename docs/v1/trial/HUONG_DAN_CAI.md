@@ -1,10 +1,8 @@
-# Cài ClipCascade bản dùng thử 3.10.1
+# Cài ClipCascade bản dùng thử 3.11.0
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử, chưa ký số, nên Windows và Android sẽ cảnh báo khi cài.
 
-**Đang dùng 3.10.0?** Chỉ cần mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật. Máy chủ và app Windows cũ vẫn dùng được.
-
-**Đang dùng 3.9.0?** Làm ba bước này là đủ, không phải đăng nhập lại:
+**Đang dùng bản cũ hơn?** Bản này thay cả máy chủ, app Windows và app Android. Làm ba bước này là đủ, không phải đăng nhập lại:
 
 1. Đóng cửa sổ máy chủ cũ. Chép thư mục `May chu\database` cũ vào thư mục `May chu` mới, rồi bấm đúp **start-server.bat** mới.
 2. Thoát app ở khay hệ thống. Chép `ClipCascade.exe` mới đè lên tệp cũ rồi mở lại.
@@ -43,8 +41,11 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 
 1. Chép `ClipCascade.apk` sang điện thoại rồi mở. Cho phép cài ứng dụng từ nguồn này khi được hỏi.
 2. Nếu máy báo xung đột với bản đã cài, hãy gỡ bản ClipCascade cũ trước.
-3. Điền địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ máy chủ. Không dùng `localhost` trên điện thoại.
-4. Đăng nhập cùng tên và mật khẩu như trên máy tính, bấm **Bật đồng bộ** và cho phép thông báo.
+3. Trên máy tính, bấm chuột phải vào biểu tượng ClipCascade ở khay, chọn **Thêm điện thoại…**. Một mã QR hiện ra.
+4. Trên điện thoại, mở ClipCascade, bấm **Quét mã** rồi đưa camera vào mã đó.
+5. Hai máy hiện cùng một số. Trên máy tính, bấm **Cho vào**. Điện thoại đăng nhập và tự bật đồng bộ.
+
+Không quét được thì gõ tay: địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ máy chủ (không dùng `localhost`), tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
 
 ## 5. Dùng hằng ngày
 
@@ -76,3 +77,13 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 - Sau khi cập nhật app trên điện thoại, đồng bộ tự chạy lại. Với Android 11 trở xuống, bạn bấm vào thông báo **Đồng bộ đã dừng** để bật lại.
 - App không tự báo bản mới.
 - ClipCascade dựa trên dự án mã mở của Sathvik Rao, giấy phép GPL-3.0. Bản sao giấy phép nằm trong gói.
+
+## Chia sẻ với người khác
+
+Dùng khi muốn gửi cho máy không đăng nhập tài khoản của bạn. Hai bên gửi được tệp, link và tin nhắn ngắn.
+
+1. Máy thứ nhất mở **Chia sẻ**: trên điện thoại là tab **Chia sẻ**, trên máy tính là mục **Chia sẻ với người khác…** ở khay.
+2. Máy thứ hai quét mã hoặc gõ 6 số.
+3. Xem hai máy có hiện cùng một số không, rồi bấm đồng ý.
+
+Máy chủ trên máy tính ở nhà chưa có HTTPS, nên lúc này chỉ thử được giữa app trên điện thoại và trình duyệt trên chính máy tính chạy máy chủ, hoặc giữa hai điện thoại có app. Khi máy chủ nằm trên Lightsail thì người kia chỉ cần trình duyệt, ở đâu cũng được.
