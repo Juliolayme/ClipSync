@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +28,8 @@ import org.springframework.web.socket.server.support.HttpSessionHandshakeInterce
 public class LiveWebSocketService {
     private static final Logger logger = LoggerFactory.getLogger(LiveWebSocketService.class);
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
+    // How to close the sockets that are not a device's clipboard connection.
+    private final Map<String, BiConsumer<WebSocketSession, CloseStatus>> uncounted = new ConcurrentHashMap<>();
     private final JdbcIndexedSessionRepository persistentSessions;
     private final JdbcTemplate jdbc;
 
@@ -38,7 +41,8 @@ public class LiveWebSocketService {
     /** Open connections of a user, without those that belong to the given login (the asking browser). */
     public long countOtherConnections(String username, String loginId) {
         return sessions.values().stream()
-                .filter(session -> session.isOpen() && session.getPrincipal() != null
+                .filter(session -> session.isOpen() && !uncounted.containsKey(session.getId())
+                        && session.getPrincipal() != null
                         && username.equals(session.getPrincipal().getName())
                         && !loginId.equals(session.getAttributes().get(HTTP_SESSION_ID_ATTR_NAME)))
                 .count();
@@ -63,6 +67,30 @@ public class LiveWebSocketService {
 
     public HttpSessionHandshakeInterceptor sessionHandshakeInterceptor() {
         return new HttpSessionHandshakeInterceptor(List.of());
+    }
+
+    /**
+     * For sockets that end with their login like the others but are not a device of their own.
+     * The closer must not wait for a slow connection.
+     */
+    public WebSocketHandler decorateUncounted(WebSocketHandler handler,
+            BiConsumer<WebSocketSession, CloseStatus> closer) {
+        return new WebSocketHandlerDecorator(decorate(handler)) {
+            @Override
+            public void afterConnectionEstablished(WebSocketSession session) throws Exception {
+                uncounted.put(session.getId(), closer);
+                super.afterConnectionEstablished(session);
+                if (!session.isOpen()) {
+                    uncounted.remove(session.getId());
+                }
+            }
+
+            @Override
+            public void afterConnectionClosed(WebSocketSession session, CloseStatus status) throws Exception {
+                super.afterConnectionClosed(session, status);
+                uncounted.remove(session.getId());
+            }
+        };
     }
 
     public WebSocketHandler decorate(WebSocketHandler handler) {
@@ -115,8 +143,14 @@ public class LiveWebSocketService {
     }
 
     private void disconnect(WebSocketSession session) {
+        CloseStatus revoked = new CloseStatus(1008, "Session revoked");
+        BiConsumer<WebSocketSession, CloseStatus> closer = uncounted.get(session.getId());
+        if (closer != null) {
+            closer.accept(session, revoked);
+            return;
+        }
         try {
-            session.close(new CloseStatus(1008, "Session revoked"));
+            session.close(revoked);
         } catch (IOException ex) {
             logger.warn("Could not close a revoked WebSocket connection", ex);
         }

@@ -100,12 +100,12 @@ services:
       # - CC_SESSION_PERSISTENCE_ENABLED=true
 
       # # ⚙️ Maximum number of global WebSocket connections allowed (default: -1 for unlimited).
-      # # Supported only in P2P mode.
+      # # Applies in P2P mode and, counted separately, to file sharing connections in both modes.
       # # Note: This value represents the total maximum connections across all users.
       # - CC_MAX_WS_GLOBAL_CONNECTIONS=-1
 
       # # ⚙️ Maximum number of WebSocket connections allowed per user (default: -1 for unlimited).
-      # # Supported only in P2P mode.
+      # # Applies in P2P mode and, counted separately, to file sharing connections in both modes.
       # # Note: This value represents the maximum connections allowed per individual user.
       # - CC_MAX_WS_CONNECTIONS_PER_USER=-1
 
@@ -113,6 +113,11 @@ services:
       # # Short bursts up to this limit are allowed; excess messages are dropped.
       # # Set to 0 or less to disable the limiter. Default: -1 (disabled)
       # - CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC=-1
+
+      # # ⚙️ When files are sent from one device to another and the two cannot reach each other directly,
+      # # the server passes on transfers up to this size in MiB. It works in both modes and stores nothing.
+      # # 0 turns this off, -1 removes the limit. Default: 100
+      # - CC_FILE_RELAY_LIMIT_MiB=100
 
       # # ------------------------------------------------- # #
       # #    Brute Force Attack (BFA) Protection Settings   # #

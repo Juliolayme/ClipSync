@@ -14,5 +14,11 @@
     "type": "java.lang.Boolean",
     "defaultValue": true,
     "description": "Keeps HTTP sessions in the database across restarts"
+  },
+  {
+    "name": "app.files.relay-limit-mib",
+    "type": "java.lang.Long",
+    "defaultValue": 100,
+    "description": "How much of one file transfer the server passes on, in MiB; 0 turns this off, -1 removes the limit"
   }
 ]}

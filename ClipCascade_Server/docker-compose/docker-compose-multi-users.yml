@@ -41,6 +41,7 @@ services:
       CC_LOG_BRUTE_FORCE_TRACKER_ENABLED: true
       CC_MAX_WS_CONNECTIONS_PER_USER: 10
       CC_MAX_WS_GLOBAL_CONNECTIONS: -1
+      CC_FILE_RELAY_LIMIT_MiB: 100
 
   postgresdb:
     # This volume layout uses PostgreSQL 17. Keep the existing database major

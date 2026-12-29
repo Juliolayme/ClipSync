@@ -1042,7 +1042,7 @@ Defines the STOMP broker password for external message handling.
   <td>
     Maximum number of global WebSocket connections allowed.
     <br><br>
-    <strong>Supported Mode:</strong> Only applies when <code>CC_P2P_ENABLED</code> is <code>true</code>.
+    <strong>Supported Mode:</strong> Clipboard connections: only when <code>CC_P2P_ENABLED</code> is <code>true</code>. Connections for sending files: both modes, counted separately.
     <br><br>
     <strong>Note:</strong><br>
     - This value represents the total number of active WebSocket connections allowed across all users.<br>
@@ -1057,7 +1057,7 @@ Defines the STOMP broker password for external message handling.
   <td>
     Maximum number of WebSocket connections allowed per user.
     <br><br>
-    <strong>Supported Mode:</strong> Only applies when <code>CC_P2P_ENABLED</code> is <code>true</code>.
+    <strong>Supported Mode:</strong> Clipboard connections: only when <code>CC_P2P_ENABLED</code> is <code>true</code>. Connections for sending files: both modes, counted separately.
     <br><br>
     <strong>Note:</strong><br>
     - This value limits how many simultaneous WebSocket connections a single user can have.<br>
@@ -1091,6 +1091,20 @@ Defines the STOMP broker password for external message handling.
   <td>CC_CAPTCHA_DIFFICULTY_PERCENT</td>
   <td>
     Sets CAPTCHA difficulty from <code>0</code> (easiest) to <code>100</code> (hardest). Values are clamped to this range.
+  </td>
+  <td>100</td>
+</tr>
+
+<!-- 38 -->
+<tr>
+  <td>CC_FILE_RELAY_LIMIT_MiB</td>
+  <td>
+    Files sent from one device to another go straight between them when they can reach each other. When they cannot, the server passes on transfers up to this size in MiB. Nothing is stored on the server.
+    <br><br>
+    <strong>Note:</strong><br>
+    - Applies in both modes, whatever <code>CC_P2P_ENABLED</code> says.<br>
+    - <code>0</code> turns this off; files then only go directly.<br>
+    - <code>-1</code> means unlimited.
   </td>
   <td>100</td>
 </tr>
@@ -1308,8 +1322,8 @@ final public server URL in every client, including a custom port when used
 
 When TLS ends at the proxy, configure the **ClipCascade server** with
 `SERVER_FORWARD_HEADERS_STRATEGY=framework`. Configure the **proxy** to forward the
-original scheme, hostname, and public port, and support both `/clipsocket` (P2S)
-and `/p2psignaling` (P2P). The bundled setups do this together. Keep a backend that
+original scheme, hostname, and public port, and support WebSockets at `/clipsocket`
+(P2S), `/p2psignaling` (P2P), and `/filesharing` (sending files, both modes). The bundled setups do this together. Keep a backend that
 trusts forwarded headers accessible only through trusted proxies.
 
 See the guide's [troubleshooting table](ClipCascade_Server/reverse-proxy/README.md#troubleshooting-reports)

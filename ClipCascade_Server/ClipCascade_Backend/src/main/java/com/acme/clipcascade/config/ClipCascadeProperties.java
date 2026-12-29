@@ -270,7 +270,8 @@ public class ClipCascadeProperties {
     /*
      * Maximum number of global WebSocket connections allowed (default: -1 for
      * unlimited).
-     * Supported only in P2P mode.
+     * Applies to clipboard connections in P2P mode and, counted separately, to
+     * file sharing connections in both modes.
      * Note: This value represents the total maximum connections across all users.
      */
     @Value("${CC_MAX_WS_GLOBAL_CONNECTIONS:-1}")
@@ -279,7 +280,8 @@ public class ClipCascadeProperties {
     /*
      * Maximum number of WebSocket connections allowed per user (default: -1 for
      * unlimited).
-     * Supported only in P2P mode.
+     * Applies to clipboard connections in P2P mode and, counted separately, to
+     * file sharing connections in both modes.
      * Note: This value represents the maximum connections allowed per individual
      * user.
      */
@@ -300,6 +302,16 @@ public class ClipCascadeProperties {
      */
     @Value("${CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC:-1}")
     private int p2pSignalingRateLimitPerSec;
+
+    /*
+     * How much of one file transfer the server passes on when two devices cannot
+     * reach each other, in MiB (default: 100). 0 turns this off, -1 removes the
+     * limit.
+     * note: Ensure configuration is included in the application.properties file as
+     * well.
+     */
+    @Value("${app.files.relay-limit-mib:100}")
+    private long fileRelayLimitInMiB;
 
     // CAPTCHA difficulty: 0 (easiest) to 100 (hardest). Default: 100.
     @Value("${CC_CAPTCHA_DIFFICULTY_PERCENT:100}")
@@ -495,6 +507,10 @@ public class ClipCascadeProperties {
         return p2pSignalingRateLimitPerSec;
     }
 
+    public long getFileRelayLimitInBytes() {
+        return fileRelayLimitInMiB < 0 ? -1 : fileRelayLimitInMiB << 20;
+    }
+
     public String getAdminUsername() {
         return adminUsername;
     }
@@ -553,6 +569,7 @@ public class ClipCascadeProperties {
                 ",\n maxWsGlobalConnections='" + getMaxWsGlobalConnections() + "'" +
                 ",\n maxWsConnectionsPerUser='" + getMaxWsConnectionsPerUser() + "'" +
                 ",\n p2pSignalingRateLimitPerSec='" + getP2pSignalingRateLimitPerSec() + "'" +
+                ",\n fileRelayLimitInBytes='" + getFileRelayLimitInBytes() + "'" +
                 ",\n captchaDifficultyPercent='" + getCaptchaDifficultyPercent() + "'" +
                 "\n}";
     }
