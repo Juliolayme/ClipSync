@@ -6,7 +6,7 @@ Mất khoảng 15 phút, chưa tính hai mục phải chờ. Ghi Đạt hoặc �
 
 | # | Việc thử | Mong đợi | Kết quả |
 |---|---|---|---|
-| 1 | Để đồng bộ đang bật trên điện thoại rồi cập nhật app lên 3.10.1 | Đồng bộ tự chạy lại, chậm nhất là khi bạn mở app | |
+| 1 | Để đồng bộ đang bật trên điện thoại rồi cập nhật app lên 3.10.1 | Đồng bộ tự chạy lại. Nếu điện thoại không cho, khoảng nửa phút sau có thông báo để bạn bấm | |
 | 2 | Chép vài ô có chữ và số trong Excel (mục 8 cũ) | Điện thoại nhận chữ, không phải ảnh | Đạt ở 3.10.0 |
 | 3 | Chép mật khẩu từ trình quản lý mật khẩu thật của bạn | Không sang điện thoại, không thấy trong lịch sử | Mới đạt bằng nội dung thử, chưa thử trình quản lý thật |
 | 4 | Máy tính, khay hệ thống, **Gửi tệp…**: gửi một video lớn hơn 100 MB sang điện thoại, cùng Wi-Fi | Có tiến độ, xong thì mở được trong thư mục ClipCascade | |
