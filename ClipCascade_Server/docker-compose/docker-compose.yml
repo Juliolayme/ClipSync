@@ -119,6 +119,14 @@ services:
       # # 0 turns this off, -1 removes the limit. Default: 100
       # - CC_FILE_RELAY_LIMIT_MiB=100
 
+      # # ⚙️ The Share page (/share): two devices pair with a code and send each other files and text without an account.
+      # # Everybody who can reach the server can open it, and browsers only allow it over HTTPS. Default: false
+      # - CC_SHARE_ENABLED=true
+
+      # # ⚙️ How much the server passes on, in MiB, for two people on the Share page who both have no account.
+      # # 0 means nothing, -1 removes the limit. Default: 0
+      # - CC_SHARE_GUEST_RELAY_MiB=0
+
       # # ------------------------------------------------- # #
       # #    Brute Force Attack (BFA) Protection Settings   # #
       # # ------------------------------------------------- # #

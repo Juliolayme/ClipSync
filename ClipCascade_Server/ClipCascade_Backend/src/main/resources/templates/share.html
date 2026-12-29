@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="https://www.thymeleaf.org">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="share.title">Share - ClipCascade</title>
+    <!-- Language and theme are applied before the page is painted. -->
+    <script src="/assets/js/theme.js"></script>
+    <script src="/assets/js/strings.js"></script>
+    <script src="/assets/js/i18n.js"></script>
+    <link rel="stylesheet" href="/assets/css/app.css" />
+    <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
+    <link rel="manifest" href="/assets/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
+    <meta name="theme-color" content="#2866c4" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="ClipCascade" />
+  </head>
+  <body>
+    <div class="auth share">
+      <div class="auth-top share-top">
+        <a class="brand" href="/"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#logo" /></svg></span>ClipCascade</a>
+        <div class="controls">
+          <div data-language-switch data-i18n-attr="aria-label:controls.language" aria-label="Language"></div>
+          <button type="button" class="btn btn-icon btn-quiet" data-theme-toggle role="switch" aria-checked="false"
+            data-i18n-attr="aria-label:controls.darkMode;title:controls.darkMode" aria-label="Dark mode"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#moon" /></svg></button>
+        </div>
+      </div>
+      <main class="auth-main share-main">
+        <noscript>
+          <p class="notice notice-warn">This page needs JavaScript. / Trang này cần bật JavaScript.</p>
+        </noscript>
+        <div class="card" th:unless="${shareEnabled}">
+          <h1 tabindex="-1" data-i18n="share.offHeading">Sharing is switched off here</h1>
+          <p data-i18n="share.offBody">The person who runs this server can switch it on. Your own devices still work as usual.</p>
+        </div>
+        <th:block th:if="${shareEnabled}">
+          <!-- share-page.js shows one of these at a time. -->
+          <section class="card" data-share-state="insecure" hidden>
+            <h1 tabindex="-1" data-i18n="share.insecureHeading">Open this page with https</h1>
+            <p data-i18n="share.insecureBody">Your browser only lets a page encrypt and use the camera when its address starts with https. Ask the person who runs this server for that address.</p>
+          </section>
+
+          <section data-share-state="start" hidden>
+            <h1 tabindex="-1" data-i18n="share.heading">Share with someone nearby or far away</h1>
+            <p class="muted share-intro" data-i18n="share.intro">Send files, links and messages to another device. No account needed. Close the page and everything is over.</p>
+            <div class="notice" id="share-notice" role="status" hidden></div>
+            <div class="card">
+              <div class="share-tabs" role="tablist" data-i18n-attr="aria-label:share.tabs" aria-label="How to connect">
+                <button type="button" role="tab" id="tab-mine" aria-controls="panel-mine" aria-selected="true" data-i18n="share.tabMine">My code</button>
+                <button type="button" role="tab" id="tab-scan" aria-controls="panel-scan" aria-selected="false" tabindex="-1" data-i18n="share.tabScan" hidden>Scan</button>
+                <button type="button" role="tab" id="tab-enter" aria-controls="panel-enter" aria-selected="false" tabindex="-1" data-i18n="share.tabEnter">Enter code</button>
+              </div>
+              <div role="tabpanel" id="panel-mine" aria-labelledby="tab-mine">
+                <div id="mine-code" hidden>
+                  <div class="share-qr" id="share-qr" role="img" data-i18n-attr="aria-label:share.qrLabel" aria-label="Code to scan"></div>
+                  <p class="share-digits" id="share-digits"></p>
+                  <p class="share-hint" data-i18n="share.mineHint">Scan this with the other device's camera, or open this page there and type the digits.</p>
+                  <button type="button" class="btn btn-primary btn-block" id="share-link"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#link" /></svg><span data-i18n="share.sendLink">Send a link</span></button>
+                  <p class="hint share-hint" id="share-until"></p>
+                </div>
+                <div id="mine-wait" class="share-wait" role="status">
+                  <p id="mine-text"></p>
+                  <button type="button" class="btn btn-primary" id="mine-again" data-i18n="share.newCode" hidden>Make a new code</button>
+                </div>
+              </div>
+              <div role="tabpanel" id="panel-scan" aria-labelledby="tab-scan" hidden>
+                <div class="share-camera"><video id="share-video" muted playsinline data-i18n-attr="aria-label:share.cameraLabel" aria-label="What the camera sees"></video></div>
+                <p class="share-hint" id="scan-text" role="status"></p>
+              </div>
+              <form role="tabpanel" id="panel-enter" aria-labelledby="tab-enter" hidden>
+                <div class="field">
+                  <label for="share-code" data-i18n="share.enterLabel">The 6 digits on the other device</label>
+                  <input type="text" id="share-code" class="input share-code" inputmode="numeric" autocomplete="off" maxlength="11" aria-describedby="share-code-hint" />
+                  <p class="hint" id="share-code-hint" data-i18n="share.enterHint">The other device shows them on its own Share page.</p>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block" data-i18n="share.connect">Connect</button>
+              </form>
+            </div>
+          </section>
+
+          <section class="card share-center" data-share-state="wait" hidden>
+            <h1 tabindex="-1" id="wait-heading"></h1>
+            <p id="wait-body"></p>
+            <button type="button" class="btn" id="wait-cancel" data-i18n="common.cancel">Cancel</button>
+          </section>
+
+          <section class="card share-center" data-share-state="number" hidden>
+            <h1 tabindex="-1" id="number-heading"></h1>
+            <p class="share-number" id="share-number"></p>
+            <p id="number-body"></p>
+            <div class="actions share-answer" id="number-host">
+              <button type="button" class="btn" id="number-no" data-i18n="share.refuse">Refuse</button>
+              <button type="button" class="btn btn-primary" id="number-yes" data-i18n="share.agree">Agree</button>
+            </div>
+            <button type="button" class="btn" id="number-cancel" data-i18n="common.cancel">Cancel</button>
+          </section>
+
+          <section data-share-state="ready" hidden>
+            <div class="card share-other">
+              <span class="status-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#devices" /></svg></span>
+              <div class="status-text">
+                <h1 tabindex="-1" id="other-name"></h1>
+                <p id="other-way" role="status"></p>
+              </div>
+              <button type="button" class="btn" id="share-leave" data-i18n="share.leave">End</button>
+            </div>
+            <div class="card">
+              <form id="share-text-form">
+                <div class="field">
+                  <label for="share-text" data-i18n="share.textLabel">Message or link</label>
+                  <textarea id="share-text" class="input" rows="2"></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block" id="share-text-send" data-i18n="share.textSend">Send</button>
+              </form>
+              <div class="share-drop" id="share-drop">
+                <input type="file" id="share-files" multiple hidden />
+                <button type="button" class="btn btn-block" id="share-pick"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#plus" /></svg><span data-i18n="share.pick">Choose files to send</span></button>
+                <p class="hint" data-i18n="share.dropHint">You can also drop files here.</p>
+              </div>
+              <div class="notice" id="ready-notice" role="alert" hidden></div>
+            </div>
+            <div class="card">
+              <h2 id="list-heading" data-i18n="share.list">Sent and received</h2>
+              <p class="empty" id="list-empty" data-i18n="share.listEmpty">Nothing yet.</p>
+              <ul class="log share-log" id="share-log" aria-labelledby="list-heading"></ul>
+            </div>
+          </section>
+
+          <section data-share-state="ended" hidden>
+            <div class="card share-center">
+              <h1 tabindex="-1" id="end-heading"></h1>
+              <p id="end-body"></p>
+              <button type="button" class="btn btn-primary" id="end-again" data-i18n="share.again">Share again</button>
+            </div>
+            <div class="card" id="end-list" hidden>
+              <h2 data-i18n="share.endList">What was sent and received</h2>
+              <p class="hint" data-i18n="share.endListHint">It is only on this page. Save what you need before you go on.</p>
+            </div>
+          </section>
+          <p class="visually-hidden" id="share-spoken" role="status"></p>
+        </th:block>
+      </main>
+      <footer class="footer auth-footer">
+        <div class="footer-inner">
+          <span data-i18n="footer.basedOn">Based on ClipCascade by Sathvik Rao</span>
+          <a href="https://github.com/Sathvik-Rao/ClipCascade" target="_blank" rel="noopener noreferrer" data-i18n="footer.original">Original project</a>
+          <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener noreferrer" data-i18n="footer.license">Free software, GPL-3.0</a>
+          <a href="/help" target="_blank" rel="noopener noreferrer" data-i18n="footer.help">Help (in English)</a>
+        </div>
+      </footer>
+    </div>
+    <th:block th:if="${shareEnabled}">
+      <script src="/assets/js/ui.js"></script>
+      <script src="/assets/js/qr.js"></script>
+      <script src="/assets/js/share-core.js"></script>
+      <script src="/assets/js/share-save.js"></script>
+      <script src="/assets/js/share-scan.js"></script>
+      <script src="/assets/js/share-log.js"></script>
+      <script src="/assets/js/share-page.js"></script>
+    </th:block>
+  </body>
+</html>

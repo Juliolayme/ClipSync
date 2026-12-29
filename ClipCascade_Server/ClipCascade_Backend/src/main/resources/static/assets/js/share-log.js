@@ -1,0 +1,190 @@
+/* The list of what went and came on the Share page. What the other side sent is only ever put there as text. */
+(function () {
+  "use strict";
+  const { t, tn } = window.ClipCascadeI18n;
+  const { el, icon, copyText, downloadBlob } = window.ClipCascadeUI;
+  const MAX_ITEMS = 200;
+  const MAX_NAMES = 5;
+  const SPEED_MS = 3000;
+
+  function formatSize(bytes) {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let unit = 0;
+    let value = bytes;
+    for (; value >= 1000 && unit < units.length - 1; unit++) value /= 1024;
+    const digits = unit === 0 || value >= 100 ? 0 : 1;
+    return `${new Intl.NumberFormat(window.ClipCascadeI18n.locale, { maximumFractionDigits: digits }).format(value)} ${units[unit]}`;
+  }
+  const describeFiles = (files) => (files.length === 1 ? files[0].name : tn("share.files", files.length));
+  const isOver = (status) => !["offered", "moving", "finishing"].includes(status);
+
+  /** The address in a text that is nothing but one, or null. */
+  function webAddress(text) {
+    if (!/^\s*https?:\/\/\S+\s*$/i.test(text)) return null;
+    try {
+      return new URL(text.trim());
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /** actions: {accept(t), decline(t), cancel(t), fits(transfer), largest} */
+  function createShareLog({ list, empty, actions }) {
+    let items = [];
+
+    function add(item) {
+      items.unshift(item);
+      for (const old of items.splice(MAX_ITEMS)) old.node.remove();
+      item.node = draw(item);
+      list.prepend(item.node);
+      empty.hidden = true;
+    }
+    function redraw(item) {
+      const node = draw(item);
+      const hadFocus = item.node.contains(document.activeElement);
+      item.node.replaceWith(node);
+      item.node = node;
+      if (hadFocus) {
+        node.tabIndex = -1;
+        node.focus({ preventScroll: true });
+      }
+    }
+    const draw = (item) => (item.transfer ? drawTransfer(item) : drawText(item));
+    const who = (isMine) => el("span", {}, t(isMine ? "share.mine" : "share.theirs"));
+
+    /* ---- Texts ---- */
+    function drawText({ isMine, text, state }) {
+      const address = isMine ? null : webAddress(text);
+      const states = { sent: "share.textOnWay", seen: "share.textSeen", lost: "share.textLost" };
+      return el("li", { "data-kind": "text", "data-from": isMine ? "me" : "them" },
+        el("pre", {}, text),
+        el("div", { class: "actions" },
+          address && el("a", { class: "btn btn-sm", href: address.href, target: "_blank", rel: "noopener noreferrer" }, t("share.open", { host: address.host })),
+          el("button", { type: "button", class: "btn btn-sm", onclick: () => copyText(text) }, icon("copy"), t("common.copy"))),
+        el("div", { class: "meta" }, who(isMine), state ? el("span", { "data-state": state }, t(states[state])) : null));
+    }
+
+    /* ---- Files ---- */
+    function outcome({ transfer: { direction, status, by, reason }, saved }) {
+      const incoming = direction === "in";
+      if (status === "offered") return incoming ? "share.offerIn" : "share.offerOut";
+      if (status === "finishing") return incoming ? "share.finishingIn" : "share.finishingOut";
+      if (status === "done") return !incoming ? "share.doneOut" : saved ? "share.doneMemory" : "share.doneDisk";
+      if (status === "declined") return by === "me" ? "share.declinedMe" : "share.declinedThem";
+      if (status === "cancelled") return by === "me" ? "share.stoppedMe" : "share.stoppedThem";
+      if (status !== "failed") return null;
+      if (reason === "interrupted") return "share.failedInterrupted";
+      if (reason === "ended") return "share.failedEnded";
+      if (reason === "changed") return "share.failedChanged";
+      if (reason === "space") return by === "me" ? "share.failedSpaceMe" : "share.failedSpaceThem";
+      return by === "them" ? "share.failedThem" : incoming ? "share.failedSaveMe" : "share.failed";
+    }
+
+    function drawTransfer(item) {
+      const { transfer, saved } = item;
+      const { t: number, direction, status, files, total } = transfer;
+      const incoming = direction === "in";
+      const named = files.slice(0, MAX_NAMES).map((file) => el("li", {}, file.name, " ", el("span", { class: "muted" }, formatSize(file.size))));
+      if (files.length > MAX_NAMES) named.push(el("li", { class: "muted" }, tn("share.moreFiles", files.length - MAX_NAMES)));
+      const tooLarge = incoming && status === "offered" && !actions.fits(transfer);
+      const said = tooLarge ? t("share.tooLarge", { max: formatSize(actions.largest) }) : outcome(item) && t(outcome(item));
+      const tone = status === "done" ? "ok" : status === "failed" || tooLarge ? "danger" : "";
+      item.bar = status === "moving" ? el("progress", { max: Math.max(1, total), value: transfer.moved, "aria-label": describeFiles(files) }) : null;
+      item.amount = status === "moving" ? el("p", { class: "muted small" }) : null;
+
+      const buttons = [];
+      const button = (label, action, name, tone = "") => buttons.push(el("button", { type: "button", class: `btn ${tone}`, "data-action": name, onclick: action }, t(label)));
+      if (status === "offered" && incoming) {
+        button("share.decline", () => actions.decline(number), "decline");
+        if (!tooLarge) button("share.accept", (event) => actions.accept(number, event.currentTarget), "accept", "btn-primary");
+      } else if (!isOver(status)) {
+        button("share.stop", () => actions.cancel(number), "stop");
+      }
+      for (const file of saved ?? []) {
+        if (file.blob) buttons.push(el("button", { type: "button", class: "btn btn-sm", onclick: () => downloadBlob(file.blob, file.name) }, icon("download"), el("span", {}, t("share.save", { name: file.name }))));
+      }
+      const node = el("li", { "data-kind": "files", "data-from": incoming ? "them" : "me", "data-status": status, "data-transfer": number },
+        el("div", { class: "share-files" },
+          el("strong", {}, icon("file"), files.length === 1 ? files[0].name : `${describeFiles(files)}, ${formatSize(total)}`),
+          files.length > 1 ? el("ul", {}, ...named) : el("span", { class: "muted" }, formatSize(total)),
+          item.bar, item.amount,
+          said && el("p", { "data-tone": tone }, said)),
+        buttons.length ? el("div", { class: "actions share-buttons" }, ...buttons) : null,
+        el("div", { class: "meta" }, who(!incoming)));
+      showAmount(item);
+      return node;
+    }
+
+    function showAmount(item) {
+      if (!item.bar) return;
+      const { moved, total } = item.transfer;
+      item.bar.value = moved;
+      const first = item.speed[0];
+      const seconds = first ? (performance.now() - first.at) / 1000 : 0;
+      const values = { moved: formatSize(moved), total: formatSize(total) };
+      item.amount.textContent = seconds < 1 ? t("share.progress", values)
+        : t("share.progressSpeed", { ...values, speed: formatSize((moved - first.moved) / seconds) });
+    }
+
+    const find = (transfer) => items.find((item) => item.transfer && item.session === transfer.session && item.transfer.t === transfer.t);
+
+    return {
+      /** Returns the item, for seen() and lost(). */
+      addText(isMine, text) {
+        const item = { isMine, text, state: isMine ? "sent" : null };
+        add(item);
+        return item;
+      },
+      setTextState(item, state) {
+        item.state = state;
+        redraw(item);
+      },
+      /** Called very often while files are on their way, so only the numbers change then. */
+      showTransfer(transfer) {
+        const item = find(transfer);
+        if (!item) {
+          add({ session: transfer.session, transfer, saved: null, speed: [] });
+          return;
+        }
+        const before = item.transfer.status;
+        item.transfer = transfer;
+        if (transfer.status !== before) {
+          item.speed = [];
+          redraw(item);
+        } else if (transfer.status === "moving" && !item.drawing) {
+          item.drawing = true;
+          setTimeout(() => {
+            item.drawing = false;
+            const now = performance.now();
+            showAmount(item);
+            item.speed.push({ at: now, moved: item.transfer.moved });
+            while (item.speed.length > 2 && now - item.speed[0].at > SPEED_MS) item.speed.shift();
+          }, 200);
+        }
+      },
+      /** The files of a transfer that are only in memory. Those of earlier ones are dropped to stay within the limit. */
+      keep(transfer, files, limit) {
+        const size = (saved) => (saved ?? []).reduce((sum, file) => sum + (file.blob?.size ?? 0), 0);
+        let held = size(files);
+        for (const item of items) {
+          if (!item.saved) continue;
+          held += size(item.saved);
+          if (held <= limit) continue;
+          item.saved = item.saved.map(({ name }) => ({ name, blob: null }));
+          redraw(item);
+        }
+        find(transfer).saved = files;
+      },
+      redrawAll() { for (const item of items) redraw(item); },
+      clear() {
+        items = [];
+        list.replaceChildren();
+        empty.hidden = false;
+      },
+      get isEmpty() { return items.length === 0; },
+      get isBusy() { return items.some(({ transfer }) => transfer && !isOver(transfer.status)); },
+    };
+  }
+
+  window.ClipCascadeShareLog = { createShareLog, formatSize, describeFiles };
+})();

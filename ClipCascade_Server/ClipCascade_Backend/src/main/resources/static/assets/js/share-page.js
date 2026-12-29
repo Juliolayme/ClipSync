@@ -1,0 +1,501 @@
+/* The Share page: what is shown when, and what each button does. The protocol is in share-core.js. */
+(function () {
+  "use strict";
+  const { t, tn } = window.ClipCascadeI18n;
+  const { showNotice, hideNotice, confirmDialog, copyText, downloadBlob, setFieldError } = window.ClipCascadeUI;
+  const share = window.ClipCascadeShare;
+  const save = window.ClipCascadeShareSave;
+  const scanner = window.ClipCascadeShareScan;
+  const { createShareLog, formatSize, describeFiles } = window.ClipCascadeShareLog;
+  const byId = (id) => document.getElementById(id);
+  const svgNamespace = "http://www.w3.org/2000/svg";
+  const server = window.location.origin + window.location.pathname.replace(/\/share\/?$/, "");
+
+  let stunUrl = "";
+  let session = null;
+  let role = null;
+  let tab = "mine";
+  let shownPart = null;
+  let notice = null; // {tone, text()} above the tabs.
+  let readyNotice = null;
+  let scanText = "share.scanHint";
+  let scanServer = "";
+  let texts = new Map(); // The items of my texts, by number.
+
+  const log = createShareLog({
+    list: byId("share-log"), empty: byId("list-empty"),
+    actions: { accept, decline: (number) => session.decline(number), cancel: (number) => session.cancel(number),
+      fits: ({ files, total }) => save.fits(files, total), largest: save.memoryLimit },
+  });
+
+  /* ---- Start ---- */
+  function deviceName() {
+    const agent = navigator.userAgent;
+    const first = (pairs) => pairs.find(([pattern]) => pattern.test(agent))?.[1];
+    const browser = first([[/Edg/, "Edge"], [/OPR|Opera/, "Opera"], [/SamsungBrowser/, "Samsung Internet"], [/Firefox|FxiOS/, "Firefox"], [/Chrome|CriOS/, "Chrome"], [/Safari/, "Safari"]]);
+    const system = first([[/Android/, "Android"], [/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Windows/, "Windows"], [/CrOS/, "ChromeOS"], [/Mac OS X/, "Mac"], [/Linux/, "Linux"]]);
+    return [browser, system].filter(Boolean).join(", ");
+  }
+
+  function begin(newRole, join) {
+    const before = session;
+    session = null; // Nothing it still says counts.
+    before?.leave();
+    role = newRole;
+    texts = new Map();
+    readyNotice = null;
+    const own = new share.Session({
+      role, join, device: { name: deviceName(), kind: "browser" }, crypto: share.webCrypto(window.crypto),
+      openSocket: () => new WebSocket(`${server.replace(/^http/, "ws")}/sharing`),
+      createPeer: () => (typeof RTCPeerConnection === "function" ? new RTCPeerConnection({ iceServers: stunUrl ? [{ urls: stunUrl }] : [] }) : null),
+      listener: (event) => { if (session === own) onEvent(event); },
+    });
+    session = own;
+    own.start();
+  }
+  const host = () => begin("host");
+  function join(target) {
+    notice = null;
+    begin("guest", target);
+  }
+
+  /** The link in the address of this page. It is taken out at once, so that it is not kept or used twice. */
+  function takeLink() {
+    const { hash, pathname } = window.location;
+    if (!hash) return null;
+    window.history.replaceState(null, "", pathname);
+    const link = share.readLink(hash);
+    if (!link) notice = { tone: "warn", text: () => t("share.badLink") };
+    return link;
+  }
+
+  async function start() {
+    if (!window.isSecureContext || !window.crypto?.subtle) {
+      show("insecure");
+      return;
+    }
+    // Not waited for: some systems take long to answer.
+    scanner.isAvailable().then((available) => { byId("tab-scan").hidden = !available; });
+    try {
+      stunUrl = (await (await fetch("/share-info", { cache: "no-store" })).json()).stunUrl || "";
+    } catch (error) {
+      console.warn("Could not ask the server about sharing:", error); // The socket will say so too.
+    }
+    const link = takeLink();
+    if (link) join(link);
+    else host();
+  }
+
+  /* ---- What the session says ---- */
+  function onEvent(event) {
+    switch (event.type) {
+      case "state": onState(event.state); break;
+      case "text":
+        log.addText(false, event.text);
+        say(t("share.saidText", { text: event.text.slice(0, 200) }));
+        break;
+      case "seen": case "unseen":
+        if (texts.has(event.id)) log.setTextState(texts.get(event.id), event.type === "seen" ? "seen" : "lost");
+        texts.delete(event.id);
+        break;
+      default: onTransfer(event.transfer);
+    }
+  }
+
+  function onState({ phase, notice: why, ending }) {
+    if (phase === "waiting" && why) {
+      notice = { tone: "info", text: () => t({ left: "share.noticeLeft", silent: "share.noticeSilent", broken: "share.noticeBroken" }[why]) };
+    }
+    if (phase === "ended") {
+      if (ending.error) console.warn("The connection was stopped:", ending.error);
+      const failure = startProblem(ending);
+      if (failure && role === "guest") { // Nobody was reached, so the person can simply try again.
+        notice = { tone: "danger", text: failure };
+        host();
+        return;
+      }
+      if (ending.reason === "self" && !wasReady()) {
+        host();
+        return;
+      }
+    }
+    render();
+  }
+  const wasReady = () => session.way !== null;
+
+  /** The sentence for an end before anybody was reached, or null. */
+  function startProblem({ reason, minutes }) {
+    switch (reason) {
+      case "noRoom": return () => t("share.noRoom");
+      case "tooMany": return () => tn("share.tooMany", minutes);
+      case "full": return () => t("share.full");
+      case "crowded": return () => t("share.crowded");
+      case "unreachable": return () => t("share.unreachable");
+      case "expired": return () => t("share.expired");
+      case "lost": return role === "host" && !session.other ? () => t("share.waitLost") : null;
+      default: return null;
+    }
+  }
+
+  function onTransfer(transfer) {
+    const { direction, status, files } = transfer;
+    log.showTransfer({ ...transfer, session });
+    if (direction === "in" && status === "offered") {
+      say(t("share.saidOffer", { name: otherName(), what: describeFiles(files) }));
+    }
+    if (status !== "moving") renderReady();
+  }
+  function say(text) {
+    byId("share-spoken").textContent = text;
+  }
+  const otherName = () => session.state.other?.name || t("share.someone");
+
+  /* ---- Showing one part at a time ---- */
+  function show(part) {
+    if (part === shownPart) return;
+    const first = shownPart === null;
+    shownPart = part;
+    for (const section of document.querySelectorAll("[data-share-state]")) section.hidden = section.dataset.shareState !== part;
+    if (part !== "start") scanner.stop(byId("share-video"));
+    // The heading and not a button, so that nobody agrees by pressing Enter without looking.
+    if (!first) {
+      document.querySelector(`[data-share-state="${part}"] h1`).focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }
+  function text(id, value) {
+    if (byId(id).textContent !== value) byId(id).textContent = value;
+  }
+
+  function render() {
+    const { phase, number, ending } = session.state;
+    if (phase === "asking" || phase === "confirming") {
+      const isHost = phase === "asking";
+      text("number-heading", isHost ? t("share.askHeading", { name: otherName() }) : t("share.compareHeading"));
+      text("number-body", isHost ? t("share.askBody") : t("share.compareBody", { name: otherName() }));
+      text("share-number", number);
+      byId("number-host").hidden = !isHost;
+      byId("number-cancel").hidden = isHost;
+      show("number");
+    } else if (phase === "linking" || (phase === "greeting" && role === "host") || (role === "guest" && ["connecting", "greeting"].includes(phase))) {
+      const [heading, body] = phase === "linking" ? ["share.linkingHeading", "share.linkingBody"]
+        : role === "host" ? ["share.comingHeading", "share.comingBody"] : ["share.callingHeading", "share.callingBody"];
+      text("wait-heading", t(heading));
+      text("wait-body", t(body));
+      byId("wait-cancel").hidden = role === "host" && phase === "greeting";
+      show("wait");
+    } else if (phase === "ready") {
+      renderReady();
+      // Not every time, because moving it takes the focus away from a button in it.
+      if (byId("list-empty").nextElementSibling !== byId("share-log")) byId("list-empty").after(byId("share-log"));
+      show("ready");
+    } else if (phase === "ended" && !startProblem(ending)) {
+      renderEnd(ending.reason);
+      show("ended");
+    } else {
+      renderStart();
+      show("start");
+    }
+  }
+
+  /* ---- My code, scan, enter code ---- */
+  const tabs = ["mine", "scan", "enter"];
+  function chooseTab(name, focus = false) {
+    tab = name;
+    for (const one of tabs) {
+      const selected = one === name;
+      byId(`tab-${one}`).setAttribute("aria-selected", String(selected));
+      byId(`tab-${one}`).tabIndex = selected ? 0 : -1;
+      byId(`panel-${one}`).hidden = !selected;
+    }
+    if (focus) byId(`tab-${name}`).focus();
+    if (name === "scan") scan();
+    else scanner.stop(byId("share-video"));
+  }
+
+  let drawnLink = "";
+  function renderStart() {
+    if (notice) showNotice(byId("share-notice"), notice.text(), notice.tone);
+    else hideNotice(byId("share-notice"));
+    const { phase, room, ending } = session.state;
+    const waiting = phase === "waiting";
+    byId("mine-code").hidden = !waiting;
+    byId("mine-wait").hidden = waiting;
+    byId("mine-again").hidden = phase !== "ended";
+    if (!waiting) {
+      drawnLink = "";
+      text("mine-text", phase === "ended" ? startProblem(ending)() : t("share.gettingCode"));
+      return;
+    }
+    const link = share.makeLink(server, room.id, room.secret);
+    if (link !== drawnLink) {
+      drawnLink = link;
+      drawCode(link);
+      text("share-digits", `${room.code.slice(0, 3)} ${room.code.slice(3)}`);
+      byId("share-until").dataset.at = Date.now() + room.expiresInSeconds * 1000;
+    }
+    const time = new Intl.DateTimeFormat(window.ClipCascadeI18n.locale, { hour: "2-digit", minute: "2-digit" }).format(Number(byId("share-until").dataset.at));
+    text("share-until", t("share.until", { time }));
+  }
+
+  /** Dark on white in both themes, because many cameras do not read it the other way round. */
+  function drawCode(link) {
+    const rows = window.ClipCascadeQr.encode(new TextEncoder().encode(link));
+    const quiet = 4;
+    const path = rows.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x + quiet} ${y + quiet}h1v1h-1z` : ""))).join("");
+    const svg = document.createElementNS(svgNamespace, "svg");
+    const side = rows.length + 2 * quiet;
+    svg.setAttribute("viewBox", `0 0 ${side} ${side}`);
+    svg.setAttribute("shape-rendering", "crispEdges");
+    const shape = document.createElementNS(svgNamespace, "path");
+    shape.setAttribute("d", path);
+    svg.append(shape);
+    byId("share-qr").replaceChildren(svg);
+  }
+
+  async function sendLink() {
+    if (!drawnLink) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "ClipCascade", url: drawnLink });
+        return;
+      } catch (error) {
+        if (error.name === "AbortError") return; // Closed again.
+      }
+    }
+    await copyText(drawnLink);
+  }
+
+  function showScanText(key, otherServer = "") {
+    scanText = key;
+    scanServer = otherServer;
+    text("scan-text", t(key, { server: otherServer }));
+  }
+  async function scan() {
+    showScanText("share.scanStarting");
+    try {
+      if (await scanner.start(byId("share-video"), onScanned)) showScanText("share.scanHint");
+    } catch (error) {
+      console.warn("The camera could not be opened:", error);
+      scanner.stop(byId("share-video"));
+      showScanText("share.scanDenied");
+    }
+  }
+  function onScanned(code) {
+    const link = share.readLink(code);
+    if (!link || !link.server) showScanText("share.scanWrong");
+    else if (link.server !== server) showScanText("share.scanOther", link.server);
+    else {
+      chooseTab("mine");
+      join(link);
+    }
+  }
+
+  function enterCode(event) {
+    event.preventDefault();
+    const input = byId("share-code");
+    const code = share.readCode(input.value);
+    setFieldError(input, code ? "" : t("share.enterWrong"));
+    if (!code) {
+      input.focus();
+      return;
+    }
+    input.value = "";
+    join({ code });
+  }
+
+  /* ---- Connected ---- */
+  function renderReady() {
+    if (session.state.phase !== "ready") return;
+    const { way, relayLeft } = session.state;
+    text("other-name", otherName());
+    text("other-way", way === "direct" ? t("share.wayDirect") : relayLeft === null ? t("share.wayRelay") : t("share.wayRelayLeft", { left: formatSize(relayLeft) }));
+    const { sending, receiving } = session;
+    byId("share-pick").disabled = sending !== null && ["offered", "moving", "finishing"].includes(sending.status);
+    // One blue button at a time: whoever is asked something should answer that first.
+    byId("share-text-send").classList.toggle("btn-primary", receiving?.status !== "offered");
+    if (readyNotice) showNotice(byId("ready-notice"), readyNotice(), "warn");
+    else hideNotice(byId("ready-notice"));
+  }
+  function warn(describe) {
+    readyNotice = describe;
+    renderReady();
+  }
+
+  /** The sentence for something that could not be sent. */
+  function problemWith(error) {
+    if (!(error instanceof share.ShareProblem)) throw error;
+    switch (error.reason) {
+      case "tooManyFiles": return () => t("share.tooManyFiles", { max: share.MAX_FILES });
+      case "busy": return () => t("share.busy");
+      case "overLimit": return () => t("share.overLimit", { left: formatSize(error.detail.left) });
+      case "tooLong": return () => t("share.textTooLong", { max: share.MAX_TEXT });
+      default: return () => t("share.failed");
+    }
+  }
+
+  function sendText(event) {
+    event.preventDefault();
+    const input = byId("share-text");
+    const content = input.value;
+    if (!content.trim()) {
+      input.focus();
+      return;
+    }
+    try {
+      const id = session.sendText(content);
+      texts.set(id, log.addText(true, content));
+      input.value = "";
+      warn(null);
+    } catch (error) {
+      warn(problemWith(error));
+    }
+    input.focus();
+  }
+
+  function sendFiles(files) {
+    if (!files.length) return;
+    try {
+      session.offer(files.map(save.sourceOf));
+      warn(null);
+    } catch (error) {
+      warn(problemWith(error));
+    }
+  }
+
+  async function accept(number, button) {
+    const own = session;
+    const transfer = { ...own.receiving, session: own };
+    button.disabled = true;
+    let sink = null;
+    try {
+      sink = await save.open(transfer.files, transfer.total, (files) => {
+        if (!files) return;
+        log.keep(transfer, files, save.memoryLimit);
+        for (const { blob, name } of files) downloadBlob(blob, name);
+      });
+    } catch (error) {
+      console.warn("Could not prepare to save:", error);
+      own.cancel(number);
+    }
+    button.disabled = false;
+    // While the person was choosing a place the other side may have changed its mind.
+    if (sink && !own.accept(number, sink)) sink.abort();
+  }
+
+  function watchDrops() {
+    const area = byId("share-drop");
+    const hasFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
+    // Over the whole page, or a file dropped beside the area would open and end everything.
+    for (const name of ["dragenter", "dragover"]) {
+      window.addEventListener(name, (event) => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        area.classList.toggle("is-over", shownPart === "ready");
+      });
+    }
+    window.addEventListener("dragleave", (event) => { if (!event.relatedTarget) area.classList.remove("is-over"); });
+    window.addEventListener("drop", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      area.classList.remove("is-over");
+      if (shownPart !== "ready") return;
+      const isFolder = [...event.dataTransfer.items].some((item) => item.webkitGetAsEntry?.()?.isDirectory);
+      if (isFolder) warn(() => t("share.dropFolder"));
+      else sendFiles([...event.dataTransfer.files]);
+    });
+  }
+
+  async function end() {
+    const own = session;
+    if (log.isBusy && !await confirmDialog({ title: t("share.leaveHeading"), body: t("share.leaveBody"), action: t("share.leaveAction"), danger: true })) return;
+    if (session === own) own.leave();
+  }
+
+  /* ---- The end ---- */
+  const endings = {
+    self: ["share.endSelfHeading", "share.endSelfBody"], left: ["share.endLeftHeading", "share.endLeftBody"],
+    rejected: ["share.endRejectedHeading", "share.endRejectedBody"], lost: ["share.endLostHeading", "share.endLostBody"],
+    noRoute: ["share.endNoRouteHeading", "share.endNoRouteBody"], relayUsed: ["share.endUsedHeading", "share.endUsedBody"],
+    unverified: ["share.endUnverifiedHeading", "share.endUnverifiedBody"], broken: ["share.endBrokenHeading", "share.endBrokenBody"],
+  };
+  function renderEnd(reason) {
+    const [heading, body] = endings[reason] ?? endings.broken;
+    text("end-heading", t(heading));
+    text("end-body", t(body));
+    byId("end-list").hidden = log.isEmpty;
+    byId("end-list").append(byId("share-log"));
+  }
+  function again() {
+    log.clear();
+    notice = null;
+    chooseTab("mine");
+    host();
+  }
+
+  /* ---- Buttons ---- */
+  for (const name of tabs) byId(`tab-${name}`).addEventListener("click", () => chooseTab(name));
+  document.querySelector(".share-tabs").addEventListener("keydown", (event) => {
+    const shown = tabs.filter((name) => !byId(`tab-${name}`).hidden);
+    const index = shown.indexOf(tab);
+    const next = { ArrowRight: shown[(index + 1) % shown.length], ArrowLeft: shown[(index + shown.length - 1) % shown.length], Home: shown[0], End: shown[shown.length - 1] }[event.key];
+    if (!next) return;
+    event.preventDefault();
+    chooseTab(next, true);
+  });
+  byId("share-link").addEventListener("click", sendLink);
+  byId("mine-again").addEventListener("click", () => { notice = null; host(); });
+  byId("panel-enter").noValidate = true;
+  byId("panel-enter").addEventListener("submit", enterCode);
+  byId("wait-cancel").addEventListener("click", () => session.leave());
+  byId("number-cancel").addEventListener("click", () => session.leave());
+  byId("number-no").addEventListener("click", () => { notice = null; session.reject(); });
+  byId("number-yes").addEventListener("click", () => { notice = null; session.approve(); });
+  byId("share-leave").addEventListener("click", end);
+  byId("end-again").addEventListener("click", again);
+  byId("share-text-form").addEventListener("submit", sendText);
+  byId("share-text").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) sendText(event);
+  });
+  byId("share-pick").addEventListener("click", () => byId("share-files").click());
+  byId("share-files").addEventListener("change", ({ target }) => {
+    sendFiles([...target.files]);
+    target.value = ""; // So that the same file can be chosen again.
+  });
+  watchDrops();
+
+  document.addEventListener("clipcascade:language", () => {
+    if (!session) return;
+    log.redrawAll();
+    showScanText(scanText, scanServer);
+    render();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (shownPart !== "start" || tab !== "scan") return;
+    if (document.hidden) scanner.stop(byId("share-video"));
+    else scan();
+  });
+  window.addEventListener("hashchange", () => {
+    if (!window.location.hash || shownPart === "insecure") return;
+    const busy = ["asking", "linking", "ready", "confirming"].includes(session?.state.phase);
+    const link = takeLink();
+    if (busy) return;
+    if (link) join(link);
+    else render();
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (!log.isBusy) return;
+    event.preventDefault();
+    event.returnValue = true; // For older browsers.
+  });
+  window.addEventListener("pagehide", () => {
+    const own = session;
+    session = null; // Or the page would ask for a new code while it closes.
+    own?.leave();
+    scanner.stop(byId("share-video"));
+  });
+  // Brought back by the "back" button with a connection that has ended.
+  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
+
+  start();
+})();

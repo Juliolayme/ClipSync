@@ -24,6 +24,7 @@ a version number. Legacy JSON transfers remain supported.
 - [Signing in a phone with a code](#signing-in-a-phone-with-a-code)
 - [Clipboard WebSocket protocols](#clipboard-websocket-protocols)
 - [Sending files between two devices](#sending-files-between-two-devices)
+- [Sharing with someone without an account](#sharing-with-someone-without-an-account)
 - [Clipboard payload encoding and encryption](#clipboard-payload-encoding-and-encryption)
 - [Size limits and deployment configuration](#size-limits-and-deployment-configuration)
 - [Recovery and troubleshooting](#recovery-and-troubleshooting)
@@ -264,6 +265,8 @@ except `claim` and `finish`, which require a header that web pages cannot send.
 | POST | `/logout` | CSRF-protected session logout; redirects to `/login?logout`. |
 | GET | `/link` | HTML page that a scanned code opens. It hands the part of its address after `#` to the app; the server never receives that part. |
 | POST | `/device-links/{id}/claim`, `/device-links/{id}/finish` | For a phone without a session. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code). |
+| GET | `/share` | HTML page on which two devices pair with a code. The part of its address after `#` holds a secret that the server never receives. Without `CC_SHARE_ENABLED` it says that this server does not offer it. |
+| GET | `/share-info` | `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; `{"version":1,"enabled":false,"stunUrl":""}` when it is switched off. Older servers redirect to `/login`. See [Sharing with someone without an account](#sharing-with-someone-without-an-account). |
 | GET | `/help` | Redirects to the configured project help URL. |
 | GET | `/donate` | Redirects to the donation URL when enabled, otherwise `/`. |
 
@@ -874,6 +877,68 @@ The server ignores frames it does not understand. It closes the socket with:
 These connections are not counted as devices or online users. `CC_MAX_WS_CONNECTIONS_PER_USER`
 and `CC_MAX_WS_GLOBAL_CONNECTIONS` apply to them in both modes, counted apart from clipboard ones.
 
+## Sharing with someone without an account
+
+`/sharing` is a public WebSocket, the same in both modes, that exists only with
+`CC_SHARE_ENABLED=true`. Two devices meet in a room and then speak to each other through it;
+everything after the handshake is encrypted between the two. The
+[design](../docs/v1/SHARE.md) has the whole protocol, `share-core.js` is the implementation, and
+[share_vectors.json](../docs/v1/share_vectors.json) has numbers to check another one against. This is the
+server's part. Rooms are in memory only, and none of `/share`, `/share-info` and `/sharing` makes a session.
+
+A session cookie is recognised but not needed. The socket then ends with that login (`1008`,
+`Session revoked`). A browser's `Origin` must have the host and port of this server;
+`CC_ALLOWED_ORIGINS` does not widen that. Clients that are not browsers send no `Origin`. Other
+origins get `403`, and `404` answers when the feature is off.
+
+Text frames are JSON of at most 64 KiB:
+
+| Frame | Direction | Meaning |
+| --- | --- | --- |
+| `{"type":"HOST","version":1}` | Client → server | Asks for a room |
+| `{"type":"ROOM","code":"357452","id":"<22 characters>","expiresInSeconds":600}` | Server → host | The six digits to type, and the ID for the link and the QR code |
+| `{"type":"EXPIRED"}` | Server → host | Nobody came within 10 minutes |
+| `{"type":"JOIN","version":1,"code":"357452"}`, or `"id"` in place of `"code"` | Client → server | Enters a room. The code and the ID end with it |
+| `{"type":"NO_ROOM"}` | Server → client | No such room; counts as a wrong try |
+| `{"type":"TOO_MANY","minutes":7}` | Server → client | Too many wrong tries. Even the right code is refused until then |
+| `{"type":"PEER","relayLimitBytes":0}` | Server → both | Someone joined. How many bytes the server passes on for the two, `-1` without a limit |
+| `{"type":"SIGNAL","body":<JSON>}` | Both | Passed on to the other side |
+| `{"type":"REJECT"}` | Host → server | Sends the guest away, who gets `{"type":"REJECTED"}`; the host gets a new `ROOM` |
+| `{"type":"LEAVE"}` | Client → server | Ends the room; the other side gets `{"type":"LEFT"}`, also when a socket closes |
+| `{"type":"RELAY_REFUSED","limitBytes":N}` | Server → client | Sent once when the limit is used up; later binary frames are dropped |
+
+A binary frame of at most 300 KiB goes to the other side unchanged. The limit is for one pair, both
+directions together, and is the larger one of the two people: `CC_FILE_RELAY_LIMIT_MiB` for someone
+who is signed in, `CC_SHARE_GUEST_RELAY_MiB` for a guest. A frame counts as 256 bytes at least, and
+0.1 % and 64 KiB are allowed on top for what surrounds the files.
+
+| Limit | Value |
+| --- | --- |
+| Wrong codes and IDs from one address | 10 in 10 minutes |
+| Wrong codes and IDs on the whole server | 300 a minute, then nobody can join with digits for a minute; IDs still work |
+| Open sockets of one address | 10, or 30 for someone signed in. All IPv6 addresses of one /64 count as one |
+| Rooms | 2,000, pairs included |
+| Sockets | 4,500, or fewer on a small server: at most a quarter of the Java heap |
+| Text frames of one socket | 300 a minute |
+| `SIGNAL` frames of one pair | 1 MiB in all, which is many times what a handshake needs |
+| Without a room | 30 seconds |
+| Waiting for a slow client | 8 MiB, and an eighth of the heap for everybody together; then whoever takes up most is closed |
+
+An address in `X-Forwarded-For` counts only when a proxy on this computer or in the same private
+network passed the request on, and then only the last one in the list. So the proxy must add
+the visitor's address, as the ones in [reverse-proxy](reverse-proxy/README.md) do. With
+`SERVER_FORWARD_HEADERS_STRATEGY=framework` Spring reads the header first and takes the first entry,
+so the proxy must then replace what visitors sent.
+
+| Code | When |
+| --- | --- |
+| `1001` | Nothing came from the client for 120 seconds, not even an answer to the ping sent every 40 seconds |
+| `1008` | `Too many connections`, `Too many messages`, `HOST or JOIN expected`, `Another version`, or `Session revoked` |
+| `1009` | A frame was too large |
+| `1013` | `Full`: no more rooms or sockets; or `Too slow` |
+
+The log gets only counts, every 10 minutes.
+
 ## Clipboard payload encoding and encryption
 
 These are **client interoperability conventions**, not server-side content
@@ -1359,10 +1424,12 @@ Client-relevant server settings (defaults from this tree):
 | `CC_ALLOWED_ORIGINS` | `*` | WebSocket allowed origin value; not HTTP CORS |
 | `CC_MAX_MESSAGE_SIZE_IN_MiB` | `1` | Base message size when byte override is not positive; nonpositive MiB falls back to 1 |
 | `CC_MAX_MESSAGE_SIZE_IN_BYTES` | `0` | Positive value overrides MiB setting |
-| `CC_P2P_STUN_URL` | `stun:stun.l.google.com:19302` | P2P ICE discovery URL |
+| `CC_P2P_STUN_URL` | `stun:stun.l.google.com:19302` | P2P ICE discovery URL, also for the Share page |
 | `CC_MAX_WS_GLOBAL_CONNECTIONS` | `-1` | P2P global connection cap, and apart from it the cap for `/filesharing` in both modes; `-1` unlimited |
 | `CC_MAX_WS_CONNECTIONS_PER_USER` | `-1` | P2P per-user connection cap, and apart from it the cap for `/filesharing` in both modes; `-1` unlimited |
 | `CC_FILE_RELAY_LIMIT_MiB` | `100` | Largest file transfer passed on by the server, both modes; `0` off, `-1` unlimited |
+| `CC_SHARE_ENABLED` | `false` | Public [Share page](#sharing-with-someone-without-an-account), both modes; browsers need HTTPS for it |
+| `CC_SHARE_GUEST_RELAY_MiB` | `0` | How much the server passes on for two guests of the Share page; `0` nothing, `-1` unlimited |
 | `CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC` | `-1` | P2P token bucket; nonpositive disables |
 | `CC_SESSION_TIMEOUT` | `525960m` | HTTP session inactivity timeout |
 | `CC_SESSION_PERSISTENCE_ENABLED` | `true` | JDBC sessions that survive a restart, H2/PostgreSQL |

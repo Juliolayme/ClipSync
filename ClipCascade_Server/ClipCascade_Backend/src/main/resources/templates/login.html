@@ -79,6 +79,7 @@
           <button class="btn btn-primary btn-block" type="submit" data-i18n="common.signIn">Sign in</button>
         </form>
         <p class="auth-alt" th:if="${signupEnabled}"><a href="/signup" data-i18n="login.createAccount">Create an account</a></p>
+        <p class="auth-alt" th:if="${shareEnabled}"><a href="/share" data-i18n="login.share">Share files without an account</a></p>
       </main>
       <footer class="footer auth-footer">
         <div class="footer-inner">

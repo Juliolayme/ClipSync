@@ -1,0 +1,409 @@
+/*
+ * The Share page in Chrome, part of browser-check.mjs: pairs two pages, sends texts and files both
+ * ways, directly and through the server, and prints the facts about the layout that matter.
+ */
+import {createHash} from 'node:crypto';
+import {closeSync, existsSync, mkdtempSync, openSync, readFileSync, statSync, writeFileSync, writeSync} from 'node:fs';
+import {networkInterfaces, tmpdir} from 'node:os';
+import path from 'node:path';
+
+const MiB = 1024 * 1024;
+const shown = `[...document.querySelectorAll('[data-share-state]')].filter(part => part.offsetParent).map(part => part.dataset.shareState).join()`;
+const shows = part => `${shown} === '${part}'`;
+const waitsWithCode = `${shows('start')} && document.getElementById('share-digits').offsetParent && document.querySelector('#share-qr path')`;
+const newest = kind => `document.querySelector('#share-log > li[data-kind=${kind}]')`;
+const status = value => `${newest('files')}?.dataset.status === '${value}'`;
+
+// Each of these is run in a page before its own scripts.
+const noWebRtc = `delete window.RTCPeerConnection;`;
+const noPickers = `delete window.showSaveFilePicker; delete window.showDirectoryPicker;`;
+const catchShare = `navigator.share = async data => { window.sharedLink = data.url; };`;
+/** Straight to a disk, although nobody can press the buttons of a file picker here. */
+const diskPicker = `window.showSaveFilePicker = async ({suggestedName}) => (await navigator.storage.getDirectory()).getFileHandle(suggestedName, {create: true});`;
+const rememberPeers = `window.peers = []; window.RTCPeerConnection = class extends RTCPeerConnection { constructor(...options) { super(...options); window.peers.push(this); } };`;
+/** A camera that sees one code, for a browser that has none. */
+const camera = `window.tracks = [];
+  window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; } async detect() { return window.seenCode ? [{rawValue: window.seenCode}] : []; } };
+  Object.defineProperty(navigator, 'mediaDevices', {value: {async getUserMedia() {
+    if (window.noCamera) throw new Error('denied');
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64; setInterval(() => { const pen = canvas.getContext('2d'); pen.fillStyle = 'hsl(' + Date.now() % 360 + ' 50% 50%)'; pen.fillRect(0, 0, 64, 64); }, 50);
+    const stream = canvas.captureStream(10); window.tracks.push(...stream.getTracks()); return stream; }}});`;
+
+/** Overflow, the weakest contrast of any text, and the smallest thing to press in the middle part of the page. */
+const layoutFacts = `(() => {
+  const parse = color => { const [r, g, b, a = 1] = color.match(/[\\d.]+/g).map(Number); return {r, g, b, a}; };
+  const light = ({r, g, b}) => [r, g, b].map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const behind = node => { for (let one = node; one; one = one.parentElement) { const color = parse(getComputedStyle(one).backgroundColor); if (color.a === 1) return color; } return {r: 255, g: 255, b: 255}; };
+  let contrast = {value: 99}, target = {value: 9999};
+  for (const node of document.querySelectorAll('body *')) {
+    if (!node.offsetParent || node.disabled || node.classList.contains('visually-hidden')) continue;
+    const text = [...node.childNodes].filter(child => child.nodeType === 3).map(child => child.data.trim()).join('');
+    if (text) {
+      const [one, other] = [light(parse(getComputedStyle(node).color)), light(behind(node))];
+      const value = (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+      if (value < contrast.value) contrast = {value: Math.round(value * 100) / 100, what: text.slice(0, 40)};
+    }
+    if (node.closest('main') && node.matches('button, a, input, textarea')) {
+      const value = Math.round(Math.min(node.offsetHeight, node.offsetWidth));
+      if (value < target.value) target = {value, what: (node.textContent || node.id).trim().slice(0, 40)};
+    }
+  }
+  return {overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, contrast, target};
+})()`;
+
+export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, base, problems}) {
+  const folder = mkdtempSync(path.join(tmpdir(), 'share-'));
+  const phone = {language: 'vi', theme: 'light', width: 390};
+  const facts = [];
+
+  async function open(name, {before = '', account = null, look = phone} = {}) {
+    const page = await Page.open(name);
+    page.folder = mkdtempSync(path.join(folder, `${name}-`));
+    await call('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: page.folder, browserContextId: page.context});
+    if (before) await page.call('Page.addScriptToEvaluateOnNewDocument', {source: before});
+    if (account) {
+      await signIn(page, ...account);
+      await page.waitFor(`location.pathname === '/'`);
+    } else await page.goto('/share');
+    await page.look(look);
+    return page;
+  }
+  async function withCode(page) {
+    await page.goto('/share');
+    await page.waitFor(waitsWithCode);
+    return page.text('#share-digits');
+  }
+  async function typeCode(page, code) {
+    await page.click('#tab-enter');
+    await page.fill('share-code', code);
+    await page.click('#panel-enter [type=submit]');
+  }
+  const linkOf = async page => { await page.click('#share-link'); await page.waitFor('window.sharedLink'); return page.evaluate('window.sharedLink'); };
+  const openLink = (page, link) => page.goto(link.slice(base.length));
+
+  async function compareAndAgree(host, guest) {
+    for (const page of [host, guest]) await page.waitFor(shows('number'), 'the number');
+    const number = await host.text('#share-number');
+    same(/^\d{4}$/.test(number), true, `a number of four digits, not ${number}`);
+    same(await guest.text('#share-number'), number, 'the number on the other side');
+    same(await host.evaluate(`document.activeElement.id`), 'number-heading', 'what has the focus while asked');
+    same(await guest.evaluate(`document.getElementById('number-host').hidden && !document.getElementById('number-cancel').hidden`), true, 'the guest cannot agree');
+    await host.click('#number-yes');
+  }
+  async function bothReady(host, guest, way) {
+    for (const page of [host, guest]) await page.waitFor(shows('ready'), 'the connection', 40000);
+    const words = {direct: 'nối thẳng', relay: 'qua máy chủ'}[way];
+    for (const page of [host, guest]) same((await page.text('#other-way')).includes(words), true, `the way ${way}: ${await page.text('#other-way')}`);
+  }
+  async function pairWithDigits(host, guest, way = 'direct') {
+    const code = await withCode(host);
+    await withCode(guest);
+    await typeCode(guest, code);
+    await compareAndAgree(host, guest);
+    await bothReady(host, guest, way);
+  }
+
+  async function write(page, text) {
+    await page.fill('share-text', text);
+    await page.click('#share-text-send');
+    await page.waitFor(`document.getElementById('share-text').value === '' && ${newest('text')}.querySelector('[data-state=seen]')`, 'the text to arrive');
+  }
+  const readText = page => page.evaluate(`${newest('text')}.querySelector('pre').textContent`);
+
+  /** A file of its own with this many bytes. */
+  function makeFile(name, size) {
+    const file = path.join(folder, name);
+    const piece = Buffer.alloc(MiB);
+    const output = openSync(file, 'w');
+    for (let written = 0; written < size; written += piece.length) {
+      for (let index = 0; index < piece.length; index += 4096) piece.writeUInt32LE((written + index) >>> 0, index);
+      writeSync(output, piece, 0, Math.min(piece.length, size - written));
+    }
+    closeSync(output);
+    return file;
+  }
+  async function choose(page, ...files) {
+    const {result} = await page.call('Runtime.evaluate', {expression: `document.getElementById('share-files')`});
+    await page.call('DOM.setFileInputFiles', {objectId: result.objectId, files});
+  }
+  const hash = data => createHash('sha256').update(data).digest('hex');
+  async function downloaded(page, name, size) {
+    const file = path.join(page.folder, name);
+    for (let i = 0; i < 300; i++) {
+      if (existsSync(file) && statSync(file).size === size) return readFileSync(file);
+      await sleep(100);
+    }
+    throw new Error(`${name} was not downloaded`);
+  }
+  async function sendFile(from, to, file, size, {ms = 15000} = {}) {
+    await choose(from, file);
+    await to.waitFor(status('offered'), 'the question');
+    await to.click('#share-log [data-action=accept]');
+    const began = Date.now();
+    await from.waitFor(status('done'), `${path.basename(file)} to arrive`, ms);
+    const seconds = (Date.now() - began) / 1000;
+    await to.waitFor(status('done'), 'the end on the other side');
+    return seconds;
+  }
+  /** The most memory any page process took while something ran. */
+  async function watchMemory(run) {
+    let peak = 0;
+    let going = true;
+    const watch = (async () => {
+      while (going) {
+        const {processInfo} = await call('SystemInfo.getProcessInfo');
+        for (const {id, type} of processInfo) {
+          try {
+            if (type === 'renderer') peak = Math.max(peak, Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${id}/status`, 'utf8'))[1]) / 1024);
+          } catch (error) { /* It has ended. */ }
+        }
+        await sleep(100);
+      }
+    })();
+    const result = await run();
+    going = false;
+    await watch;
+    return {result, peak: Math.round(peak)};
+  }
+
+  async function look(page, label) {
+    for (const theme of ['light', 'dark']) {
+      await page.call('Emulation.setDeviceMetricsOverride', {width: 360, height: 740, deviceScaleFactor: 1, mobile: true});
+      await page.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      await sleep(250);
+      const {overflow, contrast, target} = await page.evaluate(layoutFacts);
+      facts.push(`${label}, ${theme}: overflow ${overflow}px, weakest contrast ${contrast.value} (${contrast.what}), smallest target ${target.value}px (${target.what})`);
+      if (overflow > 0 || contrast.value < 4.5 || target.value < 44) problems.push(`Share page at 360 px, ${facts.at(-1)}`);
+      await page.checkLayout(`share-${label}-360-${theme}`);
+      await page.save(`share-${label}-360-${theme}`);
+    }
+  }
+
+  return {
+    async whenSwitchedOff() {
+      await step('without the setting the Share page is not offered', async () => {
+        const page = await Page.open('share-off');
+        await page.goto('/login');
+        same(await page.evaluate(`document.querySelector('a[href="/share"]')`), null, 'link on the sign-in page');
+        await page.goto('/share');
+        same(await page.evaluate(`document.querySelector('h1').dataset.i18n`), 'share.offHeading', 'what the page says');
+        same(await page.evaluate(`document.scripts.length`), 3, 'scripts');
+      });
+    },
+
+    async run(account) {
+      const lan = await open('lan', {before: `${catchShare}${noPickers}${rememberPeers}`});
+      const minh = await open('minh', {before: `${noPickers}${rememberPeers}`});
+
+      await step('the Share page in both languages and themes, and links to it', async () => {
+        await shoot(minh, 'share', '/share', {ready: waitsWithCode});
+        await minh.goto('/login');
+        same(await minh.evaluate(`document.querySelector('a[href="/share"]').offsetParent !== null`), true, 'link on the sign-in page');
+        const first = await withCode(minh);
+        same(/^\d{3} \d{3}$/.test(first), true, 'six digits');
+        same(await minh.evaluate(`document.cookie + performance.getEntriesByType('resource').filter(({name}) => !name.startsWith(location.origin)).length`), '0', 'cookies and files from elsewhere');
+        await look(minh, 'code');
+        same(await minh.evaluate(`document.getElementById('tab-scan').hidden`), true, 'no scan tab without a detector');
+        await minh.evaluate(`document.getElementById('tab-mine').focus()`);
+        await minh.call('Input.dispatchKeyEvent', {type: 'keyDown', key: 'ArrowRight'});
+        same(await minh.evaluate(`document.activeElement.id + document.getElementById('panel-enter').hidden`), 'tab-enterfalse', 'arrow keys');
+        same(await minh.spokenName('#share-code'), '6 số trên máy kia', 'name of the box for digits');
+        await minh.click('#panel-enter [type=submit]');
+        same(await minh.text('#share-code-error'), 'Gõ đủ 6 số.', 'what an empty box says');
+        await look(minh, 'enter');
+      });
+
+      await step('two pages pair with six digits and send texts both ways', async () => {
+        const code = await withCode(lan);
+        await withCode(minh);
+        await typeCode(minh, '000 000' === code ? '000 001' : '000 000');
+        await minh.waitFor(`document.getElementById('share-notice').textContent.includes('Không có máy nào dùng mã này')`, 'the sentence for a wrong code');
+        await typeCode(minh, code);
+        for (const page of [lan, minh]) await page.waitFor(shows('number'));
+        same((await lan.text('#number-heading')).includes('Chrome, Linux'), true, 'who asks');
+        await look(lan, 'asked');
+        await look(minh, 'compare');
+        await compareAndAgree(lan, minh);
+        await bothReady(lan, minh, 'direct');
+        const trap = '<img src=x onerror=console.error("XSS")> 👋🏽';
+        await write(lan, trap);
+        same(await readText(minh), trap, 'the text');
+        same(await minh.evaluate(`document.querySelectorAll('main img').length + document.querySelectorAll('#share-log a').length`), 0, 'nothing made from it');
+        await write(minh, 'https://example.com/a?b=1&c=2');
+        same(await lan.evaluate(`(({href, target, rel, textContent}) => [href, target, rel, textContent].join('|'))(${newest('text')}.querySelector('a'))`),
+          'https://example.com/a?b=1&c=2|_blank|noopener noreferrer|Mở example.com', 'the button for a link');
+        same(await readText(lan), 'https://example.com/a?b=1&c=2', 'the address in full');
+        await write(lan, 'javascript:alert(1)');
+        same(await minh.evaluate(`document.querySelectorAll('#share-log a').length`), 0, 'only web addresses get a button');
+      });
+
+      await step('files arrive whole, both ways, and can be declined and stopped', async () => {
+        const small = makeFile('báo cáo.bin', 3 * MiB + 5);
+        await choose(lan, small);
+        await minh.waitFor(status('offered'));
+        await look(minh, 'offer');
+        same(await minh.evaluate(`document.getElementById('share-spoken').textContent.includes('báo cáo.bin')`), true, 'told to screen readers');
+        await minh.click('#share-log [data-action=decline]');
+        await lan.waitFor(status('declined'));
+        await sendFile(lan, minh, small, 3 * MiB + 5);
+        same(hash(await downloaded(minh, 'báo cáo.bin', 3 * MiB + 5)), hash(readFileSync(small)), 'the content');
+        const back = [makeFile('một.txt', 10), makeFile('hai.txt', 0)];
+        await choose(minh, ...back);
+        await lan.waitFor(status('offered'));
+        await lan.click('#share-log [data-action=accept]');
+        await minh.waitFor(status('done'));
+        same(await lan.evaluate(`${newest('files')}.querySelectorAll('.share-buttons .btn').length`), 2, 'buttons to save again');
+        await look(lan, 'ready');
+
+        const large = makeFile('200.bin', 200 * MiB);
+        await choose(lan, large);
+        await minh.waitFor(status('offered'));
+        await minh.click('#share-log [data-action=accept]');
+        await lan.waitFor(`${status('moving')} && ${newest('files')}.querySelector('progress').value > 1e6`, 'the first part');
+        await lan.click('#share-log [data-action=stop]');
+        for (const page of [lan, minh]) await page.waitFor(status('cancelled'));
+        const {result: seconds, peak} = await watchMemory(() => sendFile(lan, minh, large, 200 * MiB, {ms: 90000}));
+        same(hash(await downloaded(minh, '200.bin', 200 * MiB)), hash(readFileSync(large)), 'the content');
+        console.log(`    200 MB directly, kept in memory: ${seconds.toFixed(1)} s, ${(200 / seconds).toFixed(0)} MB/s, most memory of one page ${peak} MB`);
+      });
+
+      await step('leaving with files on the way asks first, and the other side is told', async () => {
+        await choose(lan, path.join(folder, '200.bin'));
+        await minh.waitFor(status('offered'));
+        await minh.click('#share-leave');
+        await minh.waitFor(`document.querySelector('dialog[role=alertdialog]')`, 'the question');
+        await minh.click('dialog[role=alertdialog] .btn');
+        same(await minh.evaluate(shown), 'ready', 'after "Cancel"');
+        await minh.click('#share-leave');
+        await minh.click('dialog[role=alertdialog] .btn-danger-fill');
+        await minh.waitFor(shows('ended'));
+        await lan.waitFor(shows('ended'));
+        same(await minh.text('#end-heading'), 'Bạn đã kết thúc', 'heading for the one who left');
+        same(await lan.text('#end-heading'), 'Máy kia đã rời đi', 'heading for the other one');
+        same(await lan.evaluate(`document.querySelectorAll('#end-list #share-log > li').length > 5`), true, 'the list is still there');
+        await look(lan, 'ended');
+        await lan.click('#end-again');
+        await lan.waitFor(waitsWithCode);
+        same(await lan.evaluate(`document.querySelectorAll('#share-log > li').length`), 0, 'a new list');
+      });
+
+      await step('refusing gives a new code', async () => {
+        const code = await withCode(lan);
+        await withCode(minh);
+        await typeCode(minh, code);
+        await lan.waitFor(shows('number'));
+        await lan.click('#number-no');
+        await minh.waitFor(shows('ended'));
+        same(await minh.text('#end-heading'), 'Người kia không đồng ý', 'heading for the refused one');
+        await lan.waitFor(waitsWithCode);
+        same(await lan.text('#share-digits') === code, false, 'the same code');
+      });
+
+      await step('a link pairs too, straight to the disk, and closing the page is told', async () => {
+        const hoa = await open('hoa', {before: diskPicker});
+        await withCode(lan);
+        await openLink(hoa, await linkOf(lan));
+        same(await hoa.evaluate('location.href'), `${base}/share`, 'the secret is gone from the address');
+        await compareAndAgree(lan, hoa);
+        await bothReady(lan, hoa, 'direct');
+        const {result: seconds, peak} = await watchMemory(() => sendFile(lan, hoa, path.join(folder, '200.bin'), 200 * MiB, {ms: 90000}));
+        const saved = await hoa.evaluate(`(async () => { const file = await (await (await navigator.storage.getDirectory()).getFileHandle('200.bin')).getFile();
+          return file.size + ' ' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join(''); })()`);
+        same(saved, `${200 * MiB} ${hash(readFileSync(path.join(folder, '200.bin')))}`, 'the content');
+        console.log(`    200 MB directly, straight to the disk: ${seconds.toFixed(1)} s, ${(200 / seconds).toFixed(0)} MB/s, most memory of one page ${peak} MB`);
+        await call('Target.closeTarget', {targetId: hoa.target});
+        await lan.waitFor(shows('ended'), 'the end', 20000);
+        same(await lan.text('#end-heading'), 'Máy kia đã rời đi', 'heading after the page was closed');
+      });
+
+      await step('without WebRTC two guests are told that it does not work', async () => {
+        const nam = await open('nam', {before: noWebRtc});
+        const code = await withCode(nam);
+        await withCode(minh);
+        await typeCode(minh, code);
+        await compareAndAgree(nam, minh);
+        for (const page of [nam, minh]) {
+          await page.waitFor(shows('ended'), 'the end', 40000);
+          same(await page.text('#end-heading'), 'Hai mạng này không cho hai máy nối với nhau', 'heading');
+        }
+        await call('Target.closeTarget', {targetId: nam.target});
+      });
+
+      const an = await open('an', {account, before: `${catchShare}${noPickers}${rememberPeers}`});
+      await step('with an account everything goes through the server when there is no direct way', async () => {
+        await an.waitFor(`document.getElementById('share-card').offsetParent !== null`, 'the way to the Share page on the home page');
+        await look(an, 'home');
+        const quy = await open('quy', {before: `${noWebRtc}${noPickers}`});
+        await pairWithDigits(an, quy, 'relay');
+        await write(an, 'qua máy chủ');
+        same(await readText(quy), 'qua máy chủ', 'the text');
+        const file = makeFile('60.bin', 60 * MiB);
+        const seconds = await sendFile(an, quy, file, 60 * MiB, {ms: 90000});
+        same(hash(await downloaded(quy, '60.bin', 60 * MiB)), hash(readFileSync(file)), 'the content');
+        console.log(`    60 MB through the server: ${seconds.toFixed(1)} s, ${(60 / seconds).toFixed(0)} MB/s`);
+        await look(quy, 'relay');
+        await choose(quy, file);
+        await quy.waitFor(`!document.getElementById('ready-notice').hidden`, 'the sentence about the limit');
+        same((await quy.text('#ready-notice')).includes('quá lớn để đi qua máy chủ'), true, 'what is said about the limit');
+        await write(quy, 'chữ vẫn gửi được');
+        await call('Target.closeTarget', {targetId: quy.target});
+        await an.waitFor(shows('ended'), 'the end', 20000);
+      });
+
+      await step('a direct way that breaks is replaced by the server', async () => {
+        await pairWithDigits(an, minh);
+        await minh.evaluate('window.peers.at(-1).close()');
+        await an.waitFor(`document.getElementById('other-way').textContent.includes('qua máy chủ')`, 'the server', 20000);
+        await minh.waitFor(`document.getElementById('other-way').textContent.includes('qua máy chủ')`, 'the server', 20000);
+        await write(an, 'vẫn còn đây');
+        same(await readText(minh), 'vẫn còn đây', 'the text');
+        await write(minh, 'mình cũng vậy');
+      });
+
+      await step('the camera reads a code, and is off afterwards', async () => {
+        const ha = await open('ha', {before: camera});
+        await withCode(ha);
+        await ha.click('#tab-scan');
+        await ha.waitFor(`document.getElementById('share-video').videoWidth > 0`, 'the picture');
+        await look(ha, 'scan');
+        await ha.evaluate(`window.seenCode = 'https://elsewhere.example/share#1,${'i'.repeat(22)},${'S'.repeat(43)}'`);
+        await ha.waitFor(`document.getElementById('scan-text').textContent.includes('https://elsewhere.example')`, 'the sentence for another server');
+        await ha.click('#tab-mine');
+        same(await ha.evaluate(`window.tracks.every(track => track.readyState === 'ended')`), true, 'the camera is off on another tab');
+        await ha.evaluate(`window.seenCode = null; window.noCamera = true`);
+        ha.expected.push(/camera/);
+        await ha.click('#tab-scan');
+        await ha.waitFor(`document.getElementById('scan-text').textContent.includes('Không mở được camera')`);
+        await withCode(lan);
+        await ha.evaluate(`window.noCamera = false; window.sharedLink = null; window.seenCode = ${JSON.stringify(await linkOf(lan))}`);
+        await ha.click('#tab-mine');
+        await ha.click('#tab-scan');
+        await compareAndAgree(lan, ha);
+        await bothReady(lan, ha, 'direct');
+        same(await ha.evaluate(`window.tracks.every(track => track.readyState === 'ended')`), true, 'the camera is off when connected');
+        await call('Target.closeTarget', {targetId: ha.target});
+      });
+
+      await step('without HTTPS the page says what is missing', async () => {
+        const address = Object.values(networkInterfaces()).flat().find(({family, internal}) => family === 'IPv4' && !internal)?.address;
+        if (!address) throw new Error('This machine has no other address');
+        await minh.goto('/share', base.replace('localhost', address));
+        await minh.waitFor(shows('insecure'));
+        await look(minh, 'insecure');
+      });
+
+      await step('guessing codes is stopped with a clear sentence', async () => {
+        await withCode(lan);
+        for (let i = 0; i < 12; i++) {
+          await typeCode(lan, String(100000 + i));
+          await lan.waitFor(`${shows('start')} && !document.getElementById('share-notice').hidden`);
+          if ((await lan.text('#share-notice')).includes('Đã thử sai quá nhiều lần')) break;
+          await lan.evaluate(`document.getElementById('share-notice').hidden = true`);
+        }
+        same(/thử lại sau \d+ phút/.test(await lan.text('#share-notice')), true, 'how long to wait');
+      });
+      console.log(`    Layout at 360 px:\n      ${facts.join('\n      ')}`);
+    },
+  };
+}

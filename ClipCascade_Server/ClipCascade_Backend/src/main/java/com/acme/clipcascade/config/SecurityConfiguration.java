@@ -23,11 +23,15 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.SimpleUrlLogoutSuccessHandler;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.DeviceLinkService;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.LiveWebSocketService;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 @Configuration
 @EnableWebSecurity
@@ -104,6 +108,49 @@ public class SecurityConfiguration {
 				.csrf(AbstractHttpConfigurer::disable)
 				.addFilterAfter(new PhoneLinkFilter(), HeaderWriterFilter.class)
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.build();
+	}
+
+	/**
+	 * The Share page and what it asks first. Its address can hold a secret after the #, so nothing from
+	 * elsewhere may run in it.
+	 */
+	@Bean
+	@Order(4)
+	public SecurityFilterChain sharePageFilterChain(HttpSecurity http) throws Exception {
+		return http
+				.securityMatcher("/share", "/share-info")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+				.csrf(AbstractHttpConfigurer::disable) // Nothing here changes anything.
+				.addFilterAfter(new ShareFilter(), HeaderWriterFilter.class)
+				.headers(headers -> headers
+						.referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+						.addHeaderWriter(new StaticHeadersWriter("Permissions-Policy",
+								"camera=(self), microphone=(), geolocation=(), payment=(), usb=()"))
+						.addHeaderWriter(SecurityConfiguration::writeShareContentPolicy))
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.build();
+	}
+
+	/** 'self' does not cover WebSockets in every browser, so they are named with the address that was asked for. */
+	private static void writeShareContentPolicy(HttpServletRequest request, HttpServletResponse response) {
+		String host = request.getHeader("Host");
+		String sockets = host != null && host.matches("[A-Za-z0-9.-]{1,253}(:\\d{1,5})?")
+				? " ws://" + host + " wss://" + host : "";
+		response.setHeader("Content-Security-Policy", "default-src 'self'; connect-src 'self'" + sockets
+				+ "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+	}
+
+	/** The socket of the Share page. A login that is there already counts, but none is needed or made. */
+	@Bean
+	@Order(5)
+	public SecurityFilterChain shareSocketFilterChain(HttpSecurity http) throws Exception {
+		return http
+				.securityMatcher("/sharing")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+				.csrf(AbstractHttpConfigurer::disable) // ShareHandshake looks at the page it comes from.
+				.addFilterAfter(new ShareFilter(), HeaderWriterFilter.class)
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.NEVER))
 				.build();
 	}
 
