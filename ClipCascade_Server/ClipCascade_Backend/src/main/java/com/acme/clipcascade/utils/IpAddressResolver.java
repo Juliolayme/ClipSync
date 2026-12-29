@@ -118,7 +118,7 @@ public class IpAddressResolver {
         HttpServletRequest http = (HttpServletRequest) request;
         InetAddress address = parse(http.getRemoteAddr());
         // Some proxies add a line of their own instead of adding to the one that is there.
-        String[] entries = String.join(",", Collections.list(http.getHeaders(HEADER))).split(",");
+        String[] entries = String.join(",", Collections.list(http.getHeaders(HEADER))).split(",", -1);
         for (int i = entries.length - 1; i >= 0; i--) {
             InetAddress before = parse(entries[i]);
             if (address == null || before == null) {

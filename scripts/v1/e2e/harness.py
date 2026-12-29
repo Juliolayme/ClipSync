@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import traceback
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -42,12 +43,16 @@ def sha3(password):
 
 # Results --------------------------------------------------------------------
 
+started_here = []  # Every App and Server of this check.
+
+
 class Report:
     """Every check runs, whatever happened to the ones before it."""
 
     def __init__(self, name):
         self.name = name
         self.rows = []
+        self._evidence_left = 4
 
     def need(self, title, run):
         """Nothing after this makes sense without it."""
@@ -57,7 +62,7 @@ class Report:
 
     def check(self, title, run, known_bug=None, always=True):
         """A known bug does not fail the run. One that no longer shows up does, unless it only shows up sometimes."""
-        started = time.monotonic()
+        started, since = time.monotonic(), datetime.now()
         try:
             detail = run() or ""
             result = "FIXED?" if known_bug and always else "PASS"
@@ -70,6 +75,11 @@ class Report:
                 detail = f"{known_bug}: {detail}"
         self.rows.append((result, title, str(detail)))
         print(f"[{result}] {title} ({time.monotonic() - started:.1f} s) {detail}", flush=True)
+        if result == "FAIL" and self._evidence_left:
+            # Now, because an app begins its log anew each time it starts.
+            self._evidence_left -= 1
+            for source in started_here:
+                source.show_since(since)
 
     def note(self, title, text):
         self.rows.append(("INFO", title, str(text)))
@@ -102,6 +112,11 @@ class Server:
         self.folder.mkdir(parents=True)
         self.url = f"http://127.0.0.1:{port}"
         self.process = None
+        started_here.append(self)
+
+    def show_since(self, since):
+        # The server writes the time in UTC.
+        show_lines(f"server {self.port}", self.log(), datetime.fromtimestamp(since.timestamp(), timezone.utc))
 
     def start(self, **settings):
         self.settings.update(settings)
@@ -254,6 +269,7 @@ class App:
         self.process = None
         self.screen = screen
         self.answered = 0
+        started_here.append(self)
         self.env = {
             **os.environ, "CLIPCASCADE_E2E_PROBE": str(self.port_file), "PYTHONUTF8": "1",
             "PYTHONPATH": os.pathsep.join(filter(None, (str(PROBE), os.environ.get("E2E_PYTHONPATH")))), "NO_PROXY": "127.0.0.1,localhost",
@@ -299,6 +315,16 @@ class App:
         if "error" in answer:
             raise RuntimeError(f"{self.name}: {answer['error']}")
         return answer["value"]
+
+    def show_since(self, since):
+        if self.process is None:
+            return
+        show_lines(self.name, self.log(), since)
+        if not WINDOWS and self.process.poll() is None:
+            before = len(self.output())
+            self.process.send_signal(signal.SIGUSR1)  # Prints what every thread is doing.
+            time.sleep(0.5)
+            print(f"--- {self.name}: threads ---\n" + self.output()[before:][-6000:])
 
     def ready(self):
         assert self.process.poll() is None, f"{self.name} ended with code {self.process.returncode}\n" + self.log()
@@ -370,6 +396,7 @@ class Device(App):
         self.env = {
             **os.environ, "CLIPCASCADE_E2E_PROBE": str(self.port_file), "PYTHONUTF8": "1", "PYSTRAY_BACKEND": "dummy",
             "PYTHONPATH": os.pathsep.join((str(PROBE), str(DESKTOP_SRC))), "NO_PROXY": "127.0.0.1,localhost"}
+        started_here.append(self)
 
     def start(self):
         self._run(str(Path(__file__).resolve().parent / "device.py"), json.dumps(self.options))
@@ -458,6 +485,14 @@ def pixels(data, mode="RGB"):
 
 def same_picture(first, second):
     return bool(first) and bool(second) and pixels(first) == pixels(second)
+
+
+def show_lines(name, log, since):
+    """The lines of a log from a little before `since`. Both kinds start with the date and time."""
+    first = since.timestamp() - 5
+    first = datetime.fromtimestamp(first, since.tzinfo).strftime("%Y-%m-%d %H:%M:%S")
+    lines = [line for line in log.splitlines() if line[:1] == "2" and line[:19].replace("T", " ") >= first and "dock icon" not in line]
+    print(f"--- {name}: since then ---\n" + "\n".join(line[:300] for line in lines[-(1000 if os.environ.get("E2E_DEBUG") else 80):]), flush=True)
 
 
 def print_logs(apps, servers):

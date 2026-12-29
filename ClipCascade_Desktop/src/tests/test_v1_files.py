@@ -361,6 +361,40 @@ class TestTransfers(FilesCase):
         self.assertEqual(self.finish(one), ("done",))
         self.assertEqual(self.files(two), {"b.bin": b"b"})
 
+    def test_an_offer_nobody_could_answer_is_made_again(self):
+        """The device, or the server, goes away between the offer and the answer."""
+        one, content = self.device("Máy một"), self.write("a.bin", b"a")
+        for end in ("device", "server"):
+            with self.subTest(end):
+                other = RawDevice(self.server, "Máy hai")
+                wait(lambda: len(one.signals.devices) == 1, "the other one")
+                self.assertIsNone(one.send(one.signals.devices[0]["id"], [content]))
+                first = crypto.open_body(KEY, one.signals.own_id, other.id, other.body())
+                other.socket.shutdown() if end == "device" else self.server.drop_all()
+                wait(lambda: self.last(one)["phase"] == "waiting", "waiting again")
+                wait(lambda: one.signals.state == "ready" and not one.signals.devices, "the connection again")
+                other = RawDevice(self.server, "Máy hai")
+                again = crypto.open_body(KEY, one.signals.own_id, other.id, other.body())
+                self.assertEqual((again["op"], again["files"]), ("offer", first["files"]))
+                # A device that only connected again would ignore an id it knows.
+                self.assertFalse(again["transfer"] == first["transfer"] or again["secret"] == first["secret"])
+                other.send(one.signals.own_id, crypto.seal_body(
+                    KEY, other.id, one.signals.own_id, {"op": "decline", "transfer": again["transfer"], "reason": "off"},
+                    bytes(12)))
+                self.assertEqual(self.finish(one), ("declined_off",))
+                other.socket.close()
+                wait(lambda: not one.signals.devices, "the other one to leave")
+
+    def test_an_offer_is_not_made_again_when_it_could_reach_the_wrong_one(self):
+        one = self.device("Máy một")
+        first, twin = RawDevice(self.server, "Máy hai"), RawDevice(self.server, "Máy hai")
+        wait(lambda: len(one.signals.devices) == 2, "the others")
+        self.assertIsNone(one.send(first.id, [self.write("a.bin", b"a")]))
+        first.body()
+        first.socket.shutdown()
+        self.assertEqual(self.finish(one), ("gone",))
+        self.assertIsNone(twin.silent_for(0.3))
+
     def test_the_queue_gives_up_on_a_device_that_stays_away(self):
         self.patch(service, "RETURN_GRACE_SEC", 0.5)
         one, two = self.queue_behind_another()
