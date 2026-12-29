@@ -1,0 +1,39 @@
+# Lưu vào thư mục cấu hình động (file provider) của Traefik.
+# Sửa "websecure" và "letsencrypt" cho đúng tên bạn đang dùng.
+# Traefik chạy trong Docker thì nối vào mạng của ClipCascade:
+#   sudo docker network connect clipcascade TÊN-CONTAINER-TRAEFIK
+# Traefik chạy thẳng trên máy thì thay http://clipcascade:8080 bằng http://127.0.0.1:__CONG__
+http:
+  routers:
+    clipcascade:
+      rule: "Host(`__TEN_MIEN__`)"
+      entryPoints: [websecure]
+      middlewares: [clipcascade-headers]
+      service: clipcascade
+      tls:
+        certResolver: letsencrypt
+  middlewares:
+    clipcascade-headers:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+          # Để trống nghĩa là bỏ. Người gọi không được tự khai địa chỉ.
+          Forwarded: ""
+          X-Forwarded-Prefix: ""
+          X-Forwarded-Ssl: ""
+          Proxy-Client-IP: ""
+          WL-Proxy-Client-IP: ""
+          HTTP_X_FORWARDED_FOR: ""
+          HTTP_X_FORWARDED: ""
+          HTTP_X_CLUSTER_CLIENT_IP: ""
+          HTTP_CLIENT_IP: ""
+          HTTP_FORWARDED_FOR: ""
+          HTTP_FORWARDED: ""
+          HTTP_VIA: ""
+          REMOTE_ADDR: ""
+  services:
+    clipcascade:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://clipcascade:8080"

@@ -1,0 +1,27 @@
+# Caddy nhận HTTPS từ Internet rồi chuyển vào máy chủ. Tự xin và tự gia hạn chứng chỉ.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      CLIPCASCADE_TEN_MIEN: "${CLIPCASCADE_TEN_MIEN:?}"
+      CLIPCASCADE_TLS: "${CLIPCASCADE_TLS:-}"
+    # Chỉ IPv4. Qua IPv6, Docker thay địa chỉ người gọi bằng địa chỉ của chính nó,
+    # nên một người thử sai mật khẩu sẽ làm mọi người bị khóa theo.
+    ports:
+      - "${CLIPCASCADE_DIA_CHI_NGHE:-0.0.0.0}:80:80"
+      - "${CLIPCASCADE_DIA_CHI_NGHE:-0.0.0.0}:443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/data:/data
+      - ./caddy/config:/config
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"

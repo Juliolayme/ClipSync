@@ -1,0 +1,42 @@
+# Cấu hình của máy chủ ClipCascade.
+# Sửa xong thì chạy: sudo /opt/clipcascade/cai-dat.sh
+# Mỗi dòng là TÊN=giá trị, không có dấu cách quanh dấu bằng, không ghi chú ở cuối dòng.
+
+# --- Địa chỉ ---------------------------------------------------------------
+# Đổi tên này là đổi địa chỉ trong mọi app. Mọi người phải đăng nhập lại với địa chỉ mới.
+CLIPCASCADE_TEN_MIEN=__TEN_MIEN__
+# caddy: bộ này tự lo HTTPS. sau-proxy: máy đã có máy chủ web khác lo HTTPS.
+CLIPCASCADE_KIEU=__KIEU__
+# Cổng trên chính máy này, chỉ dùng với kiểu sau-proxy. Không mở ra ngoài.
+CLIPCASCADE_CONG=__CONG__
+# Địa chỉ mà cổng 80 và 443 nghe trên máy này. 0.0.0.0 là mọi địa chỉ IPv4, hầu như không cần đổi.
+CLIPCASCADE_DIA_CHI_NGHE=__NGHE__
+# Để trống: chứng chỉ thật, tự gia hạn. "tls internal": chứng chỉ tự tạo, chỉ để thử.
+CLIPCASCADE_TLS=__TLS__
+
+# --- Tài khoản -------------------------------------------------------------
+# false: chỉ quản trị viên tạo được tài khoản.
+CC_SIGNUP_ENABLED=false
+
+# --- Dung lượng ------------------------------------------------------------
+# Máy thuê có giới hạn lượng truyền mỗi tháng. Dữ liệu đi qua máy chủ được tính cả lúc vào lẫn lúc ra.
+
+# Chép và dán: mức lớn nhất cho một lần chép, tính bằng MiB. Mỗi lần chép được gửi tới
+# mọi thiết bị của bạn, nên mức này thấp hơn bản chạy ở nhà (20).
+# Đủ cho ảnh chụp màn hình và hầu hết ảnh điện thoại.
+CC_MAX_MESSAGE_SIZE_IN_MiB=10
+# Gửi tệp khi hai máy không nối thẳng được: mức lớn nhất cho một lần gửi, tính bằng MiB.
+# 0 là tắt, -1 là không giới hạn. Một lần gửi 200 MiB tốn khoảng 400 MiB của tháng.
+# Đây là mức cho mỗi lần gửi. Máy chủ chưa có mức chung cho cả tháng.
+CC_FILE_RELAY_LIMIT_MiB=200
+
+# --- Tab Chia sẻ -----------------------------------------------------------
+# Bản máy chủ chưa có tab này thì bỏ qua hai dòng dưới.
+CC_SHARE_ENABLED=true
+# Người không có tài khoản không được gửi tệp qua máy chủ. Nối thẳng hai máy vẫn được.
+CC_SHARE_GUEST_RELAY_MiB=0
+
+# --- Chống dò mật khẩu -----------------------------------------------------
+# Sai 30 lần từ một địa chỉ thì khóa 2 phút, lần sau lâu hơn. Đây là mức mặc định.
+CC_MAX_ATTEMPTS_PER_IP=30
+CC_LOCK_TIMEOUT_SECONDS=60
