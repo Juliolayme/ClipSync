@@ -111,11 +111,14 @@ export async function signInWithLink({
   };
 
   const claim = async keys => {
+    let ill = false;
     for (let attempt = 1; attempt <= CLAIM_TRIES; attempt++) {
       // The same ticket again gets the same answer, so a lost one can be asked for again.
       const answer = await tell('claim', {claimKey: keys.claimKey, ticket: keys.ticket, name, kind: 'android'});
-      if (answer) {
+      ill = answer !== null && answer[0] >= 500;
+      if (answer && !ill) {
         const [status, text] = answer;
+        if (status === 429) throw new Ended('tooMany');
         if (status === 409) throw new Ended('taken');
         if (status === 410) throw new Ended('expired');
         if (status === 403) throw new Ended('unreadable');
@@ -127,7 +130,7 @@ export async function signInWithLink({
       await sleep(EVERY_MS);
       stopIfCancelled();
     }
-    throw new Ended(unreachable());
+    throw new Ended(ill ? 'serverError' : unreachable());
   };
 
   const waitForYes = async (ticket, waitMs) => {
@@ -150,7 +153,7 @@ export async function signInWithLink({
         // The server says yes only once. Without that answer nobody knows
         // whether somebody pressed no.
         if (status === 410) throw new Ended(waited >= waitMs ? 'expired' : lost ? 'interrupted' : 'refused');
-        if (status !== 202 && status < 500) throw new Ended('notClipCascade');
+        if (status !== 202 && status !== 429 && status < 500) throw new Ended('notClipCascade');
       }
       lost = answer === null;
       if (waited >= waitMs + APPROVED_MS) throw new Ended(lost ? 'interrupted' : 'expired');

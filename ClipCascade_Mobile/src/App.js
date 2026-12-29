@@ -336,6 +336,7 @@ export default function App() {
   // sign-in that the person has agreed to.
   const [link, setLink] = useState(null);
   const linkUnderWay = useRef(null);
+  const linkShownRef = useRef(false);
   const closeLink = useCallback(() => {
     linkUnderWay.current?.abort();
     linkUnderWay.current = null;
@@ -351,7 +352,7 @@ export default function App() {
   /* Going back */
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (link) {
+      if (linkShownRef.current) {
         closeLink();
         return true;
       }
@@ -371,7 +372,7 @@ export default function App() {
       return false; // Android closes the screen; sync keeps running.
     });
     return () => subscription.remove();
-  }, [phase, tab, guideOpen, sendOpen, link, closeLink]);
+  }, [phase, tab, guideOpen, sendOpen, closeLink]);
 
   /* Updates */
   const [update, setUpdate] = useState([false, '']);
@@ -1174,6 +1175,7 @@ export default function App() {
 
   // A code that arrives early waits for the start, or for a sign-in under way.
   const linkShown = !!link && (phase === 'signIn' || phase === 'main') && !(link.step === 'question' && isLoggingIn);
+  linkShownRef.current = linkShown;
 
   let content;
   if (linkShown) {

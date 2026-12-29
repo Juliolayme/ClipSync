@@ -365,6 +365,16 @@ describe.each(['en', 'vi'])('every end says what to do (%s)', language => {
     server.onClaim = () => answer(404, '');
     await ends('link.error.notClipCascade');
   });
+  test('the server is ill, or has had enough', async () => {
+    server.onClaim = () => answer(503, '');
+    await ends('login.error.serverError');
+    expect(server.claims.length).toBeGreaterThan(2);
+    await act(async () => app.unmount());
+    server.claims = [];
+    server.onClaim = () => answer(429, '');
+    await ends('login.error.tooMany');
+    expect(server.claims).toHaveLength(1);
+  });
   test('the server forgets the session at once', async () => {
     server.forgetful = true;
     approve();
@@ -389,6 +399,18 @@ test('asks for a lost answer again with the same ticket', async () => {
   await shows('link.numberTitle');
   expect(server.claims).toHaveLength(3);
   expect(new Set(server.claims.map(claim => claim.ticket)).size).toBe(1);
+});
+
+test('a server that stumbles while the person decides does not end it', async () => {
+  let count = 0;
+  server.finish = () => {
+    count += 1;
+    if (count < 4) return [null, answer(503, ''), answer(429, '')][count - 1];
+    approve();
+    return answer(202, {state: 'waiting'});
+  };
+  await agree();
+  await shows('sync.start');
 });
 
 test('prefers the main address, but takes another one when only that answers', async () => {

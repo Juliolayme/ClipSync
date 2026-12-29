@@ -1090,7 +1090,10 @@ class Walk:
         from link_computer import LinkComputer
 
         computer = self.link = LinkComputer(int(self.port) + 3, int(self.port), "admin", self.password)
-        # The phone is off the screen, and its process is gone, as for most people.
+        launch()
+        if wait_for(t("login.title"), t("tab.settings")).text != t("login.title"):
+            self.sign_out()  # because the step before did not get that far
+        # The app is off the screen and its process is gone, as for most people.
         shell("am", "force-stop", APP)
         self.open_link(computer.new_code())
         wait_for(t("link.title"), timeout=60)
