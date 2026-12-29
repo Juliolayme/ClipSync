@@ -1812,14 +1812,6 @@ class Walk:
         seconds = time.time() - started
         print(f"SPEED {what}: {self.LARGE / 1e6:.0f} MB in {seconds:.1f} s, {self.LARGE / 1e6 / seconds:.1f} MB/s", flush=True)
 
-    def threads(self, what):
-        """Where the time goes while files are on their way."""
-        pid = shell("pidof", APP).strip()
-        busy = [line.split() for line in shell("top", "-H", "-b", "-q", "-n", "1", "-d", "3", "-p", pid, "-o", "%CPU,CMD", "-m", "8").splitlines()]
-        whole = shell("top", "-b", "-n", "1", "-m", "6", "-o", "%CPU,ARGS").splitlines()
-        print(f"THREADS {what}:", ", ".join(" ".join(line) for line in busy if line))
-        print("  the phone:", " / ".join(" ".join(line.split())[:70] for line in whole if line.strip())[:600], flush=True)
-
     def memory(self):
         found = re.search(r"TOTAL PSS:\s+(\d+)|TOTAL\s+(\d+)", shell("dumpsys", "meminfo", APP))
         return int(found.group(1) or found.group(2)) // 1024 if found else 0
@@ -1839,7 +1831,6 @@ class Walk:
         shell("input", "keyevent", "3")
         if "AndroidShareService" not in services():
             problem("Nothing keeps the app running in the background")
-        self.threads("receiving directly")
         print("memory while receiving:", self.memory(), "MB")
         browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 300)
         self.speed("from Chrome, directly", started)
@@ -1851,7 +1842,6 @@ class Walk:
         started = time.time()
         browser.click("#share-log [data-action=accept]")
         time.sleep(5)
-        self.threads("sending directly")
         print("memory while sending:", self.memory(), "MB")
         browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 300)
         self.speed("to Chrome, directly", started)
@@ -1919,8 +1909,6 @@ class Walk:
         time.sleep(1)
         tap(t("pair.accept"))
         started = time.time()
-        time.sleep(5)
-        self.threads("receiving through the server")
         partner.wait(type="transfer", status="done", timeout=400)
         self.speed("from Node, through the server", started)
         self.check_saved(large.name, digest)
@@ -1928,8 +1916,6 @@ class Walk:
         tap_node(node)
         partner.wait(type="transfer", direction="in", status="offered")
         started = time.time()
-        time.sleep(5)
-        self.threads("sending through the server")
         if partner.wait(type="saved", timeout=400)["sha256"] != digest:
             problem("Something else arrived through the server")
         self.speed("to Node, through the server", started)

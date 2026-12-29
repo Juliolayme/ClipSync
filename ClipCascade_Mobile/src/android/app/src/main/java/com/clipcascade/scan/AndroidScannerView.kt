@@ -62,6 +62,7 @@ internal class AndroidScannerView(private val react: ThemedReactContext) :
     private val displays = react.getSystemService(DisplayManager::class.java)
     private var connection: Connection? = null
     private var picture: Picture? = null
+    private var filledFor = 0 // The way the screen was turned then.
     private var torch = false
     private var attached = false
     private var onScreen = false
@@ -106,7 +107,8 @@ internal class AndroidScannerView(private val react: ThemedReactContext) :
     private fun fill() {
         val picture = picture ?: return
         if (width == 0 || height == 0) return
-        val fit = fillView(width, height, picture, display?.rotation ?: 0)
+        filledFor = display?.rotation ?: 0
+        val fit = fillView(width, height, picture, filledFor)
         setTransform(Matrix().apply {
             setScale(fit.scaleX, fit.scaleY, width / 2f, height / 2f)
             postRotate(fit.degrees, width / 2f, height / 2f)
@@ -169,9 +171,12 @@ internal class AndroidScannerView(private val react: ThemedReactContext) :
         return false
     }
 
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+    // Android can tell of a turn while the display still gives the old one, and
+    // nothing else changes when the phone is turned upside down.
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+        if ((display?.rotation ?: 0) != filledFor) fill()
+    }
 
-    // Turning the phone upside down changes nothing but this.
     override fun onDisplayChanged(displayId: Int) = fill()
     override fun onDisplayAdded(displayId: Int) = Unit
     override fun onDisplayRemoved(displayId: Int) = Unit
