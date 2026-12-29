@@ -380,6 +380,8 @@ class DeviceLinkTests {
         App laptop = new App().signIn("lan");
         Link link = new Link(new App().signIn("lan")).approved();
         String[] csrf = laptop.csrf();
+        // Without a change, such as in the second of the last sign-in, nothing would be written.
+        database().update("UPDATE user_info SET last_login = 0 WHERE username = 'lan'");
         CompletableFuture<Integer> phone;
         try (Connection busy = server.getBean(DataSource.class).getConnection(); Statement statement = busy.createStatement()) {
             // The phone's sign-in now waits at its last step before the session is stored.
