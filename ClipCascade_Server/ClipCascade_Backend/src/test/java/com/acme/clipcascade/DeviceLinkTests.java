@@ -13,6 +13,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -28,6 +30,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -362,10 +366,36 @@ class DeviceLinkTests {
 
         if (persistent) {
             Link expired = new Link(new App().signIn("minh")).approved();
-            assertEquals(1, database().update("UPDATE SPRING_SESSION SET EXPIRY_TIME = 1 WHERE PRINCIPAL_NAME = 'minh'"));
+            assertEquals(1, database().update("UPDATE SPRING_SESSION SET LAST_ACCESS_TIME = 1, EXPIRY_TIME = 1 "
+                    + "WHERE PRINCIPAL_NAME = 'minh'"));
             assertEquals(410, expired.finish().statusCode());
             assertEquals(0, rows("PRINCIPAL_NAME = 'minh' AND EXPIRY_TIME > 1"));
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void signingOutEverywhereAlsoEndsASessionThatIsJustBeingMade(boolean persistent) throws Exception {
+        start(persistent);
+        App laptop = new App().signIn("lan");
+        Link link = new Link(new App().signIn("lan")).approved();
+        String[] csrf = laptop.csrf();
+        CompletableFuture<Integer> phone;
+        try (Connection busy = server.getBean(DataSource.class).getConnection(); Statement statement = busy.createStatement()) {
+            // The phone's sign-in now waits at its last step before the session is stored.
+            busy.setAutoCommit(false);
+            assertEquals(1, statement.executeUpdate("UPDATE user_info SET notes = 'busy' WHERE username = 'lan'"));
+            phone = CompletableFuture.supplyAsync(() -> after(1, () -> link.finish().statusCode()));
+            Thread.sleep(300);
+            assertEquals("approved", link.state());
+            assertEquals(200, laptop.call("DELETE", "/logout-session", null, csrf).statusCode());
+            assertFalse(phone.isDone());
+            busy.rollback();
+            busy.setAutoCommit(true);
+        }
+        phone.get();
+        assertFalse(link.phone.signedIn());
+        assertEquals(0, rows("PRINCIPAL_NAME = 'lan'"));
     }
 
     @ParameterizedTest
