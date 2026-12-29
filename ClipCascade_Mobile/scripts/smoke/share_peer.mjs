@@ -67,14 +67,17 @@ function begin(role, join) {
 
 async function source(file) {
   const {size} = await stat(file);
-  const handle = await open(file);
   return {
     name: path.basename(file), size, type: '',
     async read(offset, length) {
       if (pause) await sleep(pause);
       const bytes = new Uint8Array(length);
-      const {bytesRead} = await handle.read(bytes, 0, length, offset);
-      return bytes.subarray(0, bytesRead);
+      const handle = await open(file);
+      try {
+        return bytes.subarray(0, (await handle.read(bytes, 0, length, offset)).bytesRead);
+      } finally {
+        await handle.close();
+      }
     },
   };
 }
