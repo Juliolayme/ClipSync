@@ -9,6 +9,7 @@ import {pick} from '@react-native-documents/picker';
 const {act} = ReactTestRenderer;
 const phone = require('../jest/phone');
 const ShareServer = require('../jest/share-server');
+const {Wire} = ShareServer;
 // Registered while the app loads.
 const register = jest.spyOn(AppRegistry, 'registerHeadlessTask');
 const App = require('../App').default;
@@ -61,7 +62,7 @@ const appState = async state => {
 
 beforeEach(async () => {
   phone.storage.clear();
-  Object.assign(phone, {secrets: {csrf_token: 'abc'}, files: {}, saved: {}, parts: 0, full: false, held: {}, staying: null, pendingShare: null, clipboard: []});
+  Object.assign(phone, {secrets: {csrf_token: 'abc'}, files: {}, saved: {}, parts: 0, full: false, held: {}, wire: null, staying: null, pendingShare: null, clipboard: []});
   jest.clearAllMocks();
   AppState.currentState = 'active';
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -167,6 +168,54 @@ test('texts and links go both ways, and nothing opens by itself', async () => {
   await press(en['pair.textSend']);
   await until(() => other.texts.includes('Hello'), 'the text there');
   await shows(`${en['pair.mine']} · ${en['pair.textSeen']}`);
+});
+
+const bothWays = async other => {
+  const content = Buffer.from(Array.from({length: 150_000}, (_, index) => index % 251));
+  const read = async (offset, length) => Uint8Array.from(content.subarray(offset, offset + length));
+  await act(async () => { other.session.offer([{name: 'a.bin', size: content.length, type: '', read}]); });
+  await shows(en['pair.offerIn']);
+  await settle();
+  await press(en['pair.accept']);
+  await statusThere(other, 'done');
+  expect(phone.saved['a.bin'].equals(content)).toBe(true);
+  phone.files = {'content://docs/b.bin': new Uint8Array(content)};
+  pick.mockResolvedValueOnce([{uri: 'content://docs/b.bin'}]);
+  await press(en['pair.pick']);
+  await statusThere(other, 'offered');
+  await act(async () => { other.session.accept(other.transfers.at(-1).t, other.sink()); });
+  await until(() => other.saved.length === 1, 'the file there');
+  expect(other.saved[0].equals(content)).toBe(true);
+};
+
+test('the phone calls and goes the direct way', async () => {
+  const wire = phone.wire = new Wire(phone);
+  const code = await myCode();
+  const other = server.somebody('guest', {code}, wire);
+  await shows(say('pair.askHeading', {name: 'Chrome, Windows'}));
+  await settle();
+  await press(en['pair.agree']);
+  await shows(en['pair.wayDirect']);
+  expect(wire.madeByPhone).toBe(true);
+  expect(wire.heard).toEqual({candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0});
+  await bothWays(other);
+  await act(async () => { other.session.leave(); });
+  await shows(en['pair.end.leftHeading']);
+});
+
+test('the phone is called and goes the direct way', async () => {
+  const wire = phone.wire = new Wire(phone);
+  await myCode();
+  const other = server.somebody('host', undefined, wire);
+  await until(() => other.state.phase === 'waiting', 'a code there');
+  await press(en['pair.tabEnter']);
+  await type(en['pair.enterLabel'], other.state.room.code);
+  await press(en['pair.connect']);
+  await until(() => other.state.phase === 'asking', 'the question there');
+  await act(async () => { other.session.approve(); });
+  await shows(en['pair.wayDirect']);
+  expect(wire.madeByPhone).toBeUndefined();
+  await bothWays(other);
 });
 
 test('files come only after a yes and are saved', async () => {

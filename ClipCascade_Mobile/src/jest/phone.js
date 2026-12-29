@@ -28,6 +28,7 @@ const phone = {
   full: false, // no space left
   held: {}, // pieces of files that are not in JavaScript: number → bytes
   lastHeld: 0,
+  wire: null, // see share-server.js
   staying: null, // what the notification of the Share tab says, while it keeps the app running
 };
 
@@ -171,6 +172,11 @@ const take = number => {
   if (!phone.held[number]) throw new Error(`${number} is gone`);
   return phone.held[number];
 };
+phone.say = (line, what, more) => DeviceEventEmitter.emit('SHARE_LINE', {line, what, ...more});
+phone.receive = (line, bytes) => {
+  if (bytes[0] === 2) phone.say(line, 'data', {record: hold(bytes), length: bytes.length, transfer: bytes.readUInt32BE(1)});
+  else phone.say(line, 'bytes', {bytes: bytes.toString('base64')});
+};
 NativeModules.ShareTools = {
   randomSync: length => crypto.randomBytes(length).toString('base64'),
   sha256: async input => crypto.createHash('sha256').update(bytesOf(input)).digest('base64'),
@@ -200,23 +206,42 @@ NativeModules.ShareTools = {
     delete phone.held[record];
   },
 
-  // The connection to the server. There is no WebRTC here.
+  // The connection to the server.
   openSocket: (line, url) => {
     const socket = sharing.lines[line] = new global.WebSocket(url);
-    const say = (what, more) => DeviceEventEmitter.emit('SHARE_LINE', {line, what, ...more});
+    const say = (what, more) => phone.say(line, what, more);
     socket.onopen = () => say('open');
     socket.onclose = ({code}) => say('closed', {code});
     socket.onmessage = ({data}) => (typeof data === 'string' ? say('text', {text: data})
       : say('sealed', {record: hold(Buffer.from(data)), length: data.byteLength}));
   },
-  openPeer: line => { setTimeout(() => DeviceEventEmitter.emit('SHARE_LINE', {line, what: 'closed', code: 1006}), 0); },
-  createChannel: () => {},
-  createOffer: async () => { throw new Error('No WebRTC'); },
+  // The direct one, when the test has put a wire there.
+  openPeer: line => {
+    if (!phone.wire) {
+      setTimeout(() => phone.say(line, 'closed', {code: 1006}), 0);
+      return;
+    }
+    phone.wire.line = line;
+    sharing.lines[line] = {send: bytes => phone.wire.nativeSend(bytes), close: () => phone.wire.channel.onclose?.()};
+  },
+  createChannel: () => { if (phone.wire) phone.wire.madeByPhone = true; },
+  createOffer: async line => {
+    if (!phone.wire) throw new Error('No WebRTC');
+    phone.say(line, 'candidate', {candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0});
+    return 'an offer';
+  },
+  createAnswer: async () => 'an answer',
+  setLocal: async (line, type, sdp) => {
+    if (type === 'answer') setTimeout(() => phone.wire.open(), 0);
+    return sdp;
+  },
+  setRemote: async (line, type) => { if (type === 'answer') setTimeout(() => phone.wire.open(), 0); },
+  addCandidate: async () => {},
   sendText: (line, text) => sharing.lines[line].send(text),
   sendBytes: (line, data) => sharing.lines[line].send(Uint8Array.from(bytesOf(data))),
   sendPiece: (line, cipher, nonce, transfer, piece, start, length) => {
     const record = Buffer.concat([Buffer.from([2, 0, 0, 0, transfer]), piece ? take(piece).subarray(start, start + length) : Buffer.alloc(length)]);
-    sharing.lines[line].send(Uint8Array.from(sealWith(cipher, nonce, record)));
+    sharing.lines[line].send(Uint8Array.from(cipher ? sealWith(cipher, nonce, record) : record));
   },
   getWaitingSync: () => -1e15,
   openRecord: async (cipher, nonce, record) => {

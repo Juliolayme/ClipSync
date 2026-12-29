@@ -1,6 +1,7 @@
 package com.clipcascade.share
 
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.util.Base64
 import android.util.Log
 import com.clipcascade.AsyncStorageBridge
@@ -62,6 +63,15 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
         } catch (_: RejectedExecutionException) {
             promise.reject("SHARE_FAILED", "The app is closing")
         }
+    }
+
+    @Suppress("DEPRECATION") // The mode that replaces it works only while the screen is on.
+    private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
+        ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ClipCascade:share")?.apply { setReferenceCounted(false) }
+
+    /** Full speed while files are on their way, also when the screen is off. */
+    private fun filesChanged() {
+        if (readers.isEmpty() && savers.isEmpty()) wifi?.release() else wifi?.acquire()
     }
 
     private fun <T> known(all: Map<Int, T>, id: Int): T = all[id] ?: throw IOException("Over already")
@@ -135,6 +145,7 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
                 override val size = length
                 override fun open() = context.contentResolver.openInputStream(uri) ?: throw IOException("No file")
             })
+            filesChanged()
         }
     }
 
@@ -144,14 +155,20 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
         answer(promise) { records.hold(known(readers, id).read(offset.toLong(), length)) }
 
     @ReactMethod
-    fun closeFile(id: Int) = later { readers.remove(id)?.close() }
+    fun closeFile(id: Int) = later {
+        readers.remove(id)?.close()
+        filesChanged()
+    }
 
     /* Files that come */
 
     /** For the files of one transfer, [total] bytes together. */
     @ReactMethod
     fun openSaver(total: Double, promise: Promise) = answer(promise) {
-        ids.incrementAndGet().also { savers[it] = ShareSaver(storage::open, total.toLong()) }
+        ids.incrementAndGet().also {
+            savers[it] = ShareSaver(storage::open, total.toLong())
+            filesChanged()
+        }
     }
 
     /** Answers with the folder. */
@@ -171,7 +188,10 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
 
     /** After the last file, and when it stops earlier. */
     @ReactMethod
-    fun closeSaver(id: Int, promise: Promise) = answer(promise) { savers.remove(id)?.abort() }
+    fun closeSaver(id: Int, promise: Promise) = answer(promise) {
+        savers.remove(id)?.abort()
+        filesChanged()
+    }
 
     /** Pieces and records that nobody needs any more. */
     @ReactMethod
@@ -328,6 +348,7 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
         later {
             savers.values.forEach { it.abort() }
             readers.values.forEach { it.close() }
+            wifi?.release()
             lines.keys.toList().forEach(::close)
         }
         worker.shutdown()

@@ -1673,12 +1673,12 @@ class Walk:
         tap(t("pair.connect"))
         wait_for(t("pair.enterWrong"))
         screen("share-enter-vi", "light")
-        set_language("en-US")
-        wait_for(text("en", "pair.tabMine"))
-        tap(text("en", "pair.tabMine"))
-        wait_for(text("en", "pair.sendLink"))
-        screen("share-en", "light")
-        set_language("vi-VN")
+        tap(t("pair.tabMine"))
+        if SDK >= 33:
+            set_language("en-US")
+            wait_for(text("en", "pair.sendLink"))
+            screen("share-en", "light")
+            set_language("vi-VN")
         wait_for(t("pair.sendLink"))
         # The link goes to another app through Android's own sheet.
         tap_node(reveal(t("pair.sendLink")))

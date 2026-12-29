@@ -76,12 +76,12 @@ class ShareServer {
     }
   }
 
-  // {session, state, texts, transfers, saved}; without WebRTC, so all goes through the server.
-  somebody(role, join) {
+  // {session, state, texts, transfers, saved}. Without a wire all goes through the server.
+  somebody(role, join, wire = null) {
     const person = {texts: [], transfers: [], saved: [], state: {}};
     person.session = new core.Session({
       role, join, device: {name: 'Chrome, Windows', kind: 'browser'}, crypto: core.webCrypto(webcrypto),
-      createPeer: () => null, openSocket: () => new this.WebSocket('other'),
+      createPeer: () => wire?.peer() ?? null, openSocket: () => new this.WebSocket('other'),
       listener: event => {
         if (event.type === 'state') person.state = event.state;
         if (event.type === 'text') person.texts.push(event.text);
@@ -100,4 +100,48 @@ class ShareServer {
   }
 }
 
+// A direct connection between that somebody and the native half of the phone:
+// phone.js calls the methods whose names start with "native".
+class Wire {
+  constructor(phone) { this.phone = phone; }
+
+  peer() {
+    const wire = this;
+    this.channel = {
+      label: 'clipcascade', readyState: 'connecting', bufferedAmount: 0,
+      send(data) {
+        const bytes = Buffer.from(data);
+        setTimeout(() => wire.phone.receive(wire.line, bytes), 0);
+      },
+    };
+    this.other = {
+      createDataChannel: () => this.channel,
+      createOffer: async () => ({type: 'offer', sdp: 'an offer'}),
+      createAnswer: async () => ({type: 'answer', sdp: 'an answer'}),
+      setLocalDescription: async description => {
+        this.other.localDescription = description;
+        if (description.type === 'answer') setTimeout(() => this.open(), 0);
+      },
+      setRemoteDescription: async ({type}) => { if (type === 'answer') setTimeout(() => this.open(), 0); },
+      addIceCandidate: async candidate => { this.heard = candidate; },
+      close: () => { if (this.line) this.phone.say(this.line, 'closed'); },
+    };
+    return this.other;
+  }
+
+  // Which side made the channel shows in who hears about it.
+  open() {
+    const {line, phone, other, channel} = this;
+    if (this.madeByPhone) other.ondatachannel({channel});
+    else phone.say(line, 'channel', {label: channel.label});
+    phone.say(line, 'connection', {state: 'connected'});
+    phone.say(line, 'open');
+    channel.readyState = 'open';
+    channel.onopen?.();
+  }
+
+  nativeSend(bytes) { setTimeout(() => this.channel.onmessage?.({data: Uint8Array.from(bytes).buffer}), 0); }
+}
+
 module.exports = ShareServer;
+module.exports.Wire = Wire;
