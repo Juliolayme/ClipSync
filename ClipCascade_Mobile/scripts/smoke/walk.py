@@ -1131,10 +1131,18 @@ class Walk:
             print(shell("sh", "-c", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"))
             xml = adb("exec-out", "uiautomator dump /dev/tty").decode(errors="replace")
             for part in re.findall(r"<node [^>]*>", xml):
-                if "ghi ch" in part or "item_root" in part or "Button" in part or "dir_list" in part:
+                if "ghi ch" in part or "(3)" in part or "item_root" in part or "Button" in part or "dir_list" in part:
                     print("RAW", part[:700])
             node = reveal("ghi chú (3).txt")
-            x, y = map(str, node.center)
+            y = str(node.center[1] + 30)
+            for x in ("99", "600"):
+                shell("input", "tap", x, y)
+                time.sleep(4)
+                print("PROBE tap at", x, y, "app in front:", any(n.package == APP for n in read_nodes()))
+                if any(n.package == APP for n in read_nodes()):
+                    break
+            print("PROBE log:", shell("sh", "-c", "logcat -d -t 400 | grep -iE 'documents|picker|obscured|ReactNativeJS|SecurityException' | tail -40"))
+            x = str(node.center[0])
             shell("input", "swipe", x, y, x, y, "1200")
             time.sleep(3)
             print("after a long press:")
@@ -1308,7 +1316,7 @@ class Walk:
         ],
     }
     PARTS["probe"] = [sign_in_and_start_sync, texts_and_an_image_arrive_from_another_device,
-                      clear_all_sign_out, files_arrive_straight_from_a_computer, a_picked_file_goes_to_one_device]
+                      sign_out, files_arrive_straight_from_a_computer, a_picked_file_goes_to_one_device]
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]
 
     def run(self, part):
