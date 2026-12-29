@@ -12,7 +12,7 @@ import ScanScreen from './ScanScreen';
 import {folderLabel, openReceivedFolder, pickFiles} from '../FileSharing';
 import {formatBytes} from '../FileSharingRules';
 import {
-  acceptFiles, approveSharing, declineFiles, dropWaiting, hideSharing, isSharingBusy, joinElsewhere, joinSharing, leaveSharing,
+  acceptFiles, approveSharing, askForNotifications, declineFiles, dropWaiting, hideSharing, isSharingBusy, joinElsewhere, joinSharing, leaveSharing,
   refuseElsewhere, rejectSharing, sendFiles, sendText, shareAgain, showSharing, stopTransfer, takeNews, takeScanned, useShare,
 } from '../ShareSession';
 import {
@@ -93,7 +93,10 @@ function MyCode({share, notify}) {
   }
   if (session?.phase !== 'waiting') return <Waiting text={t('pair.gettingCode')} />;
   const {code} = session.room;
-  const sendLink = () => Share.share({message: link}).catch(() => notify(t('pair.linkFailed'), 'danger'));
+  const sendLink = async () => {
+    await askForNotifications();
+    Share.share({message: link}).catch(() => notify(t('pair.linkFailed'), 'danger'));
+  };
   return (
     <View>
       <View style={styles.code}>

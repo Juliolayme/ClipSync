@@ -51,7 +51,7 @@ import {fileErrorKey} from './FileErrors';
 import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
 import {recentTransfers} from './FileSharingRules';
 import {describeFiles} from './ShareRules';
-import {canShareByCode, checkSharing, closeSharing, sendToSomeone, takeNews, useShare} from './ShareSession';
+import {canShareByCode, checkSharing, closeSharing, isSharing, sendToSomeone, takeNews, useShare} from './ShareSession';
 import {refreshLanguage, useT} from './I18n';
 import {RADIUS, useTheme} from './theme';
 import Icon from './components/Icon';
@@ -320,7 +320,8 @@ export default function App() {
   // 'loading' | 'signIn' | 'main' | 'failed'
   const [phase, setPhase] = useState('loading');
   const [loadingText, setLoadingText] = useState('start.loading');
-  const [tab, setTab] = useState('home');
+  // Android can take the screens away and bring them back while two devices are connected.
+  const [tab, setTab] = useState(() => (isSharing() ? 'share' : 'home'));
   const [guideOpen, setGuideOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);

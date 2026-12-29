@@ -1619,6 +1619,7 @@ class Walk:
         sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
         wait_for(t("tab.share"), timeout=20)
         self.files = Path(tempfile.mkdtemp())
+        self.downloaded_there = Path(tempfile.mkdtemp())
         # Which no guest and no signed-in phone may see in the log.
         self.codes = []
 
@@ -1658,13 +1659,16 @@ class Walk:
         screen("share-vi-dark", "dark")
         self.code_on_screen()
         dark(False)
+        # With another size of the text Android opens the app anew.
         font_scale(1.3)
-        wait_for(t("pair.heading"))
+        open_tab("share")
+        wait_for(t("pair.sendLink"))
         screen("share-vi-large-text", "light")
         reveal(t("pair.plainServer"))
         screen("share-vi-large-text-end")
         font_scale(1.0)
-        wait_for(t("pair.heading"))
+        open_tab("share")
+        wait_for(t("pair.sendLink"))
         tap(t("pair.tabEnter"))
         tap(t("pair.connect"))
         wait_for(t("pair.enterWrong"))
@@ -1678,6 +1682,8 @@ class Walk:
         wait_for(t("pair.sendLink"))
         # The link goes to another app through Android's own sheet.
         tap_node(reveal(t("pair.sendLink")))
+        if SDK >= 33:  # Once, so that the person can hear that somebody has come.
+            tap("Allow")
         wait_until(lambda nodes: not any(n.package == APP for n in nodes), "Android's sheet for sharing")
         time.sleep(1)
         screen("share-sheet", layout=False)
@@ -1701,7 +1707,7 @@ class Walk:
     def a_browser_opens_the_link(self):
         from share_partner import Browser
 
-        self.browser = browser = Browser(self.files)
+        self.browser = browser = Browser(self.downloaded_there)
         open_tab("share")
         wait_for(t("pair.sendLink"))
         link, _ = self.code_on_screen()
@@ -1791,16 +1797,14 @@ class Walk:
         self.arrived_in_the_browser(small.name, digest)
 
     def arrived_in_the_browser(self, name, digest):
-        """Chrome puts a number behind the name when the file it was sent from lies there too."""
         end = time.time() + 60
-        stem, ending = os.path.splitext(name)
+        file = self.downloaded_there / name
         while time.time() < end:
-            for file in self.files.glob("*" + ending):
-                if file.name != name and file.name.startswith(stem) and hashlib.sha256(file.read_bytes()).hexdigest() == digest:
-                    file.unlink()
-                    return
+            if file.exists() and hashlib.sha256(file.read_bytes()).hexdigest() == digest:
+                file.unlink()
+                return
             time.sleep(0.5)
-        problem(f"The browser did not save {name}: {[file.name for file in self.files.iterdir()]}")
+        problem(f"The browser did not save {name}: {[(one.name, one.stat().st_size) for one in self.downloaded_there.iterdir()]}")
 
     LARGE = 200_000_000
 
@@ -1947,6 +1951,7 @@ class Walk:
             if any("dừng" in name for name in self.all_downloads()):
                 problem(f"A part of the file stayed: {self.all_downloads()}")
         # And when Android ends the app in the middle of it.
+        as_root()
         partner.do("send", files=[str(file)])
         wait_for(t("pair.offerIn"))
         time.sleep(1)

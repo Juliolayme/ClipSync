@@ -96,7 +96,8 @@ const finishers = new Set();
 let isStarting = false;
 let words = '';
 
-const mustStay = () => PAIRED.includes(phaseNow()) || (phaseNow() === 'waiting' && inBackground());
+export const isSharing = () => PAIRED.includes(phaseNow());
+const mustStay = () => isSharing() || (phaseNow() === 'waiting' && inBackground());
 
 // As long as this task runs, Android keeps the app and React Native its timers.
 AppRegistry.registerHeadlessTask('ShareSession', () => () => new Promise(resolve => {
@@ -156,6 +157,13 @@ const tellPerson = async (title, body) => {
   } catch (error) {
     console.warn('Could not show a notification about sharing', error);
   }
+};
+
+// Asked when the person is about to look at another app. Without it everything
+// else works, but nobody hears that somebody has come.
+export const askForNotifications = async () => {
+  if (Platform.Version < 33) return;
+  await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});
 };
 
 // Whether something waits for an answer or was not seen yet.
