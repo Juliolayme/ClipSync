@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -20,27 +21,30 @@ class BootReceiver : BroadcastReceiver() {
                 // sync starts, so somebody has to be there.
                 val asks = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_LOGS) ==
                     PackageManager.PERMISSION_GRANTED
-                if (asks || !startHeadlessTask(context, "APP_UPDATED")) offerToGoOn(context)
+                if (!asks) startHeadlessTask(context, "APP_UPDATED")
+                checkLater(context)
             }
         }
     }
 
-    private fun startHeadlessTask(context: Context, event: String): Boolean {
+    private fun startHeadlessTask(context: Context, event: String) {
         val headlessTaskIntent = Intent(context, HeadlessTaskService::class.java).apply {
             putExtra("event", event)
         }
-        return try {
+        try {
             context.startService(headlessTaskIntent)
-            true
         } catch (e: IllegalStateException) {
-            // Android 8 to 11 allow this after a start of the phone, not after an update.
             Log.w("BootReceiver", "Not allowed to start after $event", e)
-            false
         }
     }
 
-    /** Shows "Sync has stopped" if it was on. A tap opens the app, which takes it up again. */
-    private fun offerToGoOn(context: Context) {
-        WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<ScheduleService>().build())
+    /**
+     * Older Android versions and some makers let no app start by itself then.
+     * If sync should be on and is not, this shows "Sync has stopped". A tap
+     * opens the app, which takes it up again.
+     */
+    private fun checkLater(context: Context) {
+        WorkManager.getInstance(context).enqueue(
+            OneTimeWorkRequestBuilder<ScheduleService>().setInitialDelay(30, TimeUnit.SECONDS).build())
     }
 }

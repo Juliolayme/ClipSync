@@ -941,13 +941,13 @@ class Walk:
         installed = shell("pm", "path", APP).strip().split(":", 1)[1]
         shell("cp", installed, "/data/local/tmp/same.apk")
         shell("pm", "install", "-r", "/data/local/tmp/same.apk", timeout=120)
-        time.sleep(20)
-        if SDK >= 31:
-            if "notifee.core.ForegroundService" not in services():
-                problem("Sync did not go on by itself after an update")
-        # Older versions let nobody start by himself then, so a notification offers it.
-        elif t("sync_stopped_text") not in shell("dumpsys", "notification", "--noredact"):
-            problem("Nothing says that sync stopped with the update")
+        time.sleep(60)
+        # Older versions may let no app start by itself then. A notification says so.
+        goes_on = "notifee.core.ForegroundService" in services()
+        offered = t("sync_stopped_text") in shell("dumpsys", "notification", "--noredact")
+        print("note: goes on by itself:", goes_on, "- offered to go on:", offered)
+        if goes_on == offered or (SDK >= 31 and not goes_on):
+            problem("Sync neither went on after an update nor offered to, or did both")
         open_tab("home")
         wait_for(t("sync.connected"), timeout=90)
         print("ok: sync goes on after an update")
