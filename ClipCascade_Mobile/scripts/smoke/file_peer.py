@@ -190,8 +190,10 @@ class Computer:
         connection.sendall(hmac.digest(secret, b"accept" + transfer.bytes + bytes([other_role]), "sha256"))
         return Tcp(connection)
 
-    def send(self, files, relay=False, pause=0.0):
-        """`files` is [(name, bytes)]. Returns 'saved', or why the phone did not take them."""
+    def send(self, files, relay=False, slow_after=None):
+        """`files` is [(name, bytes)]. Returns 'saved', or why the phone did not take them.
+        After `slow_after` bytes only one piece follows every 10 seconds, because
+        the screen of the emulator cannot be read while numbers change all the time."""
         transfer, secret = uuid.uuid4(), hashlib.sha256(uuid.uuid4().bytes).digest()
         listener = socket.create_server(("0.0.0.0", 0))
         self.tell(op="offer", transfer=str(transfer), secret=base64.b64encode(secret).decode(), addresses=[self.address],
@@ -230,7 +232,11 @@ class Computer:
                         return self.hear("cancel")["reason"]
                 carrier.send(out.seal(DATA, part))
                 sent += len(part)
-                time.sleep(pause)
+                if slow_after is not None and sent >= slow_after:
+                    try:
+                        return self.hear("cancel", 10)["reason"]
+                    except queue.Empty:
+                        pass
             carrier.send(out.seal(END, hashlib.sha256(data).digest()))
         carrier.send(out.seal(ALL_SENT))
         if not saved.wait(30) or written[0] != sent:

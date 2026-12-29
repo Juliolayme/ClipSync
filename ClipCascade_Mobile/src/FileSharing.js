@@ -88,7 +88,10 @@ const notify = async transfer => {
   await show(transfer, {over: true, openFolder: !transfer.outgoing && transfer.finishedFiles > 0});
 };
 
+let latest = '';
 DeviceEventEmitter.addListener('FILE_SHARING', json => {
+  if (json === latest) return;
+  latest = json;
   change(parse(json));
   for (const id of [...shown.keys()]) {
     if (!current.transfers.some(transfer => transfer.id === id)) shown.delete(id);

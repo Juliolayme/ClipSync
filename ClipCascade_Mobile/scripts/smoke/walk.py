@@ -1005,35 +1005,33 @@ class Walk:
         reveal(t("settings.sharingOldServer"))
         screen("settings-old-server", "light")
 
-    def files_go_straight_between_devices(self):
+    computer_name, downloads = "Máy tính thử", "/sdcard/Download/ClipCascade"
+
+    def downloaded(self):
+        return [line for line in shell("ls", "-a", self.downloads).splitlines() if line not in (".", "..")]
+
+    def files_arrive_straight_from_a_computer(self):
         """With a stand-in for the part of the server that newer versions have."""
         from file_peer import Computer
 
-        name, port = "Máy tính thử", int(self.port) + 2
-        folder = "/sdcard/Download/ClipCascade"
-        computer = Computer(port, int(self.port), self.peer.shared_key())
+        port = int(self.port) + 2
+        computer = self.computer = Computer(port, int(self.port), self.peer.shared_key())
         sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90)
         tap(t("sync.start"))
         wait_for(t("sync.connected"), timeout=60)
         reveal(t("share.title"))
         screen("home-send-files", "light")
-
-        def listing():
-            return [line for line in shell("ls", "-a", folder).splitlines() if line not in (".", "..")]
-
-        # From the computer. Two files have the same name, and one is there already.
-        shell("mkdir", "-p", folder)
-        for number in (1, 2):
+        # Two files have the same name, and the second time all are there already.
+        for _ in range(2):
             result = computer.send([("ảnh chụp.png", gradient_png(320, 200)), ("ghi chú.txt", b"one"), ("ghi chú.txt", b"two")])
             if result != "saved":
                 fail(f"The phone did not take the files: {result}")
-            print("ok: saved", listing())
         reveal(t("files.saved.other", count=3, folder=t("share.downloads")))
         screen("home-files-received", "light")
-        expected = {"ảnh chụp.png", "ảnh chụp (1).png", "ghi chú.txt", "ghi chú (1).txt", "ghi chú (2).txt", "ghi chú (3).txt"}
-        if set(listing()) != expected:
-            problem(f"Wrong files in Downloads: {listing()}")
-        elif [adb("exec-out", f"cat '{folder}/ghi chú{ending}.txt'") for ending in ("", " (1)", " (2)", " (3)")] != [b"one", b"two"] * 2:
+        self.expected = {"ảnh chụp.png", "ảnh chụp (1).png", "ghi chú.txt", "ghi chú (1).txt", "ghi chú (2).txt", "ghi chú (3).txt"}
+        if set(self.downloaded()) != self.expected:
+            problem(f"Wrong files in Downloads: {self.downloaded()}")
+        elif [adb("exec-out", f"cat '{self.downloads}/ghi chú{ending}.txt'") for ending in ("", " (1)", " (2)", " (3)")] != [b"one", b"two"] * 2:
             problem("The saved files have the wrong content")
         if t("files.openFolder") not in shell("dumpsys", "notification", "--noredact"):
             problem("No notification leads to the folder")
@@ -1041,59 +1039,77 @@ class Walk:
         wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder in another app")
         screen("downloads-folder", layout=False)
 
-        # To the computer, through the Share menu. The app may read what it saved itself.
+    def send_to_the_computer(self, name, content):
+        taken = []
+        receiving = threading.Thread(target=lambda: taken.extend(self.computer.receive()), daemon=True)
+        receiving.start()
+        tap(t("share.sendTo", device=f"{self.computer_name} (Windows)"))
+        wait_for(t("share.sent.one"))
+        receiving.join(20)
+        if taken != [(name, content)]:
+            problem(f"The computer got something else: {taken}")
+
+    def a_shared_file_goes_to_one_device(self):
+        # The app may read what it has saved itself, so this needs no other app.
         rows = shell("content", "query", "--uri", "content://media/external/downloads", "--projection", "_id:_display_name")
         number = re.search(r"_id=(\d+), _display_name=ghi chú \(1\)\.txt", rows).group(1)
         shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "text/plain",
               "--eu", "android.intent.extra.STREAM", f"content://media/external/downloads/{number}")
-        send_to = t("share.sendTo", device=f"{name} (Windows)")
         wait_for(t("share.chosen.one", size="1 KB"))
         screen("send-files-vi-light", "light")
         dark(True)
         screen("send-files-vi-dark", "dark")
         dark(False)
-        taken = []
-        receiving = threading.Thread(target=lambda: taken.extend(computer.receive()), daemon=True)
-        receiving.start()
-        tap(send_to)
-        wait_for(t("share.sent.one"))
-        receiving.join(20)
-        if taken != [("ghi chú (1).txt", b"two")]:
-            problem(f"The computer got something else: {taken}")
+        self.send_to_the_computer("ghi chú (1).txt", b"two")
 
-        # Through the server, slowly, and cancelled on the phone.
+    def a_picked_file_goes_to_one_device(self):
+        shell("am", "force-stop", "com.google.android.documentsui")
+        open_tab("home")
+        if not find(read_nodes(), t("share.pick")):
+            tap_node(reveal(t("share.title")))
+        tap(t("share.pick"))
+        # Android's own file picker, with the newest files first.
+        wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the file picker")
+        time.sleep(2)
+        screen("file-picker", layout=False)
+        tap_node(reveal("ghi chú (3).txt"))
+        wait_for(t("share.chosen.one", size="1 KB"))
+        self.send_to_the_computer("ghi chú (3).txt", b"two")
+
+    def a_transfer_through_the_server_can_be_cancelled(self):
+        open_tab("home")
         ended = []
-        film = os.urandom(1024 * 1024) * 100
-        sending = threading.Thread(target=lambda: ended.append(computer.send([("phim.mp4", film)], relay=True, pause=0.25)), daemon=True)
+        film = os.urandom(1024 * 1024) * 60
+        sending = threading.Thread(
+            target=lambda: ended.append(self.computer.send([("phim.mp4", film)], relay=True, slow_after=9_000_000)), daemon=True)
         sending.start()
-        wait_for(t("share.viaServer"))
-        time.sleep(3)
+        reveal(t("share.viaServer"))
         screen("receiving-vi-light", "light")
         font_scale(1.3)
+        reveal(t("share.viaServer"))
         screen("receiving-vi-large-text", "light")
-        font_scale(1.0)
-        tap_node(reveal(f"{t('common.cancel')}: {t('share.titleFrom', device=name)}"))
+        tap_node(reveal(f"{t('common.cancel')}: {t('share.titleFrom', device=self.computer_name)}"))
         wait_for(t("share.end.cancelled"))
+        font_scale(1.0)
         sending.join(20)
-        time.sleep(1)
-        if ended != ["user"] or set(listing()) != expected:
-            problem(f"After cancelling: the computer heard {ended}, in Downloads are {listing()}")
+        if ended != ["user"] or set(self.downloaded()) != self.expected:
+            problem(f"After cancelling: the computer heard {ended}, in Downloads are {self.downloaded()}")
 
-        # The name for the other devices, and the switch.
+    def name_and_switch_for_files_then_sign_out(self):
         open_tab("settings")
         enter(t("settings.deviceName"), "Lan phone")
         hide_keyboard()
         tap_node(reveal(t("settings.receiveFiles")))
         screen("settings-files", "light")
         end = time.time() + 20
-        while computer.phone_name != "Lan phone" and time.time() < end:
+        while self.computer.phone_name != "Lan phone" and time.time() < end:
             time.sleep(0.5)
-        if computer.phone_name != "Lan phone":
-            problem(f"Other devices still see the phone as {computer.phone_name}")
-        if (result := computer.send([("a.txt", b"a")])) != "off":
+        if self.computer.phone_name != "Lan phone":
+            problem(f"Other devices still see the phone as {self.computer.phone_name}")
+        if (result := self.computer.send([("a.txt", b"a")])) != "off":
             problem(f"Receiving is switched off, but the phone answered {result}")
         self.sign_out()
-        if computer.phone:
+        if self.computer.phone:
             problem("The phone is still connected for files after signing out")
 
     def clear_all_sign_out(self):
@@ -1162,7 +1178,11 @@ class Walk:
             nothing_readable_on_disk_or_in_the_log,
             history_survives_a_restart_the_tile_explains_stopped_sync,
             clear_all_sign_out,
-            files_go_straight_between_devices,
+            files_arrive_straight_from_a_computer,
+            a_shared_file_goes_to_one_device,
+            a_picked_file_goes_to_one_device,
+            a_transfer_through_the_server_can_be_cancelled,
+            name_and_switch_for_files_then_sign_out,
         ],
     }
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]
