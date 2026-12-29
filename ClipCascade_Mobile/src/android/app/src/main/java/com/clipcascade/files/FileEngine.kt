@@ -57,6 +57,10 @@ internal class FileEngine(
     @Volatile var relayLimit = 0L
         private set
 
+    /** Devices that were in the list, by id. [alone]: never together with another one of the same name and kind. */
+    private class Known(val device: Device, var alone: Boolean = true)
+
+    private val known = LinkedHashMap<String, Known>()
     private val transfers = ArrayList<Transfer>()
     private var outgoing: Outgoing? = null
     private var incoming: Incoming? = null
@@ -87,7 +91,8 @@ internal class FileEngine(
         this.signal = null
         ownId = null
         devices = null
-        running.filter { it.phase == Phase.ASKING || it.carrier is RelayCarrier }.forEach { it.end(Outcome.OFFLINE) }
+        transfers.forEach { (it as? Outgoing)?.awaySince = null }
+        running.filter { it.needsServer }.forEach { it.end(Outcome.OFFLINE) }
         changed()
     }
 
@@ -99,22 +104,30 @@ internal class FileEngine(
             when (frame.text("type")) {
                 "WELCOME" -> ownId = frame.text("id")
                 "DEVICES" -> {
-                    devices = (frame["devices"] as? JsonArray).orEmpty().mapNotNull { entry ->
+                    val list = (frame["devices"] as? JsonArray).orEmpty().mapNotNull { entry ->
                         val device = entry as? JsonObject ?: return@mapNotNull null
                         val id = device.text("id")?.takeIf { uuid(it) != null } ?: return@mapNotNull null
                         Device(id, device.text("name").orEmpty(), device.text("kind").orEmpty())
                     }
+                    devices = list
+                    remember(others())
+                    running.filter { it.relayed && list.none { device -> device.id == it.peer.id } }.forEach(::cut)
                     startNext()
                     changed()
                 }
                 "MESSAGE" -> message(frame.text("from") ?: return, frame["body"] as? JsonObject ?: return)
-                "GONE" -> running.filter {
-                    it.peer.id == frame.text("id") && (it.phase == Phase.ASKING || it.carrier is RelayCarrier)
-                }.forEach { it.end(Outcome.GONE) }
+                "GONE" -> running.filter { it.peer.id == frame.text("id") && it.needsServer }
+                    .forEach { if (it.relayed) cut(it) else it.end(Outcome.GONE) }
                 "RELAY_REFUSED" -> running.find { it.id == uuid(frame.text("transfer")) }?.end(Outcome.UNREACHABLE)
             }
         }
     }
+
+    private val Transfer.relayed get() = carrier?.let { it is RelayCarrier } ?: (id in relays)
+    private val Transfer.needsServer get() = phase == Phase.ASKING || relayed
+
+    /** What has arrived still counts, because the last of it may say that all is saved. After that the connection is lost. */
+    private fun cut(transfer: Transfer) = transfer.carrier?.close() ?: transfer.end(Outcome.LOST)
 
     fun received(signal: Signal, frame: ByteArray) {
         if (frame.size <= RelayCarrier.HEADER) return
@@ -139,7 +152,7 @@ internal class FileEngine(
         if (plain == null) {
             val now = System.nanoTime()
             val before = warned[from]
-            if (before != null && now - before < WARN_AGAIN_NANOS) return
+            if (before != null && now - before < TimeUnit.MILLISECONDS.toNanos(limits.warn)) return
             if (warned.size > 100) warned.clear()
             warned[from] = now
             post(from, encryptionDiffers)
@@ -164,7 +177,7 @@ internal class FileEngine(
                 }
             )
             is Body.Relay -> incoming?.takeIf { it.isAbout(from, message) }?.relay()
-            is Body.Cancel -> running.find { it.isAbout(from, message) }?.end(
+            is Body.Cancel -> running.find { it.isAbout(from, message) || it.isAboutAgain(from, message) }?.end(
                 when (message.reason) {
                     "user" -> Outcome.CANCELLED_THERE
                     "space" -> Outcome.NO_SPACE_THERE
@@ -177,7 +190,34 @@ internal class FileEngine(
 
     private fun Transfer.isAbout(from: String, message: Body) = id == message.transfer && peer.id == from
 
-    private fun device(id: String) = devices?.find { it.id == id } ?: Device(id, "", "")
+    /**
+     * A device that connects to the server again gets a new id, while its files still move directly.
+     * Whoever could seal the message has the key; without encryption the list has to know the device.
+     */
+    private fun Transfer.isAboutAgain(from: String, message: Body) = id == message.transfer && !needsServer &&
+        (key != null || others().any { it.id == from && it.isLike(peer) })
+
+    private fun Device.isLike(other: Device) = name.isNotEmpty() && name == other.name && kind == other.kind
+
+    private fun others() = devices.orEmpty().filter { it.id != ownId }
+
+    private fun remember(others: List<Device>) {
+        others.forEach { known.getOrPut(it.id) { Known(it) } }
+        while (known.size > MAX_REMEMBERED) known.remove(known.keys.first())
+        known.values.forEach { one -> if (others.count { it.isLike(one.device) } > 1) one.alone = false }
+    }
+
+    private fun device(id: String) = devices?.find { it.id == id } ?: known[id]?.device ?: Device(id, "", "")
+
+    /**
+     * The device as the list has it now, also when it got a new id because it or the server started again.
+     * Null when it is not there, or when it might be another device with the same name.
+     */
+    @Synchronized fun present(device: Device): Device? {
+        val others = others()
+        others.find { it.id == device.id }?.let { return it }
+        return if (known[device.id]?.alone == true) others.singleOrNull { it.isLike(device) } else null
+    }
 
     /** Null when the other device handles encryption differently. */
     private fun open(from: String, body: JsonObject): JsonObject? {
@@ -271,16 +311,28 @@ internal class FileEngine(
         transfers.removeAll(over.take(maxOf(0, over.size - MAX_SHOWN)).toSet())
     }
 
-    /** Waits for the list of devices, which comes again after each new connection. */
+    /**
+     * Waits for the list of devices, which comes again after each new connection.
+     * A device that is not in it may come back; until then the transfers to others go first.
+     */
     private fun startNext() {
-        val devices = devices ?: return
-        while (outgoing == null && !closed) {
-            val next = transfers.find { it is Outgoing && it.phase == Phase.WAITING && it.outcome == null } as Outgoing? ?: return
-            if (devices.none { it.id == next.peer.id }) {
-                next.end(Outcome.GONE)
-            } else {
+        if (devices == null || outgoing != null || closed) return
+        val queue = transfers.filterIsInstance<Outgoing>().filter { it.phase == Phase.WAITING && it.outcome == null }
+        for (next in queue) {
+            val there = present(next.peer)
+            if (there != null) {
+                queue.forEach { it.awaySince = null }
+                next.peer = there
                 outgoing = next
-                start(next)
+                return start(next)
+            }
+            val since = next.awaySince
+            if (since == null) {
+                next.awaySince = System.nanoTime()
+                later(limits.back) { synchronized(this) { startNext() } }
+                changed()
+            } else if (System.nanoTime() - since >= TimeUnit.MILLISECONDS.toNanos(limits.back)) {
+                next.end(Outcome.GONE)
             }
         }
     }
@@ -344,7 +396,7 @@ internal class FileEngine(
     @Synchronized fun state(): JsonObject = buildJsonObject {
         put("connected", devices != null)
         put("devices", buildJsonArray {
-            devices.orEmpty().filter { it.id != ownId }.forEach { device ->
+            others().forEach { device ->
                 add(buildJsonObject {
                     put("id", device.id)
                     put("name", device.name)
@@ -365,7 +417,7 @@ internal class FileEngine(
         put("total", transfer.total)
         put("moved", transfer.moved)
         put("speed", transfer.bytesPerSecond())
-        put("phase", transfer.phase.name.lowercase())
+        put("phase", if ((transfer as? Outgoing)?.awaySince != null) "away" else transfer.phase.name.lowercase())
         put("outcome", transfer.outcome?.code)
         put("way", transfer.carrier?.way)
         put("folder", transfer.folder)
@@ -390,7 +442,6 @@ internal class FileEngine(
         const val MAX_REMEMBERED = 1000
         const val MAX_SHOWN = 20
         const val CLOSE_SECONDS = 8L
-        const val WARN_AGAIN_NANOS = 60_000_000_000L
 
         // Sealed and in Base64, an offer with this much still fits into one text frame.
         const val MAX_OFFER_LIST = 45_000

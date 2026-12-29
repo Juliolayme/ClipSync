@@ -23,6 +23,10 @@ internal class Limits(
     val idle: Long = 30_000,
     val pause: Long = 500,
     val tick: Long = 500,
+    /** For a device that is not in the list to come back. */
+    val back: Long = 20_000,
+    /** Between two notes to the same device that its encryption differs. */
+    val warn: Long = 3_000,
 )
 
 /** A file of this device. It is opened only while it is being sent. */
@@ -87,11 +91,14 @@ internal enum class Phase { WAITING, ASKING, CONNECTING, MOVING }
 
 /** One offer and everything that follows from it. Runs on a thread of its own. */
 internal abstract class Transfer(
-    protected val engine: FileEngine, val id: UUID, val peer: Device,
+    protected val engine: FileEngine, val id: UUID, peer: Device,
     val files: List<OfferedFile>, protected val secret: ByteArray,
 ) : Runnable {
     abstract val outgoing: Boolean
     abstract val folder: String?
+
+    /** Its id changes only while the transfer waits in the queue. */
+    @Volatile var peer = peer
     val total = files.sumOf { it.size }
     protected val limits = engine.limits
     private val over = CountDownLatch(1)
@@ -149,7 +156,7 @@ internal abstract class Transfer(
     }
 
     protected open fun tellEnd(result: Outcome) {
-        if (result.cancel != null) engine.tell(peer, Body.Cancel(id, result.cancel))
+        if (result.cancel != null) engine.tell(engine.present(peer) ?: peer, Body.Cancel(id, result.cancel))
     }
 
     protected open fun onEnd() {}
@@ -246,6 +253,9 @@ internal class Outgoing(
     private var sent = 0L
     private var allSent = false
     private var saved = false
+
+    /** Since when it is its turn, but the other device is not there. */
+    @Volatile var awaySince: Long? = null
 
     fun accepted(body: Body.Accept) = answers.put(body)
 
@@ -418,13 +428,15 @@ internal class Incoming(engine: FileEngine, peer: Device, private val offer: Bod
 
     override fun tellEnd(result: Outcome) {
         if (accepted) return super.tellEnd(result)
-        val reason = when (result) {
-            Outcome.NO_SPACE -> "space"
-            Outcome.CANCELLED, Outcome.STOPPED -> "off"
-            Outcome.CANCELLED_THERE, Outcome.FAILED_THERE -> return
-            else -> "invalid"
+        when (result) {
+            Outcome.NO_SPACE -> engine.tell(peer, Body.Decline(id, "space"))
+            Outcome.CANCELLED, Outcome.STOPPED -> engine.tell(peer, Body.Decline(id, "off"))
+            else -> if (result.cancel != null) {
+                // No reason to decline fits: "invalid" is about the names of the files. The end of an accepted one does.
+                engine.tell(peer, Body.Accept(id, emptyList(), 0))
+                super.tellEnd(result)
+            }
         }
-        engine.tell(peer, Body.Decline(id, reason))
     }
 
     override fun work() {
