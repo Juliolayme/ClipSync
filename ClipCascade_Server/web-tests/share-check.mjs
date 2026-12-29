@@ -193,15 +193,17 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     },
 
     async run(account) {
-      for (const [what, before] of Object.entries({nothing: '', catchShare, noPickers, rememberPeers})) {
+      const tries = {
+        twice: async page => { await page.goto('/share'); await sleep(500); await page.goto('/share'); await sleep(500); await page.goto('/share'); },
+        downloads: async page => { await call('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: folder, browserContextId: page.context}); await page.goto('/share'); },
+        together: async page => { await page.call('Page.addScriptToEvaluateOnNewDocument', {source: `${catchShare}${noPickers}${rememberPeers}`}); await page.goto('/share'); await page.look(phone); await page.goto('/share'); },
+        without: async page => { await page.goto('/share'); await page.evaluate('window.stop()'); await sleep(500); await page.goto('/login'); await page.goto('/login'); },
+      };
+      for (const [what, run] of Object.entries(tries)) {
         const began = Date.now();
-        const answer = await fetch(`${base}/share`, {signal: AbortSignal.timeout(10000)}).then(got => got.text()).then(text => text.length, String);
         const page = await Page.open(what);
-        if (before) await page.call('Page.addScriptToEvaluateOnNewDocument', {source: before});
-        const got = await Promise.race([page.goto('/share').then(() => 'loaded', String), sleep(8000).then(() => 'nothing')]);
-        console.log(`    try ${what}: ${answer}, ${got}, ${Date.now() - began} ms`);
-        const second = await Promise.race([page.evaluate('document.body.innerText.slice(0, 300) + typeof BarcodeDetector').catch(String), sleep(3000).then(() => 'nothing')]);
-        console.log(`    ${JSON.stringify(second)}`);
+        const got = await Promise.race([run(page).then(() => 'loaded', String), sleep(9000).then(() => 'nothing')]);
+        console.log(`    try ${what}: ${got}, ${Date.now() - began} ms`);
       }
       const lan = await open('lan', {before: `${catchShare}${noPickers}${rememberPeers}`});
       const minh = await open('minh', {before: `${noPickers}${rememberPeers}`});
