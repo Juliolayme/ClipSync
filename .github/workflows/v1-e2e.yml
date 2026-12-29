@@ -46,18 +46,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The branch for testing files runs only that check, to save time.
-        include: >-
-          ${{ fromJSON(github.ref_name == 'feat/files-e2e' && '[
-          {"check": "files", "os": "ubuntu-latest"},
-          {"check": "files", "os": "windows-latest"}
-          ]' || '[
-          {"check": "relay", "os": "ubuntu-latest"},
-          {"check": "p2p", "os": "ubuntu-latest"},
-          {"check": "windows", "os": "windows-latest"},
-          {"check": "files", "os": "ubuntu-latest"},
-          {"check": "files", "os": "windows-latest"}
-          ]') }}
+        include:
+          - check: relay
+            os: ubuntu-latest
+          - check: p2p
+            os: ubuntu-latest
+          - check: windows
+            os: windows-latest
+          - check: files
+            os: ubuntu-latest
+          - check: files
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:

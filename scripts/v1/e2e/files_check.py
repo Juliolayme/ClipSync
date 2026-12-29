@@ -184,6 +184,19 @@ def arrives_whole(app, target, *paths, way, seconds=60):
     return took
 
 
+def both_ways_at_once(way):
+    paths = {an: random_file("đi.bin", 40 * MIB), binh: random_file("về.bin", 40 * MIB)}
+    started = time.monotonic()
+    ids = [send(an, binh, paths[an]), send(binh, an, paths[binh])]
+    for transfer_id in ids:
+        assert ends({an: "done", binh: "done"}, transfer_id)["way"] == way
+    seconds = time.monotonic() - started
+    for app, target in ((an, binh), (binh, an)):
+        assert digest(target.received / paths[app].name) == digest(paths[app]), f"{paths[app].name} differs"
+        empty(target)
+    return f"40 MiB each way in {seconds:.1f} s, identical"
+
+
 def direct(enabled):
     for app in apps:
         if app.process is not None and app.process.poll() is None:
@@ -658,6 +671,15 @@ def signing_out():
     wait(lambda: AN not in names(binh), "the other list without it", 10)
 
 
+def password_changed():
+    """An old login ends here too, and the window says what to do instead of trying for ever."""
+    server.change_password(ACCOUNT, PASSWORD, "Mat-khau-moi-2027")
+    started = time.monotonic()
+    wait(lambda: files(binh, "state")["state"] == "sign_in", "the app to ask for a new sign-in", 40, 0.1)
+    assert not names(binh), "it still lists devices"
+    return f"after {time.monotonic() - started:.1f} s"
+
+
 def packaged_app():
     """The finished ClipCascade.exe takes a file, and sends it back from its own window."""
     leave(an)
@@ -714,6 +736,7 @@ def main():
     check("Direct: 300 MB the other way", lambda: big_file(binh, an))
     check("Direct: the clipboard meanwhile", clipboard_meanwhile)
     check("Direct: cancel from both sides", lambda: cancelling("tcp"))
+    check("Direct: both ways at once", lambda: both_ways_at_once("tcp"))
     check("Receiving switched off", receiving_switched_off)
     check("The receiver is busy", busy)
     check("The file changes while it is sent", file_changes)
@@ -727,6 +750,7 @@ def main():
     check("Relay: 100 MiB, exactly the limit", exactly_the_limit)
     check("Relay: above the limit", above_the_limit)
     check("Relay: cancel from both sides", lambda: cancelling("relay"))
+    check("Relay: both ways at once", lambda: both_ways_at_once("relay"))
     check("Relay: a slow line", slow_line)
     check("Relay: the receiver quits", lambda: receiver_quits("relay"))
     check("Relay: the receiver crashes", lambda: receiver_crashes("relay"))
@@ -741,6 +765,7 @@ def main():
         return
     check("Signing out", signing_out)
     check("The web page counts one less", lambda: counted(1))
+    check("The password changes on the web page", password_changed)
 
 
 try:
