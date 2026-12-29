@@ -65,7 +65,10 @@ Encryption off: the plain object. A device that gets the other form, or cannot o
 
 After a server connection is lost a device gets a new id. A running direct transfer goes on. A `cancel` for it also counts from a
 new id: with encryption on when it opened as sealed, otherwise when the device list shows the same name and kind. Each side sends
-its own cancel to the new id too. Queued transfers find the device again by name and kind when exactly one fits.
+its own cancel to the new id too. Queued transfers find the device again by name and kind when exactly one fits. An offer
+that got no answer because the device or the server went away goes back to the queue and is made again, with a new id and secret, when
+the device is back within 15 s. A device that quits needs this: it ends its transfers a moment before it leaves the list, and the next
+one is offered in between.
 
 A transfer id is used once; a second offer with a known id is ignored. One transfer at a time in each direction; another offer
 is declined with `busy`, the sender's own next ones wait in its queue. No answer in 20 s: the sender gives up and says so.

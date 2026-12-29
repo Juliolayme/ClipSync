@@ -28,6 +28,7 @@ export async function signInWithLink({
 }) {
   let address = '';
   let mayBeSignedIn = false;
+  let ticket = ''; // from the moment on that the server may have this phone waiting
   const unreachable = () => (code.addresses.some(isAtHome) ? 'unreachableAtHome' : 'unreachable');
   const stopIfCancelled = () => { if (signal.aborted) throw new Ended('cancelled'); };
 
@@ -59,13 +60,15 @@ export async function signInWithLink({
     }
   };
 
+  const send = (step, body, credentials, stop) => request(`${address}/device-links/${code.id}/${step}`, {
+    method: 'POST',
+    credentials,
+    headers: {'Content-Type': 'application/json', 'X-ClipCascade-Link': '1'},
+    body: JSON.stringify(body),
+  }, REQUEST_MS, stop);
+
   const tell = async (step, body) => {
-    const answer = await request(`${address}/device-links/${code.id}/${step}`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {'Content-Type': 'application/json', 'X-ClipCascade-Link': '1'},
-      body: JSON.stringify(body),
-    });
+    const answer = await send(step, body, 'include', signal);
     stopIfCancelled();
     return answer;
   };
@@ -172,6 +175,7 @@ export async function signInWithLink({
     await tls.configure(server.url, certificate);
     address = server.url;
     const keys = JSON.parse(await crypto.start(code.secret));
+    ticket = keys.ticket;
     const claimed = await claim(keys);
     onNumber(claimed.number);
     const approved = await waitForYes(keys.ticket, claimed.waitMs);
@@ -186,6 +190,9 @@ export async function signInWithLink({
     return {address, account};
   } catch (error) {
     const reason = signal.aborted ? 'cancelled' : error instanceof Ended ? error.reason : 'unknown';
+    // The computer still asks whether to let this phone in. Nobody has to wait for the answer: an
+    // older server does not know this, and then the question on the computer runs out by itself.
+    if (signal.aborted && ticket) send('leave', {ticket}, 'omit', new AbortController().signal);
     return {address, reason, mayBeSignedIn};
   }
 }

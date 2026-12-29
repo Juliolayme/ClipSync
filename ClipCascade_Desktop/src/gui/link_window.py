@@ -83,7 +83,7 @@ class LinkWindow(child_window.ChildWindow):
 
         text = ttk.Frame(page, padding=(px(24), px(4), 0, 0))
         text.pack(side="left", fill="both", expand=True)
-        self._label(text, "Title.TLabel", t("link_title"))
+        self.scan_title = self._label(text, "Title.TLabel", t("link_title"))
         for number in range(1, 4):
             step = ttk.Frame(text)
             step.pack(fill="x", pady=(px(16 if number == 1 else 12), 0))
@@ -163,6 +163,7 @@ class LinkWindow(child_window.ChildWindow):
         if phase in ("starting", "waiting"):
             page = self.scan_page
             self._show_code(view.get("rows"))
+            self.scan_title.configure(text=t("link_cancelled" if view.get("cancelled") else "link_title"))
             if view.get("home"):
                 self.home_label.pack(fill="x", pady=(self.theme.px(16), 0), before=self.time_label)
             else:

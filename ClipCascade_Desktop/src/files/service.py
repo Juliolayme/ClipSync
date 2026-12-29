@@ -203,18 +203,31 @@ class FileService:
         for transfer in iter(self._outbox.get, None):
             transfer.run()
 
-    def wait_for_device(self, device, by_name, wait_for):
-        """The device as it is listed now. `wait_for` is the transfer's own, so that ending the transfer ends this."""
+    def new_id(self):
+        transfer_id = str(uuid.uuid4())
+        with self._lock:
+            self._used_ids.append(transfer_id)
+        return transfer_id
+
+    def wait_for_device(self, device, by_name, wait_for, gone_id=None):
+        """The device as it is listed now. `wait_for` is the transfer's own, so that ending the transfer ends this.
+
+        `gone_id` is known to be no longer there, even if the list still has it.
+        """
+        def find():
+            found = find_again(device, self.signals.devices, by_name)
+            return None if found is None or found["id"] == gone_id else found
+
         deadline = time.monotonic() + OFFLINE_GRACE_SEC
         while self.signals.state != READY:
             if time.monotonic() > deadline:
                 raise TransferError("connection")
             wait_for(lambda: self.signals.state == READY, 0.5)
         deadline = time.monotonic() + RETURN_GRACE_SEC
-        while (found := find_again(device, self.signals.devices, by_name)) is None:
+        while (found := find()) is None:
             if time.monotonic() > deadline:
                 raise TransferError("gone" if self.signals.state == READY else "connection")
-            wait_for(lambda: find_again(device, self.signals.devices, by_name), 0.5)
+            wait_for(find, 0.5)
         return found
 
     def current_id(self, device):

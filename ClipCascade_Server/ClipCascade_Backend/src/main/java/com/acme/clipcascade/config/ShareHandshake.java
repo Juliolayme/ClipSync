@@ -18,6 +18,8 @@ import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 
+import com.acme.clipcascade.utils.IpAddressResolver;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
@@ -32,9 +34,11 @@ class ShareHandshake implements HandshakeInterceptor {
     static final String USERNAME = ShareHandshake.class.getName() + ".username";
 
     private final SessionRegistry sessionRegistry;
+    private final IpAddressResolver ipAddressResolver;
 
-    ShareHandshake(SessionRegistry sessionRegistry) {
+    ShareHandshake(SessionRegistry sessionRegistry, IpAddressResolver ipAddressResolver) {
         this.sessionRegistry = sessionRegistry;
+        this.ipAddressResolver = ipAddressResolver;
     }
 
     /** Null for guests. */
@@ -58,7 +62,7 @@ class ShareHandshake implements HandshakeInterceptor {
             response.setStatusCode(HttpStatus.FORBIDDEN);
             return false;
         }
-        attributes.put(ADDRESS, ShareAddress.of(http.getRemoteAddr(), http.getHeader("X-Forwarded-For")));
+        attributes.put(ADDRESS, ipAddressResolver.limitKey(http));
         if (http.getUserPrincipal() != null && isSignedIn(http.getSession(false))) {
             attributes.put(USERNAME, http.getUserPrincipal().getName());
         }

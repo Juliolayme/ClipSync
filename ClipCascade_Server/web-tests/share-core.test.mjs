@@ -182,6 +182,7 @@ test('a visitor who says nonsense or nothing costs the host only the code', asyn
   await place.clock.pass(1000);
   await lan.is('waiting');
   assert.equal(lan.state.notice, 'silent');
+  await minh.is('ended'); // Hears of it a moment after.
   assert.equal(minh.reason, 'rejected');
 });
 

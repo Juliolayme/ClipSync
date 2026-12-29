@@ -246,6 +246,7 @@ class Outgoing(Transfer):
         self._paths = paths
         self._known_by_name = known_by_name  # No other device looked like this one when it was chosen.
         self._answer = None  # The other device's "accept".
+        self._unheard = None  # Why nobody will answer this offer: "gone", or "connection" for this device's own.
         self._sent = 0
         self._all_sent = self._all_saved = False
         self._reader = None
@@ -261,18 +262,25 @@ class Outgoing(Transfer):
         else:
             super().on_message(body)
 
+    def lose(self, reason):
+        """Before the answer nothing has begun, so another offer can follow once the device is back.
+
+        A device that quits ends its transfers first and leaves the list a moment later. The next
+        one in the queue is offered just in between.
+        """
+        if self.phase == ASKING and self._answer is None and self._known_by_name:
+            with self._condition:
+                self._unheard = reason
+                self._condition.notify_all()
+        else:
+            super().lose(reason)
+
     def _work(self):
-        self.device = self.hub.wait_for_device(self.device, self._known_by_name, self._wait_for)
-        self._set_phase(ASKING)
-        rendezvous = self._start_rendezvous(crypto.SENDER)
-        self._known_there = True
-        self._send_message({
-            "op": "offer", "transfer": self.id, "secret": base64.b64encode(self._secret).decode("ascii"),
-            "files": [{"name": name, "size": size} for name, size in self.files],
-            "addresses": own_addresses(), "port": rendezvous.port,
-        })
-        if not self._wait_for(lambda: self._answer is not None, ANSWER_TIMEOUT_SEC):
-            raise TransferError("no_answer")
+        rendezvous, gone_id = None, None
+        while rendezvous is None:
+            self.device = self.hub.wait_for_device(self.device, self._known_by_name, self._wait_for, gone_id)
+            rendezvous = self._offer()
+            gone_id = self.device["id"] if self._unheard == "gone" else None
         self._set_phase(CONNECTING)
         self._take_carrier(self._connect(rendezvous))
         rendezvous.close()
@@ -285,6 +293,32 @@ class Outgoing(Transfer):
         self._all_sent = True
         self._carrier.send(ALL_SENT)
         self._wait_while_moving(lambda: self._all_saved)
+
+    def _offer(self):
+        """Ask the device. Returns None when it, or the server, went away before it could answer."""
+        self._unheard = None
+        self._set_phase(ASKING)
+        rendezvous = self._start_rendezvous(crypto.SENDER)
+        self._known_there = True
+        try:
+            self._send_message({
+                "op": "offer", "transfer": self.id, "secret": base64.b64encode(self._secret).decode("ascii"),
+                "files": [{"name": name, "size": size} for name, size in self.files],
+                "addresses": own_addresses(), "port": rendezvous.port,
+            })
+        except OSError:
+            if not self._wait_for(lambda: self._unheard, LOST_GRACE_SEC):
+                raise
+        if not self._wait_for(lambda: self._answer is not None or self._unheard, ANSWER_TIMEOUT_SEC):
+            raise TransferError("no_answer")
+        if self._answer is not None:
+            return rendezvous
+        # The device may have seen this offer, and takes none twice.
+        rendezvous.close()
+        self._known_there = False
+        self.id, self._secret = self.hub.new_id(), os.urandom(32)
+        self._set_phase(WAITING)
+        return None
 
     def _connect(self, rendezvous):
         addresses, port = parse_endpoint(self._answer)

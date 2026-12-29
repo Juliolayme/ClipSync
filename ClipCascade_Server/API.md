@@ -201,8 +201,28 @@ on every client because both inputs participate in key derivation.
   restart; sockets always need reconnecting. With session persistence disabled, a
   restart loses them. Disabling persistence clears its stored sessions.
 - A stored session that never signs in lasts one day. `/health`, `/ping`, `/link` and
-  `/assets/**` neither use nor create a session. `claim` and `finish` under
+  `/assets/**` neither use nor create a session. The phone's requests under
   `/device-links` create one only when they end in a sign-in.
+
+### Where a request comes from
+
+Wrong passwords and everything on `/sharing` are counted by address. A name may be tried
+wrongly `CC_MAX_ATTEMPTS_PER_IP` times from one address and from
+`CC_MAX_UNIQUE_IP_ATTEMPTS` addresses. All IPv6 addresses of one `/64` count as one,
+written like `2001:db8:1:2::/64`. Anybody can write anything into a header, so the
+address of the connection counts, with one exception: `X-Forwarded-For` from a proxy.
+
+- By default **one** proxy: on this computer always, and at a private address (another
+  container, for example) when `SERVER_FORWARD_HEADERS_STRATEGY` is `framework` or
+  `native`. Only the last address in the header counts, which this proxy added itself.
+- With `CC_TRUSTED_PROXIES` exactly those in the list: addresses, ranges like
+  `104.16.0.0/13`, `private` for this computer and all private networks, or `none`. The
+  header is then read from its end up to the first address that is not in the list. This
+  is for several proxies in a row, or one at a public address, such as a CDN.
+
+`Forwarded`, `X-Real-IP` and all other headers never count here. When a header is ignored
+although it looks like a proxy's, the log says once what to set. The same address is shown to
+the administrator as the last sign-in and at sign-up, IPv6 there in full.
 
 ### Signup sequence
 
@@ -264,7 +284,7 @@ except `claim` and `finish`, which require a header that web pages cannot send.
 | GET | `/logout` | Logout confirmation HTML; does not itself perform logout. |
 | POST | `/logout` | CSRF-protected session logout; redirects to `/login?logout`. |
 | GET | `/link` | HTML page that a scanned code opens. It hands the part of its address after `#` to the app; the server never receives that part. |
-| POST | `/device-links/{id}/claim`, `/device-links/{id}/finish` | For a phone without a session. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code). |
+| POST | `/device-links/{id}/claim`, `/device-links/{id}/finish`, `/device-links/{id}/leave` | For a phone without a session. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code). |
 | GET | `/share` | HTML page on which two devices pair with a code. The part of its address after `#` holds a secret that the server never receives. Without `CC_SHARE_ENABLED` it says that this server does not offer it. |
 | GET | `/share-info` | `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; `{"version":1,"enabled":false,"stunUrl":""}` when it is switched off. Older servers redirect to `/login`. See [Sharing with someone without an account](#sharing-with-someone-without-an-account). |
 | GET | `/help` | Redirects to the configured project help URL. |
@@ -483,7 +503,7 @@ The computer uses its session cookie and CSRF header as for every other request:
 | Method | Path | Input / response |
 | --- | --- | --- |
 | POST | `/device-links` | `{"verifier":"…","box":"…"}`; `201 {"id":"<22 characters>","expiresInSeconds":120}`. Replaces the previous link of the same session. `429` when the user has 10 links or the server 1,000. |
-| GET | `/device-links/{id}` | `{"state":"waiting"}`, then `{"state":"claimed","name":"RMX3301","kind":"android","number":"0421"}`, `approved` and `done` with the same fields. `{"state":"gone"}` for links that ended, never existed or belong to another session, even one of the same user. `done` can be read for 30 seconds. |
+| GET | `/device-links/{id}` | `{"state":"waiting"}`, then `{"state":"claimed","name":"RMX3301","kind":"android","number":"0421"}`, `approved` and `done` with the same fields. `{"state":"gone"}` for links that ended, never existed or belong to another session, even one of the same user; with `"reason":"left"` for 30 seconds when the phone cancelled. `done` can be read for 30 seconds. |
 | POST | `/device-links/{id}/approve` | `{"number":"0421"}`; `204`, or `409` when no phone with this number is waiting. Repeating it is harmless. |
 | DELETE | `/device-links/{id}` | Always `204`. Refuses the phone and ends the link. |
 
@@ -494,8 +514,9 @@ The phone has no session. It must send `X-ClipCascade-Link: 1` and
 | --- | --- | --- |
 | POST | `/device-links/{id}/claim` | `{"claimKey":"…","ticket":"…","name":"RMX3301","kind":"android"}`; `200 {"number":"0421","expiresInSeconds":60}`. The same ticket again gets the same answer. `kind` is one of `windows`, `mac`, `linux`, `android`. `409`: another phone has it. `403`: wrong `claimKey`; the fifth one ends the link. `410`: ended or unknown. |
 | POST | `/device-links/{id}/finish` | `{"ticket":"…"}`; `202 {"state":"waiting"}` until someone said yes, then once `200 {"username":"lan","box":"…"}` with the new session in `Set-Cookie`. `410`: refused, expired, already used or not this phone's link. |
+| POST | `/device-links/{id}/leave` | `{"ticket":"…"}`; `204`, also when repeated. The person cancelled on the phone, so the computer need not ask any more. Ends the link, also after a yes and while the session is being made. `410`: ended, already signed in, or not this phone's link. |
 
-Both answer `400` without that header, for an unusable body, and for requests that a
+They answer `400` without that header, for an unusable body, and for requests that a
 browser marks as coming from a page (`Sec-Fetch-Site`), `405` for other methods, `413`
 for larger bodies and `415` for other content types. No request to them
 redirects, and only the `200` of `finish` sets a cookie. A session the phone sends along
@@ -924,11 +945,7 @@ who is signed in, `CC_SHARE_GUEST_RELAY_MiB` for a guest. A frame counts as 256 
 | Without a room | 30 seconds |
 | Waiting for a slow client | 8 MiB, and an eighth of the heap for everybody together; then whoever takes up most is closed |
 
-An address in `X-Forwarded-For` counts only when a proxy on this computer or in the same private
-network passed the request on, and then only the last one in the list. So the proxy must add
-the visitor's address, as the ones in [reverse-proxy](reverse-proxy/README.md) do. With
-`SERVER_FORWARD_HEADERS_STRATEGY=framework` Spring reads the header first and takes the first entry,
-so the proxy must then replace what visitors sent.
+Behind a proxy, addresses are read as under [Where a request comes from](#where-a-request-comes-from).
 
 | Code | When |
 | --- | --- |
@@ -1439,6 +1456,7 @@ Client-relevant server settings (defaults from this tree):
 | `CC_ACCOUNT_PURGE_TIMEOUT_SECONDS` | `-1` | Inactive non-admin cleanup at startup; negative disables |
 | `CC_MAX_UNIQUE_IP_ATTEMPTS` | `15` | Brute-force tracker unique-IP threshold |
 | `CC_MAX_ATTEMPTS_PER_IP` | `30` | Brute-force tracker per-IP threshold |
+| `CC_TRUSTED_PROXIES` | empty | Whose `X-Forwarded-For` counts, see [Where a request comes from](#where-a-request-comes-from) |
 | `CC_LOCK_TIMEOUT_SECONDS` | `60` | Brute-force lockout base duration |
 | `CC_LOCK_TIMEOUT_SCALING_FACTOR` | `2` | Per-IP lock duration scaling |
 | `CC_EXTERNAL_BROKER_ENABLED` | `false` | P2S external STOMP broker relay |

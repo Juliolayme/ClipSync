@@ -57,6 +57,7 @@ class TaskbarPanel:
         history_panel=None,  # type= history.panel.HistoryPanel
         files_panel=None,  # type= files.panel.FilesPanel
         link_panel=None,  # type= link.panel.LinkPanel
+        share_page=None,  # type= utils.share_page.SharePage
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -70,6 +71,8 @@ class TaskbarPanel:
         self.history_panel = history_panel
         self.files_panel = files_panel
         self.link_panel = link_panel
+        self.share_page = share_page
+        self.share_address = None  # What the menu shows an entry for.
         self.files_status = ""  # What is being sent or received now.
         self.history_hotkey = ""  # Shown next to the menu entry once registered.
         self._shutdown_done = threading.Event()
@@ -84,6 +87,9 @@ class TaskbarPanel:
         self.download_status = ""
         self.file_download_items = None
         self._stopped = threading.Event()
+        self._icon_lock = threading.Lock()  # Guards the two below.
+        self._icon_wanted = None
+        self._icon_changing = False
         self.previous_connection_status = None
         self.previous_stats: str = ""
         self.previous_stats_items = None
@@ -263,6 +269,8 @@ class TaskbarPanel:
             # Another phone needs a sign-in here that still counts.
             *([item("link", t("tray_link"), self._open_link)]
               if self.link_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
+            *([item("share", t("tray_share"), self._open_share)]
+              if self.share_address and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             item("language", t("tray_language"), self._create_language_menu()),
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
@@ -387,6 +395,10 @@ class TaskbarPanel:
     def _open_link(self, icon=None, item=None):
         self.link_panel.open()
 
+    def _open_share(self, icon=None, item=None):
+        # Starting a browser can take a while, and the menu has to go on working.
+        threading.Thread(target=self.open_webbrowser, args=(self.share_address,), daemon=True).start()
+
     def _connection_status(self):
         if self.is_disconnecting:
             return t("status_stopping")
@@ -409,6 +421,7 @@ class TaskbarPanel:
         threading.Thread(target=self._update_stats_thread, daemon=True).start()
 
     def _update_stats_thread(self):
+        was_connected = False
         while not self._stopped.is_set():
             checker = getattr(self, "update_checker", None)
             if checker:
@@ -432,10 +445,19 @@ class TaskbarPanel:
             files_status = ""
             if self.files_panel is not None:
                 files_status = present.tray_text(self.files_panel.service.transfers())
+            share_address = None
+            if self.share_page is not None:
+                # The server can be another one after each connection, or set up in another way.
+                connected = bool(self.ws_interface.is_connected)
+                if connected and not was_connected:
+                    self.share_page.ask()
+                was_connected = connected
+                share_address = self.share_page.address
             if (stats_changed or connection_status != self.previous_connection_status
-                    or files_status != self.files_status):
+                    or files_status != self.files_status or share_address != self.share_address):
                 self.previous_connection_status = connection_status
                 self.files_status = files_status
+                self.share_address = share_address
                 self.update_menu()
             self._stopped.wait(1)
 
@@ -548,7 +570,7 @@ class TaskbarPanel:
         if not self._download_in_progress:
             self.download_status = ""
         self.is_file_download_enabled = True
-        self.icon.icon = self.create_clipboard_icon_with_dot()
+        self._show_icon(self.create_clipboard_icon_with_dot())
         self._waiting_files = len(files)
         self.file_download_items = (
             tn("tray_download", len(files)),
@@ -559,14 +581,49 @@ class TaskbarPanel:
 
     @on_main_thread
     def disable_files_download(self):
+        """Runs before every copy goes out and after every one that arrives, usually with nothing to do."""
         if self._stopped.is_set():
+            return
+        waiting = self.is_file_download_enabled or self.file_download_items is not None
+        if not waiting and (self._download_in_progress or not self.download_status):
             return
         if not self._download_in_progress:
             self.download_status = ""
         self.is_file_download_enabled = False
         self.file_download_items = None
-        self.icon.icon = self.create_clipboard_icon()
+        if waiting:
+            self._show_icon(self.create_clipboard_icon())
         self.update_menu()
+
+    def _show_icon(self, image):
+        """Never waits for the plain X11 icon.
+
+        python-xlib can keep a request to itself while another thread reads events. The change then
+        waits for the next event, whenever that comes, and the copy that caused it would wait too.
+        """
+        if type(self.icon).__module__ != "pystray._xorg":
+            self.icon.icon = image
+            return
+        with self._icon_lock:
+            self._icon_wanted = image
+            if self._icon_changing:
+                return
+            self._icon_changing = True
+        threading.Thread(target=self._change_x11_icon, name="X11Icon", daemon=True).start()
+
+    def _change_x11_icon(self):
+        while True:
+            with self._icon_lock:
+                image, self._icon_wanted = self._icon_wanted, None
+                if image is None or self._stopped.is_set():
+                    self._icon_changing = False
+                    return
+            change = threading.Thread(target=setattr, args=(self.icon, "icon", image), daemon=True)
+            change.start()
+            change.join(1)
+            while change.is_alive() and not self._stopped.is_set():
+                self._sync_x11_icon()  # A round trip gets it going again.
+                change.join(1)
 
     @on_main_thread
     def _set_download_status(self, message):

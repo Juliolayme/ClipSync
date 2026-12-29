@@ -94,11 +94,13 @@ class LinkClient:
         return link_id, seconds
 
     def state(self, link_id):
-        """Where the link is, and from a claim on the phone's name, kind and number."""
+        """Where the link is, from a claim on the phone's name, kind and number, and at the end whether it cancelled."""
         answer = self._call("GET", f"{LINKS_URL}/{link_id}")
         if answer.status_code in (404, 410):
-            return {"state": "gone"}
+            return {"state": "gone", "cancelled": False}
         link = self._object(answer)
+        if link.get("state") == "gone" and answer.status_code == 200:
+            return {"state": "gone", "cancelled": link.get("reason") == "left"}
         name, kind, number = (link.get(field) for field in ("name", "kind", "number"))
         known = link.get("state") in STATES and answer.status_code == 200
         if not known or link["state"] == "claimed" and not (

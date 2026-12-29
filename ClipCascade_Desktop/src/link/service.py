@@ -29,8 +29,10 @@ STARTING, WAITING, CLAIMED, APPROVED, DONE, FAILED = (
 NO_NETWORK = "no_network"
 EXPIRED = "expired"  # Nobody used any of the codes.
 REFUSED = "refused"  # By the person at this computer.
-LEFT = "left"  # The phone, before it was let in: cancelled or too late.
+LEFT = "left"  # The phone, before it was let in: too late, or cancelled where the server is older.
 NOT_FINISHED = "not_finished"  # The phone, after it was let in.
+# No failure: the phone said that it does not want to any more, and there is a new code at once.
+CANCELLED = "cancelled"
 
 
 def reachable_server(server_url):
@@ -79,7 +81,8 @@ class _Attempt(threading.Thread):
 
     def snapshot(self):
         with self._lock:
-            left = None if self._until is None else max(0, self._until - time.monotonic())
+            # Rounded, because at the first moment 120 s can come out as a hair more, and the window rounds up.
+            left = None if self._until is None else round(max(0, self._until - time.monotonic()), 3)
             return {**self._view, "left": left}
 
     def approve(self, number):
@@ -115,6 +118,8 @@ class _Attempt(threading.Thread):
             if self._over:
                 return
             self._view, self._until = {"phase": phase, **values}, until
+            if phase == STARTING:
+                self._let_in = False  # That was another phone, or another try of the same one.
         self._on_change()
 
     def run(self):
@@ -125,9 +130,15 @@ class _Attempt(threading.Thread):
         try:
             if not self._over:
                 self._client.check()
-            for _ in range(1 + MAX_RENEWALS):
-                if self._over or not self._offer_code():
+            unused, cancelled = 0, False
+            while unused <= MAX_RENEWALS:
+                if self._over:
                     return
+                outcome = self._offer_code(cancelled)
+                if outcome not in (EXPIRED, CANCELLED):
+                    return
+                cancelled = outcome == CANCELLED
+                unused = 0 if cancelled else unused + 1
             self._show(FAILED, reason=EXPIRED)
         except Exception as error:
             self._show_error(error)
@@ -138,8 +149,10 @@ class _Attempt(threading.Thread):
             logging.error("Adding a phone failed (%s)", type(error).__name__)
         self._show(FAILED, reason=getattr(error, "reason", SERVER))
 
-    def _offer_code(self):
-        """Returns True when the code ran out without being used."""
+    def _offer_code(self, cancelled):
+        """Returns how the link ended, None when that was here. `cancelled` says why there is another code."""
+        if cancelled:
+            self._show(STARTING, cancelled=True)
         settings = self._config.data
         if settings["cipher_enabled"] and not settings["hashed_password"]:
             raise LinkError(SIGN_IN)
@@ -151,7 +164,7 @@ class _Attempt(threading.Thread):
         try:
             rows = qr.encode(crypto.code_text(server, link_id, secret, other_hosts).encode())
             self._show(
-                WAITING, until=time.monotonic() + seconds, home=is_home_address(server),
+                WAITING, until=time.monotonic() + seconds, home=is_home_address(server), cancelled=cancelled,
                 rows=["".join("01"[dark] for dark in row) for row in rows])
             outcome = self._watch(link_id)
         except Exception as error:
@@ -160,7 +173,7 @@ class _Attempt(threading.Thread):
             self._client.end(link_id)
         elif outcome in (LEFT, NOT_FINISHED):
             self._show(FAILED, reason=outcome)
-        return outcome == EXPIRED
+        return outcome
 
     def _watch(self, link_id):
         """Follow one link until the server has ended it. Returns None when it still has to be ended."""
@@ -182,6 +195,8 @@ class _Attempt(threading.Thread):
                 continue
             away_since = None
             state = link.pop("state")
+            if state == "gone" and link["cancelled"]:
+                return CANCELLED
             if state == "gone":
                 return EXPIRED if phone is None else NOT_FINISHED if let_in else LEFT
             if state == CLAIMED and phone is None:

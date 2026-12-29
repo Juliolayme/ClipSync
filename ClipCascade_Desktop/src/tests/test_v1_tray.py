@@ -1,5 +1,6 @@
 """The tray menu: order, default action, languages. Also the application's shutdown order."""
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -59,7 +60,7 @@ class TestTrayMenu(unittest.TestCase):
             disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
             file_download_items=None, download_status="", previous_stats_items=None,
             ws_interface=self.connection, history_panel=self.history, history_hotkey="",
-            files_panel=self.files, files_status="", link_panel=self.link,
+            files_panel=self.files, files_status="", link_panel=self.link, share_page=None, share_address=None,
             _stopped=mock.Mock(is_set=lambda: False), icon=types.SimpleNamespace(menu=None, icon=None),
         )
 
@@ -109,6 +110,41 @@ class TestTrayMenu(unittest.TestCase):
         self.assertNotIn("Thêm điện thoại…", self.texts(), "this sign-in counts no more, so it cannot let anyone in")
         self.assertIn("Gửi tệp…", self.texts())
 
+    def test_sharing_with_someone_else(self):
+        """Only where the server offers it, asked anew after each connection."""
+        self.assertNotIn("Chia sẻ với người khác…", self.texts())
+        self.connection.get_stats, self.files.service.transfers.return_value = lambda: None, []
+        self.panel.previous_connection_status, self.panel.previous_stats = self.panel._connection_status(), ""
+        page = self.panel.share_page = mock.Mock(address=None)
+        seconds = iter([(True, None), (True, None), (True, "https://clip.example/share"), (True, "https://clip.example/share"),
+                        (False, "https://clip.example/share"), (True, "https://clip.example/share"), (True, None)])
+        seen = []
+
+        def next_second():
+            found = next(seconds, None)
+            if found is not None:
+                self.connection.is_connected, page.address = found
+            return found is None
+
+        self.panel.update_menu = lambda: seen.append((self.connection.is_connected, "Chia sẻ với người khác…" in self.texts()))
+        self.panel._stopped = mock.Mock(is_set=next_second)
+        self.panel._update_stats_thread()
+        self.assertEqual(seen, [(True, True), (False, True), (True, True), (True, False)])
+        self.assertEqual(page.ask.call_count, 2)
+
+    def test_the_share_page_opens_in_the_browser(self):
+        self.panel.share_address = "https://clip.example/share"
+        opened, go_on = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+        with mock.patch.object(tray.webbrowser, "open", side_effect=lambda url: (opened.set(), go_on.wait(5))[1]) as browser:
+            entry = next(entry for entry in self.rows() if entry.text == "Chia sẻ với người khác…")
+            entry(self.panel.icon)  # Comes back although the browser has not.
+            self.assertTrue(opened.wait(5))
+            browser.assert_called_once_with("https://clip.example/share")
+            go_on.set()
+        self.connection.is_connected, self.connection.sign_in_needed = False, True
+        self.assertNotIn("Chia sẻ với người khác…", self.texts())
+
     def test_a_transfer_changes_the_menu_only_when_it_starts_and_ends(self):
         """On Windows a new menu closes the open one."""
         moving = {"direction": "receive", "device": "Máy Lan", "phase": "moving", "reason": None, "total": 100}
@@ -148,6 +184,56 @@ class TestTrayMenu(unittest.TestCase):
     def test_quitting_lets_go_of_the_clipboard_first(self):
         self.panel._close_history()
         self.history.service.begin_shutdown.assert_called_once_with()
+
+    def test_a_plain_x11_icon_that_does_not_answer_holds_up_no_copy(self):
+        """python-xlib sometimes keeps the change to itself until something else happens on the screen."""
+        answered, shown = threading.Event(), []
+
+        class Icon:
+            _display = types.SimpleNamespace(sync=answered.set)
+            menu = None
+
+            @property
+            def icon(self):
+                return shown[-1]
+
+            @icon.setter
+            def icon(self, image):
+                assert answered.wait(20)
+                shown.append(image)
+
+        Icon.__module__ = "pystray._xorg"
+        self.panel.__dict__.update(
+            icon=Icon(), _stopped=threading.Event(), _icon_lock=threading.Lock(), _icon_wanted=None, _icon_changing=False)
+        with mock.patch.object(self.panel, "create_clipboard_icon_with_dot", lambda: "dot"), \
+                mock.patch.object(self.panel, "create_clipboard_icon", lambda: "plain"):
+            started = time.monotonic()
+            self.panel.enable_files_download({"a.txt": b""})
+            self.panel.disable_files_download()
+            self.assertLess(time.monotonic() - started, 0.5)
+            deadline = time.monotonic() + 10
+            while shown[-1:] != ["plain"] and time.monotonic() < deadline:
+                time.sleep(0.01)
+        self.assertEqual(shown[-1], "plain")
+
+    def test_ordinary_copies_leave_the_icon_alone(self):
+        changes = []
+        self.panel.update_menu = lambda: changes.append("menu")
+        self.panel._show_icon = changes.append
+        with mock.patch.object(self.panel, "create_clipboard_icon_with_dot", lambda: "dot"), \
+                mock.patch.object(self.panel, "create_clipboard_icon", lambda: "plain"):
+            self.panel.disable_files_download()
+            self.assertEqual(changes, [])
+            self.panel.enable_files_download({"a.txt": b""})
+            self.panel.disable_files_download()
+            self.panel.disable_files_download()
+            self.assertEqual(changes, ["dot", "menu", "plain", "menu"])
+            self.panel.download_status = "Đã lưu 1 tệp"
+            self.panel.disable_files_download()
+            self.assertEqual((changes[4:], self.panel.download_status), (["menu"], ""))
+            self.panel._download_in_progress, self.panel.download_status = True, "Đang lưu"
+            self.panel.disable_files_download()
+            self.assertEqual((changes[5:], self.panel.download_status), ([], "Đang lưu"))
 
     def test_quitting_reaches_the_plain_x11_icon(self):
         """Its window was sometimes never destroyed, and the app went on running without an icon."""

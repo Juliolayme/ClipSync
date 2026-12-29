@@ -22,6 +22,7 @@ from utils.login_errors import LoginFailure, SYNC_FAILED
 from utils.notification_manager import NotificationManager
 from utils.open_location import open_location
 from utils.request_manager import RequestManager
+from utils.share_page import SharePage
 from utils.transport_manager import TransportManager
 from utils.cipher_manager import CipherManager
 from utils.update_checker import UpdateChecker, parse_version
@@ -547,7 +548,7 @@ class Application:
                 **({"on_shutdown_callback": self._shutdown_macos} if PLATFORM == MACOS else {}),
                 **({} if USE_CLI else {
                     "history_panel": self.history_panel, "files_panel": self.files_panel,
-                    "link_panel": self.link_panel,
+                    "link_panel": self.link_panel, "share_page": SharePage(self.config),
                 }),
             )
             if PLATFORM == WINDOWS:

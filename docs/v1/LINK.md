@@ -42,7 +42,8 @@ For the signed-in computer (session cookie, `X-CSRF-TOKEN` as for other requests
 - `POST /device-links` `{"verifier":b64u(32 bytes),"box":"…"}` → 201 `{"id":"…","expiresInSeconds":120}`. A new link of the same
   login replaces its old one. At most 10 per user and 1,000 in all, else 429.
 - `GET /device-links/{id}` → `{"state":"waiting|claimed|approved|done|gone","name":"…","kind":"android","number":"0421"}`; name, kind
-  and number only from `claimed` on. Only for the login that made it; anything else is `gone`. `done` stays readable for 30 s.
+  and number only from `claimed` on. Only for the login that made it; anything else is `gone`. `done` stays readable for 30 s, and so
+  does `{"state":"gone","reason":"left"}` after the phone cancelled.
 - `POST /device-links/{id}/approve` `{"number":"0421"}` → 204, or 409 when that is not the claim that is waiting.
 - `DELETE /device-links/{id}` → 204 always. Also the way to say no.
 
@@ -55,6 +56,8 @@ page can call them from a browser, and no CSRF token:
   name in `/filesharing`. The number is random, 0000 to 9999.
 - `POST /device-links/{id}/finish` `{"ticket":b64u}` → 202 `{"state":"waiting"}` until approved; then once 200
   `{"username":"lan","box":"…"}` with a new, signed-in session in Set-Cookie; 410 when refused, expired, taken or wrong ticket.
+- `POST /device-links/{id}/leave` `{"ticket":b64u}` → 204 and the link is over, also after a yes and while the session is being made;
+  the same again 204. 410 when it had ended, is not this phone's, or the phone is signed in already: then it signs out as usual.
 
 The new session is the same as after a normal sign-in: session fixation protection, the session registry, the long timeout, the last
 sign-in noted. It is only made when at that moment the login that made the link is still signed in and the account may still sign in.
@@ -85,7 +88,9 @@ the main one preferred; claim; the number in large digits with "check that your 
 open the box; store what a normal sign-in stores (`username`, key, address, salt, rounds, `cipher_enabled`), find the server mode,
 and start sync at once: the person has just said yes on both devices, so nothing is left to press. `username` in the box and in the answer must
 be the same. Every end has its own sentence: used by another device, expired, refused on the computer, no connection (with "same
-Wi-Fi?" for home addresses), cannot be read. Cancel works at any time. Nothing of the link is kept after the end or in Recents.
+Wi-Fi?" for home addresses), cannot be read. Cancel works at any time. From the first claim on the phone then sends
+`leave` once, without cookies and without waiting for the answer; an older server does not know it, and the question on the computer
+runs out by itself. Nothing of the link is kept after the end or in Recents.
 
 ## Computer
 
@@ -93,7 +98,8 @@ Tray entry "Thêm điện thoại…" while signed in. A window of its own proce
 quiet zone of 4 modules, dark on white also in the dark theme; three short steps; the time left; a new code by itself when one ran out
 while the window is open, at most 5 times, then a button. After a claim: the phone's name, the number in large digits, "Điện thoại của
 bạn có hiện số này không?", **Cho vào** and **Không phải máy của tôi**. The keyboard starts on neither, so that Enter lets nobody in.
-Closing the window ends the link. Success and every failure have their own sentence.
+Closing the window ends the link. When the phone cancels, the window says so and shows a new code at once; a yes given before that
+does not count for the next phone. Success and every failure have their own sentence.
 
 QR: byte mode, error correction M, smallest version that fits, all 8 masks tried. Own code, no new library.
 

@@ -493,6 +493,7 @@ def receiver_crashes(way):
 def server_restarts(way):
     """A direct transfer goes on without the server, one through the server ends."""
     path = long_file("dài.bin", 4096 if way == "tcp" else 95)
+    server.saved()  # The receiver has signed in again just now.
     transfer_id = send(an, binh, path)
     moving(an, transfer_id)
     stopping = threading.Thread(target=server.stop)

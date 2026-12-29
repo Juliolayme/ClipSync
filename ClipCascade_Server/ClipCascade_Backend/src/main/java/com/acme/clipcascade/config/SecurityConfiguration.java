@@ -96,14 +96,14 @@ public class SecurityConfiguration {
 	}
 
 	/**
-	 * The two requests of a phone that has no session yet. They need no CSRF token, because PhoneLinkFilter
+	 * The three requests of a phone that has no session yet. They need no CSRF token, because PhoneLinkFilter
 	 * turns web pages away. Everything else under /device-links needs a sign-in, as below.
 	 */
 	@Bean
 	@Order(3)
 	public SecurityFilterChain phoneLinkFilterChain(HttpSecurity http) throws Exception {
 		return http
-				.securityMatcher("/device-links/*/claim", "/device-links/*/finish")
+				.securityMatcher("/device-links/*/claim", "/device-links/*/finish", "/device-links/*/leave")
 				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
 				.csrf(AbstractHttpConfigurer::disable)
 				.addFilterAfter(new PhoneLinkFilter(), HeaderWriterFilter.class)

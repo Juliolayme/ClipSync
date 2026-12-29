@@ -123,6 +123,8 @@ class SignalConnection:
                 if state == CONNECTING:
                     delay = self._stay_connected() or delay
                 else:
+                    if state != self.state:
+                        logging.warning("The server refuses file sharing (%s)", state)
                     self._set_state(state)
                     delay = RETRY_REFUSED_SEC
             except Exception as error:
