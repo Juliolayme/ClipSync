@@ -89,18 +89,15 @@ PY
 fi
 
 wait "$SDK"
-# The camera of the emulator looks into a room. A picture hangs there right in
+# The camera of the emulator looks into a room. This hangs a picture right in
 # front of it, which the walk replaces with the QR codes to scan.
-SCENE="$ANDROID_HOME/emulator/resources"
-export SCENE_PICTURE="$SCENE/clipcascade.png"
-echo "Pictures in the room of the camera:"; cat "$SCENE/Toren1BD.posters"
-cp "$ROOT/ClipCascade_Mobile/src/assets/icons/image@4x.png" "$SCENE_PICTURE"
-cat >"$SCENE/Toren1BD.posters" <<'POSTERS'
+export SCENE_FOLDER="$ANDROID_HOME/emulator/resources"
+cat >"$SCENE_FOLDER/Toren1BD.posters" <<'POSTERS'
 poster wall
-size 1.45 1.45
-position 0 0 -1.8
+size 1.2 1.2
+position 0.28 -0.19 -1.8
 rotation 0 0 0
-default clipcascade.png
+default poster.png
 POSTERS
 echo no | "$TOOLS/avdmanager" create avd --force --name v1 --package "$IMAGE" --device pixel_5
 "$ANDROID_HOME/emulator/emulator" -avd v1 -no-window -no-audio -no-boot-anim -no-snapshot \

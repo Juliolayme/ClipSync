@@ -448,9 +448,20 @@ def code_png(value):
 
 def show_to_camera(image):
     """Hangs a picture in front of the camera of the emulator, see android_smoke.sh."""
-    picture = Path(os.environ["SCENE_PICTURE"])
+    # Under a name of its own, because the emulator reads each file only once.
+    picture = Path(os.environ["SCENE_FOLDER"], f"clipcascade-{hashlib.sha256(image).hexdigest()[:12]}.png")
     picture.write_bytes(image)
     print("a new picture on the wall:", adb("emu", "virtualscene-image", "wall", str(picture)).decode(errors="replace").split())
+
+
+def print_picture():
+    """The picture of the camera in letters, to see in the log what was in front of it."""
+    x1, y1, x2, y2 = wait_for(t("scan.picture")).box
+    columns, rows = 54, 36
+    values = pixels([(x1 + (x2 - x1) * (2 * column + 1) // (2 * columns), y1 + (y2 - y1) * (2 * row + 1) // (2 * rows))
+                     for row in range(rows) for column in range(columns)])
+    for row in range(rows):
+        print("|" + "".join(" .:-=+*#%@"[sum(value) * 10 // 766] for value in values[row * columns:(row + 1) * columns]) + "|")
 
 
 def brightness_around_the_middle():
@@ -1257,42 +1268,6 @@ class Walk:
         wait_for(t("scan.picture"))
         wait_camera(True, "after it was allowed in the settings")
 
-    def trying_pictures(self):  # Only while this is being worked out.
-        print(adb("emu", "help", "virtualscene-image").decode(errors="replace"))
-        print(adb("emu", "sensor", "get", "acceleration").decode(errors="replace"))
-        print(adb("emu", "sensor", "get", "magnetic-field").decode(errors="replace"))
-
-        def show_map(name):
-            node = wait_for(t("scan.picture"))
-            x1, y1, x2, y2 = node.box
-            columns, rows = 27, 28
-            points = [(x1 + (x2 - x1) * (2 * c + 1) // (2 * columns), y1 + (y2 - y1) * (2 * r + 1) // (2 * rows))
-                      for r in range(rows) for c in range(columns)]
-            values = [sum(p) // 3 for p in pixels(points)]
-            print("map", name)
-            for r in range(rows):
-                print("|" + "".join(" .:-=+*#%@"[v * 10 // 256] for v in values[r * columns:(r + 1) * columns]) + "|")
-
-        half = png(400, 400, b"".join(b"\0" + (b"\xff" if y < 200 else b"\0") * 1200 for y in range(400)))
-        black = png(400, 400, (b"\0" + b"\0" * 1200) * 400)
-        launch()
-        shell("input", "keyevent", "4")
-        launch()
-        wait_for(t("login.title"))
-        for name, image in (("before", None), ("half", half), ("black", black), ("code", code_png("https://example.org/x"))):
-            if image:
-                show_to_camera(image)
-            tap_node(reveal(t("scan.action")))
-            wait_for(t("scan.picture"))
-            time.sleep(4)
-            show_map(name)
-            if image:
-                show_to_camera(image)
-                time.sleep(3)
-                show_map(name + " again")
-            tap(t("common.cancel"))
-            wait_for(t("login.title"))
-
     def the_camera_is_open_only_while_scanning(self):
         launch()
         shell("input", "keyevent", "4")  # Closes the scanner, if it is open.
@@ -1308,6 +1283,7 @@ class Walk:
                 problem(f"Not beside the picture: {shown}")
         print("a light:", bool(find(read_nodes(), t("scan.torchOn"))))
         screen("scan-vi-light")
+        print_picture()
         dark(True)
         screen("scan-vi-dark")
         dark(False)
@@ -1352,6 +1328,8 @@ class Walk:
         wait_for(t("login.title"))
         show_to_camera(code_png("https://example.org/a-code-for-something-else"))
         tap_node(reveal(t("scan.action")))
+        time.sleep(3)
+        print_picture()
         wait_for(t("link.scanForeign"), timeout=60)
         if any("example.org" in node.text + node.label for node in read_nodes()):
             problem("The text of another code is on the screen")
@@ -1681,7 +1659,7 @@ class Walk:
         ],
     }
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
-                                          the_scanner_asks_for_the_camera, trying_pictures, the_camera_is_open_only_while_scanning,
+                                          the_scanner_asks_for_the_camera, the_camera_is_open_only_while_scanning,
                                           a_code_is_scanned, the_phone_signs_in_with_a_code_and_syncs]
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]
 
