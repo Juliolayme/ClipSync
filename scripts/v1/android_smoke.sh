@@ -101,7 +101,9 @@ wait_for_boot() {
 wait_for_boot
 if [ "$API" -lt 33 ]; then
   # No language for each app yet, so the whole phone speaks Vietnamese.
-  "$ADB" root; sleep 3; "$ADB" wait-for-device
+  # The connection can drop for a moment right after the start.
+  for _ in 1 2 3 4 5; do "$ADB" root && break; sleep 5; "$ADB" wait-for-device; done
+  sleep 3; "$ADB" wait-for-device
   "$ADB" shell "settings put system system_locales vi-VN; setprop persist.sys.locale vi-VN; sync"
   "$ADB" reboot; sleep 10; "$ADB" wait-for-device
   wait_for_boot
