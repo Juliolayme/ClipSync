@@ -22,21 +22,30 @@ public class SessionService {
     private final JdbcIndexedSessionRepository persistentSessions;
     private final JdbcTemplate jdbc;
     private final LiveWebSocketService liveWebSockets;
+    private final DeviceLinkService deviceLinks;
 
     public SessionService(
             SessionRegistry sessionRegistry,
             UserService userService,
             ObjectProvider<JdbcIndexedSessionRepository> repositories,
-            JdbcTemplate jdbc, LiveWebSocketService liveWebSockets) {
+            JdbcTemplate jdbc, LiveWebSocketService liveWebSockets,
+            DeviceLinkService deviceLinks) {
 
         this.sessionRegistry = sessionRegistry;
         this.userService = userService;
         this.persistentSessions = repositories.getIfAvailable();
         this.jdbc = jdbc;
         this.liveWebSockets = liveWebSockets;
+        this.deviceLinks = deviceLinks;
     }
 
     public String logoutAllUsers() {
+        deviceLinks.endAll(this::endAllSessions);
+        liveWebSockets.disconnectAll();
+        return "All users have been logged out of all active sessions.";
+    }
+
+    private void endAllSessions() {
         if (persistentSessions != null) {
             // Includes anonymous sessions and the administrator making the request.
             jdbc.update("DELETE FROM SPRING_SESSION");
@@ -45,8 +54,6 @@ public class SessionService {
                 sessionRegistry.getAllSessions(principal, false).forEach(SessionInformation::expireNow);
             }
         }
-        liveWebSockets.disconnectAll();
-        return "All users have been logged out of all active sessions.";
     }
 
     // logout all sessions for a specific user/username
@@ -60,12 +67,21 @@ public class SessionService {
             throw new EntityNotFoundException("User not found");
         }
 
+        boolean foundUser = deviceLinks.endUser(username, () -> endSessions(username));
+        liveWebSockets.disconnectUser(username);
+
+        if (!foundUser) {
+            return "No active sessions found for username: " + username;
+        }
+
+        return "User '" + username + "' has been logged out of all active sessions.";
+    }
+
+    private boolean endSessions(String username) {
         if (persistentSessions != null) {
             var sessions = persistentSessions.findByPrincipalName(username);
             sessions.keySet().forEach(persistentSessions::deleteById);
-            liveWebSockets.disconnectUser(username);
-            return sessions.isEmpty() ? "No active sessions found for username: " + username
-                    : "User '" + username + "' has been logged out of all active sessions.";
+            return !sessions.isEmpty();
         }
 
         // Iterate over all principals in the SessionRegistry
@@ -85,13 +101,6 @@ public class SessionService {
                 }
             }
         }
-
-        liveWebSockets.disconnectUser(username);
-
-        if (!foundUser) {
-            return "No active sessions found for username: " + username;
-        }
-
-        return "User '" + username + "' has been logged out of all active sessions.";
+        return foundUser;
     }
 }
