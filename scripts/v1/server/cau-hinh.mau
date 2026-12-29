@@ -37,7 +37,7 @@ CC_FILE_RELAY_DAILY_MiB=2048
 CC_RELAY_MONTHLY_GiB=1000
 
 # --- Tab Chia sẻ -----------------------------------------------------------
-# Bản máy chủ chưa có tab này thì bỏ qua hai dòng dưới.
+# true là bật, false là tắt.
 CC_SHARE_ENABLED=true
 # Người không có tài khoản không được gửi tệp qua máy chủ. Nối thẳng hai máy vẫn được.
 CC_SHARE_GUEST_RELAY_MiB=0

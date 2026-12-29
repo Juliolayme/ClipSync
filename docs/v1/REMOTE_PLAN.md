@@ -1,6 +1,8 @@
 # Dùng ClipCascade khi các máy ở xa nhau
 
-Ngày viết: 29/12/2026. Bạn đã đồng ý với hướng thuê máy chủ. Chọn nơi thuê, mở tài khoản và trả tiền là việc của bạn.
+Ngày viết: 29/12/2026. Sửa lại 30/12/2026.
+
+**Đã chốt:** dùng máy Lightsail bạn đang có, 4 GB bộ nhớ, trước mắt để thử. Khi nhiều người dùng thì bạn nâng gói. Cách cài nằm trong `docs/v1/server/HUONG_DAN_LIGHTSAIL.md`. Chưa ai cài gì lên máy đó, và chỉ cài khi bạn đồng ý.
 
 ## Máy chủ cần gì
 
@@ -8,7 +10,7 @@ Ngày viết: 29/12/2026. Bạn đã đồng ý với hướng thuê máy chủ.
 - Dung lượng truyền mỗi tháng: một tệp 1 GB đi qua máy chủ tốn khoảng 2 GB (1 GB vào, 1 GB ra). Gói 1 TB mỗi tháng tương đương khoảng 500 GB tệp.
 - Một tên để có HTTPS: tên miền của bạn, hoặc tên miễn phí gắn với địa chỉ IP. Dùng tên miễn phí thì đổi máy chủ là đổi địa chỉ.
 
-## Các cách có thể chọn
+## Các cách đã so sánh trước khi chọn Lightsail
 
 Chưa tra được giá và cấu hình hiện tại vì tài khoản này tắt tìm kiếm web. Cột giá chỉ là mức mình nhớ, bạn cần xem lại trên trang của nơi thuê.
 
@@ -22,7 +24,6 @@ Chưa tra được giá và cấu hình hiện tại vì tài khoản này tắt
 
 Máy chủ thuê hơn Tailscale ở hai điểm: luôn bật nên hai máy không cần cùng lúc có mặt ở nhà, và tạo được link cho người chưa cài app.
 
-**Đề xuất cấu hình:** VPS 2 GB RAM, đặt ở Việt Nam nếu mọi người dùng ở Việt Nam, ở Singapore nếu có người ở nước ngoài. Thuê theo tháng trước, chưa trả cả năm.
 
 ## An toàn khi máy chủ mở ra Internet
 
@@ -41,13 +42,13 @@ Mật khẩu phải dài và riêng: khóa mã hóa đang được tạo từ m�
 
 ## Chức năng nên thêm, theo thứ tự
 
-Danh sách này là đề xuất của mình. Mình chưa xem trang share-anywhere.com, nên sẽ so lại khi biết bạn thích gì ở đó.
+Danh sách này là đề xuất của mình. Tab Chia sẻ đã làm lại theo ba ảnh bạn gửi: ghép hai máy trực tiếp bằng mã.
 
 | # | Chức năng | Vì sao |
 |---|---|---|
-| 1 | Đăng nhập điện thoại bằng mã QR | Bước khó nhất lúc bắt đầu là gõ địa chỉ và mật khẩu. Đang làm |
+| 1 | Đăng nhập điện thoại bằng mã QR | Bước khó nhất lúc bắt đầu là gõ địa chỉ và mật khẩu. Đã có trong 3.11.0 |
 | 2 | Gửi khi máy kia đang tắt: máy chủ giữ tệp đã mã hóa tối đa 24 giờ | Ở xa thì hai máy ít khi cùng bật |
-| 3 | Tab Chia sẻ, tạo link cho tệp hoặc đoạn chữ: có hạn, có giới hạn lượt tải, có mã QR | Gửi được cho người chưa cài app |
+| 3 | Link tải có hạn cho tệp hoặc đoạn chữ, thêm vào tab Chia sẻ (tab ghép hai máy bằng mã đã có trong 3.11.0) | Người nhận mở lúc nào cũng được, không cần hai máy cùng bật |
 | 4 | Gửi tiếp khi mạng đứt giữa chừng | Mạng 4G hay ngắt, tệp lớn không phải gửi lại từ đầu |
 | 5 | Link nhận tệp: người khác gửi tệp cho bạn qua trình duyệt | Nhận ảnh, tài liệu mà không cần nhắn qua app khác |
 | 6 | Gửi cả thư mục | Hiện phải nén trước |

@@ -109,9 +109,9 @@ run_caddy() {
   title "Use over HTTPS"
   [ "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$NAME/login")" = "308 $URL/login" ] || fail "http does not lead to https"
   pass "http leads to https"
-  client first_look --password "$password"
+  client first_look --password="$password"
   client sockets --hold 60
-  client add_user --user lan --password "mat khau cua lan"
+  client add_user --user lan --password="mat khau cua lan"
   inner=$(sudo docker inspect -f '{{(index .NetworkSettings.Networks "clipcascade").IPAddress}}' clipcascade-clipcascade-1)
   client forge --user lan --expect "$ip"
   client control --user lan --inner "http://$inner:8080"
@@ -137,15 +137,15 @@ run_caddy() {
   sudo $APP/sao-luu.sh || fail "sao-luu.sh"
   saved=$(sudo find $APP/sao-luu -name 'clipcascade-*.tar.gz')
   [ "$(sudo stat -c %a "$saved")" = 600 ] || { sudo ls -la $APP $APP/sao-luu; getfacl -p /opt; fail "others can read the backup"; }
-  client add_user --user sau --password "them sau khi sao luu"
+  client add_user --user sau --password="them sau khi sao luu"
   sudo $APP/khoi-phuc.sh --dong-y "$saved" || fail "khoi-phuc.sh"
-  client can --user lan --password "mat khau cua lan"
-  client can --user sau --password "them sau khi sao luu" --refused
+  client can --user lan --password="mat khau cua lan"
+  client can --user sau --password="them sau khi sao luu" --refused
   client alive
   head -c 200000 /dev/urandom > "$THU_WORK/hong.mv.db"
   sudo $APP/khoi-phuc.sh --dong-y "$THU_WORK/hong.mv.db" > "$THU_WORK/out" 2>&1 && fail "a broken database was accepted"
   expect "Máy chủ đang chạy với dữ liệu như trước" "$THU_WORK/out"
-  client can --user lan --password "mat khau cua lan"
+  client can --user lan --password="mat khau cua lan"
   for day in 1 2 3 4 5 6 7 8 9; do sudo touch "$APP/sao-luu/clipcascade-2020010$day-000000.tar.gz"; done
   sudo $APP/sao-luu.sh --moi-dem || fail "--moi-dem"
   line=$(grep -v '^#' /etc/cron.d/clipcascade-sao-luu | cut -d' ' -f7-)
@@ -165,8 +165,8 @@ run_caddy() {
   sudo $APP/sao-luu.sh > /dev/null || fail "backup before the move"
   before_move=$(sudo find $APP/sao-luu -name 'clipcascade-*.tar.gz' | sort | tail -1)
   sudo $APP/khoi-phuc.sh --dong-y "$THU_WORK/nha/database/clipcascade.mv.db" || fail "the database from home"
-  client can --user admin --password "mat khau o nha"
-  client can --user lan --password "mat khau cua lan" --refused
+  client can --user admin --password="mat khau o nha"
+  client can --user lan --password="mat khau cua lan" --refused
   sudo $APP/khoi-phuc.sh --dong-y "$before_move" > /dev/null || fail "back again"
 
   title "Updates"
@@ -188,13 +188,13 @@ PY
   grep -E '^(>>|DỪNG|Đã|Máy chủ)' "$THU_WORK/out"
   [ "$old" = "$(sudo sha256sum $APP/server.jar | cut -d' ' -f1)" ] || fail "the old version did not come back"
   client alive
-  client can --user lan --password "mat khau cua lan"
+  client can --user lan --password="mat khau cua lan"
   # A complete newer kit, used as the guide says.
   "$here/../dong-goi.sh" "$newer" "$THU_WORK/moi" && tar -C "$THU_WORK/moi" -xzf "$THU_WORK/moi/clipcascade-may-chu.tar.gz"
   (cd "$THU_WORK/moi/clipcascade-may-chu" && printf 'có\n' | sudo ./cap-nhat.sh) || fail "cap-nhat.sh"
   client version --version 9.9.9
   client alive
-  client can --user lan --password "mat khau cua lan"
+  client can --user lan --password="mat khau cua lan"
 
   title "Remove, keep the data, install again"
   printf 'có\nkhông\n' | sudo $APP/go-bo.sh || fail "go-bo.sh"
@@ -205,7 +205,7 @@ PY
   (cd "$THU_WORK/moi/clipcascade-may-chu" && sudo ./cai-dat.sh --dong-y) > "$THU_WORK/out" 2>&1 || { cat "$THU_WORK/out"; fail "install again"; }
   trust
   client alive
-  client can --user lan --password "mat khau cua lan"
+  client can --user lan --password="mat khau cua lan"
 
   title "Remove everything"
   printf 'có\ncó\nxoa\n' | sudo $APP/go-bo.sh > "$THU_WORK/out" || fail "go-bo.sh with the wrong words"
@@ -253,9 +253,9 @@ run_proxy() {
   sudo cp "$THU_WORK/nginx.conf" /etc/nginx/conf.d/clipcascade.conf
   sudo nginx -t && sudo systemctl reload nginx || fail "nginx does not take the printed lines"
   sleep 1
-  client first_look --password "$password"
+  client first_look --password="$password"
   client sockets
-  client add_user --user lan --password "mat khau cua lan"
+  client add_user --user lan --password="mat khau cua lan"
   client forge --user lan --expect "$ip"
   sudo $APP/sao-luu.sh || fail "backup behind a proxy"
   sudo $APP/cap-nhat.sh --dong-y "$newer" || fail "update behind a proxy"
