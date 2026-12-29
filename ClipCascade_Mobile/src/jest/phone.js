@@ -1,5 +1,6 @@
 // The Android side of the app for Jest: just enough of a phone to run the real
 // screens and the real sync service. Tests change and read this object.
+const crypto = require('crypto');
 const {NativeModules} = require('react-native');
 
 // What AsyncStorage and the native modules share: one table of JSON texts.
@@ -20,6 +21,7 @@ const phone = {
   history: {index: null, texts: {}, kept: null, cleared: 0},
   probes: {}, // address → what ServerTls.probe() finds
   runId: null,
+  openedLink: null, // from another app, until the screen takes it
 };
 
 const unreadable = () => {
@@ -115,6 +117,28 @@ NativeModules.ServerTlsModule = {
   configure: jest.fn(async () => {}),
   probe: jest.fn(async address => phone.probes[address] ?? 'ok'),
   importBundle: jest.fn(async () => ''),
+};
+
+// link/LinkCrypto.kt, written once more from docs/v1/LINK.md.
+const hkdf = (secret, info) => Buffer.from(crypto.hkdfSync('sha256', Buffer.from(secret, 'base64url'), Buffer.alloc(32), info, 32));
+NativeModules.DeviceLink = {
+  take: async () => {
+    const text = phone.openedLink;
+    phone.openedLink = null;
+    return text;
+  },
+  start: jest.fn(async secret => JSON.stringify({
+    claimKey: hkdf(secret, 'clipcascade link claim v1').toString('base64url'),
+    ticket: crypto.randomBytes(32).toString('base64url'),
+  })),
+  openBox: jest.fn(async (secret, box) => {
+    const bytes = Buffer.from(box, 'base64url');
+    const cipher = crypto.createDecipheriv('aes-256-gcm', hkdf(secret, 'clipcascade link box v1'), bytes.subarray(0, 12));
+    cipher.setAAD(Buffer.from('clipcascade link v1')).setAuthTag(bytes.subarray(-16));
+    const {v, ...account} = JSON.parse(Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString());
+    if (v !== 1) throw new Error('newer');
+    return JSON.stringify(account);
+  }),
 };
 
 NativeModules.ClipboardListener = {

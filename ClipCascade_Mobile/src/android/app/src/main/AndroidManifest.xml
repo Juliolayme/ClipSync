@@ -62,6 +62,22 @@
           <data android:mimeType="*/*" />
         </intent-filter>
       </activity>
+      <!-- clipcascade://link opens from the server's page after scanning a
+           code. It has no window: it hands the code over and opens the app, so
+           that the code never stays in the app's own task or in Recents. -->
+      <activity
+        android:name=".link.AndroidLinkActivity"
+        android:theme="@android:style/Theme.NoDisplay"
+        android:taskAffinity=""
+        android:excludeFromRecents="true"
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.VIEW" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <category android:name="android.intent.category.BROWSABLE" />
+          <data android:scheme="clipcascade" android:host="link" />
+        </intent-filter>
+      </activity>
       <activity
         android:name=".ClipboardFloatingActivity"
         android:theme="@style/Theme.TransparentActivity" />

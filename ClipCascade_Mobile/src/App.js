@@ -5,6 +5,7 @@ import {
   Alert,
   AppState,
   BackHandler,
+  DeviceEventEmitter,
   Linking,
   NativeModules,
   PermissionsAndroid,
@@ -29,6 +30,8 @@ import {discoverServer} from './ServerDiscovery';
 import {mayBePlain, parseServerAddress} from './ServerAddress';
 import {authenticateSession} from './LoginSession';
 import {loginFailureReason, isWorthRetrying} from './LoginErrors';
+import {parseLinkCode} from './LinkCode';
+import {signInWithLink} from './LinkSession';
 import {NO_LOCAL_LIMIT, formatClipboardLimit, parseClipboardLimit} from './ClipboardLimit';
 import {APP_VERSION} from './AppVersion';
 import {openInitialDownloadNotification} from './DownloadNotifications';
@@ -52,6 +55,7 @@ import {RADIUS, useTheme} from './theme';
 import Icon from './components/Icon';
 import {Body, Heading} from './components/ui';
 import SignInScreen from './screens/SignInScreen';
+import LinkScreen from './screens/LinkScreen';
 import HomeScreen from './screens/HomeScreen';
 import SendFilesScreen from './screens/SendFilesScreen';
 import HistoryScreen from './screens/HistoryScreen';
@@ -92,6 +96,8 @@ const isCancel = error =>
  * (file) HistoryRules.js
  * (file) I18n.js
  * (file) InboundFiles.js
+ * (file) LinkCode.js
+ * (file) LinkSession.js
  * (file) LoginErrors.js
  * (file) LoginSession.js
  * (file) RelayRecipients.js
@@ -143,6 +149,7 @@ const isCancel = error =>
  * (file) android/app/src/main/java/com/clipcascade/ShizukuPermissionsModule.kt
  *
  * (folder) android/app/src/main/java/com/clipcascade/files/
+ * (folder) android/app/src/main/java/com/clipcascade/link/
  *
  * App identity and dependencies
  * (file) package.json
@@ -325,6 +332,16 @@ export default function App() {
   const loginInProgressRef = useRef(false);
   const syncChangeInProgressRef = useRef(false);
 
+  // A code from the computer, see LinkScreen.js. `linkUnderWay` cancels the
+  // sign-in that the person has agreed to.
+  const [link, setLink] = useState(null);
+  const linkUnderWay = useRef(null);
+  const closeLink = useCallback(() => {
+    linkUnderWay.current?.abort();
+    linkUnderWay.current = null;
+    setLink(null);
+  }, []);
+
   const [data, setData] = useState(DEFAULTS);
   const [historyEnabled, setHistoryEnabled] = useState(true);
   const [clipboardLimitDraft, setClipboardLimitDraft] = useState(limitDraft(''));
@@ -334,6 +351,10 @@ export default function App() {
   /* Going back */
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (link) {
+        closeLink();
+        return true;
+      }
       if (phase !== 'main') return false;
       if (tab === 'settings' && guideOpen) {
         setGuideOpen(false);
@@ -350,7 +371,7 @@ export default function App() {
       return false; // Android closes the screen; sync keeps running.
     });
     return () => subscription.remove();
-  }, [phase, tab, guideOpen, sendOpen]);
+  }, [phase, tab, guideOpen, sendOpen, link, closeLink]);
 
   /* Updates */
   const [update, setUpdate] = useState([false, '']);
@@ -613,6 +634,29 @@ export default function App() {
     }
   };
 
+  // What a new session needs to know about its server.
+  const readServer = async values => {
+    const csrfToken = await fetchCsrfToken(values.server_url);
+    return discoverServer({...values, csrf_token: csrfToken}, fetchTimeout);
+  };
+
+  // The end of every sign-in: keeps the account and opens the first screen.
+  const finishSignIn = async (values, passwordHash) => {
+    refusals.current = {account: '', count: 0};
+    if (values.enable_periodic_checks === 'false') {
+      await NativeBridgeModule.stopWorkManager();
+    }
+    const remember = values.save_password === 'true' && values.cipher_enabled !== 'true';
+    await setDataInAsyncStorage('password', remember ? passwordHash : '');
+    setPassword('');
+    await saveData(values);
+    setData(values);
+    setSyncMessage('');
+    setDirectMessage('');
+    setTab('home');
+    setPhase('main');
+  };
+
   // One attempt. Returns the new settings, or why it did not work.
   const attemptSignIn = async (values, passwordHash, plainPassword) => {
     try {
@@ -624,8 +668,7 @@ export default function App() {
         parseCsrfToken,
       });
       if (!authentication.ok) return {failure: authentication};
-      const csrfToken = await fetchCsrfToken(values.server_url);
-      values = await discoverServer({...values, csrf_token: csrfToken}, fetchTimeout);
+      values = await readServer(values);
     } catch (error) {
       if (isNetworkError(error)) return {failure: {reason: 'network'}};
       if (error?.status) return {failure: {reason: 'page', status: error.status}};
@@ -734,26 +777,126 @@ export default function App() {
         failSignIn(result.failure, `${username}@${serverUrl}`, result.probe);
         return;
       }
-      refusals.current = {account: '', count: 0};
-
-      if (result.values.enable_periodic_checks === 'false') {
-        await NativeBridgeModule.stopWorkManager();
-      }
-      const remember = result.values.save_password === 'true' && result.values.cipher_enabled !== 'true';
-      await setDataInAsyncStorage('password', remember ? passwordHash : '');
-      setPassword('');
-      await saveData(result.values);
-      setData(result.values);
-      setSyncMessage('');
-      setDirectMessage('');
-      setTab('home');
-      setPhase('main');
+      await finishSignIn(result.values, passwordHash);
     } catch (error) {
       setLoginFailure({reason: 'unknown', technical: String(error?.message || error)});
     } finally {
       loginInProgressRef.current = false;
       setIsLoggingIn(false);
     }
+  };
+
+  const tellSignOut = (serverUrl, csrfToken) => {
+    const form = new URLSearchParams();
+    form.append('_csrf', csrfToken);
+    return fetchTimeout(serverUrl + '/logout', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: form.toString(),
+    });
+  };
+
+  /* Signing in with a code from the computer, docs/v1/LINK.md */
+
+  // The way in for the text of every code, wherever it was scanned. Anybody
+  // can make one, so this only shows a question.
+  const openLink = text => {
+    const code = parseLinkCode(text);
+    if (linkUnderWay.current) {
+      if (code?.id !== link?.code?.id) notify(t('link.busy'));
+      return;
+    }
+    setLink(code ? {step: 'question', code} : {step: 'ended', reason: 'incomplete'});
+  };
+  const openLinkRef = useRef(openLink);
+  openLinkRef.current = openLink;
+  useEffect(() => {
+    const take = async () => {
+      const text = await NativeModules.DeviceLink.take();
+      if (text !== null && isMountedRef.current) openLinkRef.current(text);
+    };
+    const subscription = DeviceEventEmitter.addListener('LINK_AVAILABLE', take);
+    take();
+    return () => {
+      subscription.remove();
+      linkUnderWay.current?.abort();
+    };
+  }, []);
+
+  // The settings of a normal sign-in, with the account from the code.
+  const readLinkedAccount = async ({address, account: linked}) => {
+    const session = await checkSession({server_url: address});
+    if (session !== 'valid') return {reason: session === 'invalid' ? 'unverified' : 'interrupted'};
+    try {
+      return {
+        values: await readServer({
+          ...data,
+          server_url: address,
+          username: linked.username,
+          cipher_enabled: String(linked.encryption),
+          hashed_password: linked.key,
+          salt: linked.salt,
+          hash_rounds: String(linked.hashRounds),
+          websocket_url: '', // of the server before; never a guess for this one
+        }),
+      };
+    } catch (error) {
+      return {reason: isNetworkError(error) ? 'interrupted' : 'notClipCascade'};
+    }
+  };
+
+  const agreeToLink = async () => {
+    const {code} = link;
+    if (loginInProgressRef.current) return;
+    loginInProgressRef.current = true;
+    const cancel = new AbortController();
+    linkUnderWay.current = cancel;
+    // After Cancel the screen may belong to something else already.
+    const show = next => { if (!cancel.signal.aborted) setLink(next); };
+    setIsLoggingIn(true);
+    setLoginFailure(null);
+    show({step: 'connecting', code});
+    let result;
+    let done = false;
+    try {
+      await waitForPreferenceWrites();
+      result = await signInWithLink({
+        code,
+        name: data.file_device_name || phoneModel(),
+        signal: cancel.signal,
+        crypto: NativeModules.DeviceLink,
+        tls: NativeModules.ServerTlsModule,
+        certificate: data.ssl_ca_bundle,
+        clearCookies: NativeBridgeModule.clearCookies,
+        agreesToPlain,
+        onNumber: number => show({step: 'number', code, number}),
+      });
+      let {reason} = result;
+      if (!reason) {
+        const read = await readLinkedAccount(result);
+        reason = cancel.signal.aborted ? 'cancelled' : read.reason;
+        result.mayBeSignedIn = true;
+        if (!reason) {
+          await finishSignIn(read.values, '');
+          done = true;
+        }
+      }
+      show(reason && reason !== 'cancelled' ? {step: 'ended', reason} : null);
+    } catch {
+      show({step: 'ended', reason: 'unknown'});
+    } finally {
+      if (linkUnderWay.current === cancel) linkUnderWay.current = null;
+      if (!done && result?.mayBeSignedIn) {
+        // The server let this phone in, but nobody will use that sign-in.
+        const csrfToken = await fetchCsrfToken(result.address);
+        if (csrfToken) await tellSignOut(result.address, csrfToken).catch(() => {});
+        await NativeBridgeModule.clearCookies().catch(() => {});
+      }
+      loginInProgressRef.current = false;
+      setIsLoggingIn(false);
+    }
+    // As when the app is opened: only the person turns sync off.
+    if (done && (await getDataFromAsyncStorage('sync_requested')) === 'true') changeSync(true);
   };
 
   // Signing out always works on the phone, even when the server is gone:
@@ -768,13 +911,7 @@ export default function App() {
       await setDataInAsyncStorage('password', '');
       let told = false;
       try {
-        const form = new URLSearchParams();
-        form.append('_csrf', await getDataFromAsyncStorage('csrf_token'));
-        await fetchTimeout(data.server_url + '/logout', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: form.toString(),
-        });
+        await tellSignOut(data.server_url, await getDataFromAsyncStorage('csrf_token'));
         told = true;
       } catch {
         // Handled below: the phone forgets the session either way.
@@ -1035,8 +1172,23 @@ export default function App() {
   };
   const account = {username: data.username, server: data.server_url.replace(/^https?:\/\//, '')};
 
+  // A code that arrives early waits for the start, or for a sign-in under way.
+  const linkShown = !!link && (phase === 'signIn' || phase === 'main') && !(link.step === 'question' && isLoggingIn);
+
   let content;
-  if (phase === 'signIn') {
+  if (linkShown) {
+    content = (
+      <LinkScreen
+        link={link}
+        signedIn={phase === 'main'}
+        account={account}
+        busy={isChangingSync}
+        onAgree={agreeToLink}
+        onSignOut={signOut}
+        onClose={closeLink}
+      />
+    );
+  } else if (phase === 'signIn') {
     content = (
       <SignInScreen
         form={data}
@@ -1121,7 +1273,7 @@ export default function App() {
         {content}
         <Notice notice={notice} onClose={() => setNotice(null)} />
       </View>
-      {phase === 'main' && (
+      {phase === 'main' && !linkShown && (
         <TabBar
           tab={tab}
           onChange={name => {

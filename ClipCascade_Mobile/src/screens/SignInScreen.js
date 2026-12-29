@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {NativeModules, findNodeHandle} from 'react-native';
-import {Banner, Body, Button, Field, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
+import {Banner, Body, Button, Card, Field, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
 import {
   BackgroundSettings, ClipboardSettings, NotificationSettings, SecuritySettings,
 } from '../components/settings';
@@ -92,6 +92,9 @@ export default function SignInScreen({form, onChange, password, onPassword, busy
         busy={busy}
         onPress={onSubmit}
       />
+      <Card title={t('login.codeTitle')}>
+        <Body muted>{t('login.codeText')}</Body>
+      </Card>
       <TextButton
         label={t('login.advanced')}
         icon={advanced ? 'down' : 'chevron'}
