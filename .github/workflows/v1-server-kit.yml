@@ -71,7 +71,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-24.04, scenario: caddy, docker: remove }
-          - { os: ubuntu-22.04, scenario: caddy, docker: keep }
+          - { os: ubuntu-22.04, scenario: caddy, docker: keep, busy: 1 }
           - { os: ubuntu-24.04, scenario: proxy, docker: keep }
     steps:
       - uses: actions/checkout@v4
@@ -97,6 +97,8 @@ jobs:
           hash -r
           ! command -v docker
       - name: Live through the guide
+        env:
+          THU_BUSY: ${{ matrix.busy }}
         run: scripts/v1/server/thu/chay.sh ${{ matrix.scenario }} parts/ClipCascade-may-chu/clipcascade-may-chu.tar.gz parts/newer-jar/newer.jar
       - name: Logs of the containers
         if: failure()

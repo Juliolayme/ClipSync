@@ -49,6 +49,10 @@ trust() { sudo cat $APP/caddy/data/caddy/pki/authorities/local/root.crt > "$CA";
 # Some runners come with a program of GitHub's own on 127.0.0.2:443. It is not ours to stop, so there the
 # kit takes 80 and 443 on the machine's own address only. Everywhere else it takes them as an owner would.
 listen=() address=0.0.0.0 verdict="KẾT LUẬN: CÀI ĐƯỢC NGAY"
+if [ "${THU_BUSY:-}" = 1 ]; then # the same situation, made on purpose, so that every run tries it
+  sudo python3 -m http.server 80 --bind 127.0.0.3 > /dev/null 2>&1 &
+  sleep 1
+fi
 busy=$(sudo ss -H -ltnp | grep -E ':(80|443) ')
 if [ -n "$busy" ]; then
   echo "INFO: already in use on this runner: $busy"
@@ -76,6 +80,11 @@ run_caddy() {
   printf '\nkhông\n' | kit ./cai-dat.sh "${listen[@]}" --bo-qua-dns | tee "$THU_WORK/out"
   grep -qE '[0-9]+-[0-9]+-[0-9]+-[0-9]+\.sslip\.io' "$THU_WORK/out" || fail "no free name was offered"
   expect "Đã dừng. Chưa có gì thay đổi." "$THU_WORK/out"
+  if [ -n "$busy" ]; then
+    kit ./cai-dat.sh --dong-y --bo-qua-dns --ten-mien $NAME > "$THU_WORK/out" 2>&1 && fail "installed over a taken port"
+    kit ./cai-dat.sh --dong-y --dia-chi-nghe 192.0.2.1 --ten-mien $NAME > "$THU_WORK/out" 2>&1 && fail "took an address that is not this machine's"
+    expect "không phải địa chỉ của máy này" "$THU_WORK/out"
+  fi
   kit ./cai-dat.sh --dong-y "${listen[@]}" --ten-mien example.com > "$THU_WORK/out" 2>&1 && fail "installed for a name that points elsewhere"
   expect "chưa trỏ về máy này" "$THU_WORK/out"
   kit ./cai-dat.sh --dong-y "${listen[@]}" --ten-mien 'a b;c' > "$THU_WORK/out" 2>&1 && fail "took a name that is none"
@@ -92,7 +101,7 @@ run_caddy() {
   sudo docker run -d --restart unless-stopped --name hang-xom caddy:2-alpine sleep infinity >/dev/null
   [ "$(sudo stat -c '%a %U' $APP/cau-hinh.env)" = "600 root" ] || fail "the settings file is readable by others"
   [ "$(sudo stat -c '%a' $APP/du-lieu)" = 700 ] || fail "the database folder is open"
-  open=$(sudo ss -H -ltn | awk '{print $4}' | grep -E ':(80|443|8080)$' | grep -v '^127.0.0.2:' | sort | tr '\n' ' ')
+  open=$(sudo ss -H -ltn | awk '{print $4}' | grep -E ':(80|443|8080)$' | grep -v '^127.0.0.[23]:' | sort | tr '\n' ' ')
   [ "$open" = "$address:443 $address:80 " ] || fail "open ports: $open"
   pass "only 80 and 443 are open, 8080 is not"
   sudo docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
