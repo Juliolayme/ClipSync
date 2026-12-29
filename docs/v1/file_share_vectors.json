@@ -1,0 +1,47 @@
+{
+ "shared_key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+ "signal_key": "y6i9rorlwQ+/kAV7bGCBwcDFf4BzfjVO/sXKp2czEiE=",
+ "from": "aaaaaaaa-0000-4000-8000-000000000001",
+ "to": "bbbbbbbb-0000-4000-8000-000000000002",
+ "body": "{\"op\":\"relay\",\"transfer\":\"11111111-2222-4333-8444-555555555555\"}",
+ "nonce": "AAECAwQFBgcICQoL",
+ "sealed": "AAECAwQFBgcICQoLhJJ9D+bZJdjH2ZT6RY4uPY2/dWNcS4OtpvP6IBhHF1DCarozOjZn6fL/YpLnDvXLFFNeli31/C+FOaNNnMsJBK54c3ppjVwZaLj7tnieVMU=",
+ "secret": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoM=",
+ "transfer": "11111111-2222-4333-8444-555555555555",
+ "connect_proof": {
+  "sender": "YNZ6nvCH1u5/gNySPqXFP5ZlTJkj133KI/LcCqUVRmk=",
+  "receiver": "2DidGFSw/hOs94m07mg2jPXSJWb8GI7UYoxMGx+d0Do="
+ },
+ "accept_proof": {
+  "sender": "1YlXGW64n0dQFX8jj2sdsSuS/DJgmcnvkrSd2MG/Pcw=",
+  "receiver": "ajk4Z9+aCxj1wzx6J+z+kQLGBtei0OE2h2eJUu731zs="
+ },
+ "keys": {
+  "tcp data": "052bRmpyJATNld4bHetFrlMoVgtUd5p3amlYoolTjyc=",
+  "tcp back": "Qy6+WNhwH3TQnSUB1BnIUaLzk9aij/hpbvPnKLfVx5E=",
+  "relay data": "ZZD2hSeFTOgvtRhLAu62yy0Qlr7OoD79c3dGCw3KDIU=",
+  "relay back": "zR5cdKOBkPgy/lXN1VD/bxCriEII9B0Gb7EPCMeo5IM="
+ },
+ "records": [
+  {
+   "counter": 0,
+   "plain": "AXsiaW5kZXgiOjB9",
+   "sealed": "H8vjrPRKNzzYZwv7yLyy3EtNdeXspJyAlCM54A=="
+  },
+  {
+   "counter": 1,
+   "plain": "AlhpbiBjaMOgbw==",
+   "sealed": "zcAZX+I4R23w277a5aTCONYEGqiiTrbgrqw="
+  },
+  {
+   "counter": 2,
+   "plain": "AxF65gWjoCv0eXj7pg7yv0oIpz6zSwEk2aGgiMjKttne",
+   "sealed": "Sg3QAVgKVZHGYEtCSBytg/nrWK5rAR9BnF/zay9yfMW/G29SRVp68vRjCC2MYSzT1A=="
+  },
+  {
+   "counter": 3,
+   "plain": "BA==",
+   "sealed": "QM7WsGORZ0+nHrxKMGKEE+o="
+  }
+ ]
+}
