@@ -554,20 +554,30 @@ def signed_out_screens():
     wait_for(text("vi", "login.title"), timeout=30)
 
 
-def sign_in(server, password, *expected, name="admin", timeout=45, with_button=False):
-    """Fills the form with the keyboard only: Enter moves on and signs in."""
+def fill_sign_in(server, name, password):
     scroll(down=False)
     enter(text("vi", "login.server"), server)
     for value in (name, password):
         shell("input", "keyevent", "66")  # Enter
         time.sleep(0.4)
         type_over(value)
+
+
+def sign_in(server, password, *expected, name="admin", timeout=45, with_button=False):
+    """Fills the form with the keyboard only: Enter moves on and signs in."""
+    fill_sign_in(server, name, password)
     if with_button:
         check_keyboard()
         hide_keyboard()
+        nodes = read_nodes()
+        if not any(n.kind == "EditText" and n.text == "\u2022" * len(password) for n in nodes):
+            # A slow emulator gets round to the change from dark to light only now, and that draws the form anew.
+            print("note: the form was drawn anew meanwhile, filling it again")
+            fill_sign_in(server, name, password)
+            hide_keyboard()
+            nodes = read_nodes()
         # The title has the same words; the button is the lower one.
-        nodes = [n for n in read_nodes() if text("vi", "login.submit") in (n.text, n.label)]
-        tap_node(max(nodes, key=lambda n: n.box[1]))
+        tap_node(max((n for n in nodes if text("vi", "login.submit") in (n.text, n.label)), key=lambda n: n.box[1]))
     else:
         shell("input", "keyevent", "66")
     return wait_for(*expected, timeout=timeout)
