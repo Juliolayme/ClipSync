@@ -73,29 +73,35 @@ def _setting(app, request):
     return app.config.data[request["name"]]
 
 
+def _files(app, request):
+    import file_operations
+    return file_operations.run(app.file_service, request)
+
+
 _OPERATIONS = {
     "status": _status, "click": _click, "history": _history, "fill_history": _fill_history, "setting": _setting,
+    "files": _files,
 }
 
 
-def _serve(listener):
+def _serve(listener, operations, find_subject):
     while True:
         connection, _ = listener.accept()
         with connection, connection.makefile("rw", encoding="utf-8") as stream:
             try:
                 request = json.loads(stream.readline())
-                answer = {"value": _OPERATIONS[request["op"]](_application(), request)}
+                answer = {"value": operations[request["op"]](find_subject(), request)}
             except Exception as error:
                 answer = {"error": f"{type(error).__name__}: {error}"}
             stream.write(json.dumps(answer) + "\n")
             stream.flush()
 
 
-def _start():
+def start(operations, find_subject):
     import socket
 
     listener = socket.create_server(("127.0.0.1", 0))
-    threading.Thread(target=_serve, args=(listener,), name="E2EProbe", daemon=True).start()
+    threading.Thread(target=_serve, args=(listener, operations, find_subject), name="E2EProbe", daemon=True).start()
     if sys.platform != "win32":
         import faulthandler
         import signal
@@ -108,4 +114,4 @@ def _start():
 
 # The history window and other helpers inherit the environment; only the app itself is probed.
 if os.environ.get("CLIPCASCADE_E2E_PROBE") and sys.orig_argv[-1].endswith("main.py"):
-    _start()
+    start(_OPERATIONS, _application)

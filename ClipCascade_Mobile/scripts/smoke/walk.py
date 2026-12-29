@@ -7,6 +7,7 @@ Usage: walk.py <adb> <output-dir> [<part> <server port> <admin password> <clip h
 The parts of the walk are listed in PARTS at the end.
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -1112,6 +1113,58 @@ class Walk:
         if self.computer.phone:
             problem("Signing out did not end the connection for files properly")
 
+    def files_with_the_real_server_and_the_real_computer(self):
+        """No stand-in: the server's own part for files, and the desktop app's code on the other side."""
+        from real_computer import RealComputer
+
+        sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90)
+        tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=60)
+        computer = RealComputer(f"http://localhost:{self.port}", "admin", self.password, "Máy tính thật", ADB)
+        try:
+            phone = computer.phone()
+            print("the computer sees", phone)
+            count = self.peer.session_get("/connected-devices").json()["count"]
+            if count != 1:
+                problem(f"The web page shows {count} devices, but only the phone is connected")
+            if computer.send("thử.txt", b"x")["reason"] == "declined_off":  # The step before switched it off.
+                open_tab("settings")
+                tap_node(reveal(t("settings.receiveFiles")))
+                time.sleep(2)
+                hide_keyboard()
+            for way, size in (("tcp", 20_000_000), ("relay", 5_000_000)):
+                computer.direct = way == "tcp"
+                self.one_file_each_way(computer, way, f"Phim thật {way}.bin", os.urandom(size))
+        finally:
+            computer.stop()
+
+    def one_file_each_way(self, computer, way, name, content):
+        expected = hashlib.sha256(content).hexdigest()
+        started = time.time()
+        there = computer.send(name, content)
+        print(f"to the phone, {way}: {len(content)} bytes, {there['reason']} by {there['way']} after {time.time() - started:.1f} s")
+        if (there["reason"], there["way"]) != ("done", way):
+            fail(f"To the phone, {way}: {there}")
+        path = f"{self.downloads}/{name}"
+        if (found := shell("sha256sum", path).split()[:1]) != [expected]:
+            fail(f"The phone saved something else: {found}")
+        # And the very same file back.
+        rows = shell("content", "query", "--uri", "content://media/external/downloads", "--projection", "_id:_display_name")
+        number = re.search(rf"_id=(\d+), _display_name={re.escape(name)}", rows).group(1)
+        before = computer.known()
+        shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "application/octet-stream",
+              "--eu", "android.intent.extra.STREAM", f"content://media/external/downloads/{number}")
+        tap(t("share.sendTo", device=f"{computer.name} (Linux)"))
+        started = time.time()
+        back = computer.ended("receive", before)
+        print(f"from the phone, {way}: {back['reason']} by {back['way']} after {time.time() - started:.1f} s")
+        if (back["reason"], back["way"]) != ("done", way):
+            fail(f"From the phone, {way}: {back}")
+        if computer.digest(name) != expected:
+            fail("The computer saved something else")
+        wait_for(t("share.sent.one"))
+        screen(f"sent-to-the-real-computer-{way}", "light")
+
     def clear_all_sign_out(self):
         open_tab("history")
         tap(t("history.clear"))
@@ -1183,6 +1236,7 @@ class Walk:
             a_picked_file_goes_to_one_device,
             a_transfer_through_the_server_can_be_cancelled,
             name_and_switch_for_files_then_sign_out,
+            files_with_the_real_server_and_the_real_computer,
         ],
     }
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]

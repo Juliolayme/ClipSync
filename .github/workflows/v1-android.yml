@@ -2,7 +2,7 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/v1-android, feat/files-android]
+    branches: [feat/v1-app, feat/v1-android, feat/files-android, feat/files-e2e]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
@@ -94,9 +94,9 @@ jobs:
       matrix:
         # Android 15 draws behind the system bars and the keyboard. Android 11 has
         # no language for each app and no clipboard preview.
-        # The branch for sending files tries one phone only, to save time.
+        # The branches for sending files try one phone only, to save time.
         include: >-
-          ${{ fromJSON(github.ref_name == 'feat/files-android' && '[
+          ${{ fromJSON((github.ref_name == 'feat/files-android' || github.ref_name == 'feat/files-e2e') && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[
           {"android": "Android 14", "api": 34, "part": "use"},

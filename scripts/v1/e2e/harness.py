@@ -160,6 +160,7 @@ class Network:
     def __init__(self, target_port):
         self.target_port = target_port
         self.sent = 0  # Bytes from the app to the server.
+        self.rate = None  # Bytes per second from the server to the app, on each connection.
         self._pairs = set()
         self._listener = None
         self._open = threading.Event()
@@ -218,10 +219,12 @@ class Network:
 
     def _copy(self, pair, source, target, upstream):
         try:
-            while data := source.recv(65536):
+            while data := source.recv(16384 if self.rate and not upstream else 65536):
                 self._open.wait()
                 if upstream:
                     self.sent += len(data)
+                elif self.rate:
+                    time.sleep(len(data) / self.rate)
                 target.sendall(data)
         except OSError:
             pass
@@ -272,12 +275,20 @@ class App:
             self.env.pop("XDG_DATA_HOME", None)
 
     def start(self):
+        self._run("main.py")
+        return self
+
+    def _run(self, *command):
         self.port_file.unlink(missing_ok=True)
         with open(WORK / self.name / "output.txt", "ab") as output:
             self.process = subprocess.Popen(
-                [sys.executable, "main.py"], cwd=self.folder, env=self.env, stdout=output, stderr=output)
-        wait(self.port_file.exists, f"{self.name} to start", 30)
-        return self
+                [sys.executable, *command], cwd=self.folder, env=self.env, stdout=output, stderr=output)
+
+        def started():
+            assert self.process.poll() is None, f"{self.name} ended with code {self.process.returncode}\n{self.output()[-3000:]}"
+            return self.port_file.exists()
+
+        wait(started, f"{self.name} to start", 30)
 
     def ask(self, operation, **values):
         with socket.create_connection(("127.0.0.1", int(self.port_file.read_text())), timeout=60) as connection:
@@ -339,6 +350,88 @@ class App:
 
     def history(self, query=""):
         return self.ask("history", query=query)["items"]
+
+
+class Device(App):
+    """One more computer, without a window: device.py. It signs in anew each time it starts."""
+
+    def __init__(self, name, server_url, username, password, device_name, encrypted=True, clipboard=True):
+        self.name = name
+        self.folder = WORK / name / "app"
+        shutil.rmtree(WORK / name, ignore_errors=True)
+        self.received = WORK / name / "received"
+        self.received.mkdir(parents=True)
+        self.folder.mkdir()
+        self.port_file = WORK / name / "probe.port"
+        self.process = None
+        self.options = {
+            "server": server_url, "username": username, "password": password, "name": device_name,
+            "encrypted": encrypted, "clipboard": clipboard, "folder": str(self.received)}
+        self.env = {
+            **os.environ, "CLIPCASCADE_E2E_PROBE": str(self.port_file), "PYTHONUTF8": "1", "PYSTRAY_BACKEND": "dummy",
+            "PYTHONPATH": os.pathsep.join((str(PROBE), str(DESKTOP_SRC))), "NO_PROXY": "127.0.0.1,localhost"}
+
+    def start(self):
+        self._run(str(Path(__file__).resolve().parent / "device.py"), json.dumps(self.options))
+        return self
+
+    def quit(self):
+        self.ask("quit")
+        assert self.process.wait(12) == 0
+
+    def log(self):
+        return self.output()
+
+    def notifications(self):
+        return []
+
+
+# Memory ---------------------------------------------------------------------
+
+def memory(pid):
+    """What a process has in memory now, in MiB."""
+    if not WINDOWS:
+        with open(f"/proc/{pid}/statm") as source:
+            return int(source.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2 ** 20
+    import win32api
+    import win32con
+    import win32process
+    handle = win32api.OpenProcess(win32con.PROCESS_QUERY_INFORMATION | win32con.PROCESS_VM_READ, False, pid)
+    try:
+        return win32process.GetProcessMemoryInfo(handle)["WorkingSetSize"] / 2 ** 20
+    finally:
+        win32api.CloseHandle(handle)
+
+
+class MemoryWatch:
+    """How much more memory some processes take while something runs."""
+
+    def __init__(self, **pids):
+        self.pids = pids
+
+    def __enter__(self):
+        self.before = {name: memory(pid) for name, pid in self.pids.items()}
+        self.most = dict(self.before)
+        self._stopped = threading.Event()
+        self._thread = threading.Thread(target=self._look, daemon=True)
+        self._thread.start()
+        return self
+
+    def _look(self):
+        while not self._stopped.wait(0.05):
+            for name, pid in self.pids.items():
+                self.most[name] = max(self.most[name], memory(pid))
+
+    def __exit__(self, *_):
+        self._stopped.set()
+        self._thread.join()
+
+    def more(self, name):
+        return self.most[name] - self.before[name]
+
+    def __str__(self):
+        return "memory: " + ", ".join(
+            f"{name} {self.before[name]:.0f} MiB, at most {self.most[name]:.0f}" for name in self.pids)
 
 
 # Test content ---------------------------------------------------------------

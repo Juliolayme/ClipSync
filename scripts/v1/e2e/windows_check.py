@@ -11,15 +11,14 @@ from ctypes import wintypes
 import win32api
 import win32clipboard
 import win32con
-import win32gui
 from PIL import Image, ImageGrab
 
-from harness import DESKTOP_SRC, REPO, App, Report, Server, picture, pixels, print_logs, wait
+from harness import REPO, Report, Server, picture, pixels, print_logs, wait
+from windows_desktop import HELPER, WindowsApp, click, clipboard_text, copy, sign_in as type_sign_in, window
 
 sys.path.insert(0, str(REPO / "ClipCascade_Mobile" / "scripts" / "smoke"))
 from peer import Peer  # noqa: E402
 
-HELPER = DESKTOP_SRC / "tests" / "windows_clipboard_source.py"
 ACCOUNT, PASSWORD = "lan", "Mat-khau-2026"
 
 report = Report("Relay mode, one Windows desktop and a scripted device")
@@ -27,57 +26,8 @@ server = Server(18080)
 downloads = None
 
 
-class WindowsApp(App):
-    def key(self, code, shift=False):
-        if shift:
-            win32api.keybd_event(win32con.VK_SHIFT, 0, 0, 0)
-        win32api.keybd_event(code, 0, 0, 0)
-        win32api.keybd_event(code, 0, win32con.KEYEVENTF_KEYUP, 0)
-        if shift:
-            win32api.keybd_event(win32con.VK_SHIFT, 0, win32con.KEYEVENTF_KEYUP, 0)
-        time.sleep(0.02)
-
-    def type(self, text):
-        for character in text:
-            code = win32api.VkKeyScan(character)
-            self.key(code & 0xFF, shift=bool(code & 0x100))
-
-
 pc = WindowsApp("pc", "vi", {"default_file_download_location": str(REPO / "e2e-work" / "saved")})
 peer = None
-
-
-def window(title):
-    handle = win32gui.FindWindow(None, title)
-    return handle if handle and win32gui.IsWindowVisible(handle) else None
-
-
-def click(handle, x=12, y=60):
-    """An empty spot of the window: gives it the keyboard, as for any user."""
-    left, top, _, _ = win32gui.GetWindowRect(handle)
-    win32api.SetCursorPos((left + x, top + y))
-    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-    time.sleep(0.3)
-
-
-def copy(kind, *values):
-    subprocess.run([sys.executable, str(HELPER), kind, *map(str, values)], check=True, timeout=30)
-
-
-def clipboard_text():
-    for _ in range(50):
-        try:
-            win32clipboard.OpenClipboard()
-        except win32clipboard.error:
-            time.sleep(0.02)
-            continue
-        try:
-            if win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
-                return win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT)
-            return None
-        finally:
-            win32clipboard.CloseClipboard()
 
 
 def clipboard_image():
@@ -102,16 +52,7 @@ def sign_in():
     server.add_user(ACCOUNT, PASSWORD)
     os.makedirs(REPO / "e2e-work" / "saved", exist_ok=True)
     pc.start()
-    handle = wait(lambda: window("ClipCascade"), "the sign-in window", 60, 0.1)
-    time.sleep(1)
-    click(handle)
-    pc.key(win32con.VK_TAB, shift=True)
-    pc.type(server.url)
-    pc.key(win32con.VK_TAB)
-    pc.type(ACCOUNT)
-    pc.key(win32con.VK_TAB)
-    pc.type(PASSWORD)
-    pc.key(win32con.VK_RETURN)
+    type_sign_in(pc, server.url, ACCOUNT, PASSWORD)
     pc.wait_ready(60)
     peer = Peer(server.url, ACCOUNT, PASSWORD)
     peer.connect()

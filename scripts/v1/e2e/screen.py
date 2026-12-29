@@ -102,17 +102,18 @@ class Screen:
             return 0
         return len({data[index:index + 3] for index in range(0, len(data), 4)})
 
-    def key(self, name, shift=False):
+    def key(self, name, shift=False, control=False):
         keysym = XK.string_to_keysym(name) if len(name) > 1 else ord(name)
         code = self.display.keysym_to_keycode(keysym)
         shift = shift or (len(name) == 1 and self.display.keycode_to_keysym(code, 0) != keysym)
-        shift_code = self.display.keysym_to_keycode(XK.XK_Shift_L)
-        if shift:
-            xtest.fake_input(self.display, X.KeyPress, shift_code)
+        held = [self.display.keysym_to_keycode(modifier) for modifier, wanted in (
+            (XK.XK_Shift_L, shift), (XK.XK_Control_L, control)) if wanted]
+        for modifier in held:
+            xtest.fake_input(self.display, X.KeyPress, modifier)
         xtest.fake_input(self.display, X.KeyPress, code)
         xtest.fake_input(self.display, X.KeyRelease, code)
-        if shift:
-            xtest.fake_input(self.display, X.KeyRelease, shift_code)
+        for modifier in held:
+            xtest.fake_input(self.display, X.KeyRelease, modifier)
         self.display.sync()
         time.sleep(0.01)
 
