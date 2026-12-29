@@ -1147,7 +1147,7 @@ class Walk:
             node = next((n for n in read_nodes() if n.text.endswith(".txt")), None)
             print("PROBE", name, start, "tapping", node and node.text)
             if node:
-                tap_node(node)
+                finger_tap(node)
                 time.sleep(4)
                 print("PROBE", name, start, "after the tap:", shell("sh", "-c", "dumpsys window | grep mCurrentFocus").strip())
         for uri in ("content://com.android.providers.downloads.documents/root", ):
@@ -1392,8 +1392,8 @@ class Walk:
             files_with_the_real_server_and_the_real_computer,
         ],
     }
-    PARTS["probe"] = [picker_with_a_foreign_file, sign_in_and_start_sync, texts_and_an_image_arrive_from_another_device,
-                      sign_out, files_arrive_straight_from_a_computer, picker_with_our_files]
+    PARTS["probe"] = [sign_in_and_start_sync, texts_and_an_image_arrive_from_another_device,
+                      sign_out, files_arrive_straight_from_a_computer, a_picked_file_goes_to_one_device, picker_with_our_files]
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]
 
     def run(self, part):
