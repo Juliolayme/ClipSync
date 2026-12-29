@@ -301,7 +301,7 @@ main() {
 
   bao
   bao "Bộ cài sắp làm những việc này:"
-  command -v docker >/dev/null || bao " - cài Docker và Docker Compose từ kho của Ubuntu"
+  command -v docker >/dev/null || bao " - cài Docker và Docker Compose từ kho của Ubuntu. Docker tự thêm quy tắc mạng cho container"
   bao " - tạo $GOC và đặt mọi thứ của ClipCascade trong đó"
   bao " - tải Java 21$([ $SAU_PROXY -eq 1 ] || echo ' và Caddy') từ Docker Hub, khoảng 400 MB"
   if [ $SAU_PROXY -eq 1 ]; then
@@ -310,7 +310,7 @@ main() {
     bao " - mở cổng 80 và 443, xin chứng chỉ HTTPS cho $TEN"
   fi
   bao " - tự bật lại khi máy khởi động lại, dùng tối đa khoảng 1,4 GB bộ nhớ"
-  bao "Bộ cài không đụng tới website, container, tường lửa hay tệp nào khác trên máy."
+  bao "Bộ cài không đụng tới website, container hay tệp nào khác trên máy."
   hoi "Làm tiếp?" || { bao "Đã dừng. Chưa có gì thay đổi."; exit 0; }
 
   khoa

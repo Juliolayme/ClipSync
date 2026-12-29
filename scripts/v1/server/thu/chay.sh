@@ -56,6 +56,10 @@ if command -v shellcheck >/dev/null; then
 fi
 
 run_caddy() {
+  # Seen once: a runner that came with a program of GitHub's own on 443. It is not ours to stop.
+  taken=$(sudo ss -H -ltnp | grep -E ':(80|443) ')
+  [ -z "$taken" ] || { echo "$taken"; fail "this runner already uses port 80 or 443, run the job again"; }
+
   title "Look only"
   state > "$THU_WORK/before"
   kit ./kiem-tra.sh | tee "$THU_WORK/out"

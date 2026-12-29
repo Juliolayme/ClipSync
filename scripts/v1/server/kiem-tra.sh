@@ -141,6 +141,11 @@ if co ufw; then
 else
   dong "Tường lửa ufw" "chưa cài"
 fi
+vpn=$(ls /sys/class/net 2>/dev/null | grep -E '^(wg|tun|tap|tailscale)' | tr '\n' ' ')
+if [ -n "$vpn" ]; then
+  dong "VPN" "có mạng $vpn"
+  co docker || luu_y+=("Máy có VPN. Cài Docker sẽ đổi quy tắc chuyển mạng, nên kiểm tra lại VPN sau khi cài.")
+fi
 echo "  Tường lửa trên trang Lightsail nằm ngoài máy này, bạn phải tự xem ở đó."
 
 ip=""
