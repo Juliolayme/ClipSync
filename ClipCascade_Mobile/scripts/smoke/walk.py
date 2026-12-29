@@ -1133,27 +1133,42 @@ class Walk:
             time.sleep(3)
             if any(n.package == APP for n in read_nodes()):
                 break
-        if any("documentsui" in (n.package or "") for n in read_nodes()):
-            print(shell("sh", "-c", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"))
-            xml = adb("exec-out", "uiautomator dump /dev/tty").decode(errors="replace")
-            for part in re.findall(r"<node [^>]*>", xml):
-                if "ghi ch" in part or "(3)" in part or "item_root" in part or "Button" in part or "dir_list" in part:
-                    print("RAW", part[:700])
-            node = reveal("ghi chú (3).txt")
-            y = str(node.center[1] + 30)
-            for x in ("99", "600"):
-                shell("input", "tap", x, y)
-                time.sleep(4)
-                print("PROBE tap at", x, y, "app in front:", any(n.package == APP for n in read_nodes()))
-                if any(n.package == APP for n in read_nodes()):
-                    break
-            print("PROBE log:", shell("sh", "-c", "logcat -d -t 400 | grep -iE 'documents|picker|obscured|ReactNativeJS|SecurityException' | tail -40"))
-            x = str(node.center[0])
-            shell("input", "swipe", x, y, x, y, "1200")
-            time.sleep(3)
-            print("after a long press:")
+        def updates():
+            shell("logcat", "-c")
+            time.sleep(5)
+            return shell("sh", "-c", "logcat -d | grep -c 'Documents: Content updated'").strip()
+
+        def front():
+            return shell("sh", "-c", "dumpsys window | grep mCurrentFocus").strip()
+
+        if "documentsui" in front():
+            print("PROBE updates in 5 s, the app behind it:", updates())
+            print("PROBE who:", shell("sh", "-c", "logcat -d -t 3000 | grep -v 'AccessibilityNode\\|Content updated\\|ProvidersAccess' | tail -40"))
+            tap("Hiển thị gốc")
+            time.sleep(2)
+            print("PROBE drawer:")
             print_nodes(read_nodes())
-            screen("picker-long-press", layout=False)
+            root = next(n for n in read_nodes() if "tải xuống" in (n.text or ""))
+            tap_node(root)
+            time.sleep(3)
+            print("PROBE downloads:", updates())
+            print_nodes(read_nodes())
+            tap("ClipCascade")
+            time.sleep(3)
+            print("PROBE folder:", updates())
+            print_nodes(read_nodes())
+            tap("ghi chú (3).txt")
+            time.sleep(4)
+            print("PROBE after picking in the folder:", front(), find(read_nodes(), t("share.chosen.one", size="1 KB")) is not None)
+            # The same list without our app.
+            shell("am", "force-stop", APP)
+            shell("am", "force-stop", "com.google.android.documentsui")
+            shell("am", "start", "-a", "android.intent.action.OPEN_DOCUMENT", "-c", "android.intent.category.OPENABLE", "-t", "*/*")
+            time.sleep(5)
+            print("PROBE without the app:", front(), updates())
+            tap("ghi chú (3).txt")
+            time.sleep(4)
+            print("PROBE after a tap without the app:", front())
         wait_for(t("share.chosen.one", size="1 KB"))
         self.send_to_the_computer("ghi chú (3).txt", b"two")
 
