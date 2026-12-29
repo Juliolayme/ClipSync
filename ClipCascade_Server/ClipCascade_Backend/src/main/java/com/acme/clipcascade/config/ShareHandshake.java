@@ -50,6 +50,10 @@ class ShareHandshake implements HandshakeInterceptor {
             return false;
         }
         HttpServletRequest http = servletRequest.getServletRequest();
+        if (!isUpgrade(http)) {
+            response.setStatusCode(HttpStatus.BAD_REQUEST);
+            return false;
+        }
         if (!isOwnPage(http.getHeader("Origin"), http.getHeader("Host"), http.getServerName(), http.getServerPort())) {
             response.setStatusCode(HttpStatus.FORBIDDEN);
             return false;
@@ -59,6 +63,16 @@ class ShareHandshake implements HandshakeInterceptor {
             attributes.put(USERNAME, http.getUserPrincipal().getName());
         }
         return true;
+    }
+
+    /** Spring would write what is wrong into the log as an error, with words the visitor chose. */
+    private static boolean isUpgrade(HttpServletRequest request) {
+        String connection = request.getHeader("Connection");
+        String key = request.getHeader("Sec-WebSocket-Key");
+        return "websocket".equalsIgnoreCase(request.getHeader("Upgrade"))
+                && connection != null && connection.toLowerCase(Locale.ROOT).contains("upgrade")
+                && "13".equals(request.getHeader("Sec-WebSocket-Version"))
+                && key != null && key.matches("[A-Za-z0-9+/]{22}==");
     }
 
     /** A login that was ended keeps its session until its next request, which is not one to this address. */

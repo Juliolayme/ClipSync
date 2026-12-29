@@ -74,7 +74,8 @@
       show("insecure");
       return;
     }
-    if (await scanner.isAvailable()) byId("tab-scan").hidden = false;
+    // Not waited for: some systems take long to answer.
+    scanner.isAvailable().then((available) => { byId("tab-scan").hidden = !available; });
     try {
       stunUrl = (await (await fetch("/share-info", { cache: "no-store" })).json()).stunUrl || "";
     } catch (error) {

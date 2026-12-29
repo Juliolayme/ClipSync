@@ -210,6 +210,10 @@ class ShareTests {
             StringBuilder request = new StringBuilder(method + " /sharing HTTP/1.1\r\nHost: localhost:" + port() + "\r\n"
                     + "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nContent-Length: 0\r\n");
             for (String header : headers) {
+                if (header.startsWith("Upgrade: ")) {
+                    request.setLength(0);
+                    request.append("GET /sharing HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n");
+                }
                 request.append(header).append("\r\n");
             }
             socket.getOutputStream().write(request.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII));
@@ -438,6 +442,9 @@ class ShareTests {
             wrong.say("{\"type\":\"JOIN\",\"version\":1,\"code\":\"SECRET-MARKER\"}").next("NO_ROOM");
             wrong.say("{\"type\":\"HOST\",\"version\":\"SECRET-MARKER\"}");
             assertEquals(1008, wrong.closed());
+            assertEquals(400, upgrade("GET", "Upgrade: SECRET-MARKER"));
+            assertEquals(400, upgrade("GET", "Sec-WebSocket-Key: SECRET-MARKER"));
+            assertEquals(403, upgrade("GET", KEY, "Origin: https://SECRET-MARKER.example"));
             guest.socket.abort();
             host.next("LEFT");
             server.getBean(com.acme.clipcascade.config.ShareWebSocketHandler.class).logCounts();

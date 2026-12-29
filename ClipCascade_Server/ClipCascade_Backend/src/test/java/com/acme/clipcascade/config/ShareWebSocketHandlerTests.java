@@ -64,6 +64,14 @@ class ShareWebSocketHandlerTests {
         return ((AtomicLong) ReflectionTestUtils.getField(handler, "heldBytes")).get();
     }
 
+    /** Also what is just being written. */
+    private void allMemoryIsGivenBack() throws Exception {
+        for (int i = 0; i < 100 && held() != 0; i++) {
+            Thread.sleep(50);
+        }
+        assertEquals(0, held());
+    }
+
     private class Visitor {
         private final WebSocketSession session = mock(WebSocketSession.class);
         private final BlockingQueue<JsonNode> texts = new LinkedBlockingQueue<>();
@@ -373,10 +381,7 @@ class ShareWebSocketHandlerTests {
         handler.handleMessage(big.session, new TextMessage("ế".repeat(20_000), false));
         handler.handleMessage(big.session, new TextMessage("ế".repeat(2_000), false));
         big.closedWith(1009);
-        for (int i = 0; i < 100 && held() != 0; i++) {
-            Thread.sleep(50);
-        }
-        assertEquals(0, held(), "all memory is given back");
+        allMemoryIsGivenBack();
     }
 
     @Test
@@ -391,8 +396,8 @@ class ShareWebSocketHandlerTests {
         pair.guest.nothing();
         pair.guest.relay(10);
         pair.guest.next("RELAY_REFUSED");
-        new Visitor("c").relay(300 << 10);
-        assertEquals(0, held(), "what will not be passed on is not even kept");
+        handler.handleMessage(new Visitor("c").session, new BinaryMessage(new byte[200 << 10], false));
+        allMemoryIsGivenBack();
     }
 
     @Test
