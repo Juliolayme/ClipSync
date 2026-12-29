@@ -377,9 +377,10 @@ class FileEngineTest {
             here.send(there, Memory(bytes(1), "a"))
             here.ends("encryption")
             assertTrue(there.transfers().isEmpty())
-            // Not told again at once, so this one gets no answer. The next one does.
+            // Not told again at once, so this one gets no answer. Giving up sends a cancel, which counts too.
             here.send(there, Memory(bytes(1), "a"))
             here.ends("noAnswer", 1)
+            Thread.sleep(quick.warn + 200)
             here.send(there, Memory(bytes(1), "a"))
             here.ends("encryption", 2)
             hub.clients.toList().forEach { it.leave() }
