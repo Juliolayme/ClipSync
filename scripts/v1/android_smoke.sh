@@ -89,9 +89,22 @@ PY
 fi
 
 wait "$SDK"
+# The camera of the emulator looks into a room. A picture hangs there right in
+# front of it, which the walk replaces with the QR codes to scan.
+SCENE="$ANDROID_HOME/emulator/resources"
+export SCENE_PICTURE="$SCENE/clipcascade.png"
+echo "Pictures in the room of the camera:"; cat "$SCENE/Toren1BD.posters"
+cp "$ROOT/ClipCascade_Mobile/src/assets/icons/image@4x.png" "$SCENE_PICTURE"
+cat >"$SCENE/Toren1BD.posters" <<'POSTERS'
+poster wall
+size 1.45 1.45
+position 0 0 -1.8
+rotation 0 0 0
+default clipcascade.png
+POSTERS
 echo no | "$TOOLS/avdmanager" create avd --force --name v1 --package "$IMAGE" --device pixel_5
 "$ANDROID_HOME/emulator/emulator" -avd v1 -no-window -no-audio -no-boot-anim -no-snapshot \
-  -gpu swiftshader_indirect -memory 3072 >emulator.log 2>&1 &
+  -camera-back virtualscene -camera-front emulated -gpu swiftshader_indirect -memory 3072 >emulator.log 2>&1 &
 EMULATOR=$!
 wait_for_boot() {
   if ! timeout 420 bash -c "until [ \"\$('$ADB' shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do kill -0 $EMULATOR || exit 1; sleep 3; done"; then

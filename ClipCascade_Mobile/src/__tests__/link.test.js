@@ -1,7 +1,11 @@
 // Signing in with a code from the computer (docs/v1/LINK.md): the real app on
 // the stand-in phone, against a server and a computer written here.
 import React from 'react';
-import {Alert, BackHandler, DeviceEventEmitter, NativeModules, TextInput} from 'react-native';
+import {
+  AccessibilityInfo, Alert, AppState, BackHandler, DeviceEventEmitter, Linking, NativeModules, PermissionsAndroid, Platform,
+  TextInput,
+} from 'react-native';
+import notifee from '@notifee/react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 const crypto = require('crypto');
@@ -220,7 +224,7 @@ test('the second half of a double tap does not answer the question', async () =>
   expect(requests).toEqual([]);
 });
 
-test('signs in after the yes on the computer, and leaves what a normal sign-in leaves', async () => {
+test('signs in after the yes on the computer and syncs, and leaves what a normal sign-in leaves', async () => {
   // A normal sign-in first, to compare.
   await start();
   await shows('login.intro');
@@ -229,9 +233,13 @@ test('signs in after the yes on the computer, and leaves what a normal sign-in l
   }
   await act(async () => app.root.findAllByType(TextInput)[2].props.onSubmitEditing());
   await shows('sync.start');
+  await tap('sync.start');
+  await shows('sync.stop');
   const saved = Object.fromEntries(phone.storage);
   const secrets = {...phone.secrets};
-  await act(async () => app.unmount());
+  await act(async () => { phone.write('wsIsRunning', 'false'); app.unmount(); });
+  await pass(2);
+  phone.runId = null;
   phone.storage.clear();
   phone.secrets = {};
   signedIn = false;
@@ -243,7 +251,8 @@ test('signs in after the yes on the computer, and leaves what a normal sign-in l
   expect(server.tickets.length).toBeGreaterThan(1);
   nothingKept();
   approve();
-  await shows('sync.start');
+  await shows('sync.stop');
+  expect(phone.runId).not.toBeNull();
   expect(Object.fromEntries(phone.storage)).toEqual(saved);
   expect(phone.secrets).toEqual(secrets);
   expect(phone.secrets.hashed_password).toBe(KEY);
@@ -263,20 +272,31 @@ test('takes over the settings of the computer, and forgets those of the server b
   server.box = {encryption: false, key: '', salt: 'muối', hashRounds: 1000};
   approve();
   await agree();
-  await shows('sync.start');
+  await shows('sync.stop');
   expect(['server_url', 'username', 'cipher_enabled', 'salt', 'hash_rounds', 'websocket_url', 'save_password'].map(phone.read))
     .toEqual([HOME, 'lan', 'false', 'muối', '1000', 'ws://192.168.1.10:8080/clipsocket', 'true']);
   expect(phone.secrets).toEqual({csrf_token: 'abc', hashed_password: '', password: ''});
   expect(server.claims[0].name).toBe('Máy của Lan');
-  expect(phone.runId).toBeNull();
+  // Switched off for the account before; the yes on both devices is newer.
+  expect(phone.runId).not.toBeNull();
 });
 
-test('sync goes on when the person had it on', async () => {
-  phone.write('sync_requested', 'true');
-  approve();
-  await agree();
-  await shows('sync.stop');
-  expect(phone.runId).not.toBeNull();
+test('starts sync the way the button does, and stays on the home screen when that fails', async () => {
+  const version = jest.spyOn(Platform, 'Version', 'get').mockReturnValue(34);
+  const asked = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('denied');
+  notifee.displayNotification.mockRejectedValue(new Error('No room for a notification'));
+  try {
+    approve();
+    await agree();
+    await shows('sync.detail.unknown');
+    expect(shown(t('sync.start'))).toBe(true);
+    expect(asked.mock.calls).toEqual([['android.permission.POST_NOTIFICATIONS']]);
+    expect(phone.read('username')).toBe('lan');
+  } finally {
+    notifee.displayNotification.mockResolvedValue(undefined);
+    asked.mockRestore();
+    version.mockRestore();
+  }
 });
 
 describe.each(['en', 'vi'])('every end says what to do (%s)', language => {
@@ -410,7 +430,7 @@ test('a server that stumbles while the person decides does not end it', async ()
     return answer(202, {state: 'waiting'});
   };
   await agree();
-  await shows('sync.start');
+  await shows('sync.stop');
 });
 
 test('prefers the main address, but takes another one when only that answers', async () => {
@@ -425,7 +445,7 @@ test('prefers the main address, but takes another one when only that answers', a
   server.claims = [];
   approve();
   await agree(HOME, '100.101.102.103');
-  await shows('sync.start');
+  await shows('sync.stop');
   expect(phone.read('server_url')).toBe(OTHER);
   expect(phone.read('websocket_url')).toBe('ws://100.101.102.103:8080/clipsocket');
 });
@@ -453,7 +473,7 @@ test('http:// on the internet needs its own yes, before anything is sent', async
   await until(() => Alert.alert.mock.calls.length === 2, 'the question again');
   approve();
   await alertButton('login.plainAction');
-  await shows('sync.start');
+  await shows('sync.stop');
 });
 
 test('another address on the internet gets nothing but a ping without its own yes', async () => {
@@ -545,7 +565,7 @@ test('a signed-in phone keeps everything until the person signs out', async () =
   approve();
   await pass(1);
   await tap('login.submit');
-  await shows('sync.start');
+  await shows('sync.stop');
   expect(phone.read('username')).toBe('lan');
 });
 
@@ -599,11 +619,205 @@ test('a newer code replaces the question, but not a sign-in under way', async ()
   await shows('link.busy');
   expect(shown('0421')).toBe(true);
   approve();
-  await shows('sync.start');
+  await shows('sync.stop');
   expect(phone.read('server_url')).toBe(HOME);
 });
 
-test('the sign-in screen says how to get a code', async () => {
-  await start();
-  await shows('login.codeText');
+describe('scanning in the app', () => {
+  const CAMERA = 'android.permission.CAMERA';
+  const {GRANTED, DENIED, NEVER_ASK_AGAIN} = PermissionsAndroid.RESULTS;
+  let allowed;
+  let answers; // of the person to Android's question, in turn
+  let mocks;
+  beforeEach(() => {
+    phone.camera = true;
+    allowed = false;
+    answers = [];
+    mocks = [
+      jest.spyOn(PermissionsAndroid, 'check').mockImplementation(async () => allowed),
+      jest.spyOn(PermissionsAndroid, 'request').mockImplementation(async () => {
+        const reply = answers.shift();
+        allowed = reply === GRANTED;
+        return reply;
+      }),
+      jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined),
+      jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {}),
+    ];
+  });
+  afterEach(() => mocks.forEach(mock => mock.mockRestore()));
+  // One of Jest's own stand-ins, which must stay.
+  beforeEach(() => AppState.addEventListener.mockImplementation(() => ({remove: () => {}})));
+
+  const picture = () => app.root.findAll(node => node.type === 'CodeScannerView')[0];
+  const camera = (event, data = {}) => act(async () => picture().props[`on${event}`]({nativeEvent: data}));
+  const comeBack = () => act(async () => {
+    AppState.addEventListener.mock.calls.filter(([name]) => name === 'change').forEach(([, listener]) => listener('active'));
+  });
+  const openScanner = async () => {
+    server.code = makeCode();
+    await start();
+    await shows('login.intro');
+    requests = [];
+    await tap('scan.action');
+  };
+  const scannedText = () => {
+    const [front, fragment] = server.code.text().split('#');
+    return `${decodeURIComponent(front.split('u=')[1])}/link#${fragment}`;
+  };
+
+  test('is the first thing on the sign-in screen, and says where the code is', async () => {
+    await start();
+    await shows('login.codeText');
+    const order = texts();
+    expect(order.indexOf(t('scan.action'))).toBeLessThan(order.indexOf(t('login.server')));
+    expect(PermissionsAndroid.check).not.toHaveBeenCalled();
+    expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+  });
+
+  test('is not offered without a camera', async () => {
+    phone.camera = false;
+    await start();
+    await shows('login.server');
+    for (const key of ['scan.action', 'login.codeTitle', 'login.formTitle']) expect(shown(t(key))).toBe(false);
+  });
+
+  test('says why before Android asks, then scans and signs in', async () => {
+    await openScanner();
+    await shows('scan.why');
+    expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+    expect(picture()).toBeUndefined();
+    answers = [GRANTED];
+    await tap('scan.continue');
+    await until(picture, 'the picture');
+    expect(PermissionsAndroid.request.mock.calls).toEqual([[CAMERA]]);
+    expect(shown(t('link.scanText'))).toBe(true);
+    await camera('CodeRead', {text: scannedText()});
+    await shows('link.title');
+    expect(shown(HOME)).toBe(true);
+    expect(picture()).toBeUndefined(); // so the camera is closed
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(t('scan.found'));
+    expect(requests).toEqual([]);
+    approve();
+    await pass(1);
+    await tap('login.submit');
+    await shows('sync.stop');
+    expect(phone.read('username')).toBe('lan');
+  });
+
+  test('Cancel after a scan leads back to the form', async () => {
+    allowed = true;
+    await openScanner();
+    await until(picture, 'the picture');
+    expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+    await camera('CodeRead', {text: scannedText()});
+    await shows('link.title');
+    await tap('common.cancel');
+    await shows('login.intro');
+    expect(picture()).toBeUndefined();
+    expect(requests).toEqual([]);
+  });
+
+  test('another code is named as such, never shown, and scanning goes on', async () => {
+    allowed = true;
+    await openScanner();
+    await until(picture, 'the picture');
+    const others = ['https://evil.example/pay?x=1', 'WIFI:S:Quán;T:WPA;P:matkhau;;', '', 'javascript:alert(1)',
+      scannedText().slice(0, -1), scannedText().replace('#1,', '#2,'), 'http://192.168.1.10:8080/share#1,abc,def'];
+    for (const text of others) {
+      await camera('CodeRead', {text});
+      expect(shown(t('link.scanForeign'))).toBe(true);
+      expect(picture()).toBeDefined();
+      if (text) expect(texts().join()).not.toContain(text.slice(0, 12));
+    }
+    await pass(5);
+    expect(shown(t('link.scanForeign'))).toBe(false);
+    expect(requests).toEqual([]);
+    await camera('CodeRead', {text: scannedText()});
+    await shows('link.title');
+  });
+
+  test('refused: says how else to sign in, and can ask again', async () => {
+    await openScanner();
+    answers = [DENIED, GRANTED];
+    await tap('scan.continue');
+    await shows('link.scanRefused');
+    expect(shown(t('scan.blocked'))).toBe(false);
+    expect(picture()).toBeUndefined();
+    await tap('scan.askAgain');
+    await until(picture, 'the picture');
+  });
+
+  test('refused for good: opens the settings, and scans after coming back', async () => {
+    await openScanner();
+    answers = [NEVER_ASK_AGAIN];
+    await tap('scan.continue');
+    await shows('scan.blocked');
+    expect(shown(t('link.scanRefused'))).toBe(true);
+    await tap('scan.settings');
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
+    await comeBack(); // without having changed it
+    expect(shown(t('scan.blocked'))).toBe(true);
+    allowed = true;
+    await comeBack();
+    await until(picture, 'the picture');
+    allowed = false; // taken back while the app was away
+    await comeBack();
+    await shows('scan.why');
+    expect(picture()).toBeUndefined();
+  });
+
+  test('Cancel and Back close the camera', async () => {
+    allowed = true;
+    for (const leave of [() => tap('common.cancel'), pressBack]) {
+      await openScanner();
+      await until(picture, 'the picture');
+      await leave();
+      await shows('login.intro');
+      expect(picture()).toBeUndefined();
+      await act(async () => app.unmount());
+    }
+    await start(); // for afterEach
+  });
+
+  test('a light only where there is one', async () => {
+    allowed = true;
+    await openScanner();
+    await until(picture, 'the picture');
+    await camera('CameraReady', {torch: false});
+    expect(button('scan.torchOn')).toBeUndefined();
+    await camera('CameraReady', {torch: true});
+    expect(picture().props.torch).toBe(false);
+    await tap('scan.torchOn');
+    expect(picture().props.torch).toBe(true);
+    await tap('scan.torchOff');
+    expect(picture().props.torch).toBe(false);
+  });
+
+  test('a camera that does not work is explained, and can be tried again', async () => {
+    allowed = true;
+    await openScanner();
+    await until(picture, 'the picture');
+    const first = picture();
+    await camera('CameraFailed');
+    expect(shown(t('scan.failed'))).toBe(true);
+    await tap('scan.tryAgain');
+    expect(shown(t('scan.failed'))).toBe(false);
+    expect(picture()).not.toBe(first); // a new one, which opens the camera again
+    // Coming back opens it as well.
+    await camera('CameraFailed');
+    await camera('CameraReady', {torch: false});
+    expect(shown(t('scan.failed'))).toBe(false);
+  });
+
+  test('a link that is opened meanwhile takes over', async () => {
+    allowed = true;
+    await openScanner();
+    await until(picture, 'the picture');
+    await open(server.code.text());
+    await shows('link.title');
+    expect(picture()).toBeUndefined();
+    await tap('common.cancel');
+    await shows('login.intro');
+    expect(picture()).toBeUndefined();
+  });
 });

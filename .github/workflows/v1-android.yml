@@ -42,11 +42,6 @@ jobs:
       - name: Screens and sync service on a stand-in phone
         run: npx jest --ci
         working-directory: ClipCascade_Mobile/src
-      # The build below uses the same Gradle; its libraries run these tests.
-      - name: Sending files and QR sign-in, without a phone
-        run: |
-          (cd ClipCascade_Mobile/src/android && ./gradlew --version)
-          scripts/v1/android_core_tests.sh
       # Trial builds are signed with the public debug key that ships with the
       # template. The owner's release key stays in the release workflow.
       - name: Build trial APK
@@ -59,6 +54,9 @@ jobs:
               gradle.properties.ci > gradle.properties
           ./gradlew --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64 :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ClipCascade-trial.apk"
+      # With the compiler of the same Gradle and the ZXing that is in the app.
+      - name: Sending files, QR sign-in and reading codes, without a phone
+        run: scripts/v1/android_core_tests.sh
       - uses: actions/upload-artifact@v4
         with:
           name: clipcascade-android-trial

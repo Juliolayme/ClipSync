@@ -2,6 +2,7 @@
 # Tests the parts of the Android app that need no phone, on any computer with
 # Java. The app has no unit test libraries, so this uses the Kotlin compiler and
 # the JUnit that every Gradle distribution brings along; nothing is downloaded.
+# Scanning needs ZXing, which is there once Gradle has built the app.
 # Usage: android_core_tests.sh [<Gradle folder>]
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -26,12 +27,25 @@ COMPILER=$(jars 'kotlin-compiler-embeddable-*.jar' 'kotlin-stdlib-[0-9]*.jar' 'k
   'kotlin-reflect-*.jar' 'kotlinx-coroutines-core-jvm-*.jar' 'trove4j-*.jar' 'annotations-[0-9]*.jar')
 LIBRARIES=$(jars 'kotlin-stdlib-[0-9]*.jar' 'kotlinx-serialization-core-jvm-*.jar' 'kotlinx-serialization-json-jvm-*.jar' \
   'junit-4*.jar' 'hamcrest-core-*.jar')
+PARTS=files,link,scan
+ZXING=$(ls "${GRADLE_USER_HOME:-$HOME/.gradle}"/caches/modules-2/files-2.1/com.google.zxing/core/*/*/core-*[0-9].jar 2>/dev/null | tail -1 || true)
+if [ -n "$ZXING" ]; then
+  echo "Using $ZXING"
+  LIBRARIES+="$ZXING:"
+elif [ -n "${CI:-}" ]; then
+  echo "ZXing is missing. Build the app first."
+  exit 1
+else
+  echo "Without the tests for scanning: build the app once to get ZXing."
+  PARTS=files,link
+fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-mapfile -t SOURCES < <(ls "$APP"/main/java/com/clipcascade/{files,link}/*.kt | grep -v '/Android[^/]*$'; ls "$APP"/test/java/com/clipcascade/{files,link}/*.kt)
+of_parts() { for part in ${PARTS//,/ }; do ls "$1/com/clipcascade/$part"/$2; done; }
+mapfile -t SOURCES < <(of_parts "$APP/main/java" '*.kt' | grep -v '/Android[^/]*$'; of_parts "$APP/test/java" '*.kt')
 java -cp "$COMPILER" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -jvm-target 17 -cp "$LIBRARIES" -d "$WORK" "${SOURCES[@]}"
-mapfile -t TESTS < <(cd "$APP/test/java" && ls com/clipcascade/{files,link}/*Test.kt | sed 's|/|.|g; s|\.kt$||')
+mapfile -t TESTS < <(cd "$APP/test/java" && of_parts . '*Test.kt' | sed 's|^\./||' | sed 's|/|.|g; s|\.kt$||')
 # Little memory, so that a file kept in it would not go unnoticed.
 java -Xmx400m -Dclipcascade.root="$ROOT" -cp "$WORK:$LIBRARIES" org.junit.runner.JUnitCore "${TESTS[@]}"

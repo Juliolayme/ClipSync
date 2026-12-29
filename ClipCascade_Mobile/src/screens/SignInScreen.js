@@ -1,12 +1,13 @@
 import {useEffect, useRef, useState} from 'react';
-import {NativeModules, findNodeHandle} from 'react-native';
+import {NativeModules, StyleSheet, findNodeHandle} from 'react-native';
 import {Banner, Body, Button, Card, Field, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
 import {
   BackgroundSettings, ClipboardSettings, NotificationSettings, SecuritySettings,
 } from '../components/settings';
 import {useT} from '../I18n';
 
-export default function SignInScreen({form, onChange, password, onPassword, busy, failure, onSubmit, settings}) {
+// onScan is missing where there is no camera.
+export default function SignInScreen({form, onChange, password, onPassword, busy, failure, onSubmit, onScan, settings}) {
   const t = useT();
   const [advanced, setAdvanced] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -28,6 +29,15 @@ export default function SignInScreen({form, onChange, password, onPassword, busy
     <Screen>
       <Heading>{t('login.title')}</Heading>
       <Body muted>{t('login.intro')}</Body>
+      {onScan && (
+        <>
+          <Card title={t('login.codeTitle')}>
+            <Body muted>{t('login.codeText')}</Body>
+            <Button kind="accent" label={t('scan.action')} disabled={busy} onPress={onScan} />
+          </Card>
+          <Heading level="section" style={styles.form}>{t('login.formTitle')}</Heading>
+        </>
+      )}
       <Field
         label={t('login.server')}
         help={t('login.serverHelp')}
@@ -87,14 +97,11 @@ export default function SignInScreen({form, onChange, password, onPassword, busy
         </Banner>
       )}
       <Button
-        kind="accent"
+        kind={onScan ? 'plain' : 'accent'}
         label={busy ? t('login.busy') : t('login.submit')}
         busy={busy}
         onPress={onSubmit}
       />
-      <Card title={t('login.codeTitle')}>
-        <Body muted>{t('login.codeText')}</Body>
-      </Card>
       <TextButton
         label={t('login.advanced')}
         icon={advanced ? 'down' : 'chevron'}
@@ -113,3 +120,7 @@ export default function SignInScreen({form, onChange, password, onPassword, busy
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  form: {marginTop: 20},
+});

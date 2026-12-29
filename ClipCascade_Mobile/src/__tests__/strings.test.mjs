@@ -46,7 +46,7 @@ test('every key used in the code exists', () => {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
     // Keys passed around before they are translated.
-    for (const match of source.matchAll(/'((?:common|tab|start|login|link|signOut|sync|send|share|files|notify|history|settings|guide|update)\.[A-Za-z.]+)'/g)) {
+    for (const match of source.matchAll(/'((?:common|tab|start|login|scan|link|signOut|sync|send|share|files|notify|history|settings|guide|update)\.[A-Za-z.]+)'/g)) {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
   }
@@ -88,6 +88,15 @@ test('lookup fills in values, picks the plural and falls back', () => {
   assert.equal(translate('fr', 'common.close'), 'Close');
   assert.equal(translate('en', 'no.such.key'), 'no.such.key');
   assert.equal(translate('en', 'sync.directSending', {progress: '$&'}), 'Sending $&');
+});
+
+test('the computer and the web page call the button for scanning by its name', () => {
+  const repository = path.join(root, '../..');
+  for (const file of ['ClipCascade_Desktop/src/i18n.py',
+    'ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/strings.js']) {
+    const source = fs.readFileSync(path.join(repository, file), 'utf8');
+    for (const table of [en, vi]) assert.ok(source.includes(`“${table['scan.action']}”`), `${file}: ${table['scan.action']}`);
+  }
 });
 
 test('native texts exist in both languages with the same placeholders', () => {

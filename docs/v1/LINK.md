@@ -75,6 +75,11 @@ Anybody can make such a link, and following one would send the clipboard to some
 the server's address, and says to go on only after scanning a code on one's own computer. Signed in already: it says so and offers to
 sign out first; nothing else changes. A malformed code says so.
 
+**Quét mã** is above the sign-in form where the device has a camera. It says why it needs the camera, then Android asks; that happens on
+the first scan only. A code for something else is named as such, without showing or opening what it says, and scanning goes on. Pictures
+stay in memory and are read on the phone (ZXing core, Apache-2.0). The camera is open only while its picture is on the screen.
+`screens/ScanScreen.js` knows nothing of this sign-in: the caller gives it the words and says which code is the right one.
+
 Then: the existing address rules (plain http outside the home needs a yes), the address that answers `GET /ping` first within 4 s,
 the main one preferred; claim; the number in large digits with "check that your computer shows the same number"; finish every second;
 open the box; store what a normal sign-in stores (`username`, key, address, salt, rounds, `cipher_enabled`), find the server mode,

@@ -53,9 +53,11 @@ import {recentTransfers} from './FileSharingRules';
 import {refreshLanguage, useT} from './I18n';
 import {RADIUS, useTheme} from './theme';
 import Icon from './components/Icon';
+import {hasCamera} from './components/CodeScanner';
 import {Body, Heading} from './components/ui';
 import SignInScreen from './screens/SignInScreen';
 import LinkScreen from './screens/LinkScreen';
+import ScanScreen from './screens/ScanScreen';
 import HomeScreen from './screens/HomeScreen';
 import SendFilesScreen from './screens/SendFilesScreen';
 import HistoryScreen from './screens/HistoryScreen';
@@ -150,6 +152,7 @@ const isCancel = error =>
  *
  * (folder) android/app/src/main/java/com/clipcascade/files/
  * (folder) android/app/src/main/java/com/clipcascade/link/
+ * (folder) android/app/src/main/java/com/clipcascade/scan/
  *
  * App identity and dependencies
  * (file) package.json
@@ -343,6 +346,10 @@ export default function App() {
     setLink(null);
   }, []);
 
+  const [canScan] = useState(hasCamera);
+  const [scanning, setScanning] = useState(false);
+  const scanShownRef = useRef(false);
+
   const [data, setData] = useState(DEFAULTS);
   const [historyEnabled, setHistoryEnabled] = useState(true);
   const [clipboardLimitDraft, setClipboardLimitDraft] = useState(limitDraft(''));
@@ -354,6 +361,10 @@ export default function App() {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (linkShownRef.current) {
         closeLink();
+        return true;
+      }
+      if (scanShownRef.current) {
+        setScanning(false);
         return true;
       }
       if (phase !== 'main') return false;
@@ -803,11 +814,18 @@ export default function App() {
   // can make one, so this only shows a question.
   const openLink = text => {
     const code = parseLinkCode(text);
+    setScanning(false);
     if (linkUnderWay.current) {
       if (code?.id !== link?.code?.id) notify(t('link.busy'));
       return;
     }
     setLink(code ? {step: 'question', code} : {step: 'ended', reason: 'incomplete'});
+  };
+  const openScanned = text => {
+    if (!parseLinkCode(text)) return false;
+    AccessibilityInfo.announceForAccessibility(t('scan.found'));
+    openLink(text);
+    return true;
   };
   const openLinkRef = useRef(openLink);
   openLinkRef.current = openLink;
@@ -896,8 +914,8 @@ export default function App() {
       loginInProgressRef.current = false;
       setIsLoggingIn(false);
     }
-    // As when the app is opened: only the person turns sync off.
-    if (done && (await getDataFromAsyncStorage('sync_requested')) === 'true') changeSync(true);
+    // The person has just said yes on both devices, so there is nothing left to press.
+    if (done) changeSync(true);
   };
 
   // Signing out always works on the phone, even when the server is gone:
@@ -1176,6 +1194,8 @@ export default function App() {
   // A code that arrives early waits for the start, or for a sign-in under way.
   const linkShown = !!link && (phase === 'signIn' || phase === 'main') && !(link.step === 'question' && isLoggingIn);
   linkShownRef.current = linkShown;
+  const scanShown = scanning && !linkShown && phase === 'signIn';
+  scanShownRef.current = scanShown;
 
   let content;
   if (linkShown) {
@@ -1190,6 +1210,16 @@ export default function App() {
         onClose={closeLink}
       />
     );
+  } else if (scanShown) {
+    content = (
+      <ScanScreen
+        text={t('link.scanText')}
+        foreignText={t('link.scanForeign')}
+        refusedText={t('link.scanRefused')}
+        onCode={openScanned}
+        onClose={() => setScanning(false)}
+      />
+    );
   } else if (phase === 'signIn') {
     content = (
       <SignInScreen
@@ -1200,6 +1230,7 @@ export default function App() {
         busy={isLoggingIn}
         failure={loginFailure}
         onSubmit={() => signIn()}
+        onScan={canScan ? () => setScanning(true) : undefined}
         settings={settings}
       />
     );
