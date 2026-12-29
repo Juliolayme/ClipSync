@@ -7,6 +7,8 @@ on:
       - "ClipCascade_Server/**"
       - "ClipCascade_Mobile/src/BinaryProtocol.js"
       - "ClipCascade_Mobile/src/__tests__/**"
+      - "ClipCascade_Desktop/src/tests/qr_fixtures.json"
+      - "docs/v1/*_vectors.json"
       - ".github/workflows/v1-server-web.yml"
 
 permissions:
@@ -57,7 +59,7 @@ jobs:
               java -jar "$jar" > "$out/$1.log" 2>&1) &
             curl -sf --retry 60 --retry-delay 1 --retry-all-errors -o /dev/null "http://localhost:$2/health"
           }
-          start relay 8080 CC_SIGNUP_ENABLED=true
+          start relay 8080 CC_SIGNUP_ENABLED=true CC_SHARE_ENABLED=true
           start direct 8081 CC_P2P_ENABLED=true CC_P2P_STUN_URL= CC_MAX_WS_CONNECTIONS_PER_USER=2
           result=0
           BASE_URL=http://localhost:8080 node ClipCascade_Server/web-tests/browser-check.mjs "$out/screenshots" || result=1

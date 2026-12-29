@@ -115,6 +115,9 @@
     getJson("/donation-status")
       .then((data) => { byId("donate-link").hidden = data.enabled !== true; })
       .catch(() => {});
+    getJson("/share-info")
+      .then((data) => { byId("share-card").hidden = data.enabled !== true; })
+      .catch(() => {});
   }
 
   /** Texts that contain the user name or version. */

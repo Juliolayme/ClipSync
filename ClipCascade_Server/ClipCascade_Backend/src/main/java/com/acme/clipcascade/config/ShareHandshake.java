@@ -29,7 +29,7 @@ import jakarta.servlet.http.HttpSession;
 class ShareHandshake implements HandshakeInterceptor {
 
     static final String ADDRESS = ShareHandshake.class.getName() + ".address";
-    private static final String USERNAME = ShareHandshake.class.getName() + ".username";
+    static final String USERNAME = ShareHandshake.class.getName() + ".username";
 
     private final SessionRegistry sessionRegistry;
 

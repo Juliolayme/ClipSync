@@ -5,7 +5,8 @@
  *
  *   BASE_URL=http://localhost:8080 ADMIN_PASSWORD=... node browser-check.mjs <output folder>
  *
- * The server must have an empty database and CC_SIGNUP_ENABLED=true. With P2P=true it only checks
+ * The server must have an empty database, CC_SIGNUP_ENABLED=true and CC_SHARE_ENABLED=true. The Share
+ * page is checked in share-check.mjs. With P2P=true it only checks
  * that text travels directly between two pages, for a server started with CC_P2P_ENABLED=true and
  * CC_MAX_WS_CONNECTIONS_PER_USER=2.
  */
@@ -13,6 +14,7 @@ import {spawn} from 'node:child_process';
 import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {createShareCheck} from './share-check.mjs';
 
 const base = process.env.BASE_URL || 'http://localhost:8080';
 const adminPassword = process.env.ADMIN_PASSWORD;
@@ -63,6 +65,7 @@ class Page {
     const {browserContextId} = await call('Target.createBrowserContext');
     const {targetId} = await call('Target.createTarget', {url: 'about:blank', browserContextId});
     ({sessionId: page.session} = await call('Target.attachToTarget', {targetId, flatten: true}));
+    Object.assign(page, {context: browserContextId, target: targetId});
     pages.set(page.session, page);
     for (const domain of ['Page', 'Runtime', 'Log']) await page.call(`${domain}.enable`);
     return page;
@@ -81,19 +84,19 @@ class Page {
     if (exceptionDetails) throw new Error(`${this.name} at ${this.step}: ${exceptionDetails.exception?.description || exceptionDetails.text}`);
     return result.value;
   }
-  async waitFor(expression, what = expression) {
-    for (const end = Date.now() + 15000; Date.now() < end; await sleep(100)) {
+  async waitFor(expression, what = expression, ms = 15000) {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
       try { if (await this.evaluate(`document.readyState === 'complete' && Boolean(${expression})`)) return; } catch (error) { /* The page may be changing. */ }
     }
     const text = await this.evaluate('location.href + "\\n" + document.body.innerText.slice(0, 1500)').catch(String);
     await this.save('failed').catch(() => {});
     throw new Error(`${this.name} waited too long for: ${what}\n${text}`);
   }
-  async goto(address) {
+  async goto(address, server = base) {
     this.step = address;
     await this.call('Page.navigate', {url: 'about:blank'});
     const before = this.loads || 0;
-    await this.call('Page.navigate', {url: base + address});
+    await this.call('Page.navigate', {url: server + address});
     for (const end = Date.now() + 20000; (this.loads || 0) <= before; await sleep(50)) {
       if (Date.now() > end) throw new Error(`${address} did not load`);
     }
@@ -196,6 +199,7 @@ const slowAnswer = (page, method) => page.evaluate(`(() => { const real = window
     if (options?.method === ${JSON.stringify(method)}) await new Promise(resolve => setTimeout(resolve, 4000));
     return answer; }; })()`);
 const focused = page => page.evaluate(`document.activeElement.closest('#account-menu') ? 'menu' : document.activeElement.closest('#users-body') ? 'users' : document.activeElement.tagName`);
+const share = createShareCheck({Page, call, step, same, shoot, sleep, signIn, base, problems});
 const phone = {language: 'vi', theme: 'light', width: 390};
 
 async function main() {
@@ -403,6 +407,7 @@ async function main() {
     await first.waitFor(ready);
   });
   await step('changing the username', () => renameAdmin(admin));
+  await share.run([name, newPassword]);
   await step('signing out', async () => {
     await first.click('#logout-link');
     await first.waitFor(`location.pathname === '/logout'`);
@@ -424,6 +429,7 @@ async function renameAdmin(admin) {
 }
 
 async function mainP2P() {
+  await share.whenSwitchedOff();
   const [first, second] = [await Page.open('first'), await Page.open('second')];
   await step('text travels directly between two connections (P2P)', async () => {
     for (const page of [first, second]) {
