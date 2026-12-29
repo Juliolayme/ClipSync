@@ -15,9 +15,12 @@ _block_image_once = False
 # KeePassXC, Bitwarden and others add this next to a copied password.
 PASSWORD_HINT = "x-kde-passwordManagerHint"
 _COMMAND_TIMEOUT_SEC = 30  # Enough for a large picture.
+_XCLIP_FIRST_TIMEOUT_SEC = 3
+_slow_commands = set()  # Did not finish in the first, short time; get the long one next.
 
 _is_gdk_running = False
 _run_poll = threading.Event()
+_stopping = threading.Event()
 _wl_watch_proc = None
 
 
@@ -75,6 +78,7 @@ def _monitor_x_wl_clipboard(
     # What is already there was copied before the app started. Reporting it
     # would send it over something newer on the other devices.
     first_look = True
+    offered = None
     ignore_patterns = [
         r"target .+ not available",  # xclip pattern
         r"no suitable type of content copied",  # wl-clipboard pattern
@@ -107,6 +111,11 @@ def _monitor_x_wl_clipboard(
         mime_list = mime_list.decode("utf-8")
         mime_list = mime_list.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         mime_list = [m.strip() for m in mime_list if len(m.strip()) > 0]
+        if mime_list != offered:
+            # Something else than what took too long to read.
+            _slow_commands.clear()
+            first_look = first_look and offered is None
+            offered = mime_list
         type_ = convert_mime_to_generic_type(mime_list, enable_image_monitoring, enable_file_monitoring)
         image_mime = "image/png" if "image/png" in mime_list else next((m for m in mime_list if m.startswith("image/")), None)
         text_mime = next((m for m in TEXT_MIMES if m in mime_list), None)
@@ -196,7 +205,7 @@ def _monitor_x_wl_clipboard(
                         logging.error(error_msg)
                     last_error = error_msg
 
-        first_look = False
+        first_look = first_look and bool(_slow_commands)  # Old content that is still to be read.
         time.sleep(timeout)
 
 
@@ -410,19 +419,29 @@ def execute_command(*args) -> tuple:
                success is True if the command executed successfully, False otherwise.
                result is the output or error of the command.
     """
+    # xclip waits forever when a large content is replaced while it reads, or when another program
+    # reads the same large picture at that moment. Until that ends no later copy is noticed, so the
+    # first try is short. The next look then has time for content that really is slow.
+    short = args[0] == "xclip" and args not in _slow_commands
+    _slow_commands.discard(args)
     process = subprocess.Popen(
         args,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    try:
-        output, error = process.communicate(timeout=_COMMAND_TIMEOUT_SEC)
-    except subprocess.TimeoutExpired:
-        # xclip waits forever when a large content is replaced while it reads.
-        # Without an end to that, no later copy would be noticed.
-        process.kill()
-        process.communicate()
-        return (False, f"No answer from {args[0]}")
+    end = time.monotonic() + (min(_XCLIP_FIRST_TIMEOUT_SEC, _COMMAND_TIMEOUT_SEC) if short else _COMMAND_TIMEOUT_SEC)
+    while True:
+        try:
+            output, error = process.communicate(timeout=max(0, min(0.2, end - time.monotonic())))
+            break
+        except subprocess.TimeoutExpired:
+            if time.monotonic() < end and not _stopping.is_set():
+                continue
+            process.kill()
+            process.communicate()
+            if short:
+                _slow_commands.add(args)
+            return (False, f"No answer from {args[0]}")
     if process.returncode == 0:  # Success
         return (True, output)
     else:  # Failure
@@ -468,7 +487,6 @@ def _runner(enable_image_monitoring=False, enable_file_monitoring=False):
     global _is_gdk_running, _run_poll
     logging.info(f"XMODE: {XMODE}")
     try:
-        _run_poll.set()
         import gi
 
         gi.require_version("Gtk", "3.0")
@@ -506,6 +524,7 @@ def _runner(enable_image_monitoring=False, enable_file_monitoring=False):
 def _start(enable_image_monitoring=False, enable_file_monitoring=False):
     global _clipboard_thread
     if not _clipboard_thread:
+        _run_poll.set()  # Before the thread runs, or a stop right after this would be missed.
         _clipboard_thread = threading.Thread(
             target=_runner,
             args=(enable_image_monitoring, enable_file_monitoring),
@@ -526,9 +545,12 @@ def stop():
             Gtk.main_quit()
             _is_gdk_running = False
         _run_poll.clear()
+        _stopping.set()
         if _wl_watch_proc is not None:
             _wl_watch_proc.terminate()
         _clipboard_thread.join()  # Wait for the thread to finish
+        _stopping.clear()
+        _slow_commands.clear()
         _clipboard_thread = None
         _callback_update = None
         _block_image_once = False
