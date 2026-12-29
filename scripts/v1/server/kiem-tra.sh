@@ -141,7 +141,10 @@ if co ufw; then
 else
   dong "Tường lửa ufw" "chưa cài"
 fi
-vpn=$(ls /sys/class/net 2>/dev/null | grep -E '^(wg|tun|tap|tailscale)' | tr '\n' ' ')
+vpn=""
+for mang in /sys/class/net/{wg,tun,tap,tailscale}*; do
+  [ -e "$mang" ] && vpn="$vpn${mang##*/} "
+done
 if [ -n "$vpn" ]; then
   dong "VPN" "có mạng $vpn"
   co docker || luu_y+=("Máy có VPN. Cài Docker sẽ đổi quy tắc chuyển mạng, nên kiểm tra lại VPN sau khi cài.")
