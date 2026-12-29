@@ -1159,6 +1159,7 @@ class TestLinkWindow(WindowCase):
         for key in ("<Return>", "<space>", "<KP_Enter>"):
             press(key)
         self.set(window, self.CLAIMED)
+        self.assertNotIsInstance(root.focus_get(), ttk.Button)  # Where the window itself puts the keyboard.
         root.focus_force()
         pump(root)
         self.assertNotIsInstance(root.focus_get(), ttk.Button)

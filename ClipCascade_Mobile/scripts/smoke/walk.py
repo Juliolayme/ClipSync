@@ -209,10 +209,13 @@ def in_view(wanted):
 def reveal(wanted, kind=None):
     """Scrolls until the text is comfortably on screen."""
     for down in (True, False):
+        before = None
         for _ in range(12):
             node = find(read_nodes(), wanted, kind)
-            if node and 120 < node.center[1] < 1980:
+            # At the end of a page it stays where it is, however low.
+            if node and (120 < node.center[1] < 1980 or node.box == before):
                 return node
+            before = node and node.box
             scroll(down)
     fail(f"Could not scroll to: {wanted}")
 
@@ -1213,6 +1216,40 @@ class Walk:
         for found in computer.problems:
             problem(f"Signing in with a code: {found}")
 
+    def a_code_of_the_real_computer_at_the_real_server(self):
+        """No stand-in: the server's own part for codes, and the desktop app's code on the other side."""
+        from real_link import RealLink
+
+        computer = RealLink(f"http://localhost:{self.port}", "admin", self.password)
+        try:
+            self.open_link(computer.link())
+            wait_for(t("link.title"), timeout=60)
+            time.sleep(1)
+            tap(t("login.submit"))
+            waiting = computer.reach("claimed")
+            print("the computer sees", waiting["name"], waiting["kind"])
+            wait_for(waiting["number"])
+            if not computer.service.approve(waiting["number"]):
+                fail("The computer could not say yes")
+            computer.reach("done")
+            wait_for(t("sync.start"), t("sync.stop"), timeout=60)
+            if find(read_nodes(), t("sync.start")):
+                tap(t("sync.start"))
+            wait_for(t("sync.connected"), timeout=60)
+            computer.peer.connect()
+            open_tab("history")
+            computer.peer.send("Từ máy tính thật")
+            wait_for("Từ máy tính thật")
+            copy_elsewhere("Từ điện thoại vừa quét mã")
+            open_tab("home")
+            tap(t("send.action"))
+            wait_for(t("send.result.sent"))
+            expect_peer(computer.peer, "Từ điện thoại vừa quét mã", "after signing in with a code of the real server")
+            computer.peer.disconnect()
+        finally:
+            computer.service.stop()
+        self.sign_out()
+
     def files_arrive_straight_from_a_computer(self):
         """With a stand-in for the part of the server that newer versions have."""
         from file_peer import Computer
@@ -1453,6 +1490,7 @@ class Walk:
             a_code_from_the_computer_is_asked_about_first,
             a_no_on_the_computer_is_explained,
             the_phone_signs_in_with_a_code_and_syncs,
+            a_code_of_the_real_computer_at_the_real_server,
             files_arrive_straight_from_a_computer,
             a_shared_file_goes_to_one_device,
             a_picked_file_goes_to_one_device,

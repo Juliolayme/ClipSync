@@ -16,7 +16,7 @@ const useSettled = action => {
 };
 
 function Address({url}) {
-  return <Body selectable style={styles.address}>{url}</Body>;
+  return <Body style={styles.address}>{url}</Body>;
 }
 
 function SignedIn({code, account, busy, onSignOut, onClose}) {

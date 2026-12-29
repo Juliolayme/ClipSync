@@ -125,6 +125,16 @@ class TestAddress(unittest.TestCase):
             self.assertEqual(self.reachable(url, "10.0.0.1"), (url, []))
         self.assertEqual(self.reachable("https://example.com/clip/"), ("https://example.com/clip", []))
 
+    def test_the_code_names_the_server_the_way_phones_read_it(self):
+        # LinkCode.js of the Android app takes nothing else; it says that a part of the code is missing.
+        for url, expected in (
+                ("Http://192.168.1.50:8080", "http://192.168.1.50:8080"),
+                ("HTTPS://Clip.Example.com", "https://clip.example.com"),
+                ("https://m\u00e1y-ch\u1ee7.example/clip", "https://xn--my-ch-xqa0294c.example/clip"),
+                # A picture of the screen must not show a password.
+                ("https://lan:mat-khau@clip.example.com:8443", "https://clip.example.com:8443")):
+            self.assertEqual(self.reachable(url), (expected, []))
+
     def test_this_computer_goes_by_its_own_addresses(self):
         own = ("192.168.1.5", "fd00::7", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5", "169.254.7.7")
         for host in ("localhost", "LOCALHOST", "127.0.0.1", "127.1.2.3", "[::1]"):
@@ -293,6 +303,26 @@ class TestLink(LinkCase):
         self.assertEqual(len(self.server.open_links), 1)
         methods = [method for method, path in self.server.requests if path.startswith("/device-links") and method != "GET"]
         self.assertEqual(methods, ["POST", "DELETE", "POST"])
+
+    def test_a_code_that_is_still_being_made_does_not_take_the_place_of_the_next(self):
+        made, go_on, real = threading.Event(), threading.Event(), self.server.answer
+
+        def slow_the_first_time(method, path, *rest):
+            if (method, path) == ("POST", "/device-links") and not made.is_set():
+                made.set()
+                go_on.wait(5)
+            return real(method, path, *rest)
+
+        self.server.answer = slow_the_first_time
+        self.service.start()
+        self.assertTrue(made.wait(5))
+        self.service.start()  # The window was closed and opened again.
+        time.sleep(0.2)
+        go_on.set()
+        self.reach("waiting")
+        time.sleep(0.3)
+        self.assertEqual((self.phase, len(self.server.links), len(self.server.open_links)), ("waiting", 2, 1))
+        self.assertIn(self.server.open_links[0]["id"], self.codes[-1])
 
 
 class TestEnds(LinkCase):

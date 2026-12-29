@@ -149,13 +149,14 @@ export async function signInWithLink({
           if (!approved) throw new Ended('unreadable');
           return approved;
         }
-        mayBeSignedIn = false;
         // The server says yes only once. Without that answer nobody knows
-        // whether somebody pressed no.
+        // whether somebody pressed no, and its session may be here already.
+        mayBeSignedIn = lost && status === 410;
         if (status === 410) throw new Ended(waited >= waitMs ? 'expired' : lost ? 'interrupted' : 'refused');
         if (status !== 202 && status !== 429 && status < 500) throw new Ended('notClipCascade');
       }
-      lost = answer === null;
+      // Another web server in front of this one answers in its place while it is away.
+      lost = answer === null || answer[0] >= 500;
       if (waited >= waitMs + APPROVED_MS) throw new Ended(lost ? 'interrupted' : 'expired');
     }
   };

@@ -2,7 +2,7 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/v1-android, feat/files-android, feat/files-android-fixes, feat/files-e2e, feat/link-android, feat/link-scan, feat/remote-qr]
+    branches: [feat/v1-app, feat/v1-android, feat/files-android, feat/files-android-fixes, feat/files-e2e, feat/link-android, feat/link-scan, feat/link-check, feat/remote-qr]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"

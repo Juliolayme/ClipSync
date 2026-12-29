@@ -35,16 +35,21 @@ NOT_FINISHED = "not_finished"  # The phone, after it was let in.
 
 def reachable_server(server_url):
     """The server's address as a phone can use it, and other hosts it has. Raises LinkError without a network."""
-    server = server_url.rstrip("/")
-    parts = urlsplit(server)
+    parts = urlsplit(server_url.rstrip("/"))
     host = parts.hostname or ""
+    port = f":{parts.port}" if parts.port else ""
     if host != "localhost" and host != "::1" and not re.fullmatch(r"127(\.\d+){1,3}", host):
-        return server, []
+        # Written the one way every phone reads: small letters, no accents. A name and a password
+        # that someone put in front of the host are for this computer alone, not for a picture.
+        if ":" in host:
+            host = f"[{host}]"
+        elif not host.isascii():
+            host = host.encode("idna").decode()
+        return f"{parts.scheme}://{host}{port}{parts.path}", []
     # 169.254 is what Windows gives an adapter without a network.
     hosts = [address for address in own_addresses() if ":" not in address and not address.startswith("169.254.")]
     if not hosts:
         raise LinkError(NO_NETWORK)
-    port = f":{parts.port}" if parts.port else ""
     return f"{parts.scheme}://{hosts[0]}{port}{parts.path}", hosts[1:1 + MAX_OTHER_HOSTS]
 
 

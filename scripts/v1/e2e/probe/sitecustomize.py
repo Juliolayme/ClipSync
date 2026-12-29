@@ -78,9 +78,15 @@ def _files(app, request):
     return file_operations.run(app.file_service, request)
 
 
+def _link(app, request):
+    """What the window with the code for a phone says, without the code."""
+    view = app.link_service.snapshot()
+    return {**{name: value for name, value in view.items() if name != "rows"}, "open": app.link_panel.is_open}
+
+
 _OPERATIONS = {
     "status": _status, "click": _click, "history": _history, "fill_history": _fill_history, "setting": _setting,
-    "files": _files,
+    "files": _files, "link": _link,
 }
 
 
