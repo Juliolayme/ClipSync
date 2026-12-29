@@ -1,0 +1,5 @@
+# Dùng khi máy đã có nginx, Caddy hoặc Traefik. Chỉ chương trình trên chính máy này gọi được.
+services:
+  clipcascade:
+    ports:
+      - "127.0.0.1:${CLIPCASCADE_CONG:?}:8080"

@@ -1,0 +1,22 @@
+# Thêm vào Caddyfile đang có, rồi nạp lại Caddy.
+# Caddy chạy trong Docker: thay 127.0.0.1:__CONG__ bằng clipcascade:8080 và nối vào mạng của ClipCascade:
+#   sudo docker network connect clipcascade TÊN-CONTAINER-CADDY
+__TEN_MIEN__ {
+	reverse_proxy 127.0.0.1:__CONG__ {
+		header_up X-Forwarded-For {remote_host}
+		header_up -Forwarded
+		header_up -X-Forwarded-Prefix
+		header_up -X-Forwarded-Port
+		header_up -X-Forwarded-Ssl
+		header_up -Proxy-Client-IP
+		header_up -WL-Proxy-Client-IP
+		header_up -HTTP_X_FORWARDED_FOR
+		header_up -HTTP_X_FORWARDED
+		header_up -HTTP_X_CLUSTER_CLIENT_IP
+		header_up -HTTP_CLIENT_IP
+		header_up -HTTP_FORWARDED_FOR
+		header_up -HTTP_FORWARDED
+		header_up -HTTP_VIA
+		header_up -REMOTE_ADDR
+	}
+}

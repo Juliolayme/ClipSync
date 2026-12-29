@@ -1,0 +1,104 @@
+name: V1 server kit
+
+# The kit for a rented Ubuntu machine: builds the server, then lives through the
+# guide on fresh machines with a local certificate. Publishes nothing.
+
+on:
+  push:
+    branches: [feat/server-kit, feat/remote-qr]
+    paths:
+      - "scripts/v1/server/**"
+      - "docs/v1/server/**"
+      - "ClipCascade_Server/ClipCascade_Backend/**"
+      - "ClipCascade_Server/reverse-proxy/check_connection.py"
+      - ".github/workflows/v1-server-kit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-server-kit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit:
+    name: Build the kit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Server jar, and one that calls itself 9.9.9 for the update check
+        run: |
+          jar=ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+          build() { (cd ClipCascade_Server/ClipCascade_Backend && ./mvnw -B -q -DskipTests package); }
+          export VERSIONS_JSON='{"server":"3.11.0"}'
+          python3 .github/scripts/apply_app_version.py server
+          build
+          mkdir -p parts
+          scripts/v1/server/dong-goi.sh "$jar" kit
+          tar -tzvf kit/clipcascade-may-chu.tar.gz
+          export VERSIONS_JSON='{"server":"9.9.9"}'
+          python3 .github/scripts/apply_app_version.py server
+          build
+          cp "$jar" parts/newer.jar
+      - name: Licenses that the libraries in the jar name themselves
+        run: python3 -I scripts/v1/server/thu/giay_phep.py parts/newer.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipCascade-may-chu
+          path: kit
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: newer-jar
+          path: parts
+          retention-days: 1
+          if-no-files-found: error
+
+  try:
+    name: ${{ matrix.scenario }} on ${{ matrix.os }}
+    needs: kit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, scenario: caddy, docker: remove }
+          - { os: ubuntu-22.04, scenario: caddy, docker: keep }
+          - { os: ubuntu-24.04, scenario: proxy, docker: keep }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r ClipCascade_Server/reverse-proxy/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      # A rented machine has no Docker. Here the kit has to install it.
+      - name: Take Docker away
+        if: matrix.docker == 'remove'
+        run: |
+          sudo systemctl stop docker docker.socket containerd
+          sudo apt-get purge -y -q $(dpkg-query -W -f '${Package}\n' | grep -E '^(docker|containerd|moby)') > /dev/null
+          sudo rm -rf /var/lib/docker /var/lib/containerd /usr/libexec/docker /usr/local/lib/docker /usr/local/bin/docker-compose ~/.docker
+          sudo rm -f /etc/apt/sources.list.d/docker*
+          hash -r
+          ! command -v docker
+      - name: Live through the guide
+        run: scripts/v1/server/thu/chay.sh ${{ matrix.scenario }} parts/ClipCascade-may-chu/clipcascade-may-chu.tar.gz parts/newer-jar/newer.jar
+      - name: Logs of the containers
+        if: failure()
+        run: |
+          for c in $(sudo docker ps -aq); do sudo docker inspect -f '{{.Name}} {{.State.Status}}' "$c"; sudo docker logs --tail 60 "$c" 2>&1; done

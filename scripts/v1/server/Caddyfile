@@ -1,0 +1,35 @@
+{
+	admin off
+	persist_config off
+	skip_install_trust
+	servers {
+		# Chỉ mở TCP 443, nên không mời trình duyệt dùng HTTP/3 (UDP).
+		protocols h1 h2
+		timeouts {
+			read_header 15s
+		}
+	}
+}
+
+{$CLIPCASCADE_TEN_MIEN} {
+	{$CLIPCASCADE_TLS}
+	reverse_proxy clipcascade:8080 {
+		# Địa chỉ người gọi do Caddy ghi. Mọi thứ người gọi tự khai đều bỏ,
+		# kể cả các tên cũ mà máy chủ còn đọc (IpResolverConstants.java).
+		header_up X-Forwarded-For {remote_host}
+		header_up -Forwarded
+		header_up -X-Forwarded-Prefix
+		header_up -X-Forwarded-Port
+		header_up -X-Forwarded-Ssl
+		header_up -Proxy-Client-IP
+		header_up -WL-Proxy-Client-IP
+		header_up -HTTP_X_FORWARDED_FOR
+		header_up -HTTP_X_FORWARDED
+		header_up -HTTP_X_CLUSTER_CLIENT_IP
+		header_up -HTTP_CLIENT_IP
+		header_up -HTTP_FORWARDED_FOR
+		header_up -HTTP_FORWARDED
+		header_up -HTTP_VIA
+		header_up -REMOTE_ADDR
+	}
+}
