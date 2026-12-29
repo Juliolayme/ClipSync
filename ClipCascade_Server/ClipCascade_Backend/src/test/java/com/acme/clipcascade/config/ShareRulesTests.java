@@ -15,6 +15,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import com.acme.clipcascade.config.ShareGuard.Reason;
 import com.acme.clipcascade.config.ShareGuard.Refusal;
@@ -265,6 +269,10 @@ class ShareRulesTests {
     private Instant wallClock = Instant.parse("2026-12-29T23:00:00Z");
 
     private TrafficBudget budget(long dayLimit, long monthLimit) {
+        return budget(dayLimit, monthLimit, null);
+    }
+
+    private TrafficBudget budget(long dayLimit, long monthLimit, JdbcTemplate database) {
         return new TrafficBudget(dayLimit, monthLimit, new Clock() {
             @Override
             public ZoneId getZone() {
@@ -280,7 +288,32 @@ class ShareRulesTests {
             public Instant instant() {
                 return wallClock;
             }
-        }, null);
+        }, database);
+    }
+
+    @Test
+    void whatIsUsedUpStaysSoAfterARestart() {
+        DriverManagerDataSource source = new DriverManagerDataSource("jdbc:h2:mem:relay-usage;DB_CLOSE_DELAY=-1");
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(source);
+        JdbcTemplate database = new JdbcTemplate(source);
+
+        TrafficBudget before = budget(1_000, 2_500, database);
+        assertNull(before.relay("account:lan", 300));
+        before.save();
+        assertNull(before.relay("account:lan", 200));
+        assertNull(before.relay("address:192.0.2.1", 100));
+        before.save();
+
+        TrafficBudget after = budget(1_000, 2_500, database);
+        assertEquals(new TrafficBudget.Month("2026-12", 1_200, 2_500), after.month());
+        assertEquals(UsedUp.DAY, after.relay("account:lan", 1));
+        assertNull(after.relay("account:hoa", 1));
+        assertEquals(0, database.queryForObject("SELECT COUNT(*) FROM relay_usage WHERE used_by LIKE 'address:%'", Integer.class));
+        assertEquals(new TrafficBudget.Left(0, UsedUp.MONTH), budget(-1, 1_000, database).relayLeft("account:hoa"),
+                "the limit is lower now than what was used already");
+
+        wallClock = Instant.parse("2027-01-01T00:00:00Z");
+        assertEquals(new TrafficBudget.Month("2027-01", 0, 2_500), budget(1_000, 2_500, database).month());
     }
 
     @Test

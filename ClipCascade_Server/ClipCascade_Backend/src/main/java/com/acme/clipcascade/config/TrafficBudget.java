@@ -132,7 +132,7 @@ public class TrafficBudget {
         long today = dayLimit < 0 ? Long.MAX_VALUE : dayLimit - relayedToday.getOrDefault(payer, 0L);
         long thisMonth = monthLimit <= 0 ? Long.MAX_VALUE : monthLimit - usedThisMonth;
         long left = Math.min(today, thisMonth);
-        return new Left(left == Long.MAX_VALUE ? -1 : left / 2, thisMonth <= today ? UsedUp.MONTH : UsedUp.DAY);
+        return new Left(left == Long.MAX_VALUE ? -1 : Math.max(0, left) / 2, thisMonth <= today ? UsedUp.MONTH : UsedUp.DAY);
     }
 
     /** Counts what two devices say to find each other. False when their address has had enough for today. */
