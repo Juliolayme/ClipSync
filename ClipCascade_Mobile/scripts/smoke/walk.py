@@ -187,6 +187,12 @@ def scroll(down=True):
     time.sleep(0.7)
 
 
+def in_view(wanted):
+    """Whether it is on the screen as it stands, above the tabs."""
+    node = find(read_nodes(), wanted)
+    return bool(node) and 120 < node.center[1] < 1980
+
+
 def reveal(wanted, kind=None):
     """Scrolls until the text is comfortably on screen."""
     for down in (True, False):
@@ -1158,12 +1164,22 @@ class Walk:
         sending = threading.Thread(
             target=lambda: ended.append(self.computer.send([("phim.mp4", film)], relay=True, slow_after=9_000_000)), daemon=True)
         sending.start()
-        reveal(t("share.viaServer"))
+        cancel = f"{t('common.cancel')}: {t('share.titleFrom', device=self.computer_name)}"
+        # Nobody should have to scroll to cancel, on either screen.
+        wait_for(t("share.viaServer"))
+        if not in_view(cancel):
+            problem("The home screen does not show the cancel button")
         screen("receiving-vi-light", "light")
+        tap_node(reveal(t("share.title")))
+        wait_for(t("share.filesTitle"))
+        if not in_view(cancel):
+            problem("The screen for sending files does not show the cancel button")
+        screen("send-files-receiving-vi-light", "light")
+        tap(t("common.back"))
         font_scale(1.3)
         reveal(t("share.viaServer"))
         screen("receiving-vi-large-text", "light")
-        tap_node(reveal(f"{t('common.cancel')}: {t('share.titleFrom', device=self.computer_name)}"))
+        tap_node(reveal(cancel))
         wait_for(t("share.end.cancelled"))
         font_scale(1.0)
         sending.join(20)
