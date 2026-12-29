@@ -304,6 +304,26 @@ class TestLink(LinkCase):
         methods = [method for method, path in self.server.requests if path.startswith("/device-links") and method != "GET"]
         self.assertEqual(methods, ["POST", "DELETE", "POST"])
 
+    def test_a_code_that_is_still_being_made_does_not_take_the_place_of_the_next(self):
+        made, go_on, real = threading.Event(), threading.Event(), self.server.answer
+
+        def slow_the_first_time(method, path, *rest):
+            if (method, path) == ("POST", "/device-links") and not made.is_set():
+                made.set()
+                go_on.wait(5)
+            return real(method, path, *rest)
+
+        self.server.answer = slow_the_first_time
+        self.service.start()
+        self.assertTrue(made.wait(5))
+        self.service.start()  # The window was closed and opened again.
+        time.sleep(0.2)
+        go_on.set()
+        self.reach("waiting")
+        time.sleep(0.3)
+        self.assertEqual((self.phase, len(self.server.links), len(self.server.open_links)), ("waiting", 2, 1))
+        self.assertIn(self.server.open_links[0]["id"], self.codes[-1])
+
 
 class TestEnds(LinkCase):
     def test_the_phone_leaves(self):
