@@ -139,9 +139,17 @@ class Server:
         return time.monotonic() - started
 
     def stop(self):
+        """On Linux the server shuts down in order. Windows ends it at once, as a power cut would."""
         if self.process is not None and self.process.poll() is None:
             self.process.terminate()
             self.process.wait(30)
+
+    @staticmethod
+    def saved():
+        """Call this before stop() when somebody has just signed in. The database writes about once a second,
+        and a sign-in that was not written yet is gone after a restart without shutting down."""
+        if WINDOWS:
+            time.sleep(3)
 
     def log(self):
         return (self.folder / "server.log").read_text(encoding="utf-8", errors="replace")

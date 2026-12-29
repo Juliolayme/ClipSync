@@ -81,7 +81,8 @@ class _Attempt(threading.Thread):
 
     def snapshot(self):
         with self._lock:
-            left = None if self._until is None else max(0, self._until - time.monotonic())
+            # Rounded, because at the first moment 120 s can come out as a hair more, and the window rounds up.
+            left = None if self._until is None else round(max(0, self._until - time.monotonic()), 3)
             return {**self._view, "left": left}
 
     def approve(self, number):

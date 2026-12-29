@@ -370,7 +370,9 @@ class TestTransfers(FilesCase):
                 wait(lambda: len(one.signals.devices) == 1, "the other one")
                 self.assertIsNone(one.send(one.signals.devices[0]["id"], [content]))
                 first = crypto.open_body(KEY, one.signals.own_id, other.id, other.body())
-                other.socket.shutdown() if end == "device" else self.server.drop_all()
+                if end == "server":
+                    self.server.drop_all()
+                other.socket.shutdown()
                 wait(lambda: self.last(one)["phase"] == "waiting", "waiting again")
                 wait(lambda: one.signals.state == "ready" and not one.signals.devices, "the connection again")
                 other = RawDevice(self.server, "Máy hai")
