@@ -1117,6 +1117,39 @@ class Walk:
         dark(False)
         self.send_to_the_computer("ghi chú (1).txt", b"two")
 
+    def look_at_the_picker(self, name):
+        """Without our app: does Android's list keep still, and can a file be picked?"""
+        shell("am", "force-stop", APP)
+        for start in ("recents", "again"):
+            shell("am", "force-stop", "com.google.android.documentsui")
+            shell("am", "start", "-a", "android.intent.action.OPEN_DOCUMENT", "-c", "android.intent.category.OPENABLE", "-t", "*/*")
+            time.sleep(6)
+            shell("logcat", "-c")
+            time.sleep(5)
+            log = shell("logcat", "-d")
+            print("PROBE", name, start, "updates in 5 s:", log.count("Documents: Content updated"))
+            if start == "recents":
+                skip = ("AccessibilityNode", "Content updated", "ProvidersAccess", "ContentLock", "AbstractActionHandler", "MultiRoot", "DirectoryFragment")
+                print("PROBE others:\n" + "\n".join([line for line in log.splitlines() if not any(word in line for word in skip)][-25:]))
+            node = next((n for n in read_nodes() if n.text.endswith(".txt")), None)
+            print("PROBE", name, start, "tapping", node and node.text)
+            if node:
+                tap_node(node)
+                time.sleep(4)
+                print("PROBE", name, start, "after the tap:", shell("sh", "-c", "dumpsys window | grep mCurrentFocus").strip())
+        for uri in ("content://com.android.providers.downloads.documents/root", ):
+            print("PROBE roots", shell("content", "query", "--uri", uri)[:600])
+        print("PROBE rows", shell("content", "query", "--uri", "content://media/external/downloads")[:2500])
+
+    def picker_with_a_foreign_file(self):
+        shell("sh", "-c", "echo hello > /sdcard/Download/foreign.txt")
+        shell("content", "call", "--method", "scan_volume", "--uri", "content://media", "--arg", "external_primary")
+        time.sleep(3)
+        self.look_at_the_picker("foreign file")
+
+    def picker_with_our_files(self):
+        self.look_at_the_picker("our files")
+
     def a_picked_file_goes_to_one_device(self):
         shell("am", "force-stop", "com.google.android.documentsui")
         open_tab("home")
@@ -1346,8 +1379,8 @@ class Walk:
             files_with_the_real_server_and_the_real_computer,
         ],
     }
-    PARTS["probe"] = [sign_in_and_start_sync, texts_and_an_image_arrive_from_another_device,
-                      sign_out, files_arrive_straight_from_a_computer, a_picked_file_goes_to_one_device]
+    PARTS["probe"] = [picker_with_a_foreign_file, sign_in_and_start_sync, texts_and_an_image_arrive_from_another_device,
+                      sign_out, files_arrive_straight_from_a_computer, picker_with_our_files]
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]
 
     def run(self, part):
