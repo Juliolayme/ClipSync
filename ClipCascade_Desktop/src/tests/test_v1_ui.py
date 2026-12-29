@@ -215,6 +215,7 @@ class TestLoginWindow(WindowCase):
             self.look("vi", dark)
             form = self.form()
             form._toggle_extra_config()
+            form.event_generate("<Motion>", warp=True, x=1, y=1)  # Or a tooltip can cover the box.
             for box in (form.clipboard_limit_unit_box, form.language_box):
                 box.focus_set()  # Scrolls it into view.
                 form.back_button.focus_set()

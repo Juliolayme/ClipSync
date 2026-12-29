@@ -798,7 +798,7 @@ class TestSaving(FilesCase):
     def test_names_this_computer_allows_and_others_do_not(self):
         used = set()
         self.assertEqual(
-            [saving.outgoing_name(os.path.join("folder", name), used) for name in (
+            [saving.outgoing_name(f"folder{os.sep}{name}", used) for name in (
                 "a:b.txt", "a_b.txt", "a\u202eb", "a\nb", "aux", "tên tệp.txt")],
             ["a_b.txt", "a_b (1).txt", "a_b", "a_b (1)", "_aux", "tên tệp.txt"])
         for name in used:
