@@ -12,19 +12,22 @@ Cách dùng: sudo ./cai-dat.sh [tùy chọn]
 
   --ten-mien TÊN        Tên miền đã trỏ về máy này, ví dụ clip.example.com
   --sau-proxy           Máy đã có nginx, Caddy hoặc Traefik giữ cổng 80 và 443
+  --dia-chi-nghe IP     Chỉ mở cổng 80 và 443 ở một địa chỉ của máy, khi chương trình khác
+                        đang dùng cổng đó ở địa chỉ khác. Bình thường không cần
   --dong-y              Không hỏi lại, dùng khi chạy tự động
   --bo-qua-dns          Không kiểm tra tên miền đã trỏ đúng chưa
   --chung-chi-noi-bo    Dùng chứng chỉ tự tạo, chỉ để thử. App và trình duyệt sẽ báo không tin
 H
 }
 
-TEN="" SAU_PROXY=0 DONG_Y=0 BO_QUA_DNS=0 TLS="" CONG=8080
+TEN="" SAU_PROXY=0 DONG_Y=0 BO_QUA_DNS=0 TLS="" CONG=8080 NGHE=0.0.0.0
 
 lay_tuy_chon() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --ten-mien) [ $# -ge 2 ] || dung "Thiếu tên miền sau --ten-mien."; TEN=$2; shift ;;
       --sau-proxy) SAU_PROXY=1 ;;
+      --dia-chi-nghe) [ $# -ge 2 ] || dung "Thiếu địa chỉ sau --dia-chi-nghe."; NGHE=$2; shift ;;
       --dong-y) DONG_Y=1 ;;
       --bo-qua-dns) BO_QUA_DNS=1 ;;
       --chung-chi-noi-bo) TLS="tls internal" ;;
@@ -48,6 +51,12 @@ ten_dung() {
 # In ra tên chương trình hoặc container đang giữ cổng, trừ container của chính ClipCascade.
 ai_giu_cong() {
   local cong=$1 hang c ten kq=""
+  hang=$(ss -H -ltnp "sport = :$cong" 2>/dev/null)
+  if [ "$NGHE" != 0.0.0.0 ]; then
+    # Chỉ tính những gì trùng với địa chỉ mình sẽ dùng.
+    hang=$(awk -v a="$NGHE:$cong" -v b="0.0.0.0:$cong" -v c="*:$cong" -v d="[::]:$cong" '$4==a || $4==b || $4==c || $4==d' <<<"$hang")
+    [ -n "$hang" ] || return 0
+  fi
   if command -v docker >/dev/null; then
     while IFS='|' read -r c ten; do
       [ -n "$c" ] || continue
@@ -55,7 +64,6 @@ ai_giu_cong() {
       kq="$kq container:$c"
     done < <(docker ps --filter "publish=$cong" --format '{{.Names}}:{{.Image}}|{{.Label "com.docker.compose.project"}}' 2>/dev/null)
   fi
-  hang=$(ss -H -ltnp "sport = :$cong" 2>/dev/null)
   while read -r ten; do
     [ -n "$ten" ] && [ "$ten" != docker-proxy ] && kq="$kq $ten"
   done < <(printf '%s\n' "$hang" | grep -o '(("[^"]*"' | cut -d'"' -f2 | sort -u)
@@ -145,6 +153,12 @@ Vào nơi quản lý tên miền, tạo bản ghi A trỏ về $ip, chờ ít ph
   fi
 }
 
+kiem_tra_nghe() {
+  [ "$NGHE" = 0.0.0.0 ] && return
+  [[ "$NGHE" =~ ^[0-9]+(\.[0-9]+){3}$ ]] && hostname -I | tr ' ' '\n' | grep -qxF "$NGHE" \
+    || dung "$NGHE không phải địa chỉ của máy này. Các địa chỉ đang có: $(hostname -I)"
+}
+
 kiem_tra_cong() {
   local cong ai het=""
   for cong in 80 443; do
@@ -186,7 +200,7 @@ ghi_cau_hinh() {
   local kieu=caddy tam
   [ $SAU_PROXY -eq 1 ] && kieu=sau-proxy
   tam=$(mktemp "$GOC/.cau-hinh.XXXXXX") || return 1
-  sed -e "s/__TEN_MIEN__/$TEN/" -e "s/__KIEU__/$kieu/" -e "s/__CONG__/$CONG/" -e "s/__TLS__/$TLS/" "$NGUON/cau-hinh.mau" >"$tam" \
+  sed -e "s/__TEN_MIEN__/$TEN/" -e "s/__KIEU__/$kieu/" -e "s/__CONG__/$CONG/" -e "s/__TLS__/$TLS/" -e "s/__NGHE__/$NGHE/" "$NGUON/cau-hinh.mau" >"$tam" \
     && chmod 600 "$tam" && mv -f "$tam" "$CAU_HINH"
 }
 
@@ -259,6 +273,9 @@ chay_lai() {
   SAU_PROXY=0
   [ "$(doc CLIPCASCADE_KIEU)" = sau-proxy ] && SAU_PROXY=1
   TEN=$(doc CLIPCASCADE_TEN_MIEN)
+  NGHE=$(doc CLIPCASCADE_DIA_CHI_NGHE)
+  NGHE=${NGHE:-0.0.0.0}
+  kiem_tra_nghe
   ten_dung "$TEN" || dung "CLIPCASCADE_TEN_MIEN trong $CAU_HINH không đúng dạng tên miền."
   [ $SAU_PROXY -eq 1 ] || kiem_tra_cong
   bao "ClipCascade đã được cài ở $GOC. Lần chạy này sẽ:"
@@ -286,14 +303,27 @@ main() {
 
   kiem_tra_goi
   kiem_tra_may
-  if [ $SAU_PROXY -eq 1 ]; then chon_cong; else kiem_tra_cong; fi
+  if [ -f "$CAU_HINH" ]; then
+    NGHE=$(doc CLIPCASCADE_DIA_CHI_NGHE)
+    NGHE=${NGHE:-0.0.0.0}
+    if [ "$(doc CLIPCASCADE_KIEU)" = sau-proxy ]; then
+      SAU_PROXY=1
+      CONG=$(doc CLIPCASCADE_CONG)
+      [ -z "$(ss -H -ltn "sport = :$CONG")" ] || dung "Cổng $CONG ghi trong $CAU_HINH đang bận. Sửa CLIPCASCADE_CONG rồi chạy lại. Chưa có gì thay đổi trên máy."
+    elif [ $SAU_PROXY -eq 1 ]; then
+      dung "Cấu hình cũ ở $CAU_HINH không phải kiểu sau-proxy. Sửa CLIPCASCADE_KIEU=sau-proxy trong đó rồi chạy lại. Chưa có gì thay đổi trên máy."
+    fi
+  elif [ $SAU_PROXY -eq 1 ]; then
+    chon_cong
+  fi
+  kiem_tra_nghe
+  [ $SAU_PROXY -eq 1 ] || kiem_tra_cong
 
   local cu=0
   if [ -f "$CAU_HINH" ]; then
     cu=1 # đã gỡ bỏ nhưng giữ dữ liệu
     TEN=$(doc CLIPCASCADE_TEN_MIEN)
     bao "Thấy cấu hình và dữ liệu cũ ở $GOC. Bộ cài sẽ dùng lại cả hai."
-    [ "$(doc CLIPCASCADE_KIEU)" = sau-proxy ] || kiem_tra_cong
   else
     chon_ten
     kiem_tra_dns

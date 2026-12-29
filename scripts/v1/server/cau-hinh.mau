@@ -9,6 +9,8 @@ CLIPCASCADE_TEN_MIEN=__TEN_MIEN__
 CLIPCASCADE_KIEU=__KIEU__
 # Cổng trên chính máy này, chỉ dùng với kiểu sau-proxy. Không mở ra ngoài.
 CLIPCASCADE_CONG=__CONG__
+# Địa chỉ mà cổng 80 và 443 nghe trên máy này. 0.0.0.0 là mọi địa chỉ IPv4, hầu như không cần đổi.
+CLIPCASCADE_DIA_CHI_NGHE=__NGHE__
 # Để trống: chứng chỉ thật, tự gia hạn. "tls internal": chứng chỉ tự tạo, chỉ để thử.
 CLIPCASCADE_TLS=__TLS__
 

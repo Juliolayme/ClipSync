@@ -9,8 +9,8 @@ services:
     # Chỉ IPv4. Qua IPv6, Docker thay địa chỉ người gọi bằng địa chỉ của chính nó,
     # nên một người thử sai mật khẩu sẽ làm mọi người bị khóa theo.
     ports:
-      - "0.0.0.0:80:80"
-      - "0.0.0.0:443:443"
+      - "${CLIPCASCADE_DIA_CHI_NGHE:-0.0.0.0}:80:80"
+      - "${CLIPCASCADE_DIA_CHI_NGHE:-0.0.0.0}:443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy/data:/data

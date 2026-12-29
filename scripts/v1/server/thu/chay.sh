@@ -46,6 +46,15 @@ unchanged() { # unchanged <what>: compares with $THU_WORK/before
 first_password() { sudo cat $APP/du-lieu/initial_admin_password.txt; }
 trust() { sudo cat $APP/caddy/data/caddy/pki/authorities/local/root.crt > "$CA"; }
 
+# Some runners come with a program of GitHub's own on 127.0.0.2:443. It is not ours to stop, so there the
+# kit takes 80 and 443 on the machine's own address only. Everywhere else it takes them as an owner would.
+listen=() address=0.0.0.0 verdict="KẾT LUẬN: CÀI ĐƯỢC NGAY"
+busy=$(sudo ss -H -ltnp | grep -E ':(80|443) ')
+if [ -n "$busy" ]; then
+  echo "INFO: already in use on this runner: $busy"
+  listen=(--dia-chi-nghe "$ip") address=$ip verdict="PHẢI ĐI CHUNG VỚI MÁY CHỦ WEB ĐANG CÓ"
+fi
+
 echo "$ip $NAME" | sudo tee -a /etc/hosts
 tar -C "$THU_WORK" -xzf "$archive"
 if command -v shellcheck >/dev/null; then
@@ -56,30 +65,26 @@ if command -v shellcheck >/dev/null; then
 fi
 
 run_caddy() {
-  # Seen once: a runner that came with a program of GitHub's own on 443. It is not ours to stop.
-  taken=$(sudo ss -H -ltnp | grep -E ':(80|443) ')
-  [ -z "$taken" ] || { echo "$taken"; fail "this runner already uses port 80 or 443, run the job again"; }
-
   title "Look only"
   state > "$THU_WORK/before"
   kit ./kiem-tra.sh | tee "$THU_WORK/out"
-  expect "KẾT LUẬN: CÀI ĐƯỢC NGAY" "$THU_WORK/out"
+  expect "$verdict" "$THU_WORK/out"
   "$THU_WORK/clipcascade-may-chu/kiem-tra.sh" > "$THU_WORK/out" || fail "kiem-tra.sh without sudo"
   unchanged "kiem-tra.sh"
 
   title "Saying no, and wrong input"
-  printf '\nkhông\n' | kit ./cai-dat.sh --bo-qua-dns | tee "$THU_WORK/out"
+  printf '\nkhông\n' | kit ./cai-dat.sh "${listen[@]}" --bo-qua-dns | tee "$THU_WORK/out"
   grep -qE '[0-9]+-[0-9]+-[0-9]+-[0-9]+\.sslip\.io' "$THU_WORK/out" || fail "no free name was offered"
   expect "Đã dừng. Chưa có gì thay đổi." "$THU_WORK/out"
-  kit ./cai-dat.sh --dong-y --ten-mien example.com > "$THU_WORK/out" 2>&1 && fail "installed for a name that points elsewhere"
+  kit ./cai-dat.sh --dong-y "${listen[@]}" --ten-mien example.com > "$THU_WORK/out" 2>&1 && fail "installed for a name that points elsewhere"
   expect "chưa trỏ về máy này" "$THU_WORK/out"
-  kit ./cai-dat.sh --dong-y --ten-mien 'a b;c' > "$THU_WORK/out" 2>&1 && fail "took a name that is none"
+  kit ./cai-dat.sh --dong-y "${listen[@]}" --ten-mien 'a b;c' > "$THU_WORK/out" 2>&1 && fail "took a name that is none"
   unchanged "every stopped installation"
 
   title "Install"
   command -v docker >/dev/null && { sudo docker image rm -f caddy:2-alpine eclipse-temurin:21-jre-noble >/dev/null 2>&1; }
   # An answer typed as in the guide, a pasted address with https:// included.
-  printf 'https://%s/\ncó\n' "$NAME" | kit ./cai-dat.sh --chung-chi-noi-bo > "$THU_WORK/out" 2>&1 || { cat "$THU_WORK/out"; fail "cai-dat.sh"; }
+  printf 'https://%s/\ncó\n' "$NAME" | kit ./cai-dat.sh "${listen[@]}" --chung-chi-noi-bo > "$THU_WORK/out" 2>&1 || { cat "$THU_WORK/out"; fail "cai-dat.sh"; }
   password=$(first_password)
   expect "$password" "$THU_WORK/out"
   sed "s/^Mật khẩu đầu tiên: .*/Mật khẩu đầu tiên: (có)/" "$THU_WORK/out"
@@ -87,8 +92,8 @@ run_caddy() {
   sudo docker run -d --restart unless-stopped --name hang-xom caddy:2-alpine sleep infinity >/dev/null
   [ "$(sudo stat -c '%a %U' $APP/cau-hinh.env)" = "600 root" ] || fail "the settings file is readable by others"
   [ "$(sudo stat -c '%a' $APP/du-lieu)" = 700 ] || fail "the database folder is open"
-  open=$(sudo ss -H -ltn | awk '{print $4}' | grep -E ':(80|443|8080)$' | sort | tr '\n' ' ')
-  [ "$open" = "0.0.0.0:443 0.0.0.0:80 " ] || fail "open ports: $open"
+  open=$(sudo ss -H -ltn | awk '{print $4}' | grep -E ':(80|443|8080)$' | grep -v '^127.0.0.2:' | sort | tr '\n' ' ')
+  [ "$open" = "$address:443 $address:80 " ] || fail "open ports: $open"
   pass "only 80 and 443 are open, 8080 is not"
   sudo docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
 
@@ -212,7 +217,7 @@ run_proxy() {
   sudo apt-get update -q > /dev/null && sudo apt-get install -y -q nginx > /dev/null
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$NAME" -addext "subjectAltName=DNS:$NAME" \
     -keyout "$THU_WORK/key.pem" -out "$CA" 2>/dev/null
-  printf 'server { listen 443 ssl default_server; server_name _; ssl_certificate %s; ssl_certificate_key %s; return 200 "khac"; }\n' "$CA" "$THU_WORK/key.pem" \
+  printf 'server { listen %s:443 ssl default_server; server_name _; ssl_certificate %s; ssl_certificate_key %s; return 200 "khac"; }\n' "$ip" "$CA" "$THU_WORK/key.pem" \
     | sudo tee /etc/nginx/conf.d/trang-khac.conf > /dev/null
   sudo systemctl restart nginx || fail "nginx"
   state > "$THU_WORK/before"
@@ -234,7 +239,7 @@ run_proxy() {
   pass "the server listens on this machine only"
   sed -n '/^===== Thêm vào nginx/,$p' "$THU_WORK/out" | tail -n +2 > "$THU_WORK/nginx.conf"
   # What certbot would add.
-  sed -i "s#listen 80;#listen 443 ssl; ssl_certificate $CA; ssl_certificate_key $THU_WORK/key.pem;#" "$THU_WORK/nginx.conf"
+  sed -i "s#listen 80;#listen $ip:443 ssl; ssl_certificate $CA; ssl_certificate_key $THU_WORK/key.pem;#" "$THU_WORK/nginx.conf"
   cat "$THU_WORK/nginx.conf"
   sudo cp "$THU_WORK/nginx.conf" /etc/nginx/conf.d/clipcascade.conf
   sudo nginx -t && sudo systemctl reload nginx || fail "nginx does not take the printed lines"
@@ -252,7 +257,7 @@ run_proxy() {
   sed -e "s/__TEN_MIEN__/$NAME/g" -e 's/127.0.0.1:__CONG__/clipcascade:8080/' -e "s#^$NAME {#$NAME {\n\ttls /ca.crt /key.pem#" \
     "$THU_WORK/clipcascade-may-chu/proxy-caddy.txt" > "$THU_WORK/Caddyfile"
   chmod 644 "$THU_WORK/key.pem"
-  sudo docker run -d --name caddy-khac -p 443:443 -v "$THU_WORK/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$CA:/ca.crt:ro" -v "$THU_WORK/key.pem:/key.pem:ro" caddy:2-alpine > /dev/null
+  sudo docker run -d --name caddy-khac -p "$ip:443:443" -v "$THU_WORK/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$CA:/ca.crt:ro" -v "$THU_WORK/key.pem:/key.pem:ro" caddy:2-alpine > /dev/null
   sudo docker network connect clipcascade caddy-khac || fail "joining the network"
   curl -s --cacert "$CA" --retry 20 --retry-delay 1 --retry-all-errors -o /dev/null -f "$URL/health" || { sudo docker logs caddy-khac; fail "Caddy does not take the printed lines"; }
   client alive
@@ -264,7 +269,7 @@ run_proxy() {
   mkdir "$THU_WORK/traefik"
   sed -e "s/__TEN_MIEN__/$NAME/g" -e 's/certResolver: letsencrypt/options: default/' "$THU_WORK/clipcascade-may-chu/proxy-traefik.yml" > "$THU_WORK/traefik/clipcascade.yml"
   printf 'tls:\n  certificates:\n    - certFile: /ca.crt\n      keyFile: /key.pem\n' > "$THU_WORK/traefik/cert.yml"
-  sudo docker run -d --name traefik-khac -p 443:443 -v "$THU_WORK/traefik:/dynamic:ro" -v "$CA:/ca.crt:ro" -v "$THU_WORK/key.pem:/key.pem:ro" \
+  sudo docker run -d --name traefik-khac -p "$ip:443:443" -v "$THU_WORK/traefik:/dynamic:ro" -v "$CA:/ca.crt:ro" -v "$THU_WORK/key.pem:/key.pem:ro" \
     traefik:v3.6 --entrypoints.websecure.address=:443 --providers.file.directory=/dynamic > /dev/null
   sudo docker network connect clipcascade traefik-khac
   curl -s --cacert "$CA" --retry 20 --retry-delay 1 --retry-all-errors -o /dev/null -f "$URL/health" || { sudo docker logs traefik-khac; fail "Traefik does not take the lines"; }

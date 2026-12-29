@@ -93,8 +93,10 @@ cho_khoe() { # chờ máy chủ trả lời, tối đa 4 phút. Khởi động l
 }
 
 cho_https() { # chờ có chứng chỉ và trả lời qua đúng con đường mà các app dùng
-  local ten giay=${1:-150} het them=()
+  local ten giay=${1:-150} het nghe them=()
   ten=$(doc CLIPCASCADE_TEN_MIEN)
+  nghe=$(doc CLIPCASCADE_DIA_CHI_NGHE)
+  [ -n "$nghe" ] && [ "$nghe" != 0.0.0.0 ] || nghe=127.0.0.1
   het=$((SECONDS + giay))
   if [ "$(doc CLIPCASCADE_KIEU)" = sau-proxy ]; then
     curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$(doc CLIPCASCADE_CONG)/health" 2>/dev/null
@@ -102,7 +104,7 @@ cho_https() { # chờ có chứng chỉ và trả lời qua đúng con đường
   fi
   [ -n "$(doc CLIPCASCADE_TLS)" ] && them=(--cacert "$GOC/caddy/data/caddy/pki/authorities/local/root.crt")
   while [ $SECONDS -lt $het ]; do
-    curl -fsS -m 10 --noproxy '*' --resolve "$ten:443:127.0.0.1" "${them[@]}" -o /dev/null "https://$ten/health" 2>/dev/null && return 0
+    curl -fsS -m 10 --noproxy '*' --resolve "$ten:443:$nghe" "${them[@]}" -o /dev/null "https://$ten/health" 2>/dev/null && return 0
     sleep 3
   done
   return 1
