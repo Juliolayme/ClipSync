@@ -370,6 +370,23 @@ class FileSharingTests {
     }
 
     @Test
+    void whatAnAccountMayPassOnInADayIsUsedUpByAllItsTransfers() throws Exception {
+        start("CC_FILE_RELAY_DAILY_MiB=1");
+        Socket laptop = new App().signIn("lan").device("laptop");
+        Socket phone = new App().signIn("lan").device("phone");
+        laptop.record(phone.id, UUID.randomUUID(), new byte[LARGEST_RECORD]);
+        assertNotNull(phone.records.poll(10, TimeUnit.SECONDS));
+        // Everything counts twice, as received and as sent.
+        for (Socket sender : List.of(laptop, phone)) {
+            sender.record(sender == laptop ? phone.id : laptop.id, UUID.randomUUID(), new byte[LARGEST_RECORD]);
+            assertEquals("day", sender.next("RELAY_REFUSED").get("usedUp").asText());
+        }
+        Socket tablet = new App().signIn("minh").device("tablet");
+        tablet.record(tablet.id, UUID.randomUUID(), new byte[LARGEST_RECORD]);
+        assertNotNull(tablet.records.poll(10, TimeUnit.SECONDS), "somebody else");
+    }
+
+    @Test
     void badInputEndsAtMostItsOwnConnectionAndLeavesNothingInTheLog() throws Exception {
         start();
         Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);

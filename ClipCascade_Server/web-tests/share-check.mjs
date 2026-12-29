@@ -21,6 +21,9 @@ const catchShare = `navigator.share = async data => { window.sharedLink = data.u
 /** Straight to a disk, although nobody can press the buttons of a file picker here. */
 const diskPicker = `window.showSaveFilePicker = async ({suggestedName}) => (await navigator.storage.getDirectory()).getFileHandle(suggestedName, {create: true});`;
 const rememberPeers = `window.peers = []; window.RTCPeerConnection = class extends RTCPeerConnection { constructor(...options) { super(...options); window.peers.push(this); } };`;
+/** A page whose line to the server can be cut, and stays cut for a while. */
+const rememberSockets = `window.sockets = []; window.WebSocket = class extends WebSocket {
+  constructor(...options) { if (window.noNetwork) throw new Error('no network'); super(...options); window.sockets.push(this); } };`;
 /** A camera that sees one code, for a browser that has none. */
 const camera = `window.tracks = [];
   window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; } async detect() { return window.seenCode ? [{rawValue: window.seenCode}] : []; } };
@@ -82,14 +85,22 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
   const linkOf = async page => { await page.click('#share-link'); await page.waitFor('window.sharedLink'); return page.evaluate('window.sharedLink'); };
   const openLink = (page, link) => page.goto(link.slice(base.length));
 
-  async function compareAndAgree(host, guest) {
+  /** Whoever typed the digits has to answer as well, whoever scanned is not asked. */
+  async function compareAndAgree(host, guest, {isTyped = false} = {}) {
     for (const page of [host, guest]) await page.waitFor(shows('number'), 'the number');
     const number = await host.text('#share-number');
     same(/^\d{4}$/.test(number), true, `a number of four digits, not ${number}`);
     same(await guest.text('#share-number'), number, 'the number on the other side');
     same(await host.evaluate(`document.activeElement.id`), 'number-heading', 'what has the focus while asked');
-    same(await guest.evaluate(`document.getElementById('number-host').hidden && !document.getElementById('number-cancel').hidden`), true, 'the guest cannot agree');
+    const guestSees = await guest.evaluate(`['number-host', 'number-guest', 'number-cancel'].filter(id => !document.getElementById(id).hidden).join()`);
+    same(guestSees, isTyped ? 'number-guest' : 'number-cancel', 'what the guest can press');
     await host.click('#number-yes');
+    if (!isTyped) return;
+    same(await guest.evaluate(`document.activeElement.id`), 'number-heading', 'what has the focus while the guest is asked');
+    await host.waitFor(`document.getElementById('number-heading').textContent === 'Đang đợi người kia'`);
+    await sleep(500);
+    same(await guest.evaluate(shown), 'number', 'the guest while it has not answered');
+    await guest.click('#guest-yes');
   }
   async function bothReady(host, guest, way) {
     for (const page of [host, guest]) await page.waitFor(shows('ready'), 'the connection', 40000);
@@ -100,7 +111,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     const code = await withCode(host);
     await withCode(guest);
     await typeCode(guest, code);
-    await compareAndAgree(host, guest);
+    await compareAndAgree(host, guest, {isTyped: true});
     await bothReady(host, guest, way);
   }
 
@@ -193,7 +204,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     },
 
     async run(account) {
-      const lan = await open('lan', {before: `${catchShare}${noPickers}${rememberPeers}`});
+      const lan = await open('lan', {before: `${catchShare}${noPickers}${rememberPeers}${rememberSockets}`});
       const minh = await open('minh', {before: `${noPickers}${rememberPeers}`});
 
       await step('the Share page in both languages and themes, and links to it', async () => {
@@ -224,7 +235,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         same((await lan.text('#number-heading')).includes('Chrome, Linux'), true, 'who asks');
         await look(lan, 'asked');
         await look(minh, 'compare');
-        await compareAndAgree(lan, minh);
+        await compareAndAgree(lan, minh, {isTyped: true});
         await bothReady(lan, minh, 'direct');
         const trap = '<img src=x onerror=console.error("XSS")> 👋🏽';
         await write(lan, trap);
@@ -248,6 +259,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         await lan.waitFor(status('declined'));
         await sendFile(lan, minh, small, 3 * MiB + 5);
         same(hash(await downloaded(minh, 'báo cáo.bin', 3 * MiB + 5)), hash(readFileSync(small)), 'the content');
+        same(await lan.evaluate(`${newest('files')}.textContent.includes('Máy kia đã nhận đủ')`), true, 'what is said about a download');
         const back = [makeFile('một.txt', 10), makeFile('hai.txt', 0)];
         await choose(minh, ...back);
         await lan.waitFor(status('offered'));
@@ -308,6 +320,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         await compareAndAgree(lan, hoa);
         await bothReady(lan, hoa, 'direct');
         const {result: seconds, peak} = await watchMemory(() => sendFile(lan, hoa, path.join(folder, '200.bin'), 200 * MiB, {ms: 90000}));
+        same(await lan.evaluate(`${newest('files')}.textContent.includes('Đã đến và lưu trên máy kia')`), true, 'what is said about a file on the disk');
         const saved = await hoa.evaluate(`(async () => { const file = await (await (await navigator.storage.getDirectory()).getFileHandle('200.bin')).getFile();
           return file.size + ' ' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join(''); })()`);
         same(saved, `${200 * MiB} ${hash(readFileSync(path.join(folder, '200.bin')))}`, 'the content');
@@ -317,12 +330,48 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         same(await lan.text('#end-heading'), 'Máy kia đã rời đi', 'heading after the page was closed');
       });
 
+      await step('a code outlives a broken line, and whoever opens the link meanwhile waits', async () => {
+        const digits = await withCode(lan);
+        const link = await linkOf(lan);
+        await lan.evaluate(`window.noNetwork = true; window.sockets.at(-1).close()`);
+        await lan.waitFor(`document.getElementById('share-until').textContent.includes('Đang nối lại')`, 'the hint');
+        same(await lan.text('#share-digits'), digits, 'the digits');
+        await openLink(minh, link);
+        await minh.waitFor(`${shows('wait')} && document.getElementById('wait-heading').textContent.includes('đang không mở')`, 'the sentence for the guest');
+        await look(minh, 'away');
+        await lan.evaluate(`window.noNetwork = false; window.dispatchEvent(new Event('online'))`);
+        await compareAndAgree(lan, minh);
+        await bothReady(lan, minh, 'direct');
+        await lan.click('#share-leave');
+        await minh.waitFor(shows('ended'));
+      });
+
+      await step('after three visitors who stop halfway only a press brings a new code', async () => {
+        await withCode(lan);
+        for (const said of ['Vừa có máy kết nối rồi dừng', 'Đã 2 lần có máy kết nối', null]) {
+          await lan.waitFor(waitsWithCode);
+          const code = await lan.text('#share-digits');
+          await withCode(minh);
+          await typeCode(minh, code);
+          for (const page of [lan, minh]) await page.waitFor(shows('number'));
+          await minh.click('#guest-no');
+          await minh.waitFor(shows('ended'));
+          same(await minh.text('#end-heading'), 'Kết nối này không an toàn', 'heading after "No"');
+          if (said) await lan.waitFor(`${shows('start')} && document.getElementById('share-notice').textContent.includes('${said}')`, said);
+        }
+        await lan.waitFor(shows('ended'));
+        same(await lan.text('#end-heading'), 'Có máy thử kết nối nhiều lần rồi dừng', 'heading');
+        await look(lan, 'tries');
+        await lan.click('#end-again');
+        await lan.waitFor(waitsWithCode);
+      });
+
       await step('without WebRTC two guests are told that it does not work', async () => {
         const nam = await open('nam', {before: noWebRtc});
         const code = await withCode(nam);
         await withCode(minh);
         await typeCode(minh, code);
-        await compareAndAgree(nam, minh);
+        await compareAndAgree(nam, minh, {isTyped: true});
         for (const page of [nam, minh]) {
           await page.waitFor(shows('ended'), 'the end', 40000);
           same(await page.text('#end-heading'), 'Hai mạng này không cho hai máy nối với nhau', 'heading');
@@ -395,10 +444,10 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
 
       await step('guessing codes is stopped with a clear sentence', async () => {
         await withCode(lan);
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i < 25; i++) {
           await typeCode(lan, String(100000 + i));
           await lan.waitFor(`${shows('start')} && !document.getElementById('share-notice').hidden`);
-          if ((await lan.text('#share-notice')).includes('Đã thử sai quá nhiều lần')) break;
+          if ((await lan.text('#share-notice')).includes('đã thử sai quá nhiều lần')) break;
           await lan.evaluate(`document.getElementById('share-notice').hidden = true`);
         }
         same(/thử lại sau \d+ phút/.test(await lan.text('#share-notice')), true, 'how long to wait');

@@ -65,11 +65,11 @@
     }
 
     /* ---- Files ---- */
-    function outcome({ transfer: { direction, status, by, reason }, saved }) {
+    function outcome({ transfer: { direction, status, by, reason, kept }, saved }) {
       const incoming = direction === "in";
       if (status === "offered") return incoming ? "share.offerIn" : "share.offerOut";
       if (status === "finishing") return incoming ? "share.finishingIn" : "share.finishingOut";
-      if (status === "done") return !incoming ? "share.doneOut" : saved ? "share.doneMemory" : "share.doneDisk";
+      if (status === "done") return !incoming ? (kept ? "share.doneOut" : "share.doneOutReceived") : saved ? "share.doneMemory" : "share.doneDisk";
       if (status === "declined") return by === "me" ? "share.declinedMe" : "share.declinedThem";
       if (status === "cancelled") return by === "me" ? "share.stoppedMe" : "share.stoppedThem";
       if (status !== "failed") return null;

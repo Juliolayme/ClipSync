@@ -333,6 +333,7 @@ All `/admin/*` routes below require an authenticated `ADMIN`. Mutations use
 | GET | `/admin/latest-server-version` | Same response as `/latest-server-version`. |
 | GET | `/admin/server-time` | Plain text `Epoch time: <seconds>`. |
 | GET | `/admin/websocket-stats` | Plain-text statistics for the active WebSocket mode. |
+| GET | `/admin/relay-usage` | `{"month":"2026-12","usedBytes":N,"limitBytes":N}`: what `/filesharing` and `/sharing` have passed on this month (UTC), counted as received and as sent. `limitBytes` 0 means no limit. |
 | GET | `/admin/online-users` | JSON map of usernames to live connection counts, e.g. `{"alice":2}`. |
 | GET | `/admin/all-users` | JSON array of user records, including the admin. |
 | GET | `/admin/users` | JSON array of `USER` records. |
@@ -879,7 +880,7 @@ name, cuts it at 64 characters, and uses the kind when nothing is left.
 | `{"type":"MESSAGE","to":"<id>","body":<JSON>}` | Client → server | Passes `body` on to one device of the same user |
 | `{"type":"MESSAGE","from":"<id>","body":<JSON>}` | Server → client | `from` is set by the server; one the sender wrote is dropped |
 | `{"type":"GONE","id":"<id>"}` | Server → client | The device a message or binary frame named is not there |
-| `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N}` | Server → client | Sent once when a transfer passes the limit; its later frames are dropped |
+| `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N,"usedUp":"transfer"}` | Server → client | Sent once when a transfer passes the limit; its later frames are dropped. `usedUp` is `day` or `month` when a [budget](#how-much-the-server-passes-on) is used up instead |
 
 A binary frame is `target ID (16 bytes) | transfer ID (16 bytes) | record`, at most 300 KiB in all.
 The server replaces the target's ID by the sender's and passes it on. It counts each record
@@ -917,16 +918,18 @@ Text frames are JSON of at most 64 KiB:
 | Frame | Direction | Meaning |
 | --- | --- | --- |
 | `{"type":"HOST","version":1}` | Client → server | Asks for a room |
-| `{"type":"ROOM","code":"357452","id":"<22 characters>","expiresInSeconds":600}` | Server → host | The six digits to type, and the ID for the link and the QR code |
+| `{"type":"HOST","version":1,"resume":"<22 characters>"}` | Client → server | Asks for the same room on another connection, as long as the host has not answered a guest. Gets a new room when there is none any more |
+| `{"type":"ROOM","code":"357452","id":"<22 characters>","resume":"<22 characters>","expiresInSeconds":600}` | Server → host | The six digits to type, the ID for the link and the QR code, and the secret with which only the host gets the room again |
 | `{"type":"EXPIRED"}` | Server → host | Nobody came within 10 minutes |
 | `{"type":"JOIN","version":1,"code":"357452"}`, or `"id"` in place of `"code"` | Client → server | Enters a room. The code and the ID end with it |
-| `{"type":"NO_ROOM"}` | Server → client | No such room; counts as a wrong try |
-| `{"type":"TOO_MANY","minutes":7}` | Server → client | Too many wrong tries. Even the right code is refused until then |
-| `{"type":"PEER","relayLimitBytes":0}` | Server → both | Someone joined. How many bytes the server passes on for the two, `-1` without a limit |
+| `{"type":"AWAY","seconds":60}` | Server → guest | The room is there, but the host's connection is not. `PEER` follows when it is back in time, otherwise `{"type":"NO_ROOM","away":true}`; the code still works |
+| `{"type":"NO_ROOM"}` | Server → client | No such room. Wrong digits count as a wrong try |
+| `{"type":"TOO_MANY","minutes":7,"reason":"wrong"}` | Server → client | Even the right code is refused until then. `reason` is `wrong` (wrong digits) or `paused` (digits are paused for everybody), when IDs still work, or `joins` or `traffic`, when this address can do nothing |
+| `{"type":"PEER","relayLimitBytes":0}` | Server → both | Someone joined, or the host is back; the guest then begins again. How many bytes the server passes on for the two, `-1` without a limit. `"usedUp":"day"` or `"month"` when it is 0 because of a budget |
 | `{"type":"SIGNAL","body":<JSON>}` | Both | Passed on to the other side |
 | `{"type":"REJECT"}` | Host → server | Sends the guest away, who gets `{"type":"REJECTED"}`; the host gets a new `ROOM` |
 | `{"type":"LEAVE"}` | Client → server | Ends the room; the other side gets `{"type":"LEFT"}`, also when a socket closes |
-| `{"type":"RELAY_REFUSED","limitBytes":N}` | Server → client | Sent once when the limit is used up; later binary frames are dropped |
+| `{"type":"RELAY_REFUSED","limitBytes":N,"usedUp":"pair"}` | Server → both | Sent once when the limit of the pair, the `day` or the `month` is used up; later binary frames are dropped |
 
 A binary frame of at most 300 KiB goes to the other side unchanged. The limit is for one pair, both
 directions together, and is the larger one of the two people: `CC_FILE_RELAY_LIMIT_MiB` for someone
@@ -935,15 +938,17 @@ who is signed in, `CC_SHARE_GUEST_RELAY_MiB` for a guest. A frame counts as 256 
 
 | Limit | Value |
 | --- | --- |
-| Wrong codes and IDs from one address | 10 in 10 minutes |
-| Wrong codes and IDs on the whole server | 300 a minute, then nobody can join with digits for a minute; IDs still work |
-| Open sockets of one address | 10, or 30 for someone signed in. All IPv6 addresses of one /64 count as one |
-| Rooms | 2,000, pairs included |
+| Wrong digits from one address | 20 in 10 minutes; IDs still work |
+| Wrong digits on the whole server | 300 a minute, then nobody can join with digits for a minute; IDs still work |
+| Joins from one address, right or wrong | 30 a minute, 300 an hour |
+| Open sockets of one address | 40, or 60 for someone signed in. One that is paired and relays nothing counts a quarter. All IPv6 addresses of one /64 count as one |
+| Rooms | 2,000, pairs included; 40 of one address without their host |
 | Sockets | 4,500, or fewer on a small server: at most a quarter of the Java heap |
 | Text frames of one socket | 300 a minute |
-| `SIGNAL` frames of one pair | 1 MiB in all, which is many times what a handshake needs |
+| `SIGNAL` frames of one room | 128 KiB in all, counted as received and as sent, also when guests are sent away |
+| `SIGNAL` frames of one address | 20 MiB a day, counted the same way |
 | Without a room | 30 seconds |
-| Waiting for a slow client | 8 MiB, and an eighth of the heap for everybody together; then whoever takes up most is closed |
+| Waiting for a slow client | From 512 KiB on the server stops reading from the other side, with many slow ones from 64 KiB on. Last resort: 8 MiB, and an eighth of the heap for everybody together, then whoever takes up most is closed |
 
 Behind a proxy, addresses are read as under [Where a request comes from](#where-a-request-comes-from).
 
@@ -955,6 +960,13 @@ Behind a proxy, addresses are read as under [Where a request comes from](#where-
 | `1013` | `Full`: no more rooms or sockets; or `Too slow` |
 
 The log gets only counts, every 10 minutes.
+
+### How much the server passes on
+
+Two budgets count for `/filesharing` and `/sharing` together, on top of the limit for each transfer or pair:
+`CC_FILE_RELAY_DAILY_MiB` for each account and day, and `CC_RELAY_MONTHLY_GiB` for the whole server and month (UTC).
+Every binary frame counts twice, as received and as sent. The sums are written to the table `relay_usage` once a minute and when
+the server stops. Direct transfers need none of this and go on when a budget is used up.
 
 ## Clipboard payload encoding and encryption
 
@@ -1447,6 +1459,8 @@ Client-relevant server settings (defaults from this tree):
 | `CC_FILE_RELAY_LIMIT_MiB` | `100` | Largest file transfer passed on by the server, both modes; `0` off, `-1` unlimited |
 | `CC_SHARE_ENABLED` | `false` | Public [Share page](#sharing-with-someone-without-an-account), both modes; browsers need HTTPS for it |
 | `CC_SHARE_GUEST_RELAY_MiB` | `0` | How much the server passes on for two guests of the Share page; `0` nothing, `-1` unlimited |
+| `CC_FILE_RELAY_DAILY_MiB` | `2048` | How much the server passes on for one account in a day, both modes; `0` nothing, `-1` unlimited |
+| `CC_RELAY_MONTHLY_GiB` | `0` | The same for the whole server in a month; `0` unlimited |
 | `CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC` | `-1` | P2P token bucket; nonpositive disables |
 | `CC_SESSION_TIMEOUT` | `525960m` | HTTP session inactivity timeout |
 | `CC_SESSION_PERSISTENCE_ENABLED` | `true` | JDBC sessions that survive a restart, H2/PostgreSQL |

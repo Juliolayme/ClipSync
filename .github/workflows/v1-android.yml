@@ -98,7 +98,7 @@ jobs:
         # no language for each app and no clipboard preview.
         # The branches for sending files try one phone only, to save time.
         include: >-
-          ${{ fromJSON(github.ref_name == 'feat/share-android' && '[
+          ${{ fromJSON(contains(fromJSON('["feat/share-android", "feat/share-hardening"]'), github.ref_name) && '[
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan"]'), github.ref_name) && '[

@@ -41,8 +41,8 @@ function sink() {
 
 function listen(event) {
   if (event.type === 'state') {
-    const {phase, number, way, room, other, ending} = event.state;
-    say({type: 'state', phase, number, way, other, code: room?.code, reason: ending?.reason, problem: ending?.error?.message,
+    const {phase, number, asks, isAway: away, way, room, other, ending} = event.state;
+    say({type: 'state', phase, number, asks, away, way, other, code: room?.code, reason: ending?.reason, problem: ending?.error?.message,
       link: room && share.makeLink(server, room.id, room.secret)});
   } else if (event.type === 'transfer') {
     const {t, direction, status, by, reason, files, moved, total} = event.transfer;

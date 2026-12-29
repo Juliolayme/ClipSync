@@ -44,6 +44,8 @@ services:
       CC_FILE_RELAY_LIMIT_MiB: 100
       CC_SHARE_ENABLED: false
       CC_SHARE_GUEST_RELAY_MiB: 0
+      CC_FILE_RELAY_DAILY_MiB: 2048
+      CC_RELAY_MONTHLY_GiB: 0
 
   postgresdb:
     # This volume layout uses PostgreSQL 17. Keep the existing database major

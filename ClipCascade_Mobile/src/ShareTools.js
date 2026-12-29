@@ -303,6 +303,7 @@ export const openSaver = async (total, onFolder) => {
     end: () => withReason(tools.endSaving(id)),
     finish: () => tools.closeSaver(id),
     abort: () => tools.closeSaver(id),
+    keeps: true, // The phone has written the files itself.
   };
 };
 

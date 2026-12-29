@@ -1149,6 +1149,31 @@ Defines the STOMP broker password for external message handling.
   <td>0</td>
 </tr>
 
+<!-- 41 -->
+<tr>
+  <td>CC_FILE_RELAY_DAILY_MiB</td>
+  <td>
+    How much the server passes on for one account in a day (UTC), in MiB, for sending files and the Share page together. Everything counts twice, as received and as sent, so the default is about 1 GiB of files.
+    <br><br>
+    <strong>Note:</strong><br>
+    - Files that go directly from device to device do not count.<br>
+    - <code>0</code> means nothing, <code>-1</code> means unlimited.
+  </td>
+  <td>2048</td>
+</tr>
+
+<!-- 42 -->
+<tr>
+  <td>CC_RELAY_MONTHLY_GiB</td>
+  <td>
+    The same for everybody together in a calendar month (UTC), in GiB. Set it when your provider counts the traffic of your server. When it is used up, files only go directly from device to device until the month is over. Copied text and pictures do not count. The administrator sees the current month on the Server page.
+    <br><br>
+    <strong>Note:</strong><br>
+    - <code>0</code> means unlimited.
+  </td>
+  <td>0</td>
+</tr>
+
 </tbody>
 </table>
 

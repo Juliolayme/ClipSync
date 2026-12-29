@@ -6,6 +6,10 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 import java.nio.ByteBuffer;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -18,6 +22,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.apache.tomcat.websocket.WsSession;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -26,6 +31,7 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.adapter.NativeWebSocketSession;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -49,10 +55,15 @@ class ShareWebSocketHandlerTests {
     }
 
     private void start(long guestRelay, long accountRelay, int maxSockets, long maxHeldBytes) {
+        start(guestRelay, accountRelay, maxSockets, maxHeldBytes, -1, 0);
+    }
+
+    private void start(long guestRelay, long accountRelay, int maxSockets, long maxHeldBytes, long dayLimit, long monthLimit) {
         ClipCascadeProperties properties = mock(ClipCascadeProperties.class);
         when(properties.getShareGuestRelayLimitInBytes()).thenReturn(guestRelay);
         when(properties.getFileRelayLimitInBytes()).thenReturn(accountRelay);
-        handler = new ShareWebSocketHandler(new ShareLimits(properties), now::get, maxSockets, maxHeldBytes);
+        TrafficBudget budget = new TrafficBudget(dayLimit, monthLimit, Clock.fixed(Instant.parse("2026-12-29T12:00:00Z"), ZoneOffset.UTC), null);
+        handler = new ShareWebSocketHandler(new ShareLimits(properties, budget), budget, now::get, maxSockets, maxHeldBytes);
     }
 
     private void pass(long seconds) {
@@ -73,7 +84,8 @@ class ShareWebSocketHandlerTests {
     }
 
     private class Visitor {
-        private final WebSocketSession session = mock(WebSocketSession.class);
+        private final NativeWebSocketSession session = mock(NativeWebSocketSession.class);
+        private final WsSession socket = mock(WsSession.class);
         private final BlockingQueue<JsonNode> texts = new LinkedBlockingQueue<>();
         private final BlockingQueue<byte[]> records = new LinkedBlockingQueue<>();
         private volatile CountDownLatch stuck = new CountDownLatch(0);
@@ -86,6 +98,8 @@ class ShareWebSocketHandlerTests {
             when(session.getId()).thenReturn(UUID.randomUUID().toString());
             when(session.getAttributes()).thenReturn(attributes);
             when(session.isOpen()).thenReturn(true);
+            when(session.getNativeSession()).thenReturn(socket);
+            when(socket.getUserProperties()).thenReturn(new HashMap<>());
             doAnswer(call -> {
                 stuck.await();
                 WebSocketMessage<?> message = call.getArgument(0);
@@ -116,6 +130,10 @@ class ShareWebSocketHandlerTests {
 
         JsonNode host() throws Exception {
             return say("{\"type\":\"HOST\",\"version\":1}").next("ROOM");
+        }
+
+        JsonNode hostAgain(JsonNode room) throws Exception {
+            return say("{\"type\":\"HOST\",\"version\":1,\"resume\":\"" + room.get("resume").asText() + "\"}").next("ROOM");
         }
 
         Visitor join(String field, String value) throws Exception {
@@ -206,8 +224,97 @@ class ShareWebSocketHandlerTests {
     void closingTheSocketIsLeavingToo() throws Exception {
         start(0, 0);
         Pair pair = pair(new Visitor("a"), new Visitor("b"), 0);
+        pair.host.signal("1");
+        pair.guest.next("SIGNAL");
         pair.host.hangUp();
         pair.guest.next("LEFT");
+    }
+
+    @Test
+    void aCodeOutlivesTheLineOfItsHost() throws Exception {
+        start(0, 0);
+        Visitor host = new Visitor("a");
+        JsonNode room = host.host();
+        assertEquals(22, room.get("resume").asText().length());
+        host.hangUp();
+        pass(100);
+
+        // The first guest waits for a minute, a second one is told that the code is in use.
+        Visitor guest = new Visitor("b");
+        assertEquals(60, guest.join("id", room.get("id").asText()).next("AWAY").get("seconds").asInt());
+        new Visitor("c").join("code", room.get("code").asText()).next("NO_ROOM");
+        pass(59);
+        guest.nothing();
+        pass(1);
+        assertTrue(guest.next("NO_ROOM").get("away").asBoolean());
+
+        // The code works again, and this time the host comes back.
+        guest.join("code", room.get("code").asText()).next("AWAY");
+        Visitor back = new Visitor("d");
+        JsonNode same = back.hostAgain(room);
+        assertEquals(room.get("code"), same.get("code"));
+        assertEquals(room.get("id"), same.get("id"));
+        assertEquals(440, same.get("expiresInSeconds").asInt());
+        back.next("PEER");
+        guest.next("PEER");
+        guest.signal("1");
+        back.next("SIGNAL");
+
+        // Nobody else gets in with a wrong word, and nobody at all once the host has answered.
+        JsonNode other = new Visitor("e").say("{\"type\":\"HOST\",\"version\":1,\"resume\":\"" + room.get("id").asText() + "\"}").next("ROOM");
+        assertNotEquals(room.get("id"), other.get("id"));
+        back.signal("2");
+        guest.next("SIGNAL");
+        assertNotEquals(room.get("id"), new Visitor("f").hostAgain(room).get("id"));
+        back.hangUp();
+        guest.next("LEFT");
+    }
+
+    @Test
+    void aHostThatSleptThroughTheFirstWordsHearsThemOnItsNextLine() throws Exception {
+        start(0, 0);
+        Visitor asleep = new Visitor("a");
+        JsonNode room = asleep.host();
+        Visitor guest = new Visitor("b");
+        guest.join("id", room.get("id").asText()).next("PEER");
+        guest.signal("\"lost\"");
+        Visitor awake = new Visitor("a");
+        awake.hostAgain(room);
+        asleep.closedWith(1001);
+        awake.next("PEER");
+        guest.next("PEER"); // So it says it once more.
+        guest.signal("\"heard\"");
+        assertEquals("heard", awake.next("SIGNAL").get("body").asText());
+        asleep.hangUp();
+        guest.nothing();
+
+        // The server notices first.
+        Visitor host = new Visitor("a");
+        room = host.host();
+        Visitor other = new Visitor("b");
+        other.join("id", room.get("id").asText()).next("PEER");
+        host.hangUp();
+        other.next("AWAY");
+        new Visitor("a").hostAgain(room);
+        other.next("PEER");
+    }
+
+    @Test
+    void aGoodbyeOfTheHostEndsItsCodeAndTimeDoesToo() throws Exception {
+        start(0, 0);
+        Visitor host = new Visitor("a");
+        JsonNode room = host.host();
+        host.say("{\"type\":\"LEAVE\"}");
+        Visitor guest = new Visitor("b");
+        guest.join("id", room.get("id").asText()).next("NO_ROOM");
+        room = host.host();
+        host.hangUp();
+        pass(580);
+        guest = new Visitor("b");
+        guest.join("id", room.get("id").asText()).next("AWAY");
+        pass(20);
+        assertFalse(guest.next("NO_ROOM").has("away"));
+        assertEquals(600, new Visitor("a").hostAgain(room).get("expiresInSeconds").asInt());
     }
 
     @Test
@@ -268,27 +375,84 @@ class ShareWebSocketHandlerTests {
         start(0, 0);
         JsonNode room = new Visitor("host").host();
         Visitor thief = new Visitor("a");
-        for (int i = 0; i < 9; i++) {
-            thief.join("code", i % 2 == 0 ? "00000" + i : "no digits").next("NO_ROOM");
+        for (int i = 0; i < 20; i++) {
+            thief.join("code", i % 2 == 0 ? "no digits" : "0000" + i).next("NO_ROOM");
         }
-        thief.join("id", "A".repeat(22)).next("NO_ROOM");
-        assertEquals(10, thief.join("code", room.get("code").asText()).next("TOO_MANY").get("minutes").asInt());
-        Visitor again = new Visitor("a");
-        again.join("id", room.get("id").asText()).next("TOO_MANY");
+        JsonNode refusal = thief.join("code", room.get("code").asText()).next("TOO_MANY");
+        assertEquals("wrong", refusal.get("reason").asText());
+        assertEquals(10, refusal.get("minutes").asInt());
         now.addAndGet(TimeUnit.MINUTES.toNanos(9));
+        Visitor again = new Visitor("a");
         assertEquals(1, again.join("code", "111111").next("TOO_MANY").get("minutes").asInt());
+        // The advice that comes with it is true.
+        again.join("id", room.get("id").asText()).next("PEER");
+    }
+
+    @Test
+    void joiningTooOftenIsRefusedForItsAddressAlone() throws Exception {
+        start(0, 0);
+        JsonNode room = new Visitor("host").host();
+        Visitor busy = new Visitor("a");
+        for (int i = 0; i < 30; i++) {
+            busy.join("id", "A".repeat(22)).next("NO_ROOM");
+        }
+        JsonNode refusal = busy.join("id", room.get("id").asText()).next("TOO_MANY");
+        assertEquals("joins", refusal.get("reason").asText());
+        assertEquals(1, refusal.get("minutes").asInt());
         new Visitor("b").join("code", room.get("code").asText()).next("PEER");
     }
 
     @Test
+    void whenSomebodyGuessesFromEverywhereDigitsPauseAndLinksGoOn() throws Exception {
+        start(0, 0);
+        JsonNode room = new Visitor("host").host();
+        for (int i = 0; i < 300; i++) {
+            Visitor thief = new Visitor("address " + i);
+            thief.join("code", "nothing").next("NO_ROOM");
+            thief.hangUp();
+        }
+        Visitor guest = new Visitor("b");
+        assertEquals("paused", guest.join("code", room.get("code").asText()).next("TOO_MANY").get("reason").asText());
+        guest.join("id", room.get("id").asText()).next("PEER");
+    }
+
+    @Test
+    void anAddressThatHasSaidEnoughForTodayIsToldSo() throws Exception {
+        start(0, 0);
+        String body = "\"" + "x".repeat(60_000) + "\"";
+        int messages = 0;
+        for (boolean goesOn = true; goesOn && messages < 1_000; messages++) {
+            Visitor host = new Visitor("host " + messages);
+            Visitor guest = new Visitor("a");
+            pair(host, guest, 0);
+            guest.signal(body);
+            goesOn = "SIGNAL".equals(host.texts.poll(10, TimeUnit.SECONDS).get("type").asText());
+            if (!goesOn) {
+                JsonNode refusal = guest.next("TOO_MANY");
+                assertEquals("traffic", refusal.get("reason").asText());
+                assertEquals(721, refusal.get("minutes").asInt());
+            }
+            guest.hangUp();
+            host.hangUp();
+            pass(60);
+            now.addAndGet(TimeUnit.HOURS.toNanos(1)); // The rest of what is limited is not meant here.
+        }
+        assertEquals((20 << 20) / (2 * (60_000 + "{'type':'SIGNAL','body':''}".length())) + 1, messages);
+        for (String first : List.of("{\"type\":\"HOST\",\"version\":1}", "{\"type\":\"JOIN\",\"version\":1,\"code\":\"123456\"}")) {
+            assertEquals("traffic", new Visitor("a").say(first).next("TOO_MANY").get("reason").asText());
+        }
+        new Visitor("b").host();
+    }
+
+    @Test
     void theServerHasRoomForOnlySoManySocketsAndRooms() throws Exception {
-        start(0, 0, 42, PLENTY);
+        start(0, 0, 72, PLENTY);
         List<Visitor> visitors = new ArrayList<>();
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 40; i++) {
             visitors.add(new Visitor("a"));
         }
         new Visitor("a").closedWith(1008);
-        for (int i = 10; i < 30; i++) {
+        for (int i = 40; i < 60; i++) {
             visitors.add(new Visitor("a", "lan"));
         }
         new Visitor("a", "lan").closedWith(1008);
@@ -319,6 +483,32 @@ class ShareWebSocketHandlerTests {
     }
 
     @Test
+    void pairsThatNeedNoRelayLeaveRoomForOthersAtTheirAddress() throws Exception {
+        start(-1, -1);
+        List<Pair> pairs = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            now.addAndGet(TimeUnit.MINUTES.toNanos(1));
+            pairs.add(pair(new Visitor("a"), new Visitor("a"), -1));
+        }
+        for (int i = 0; i < 30; i++) {
+            new Visitor("a").isOpen();
+        }
+        new Visitor("a").closedWith(1008);
+        // Whoever uses the server after all counts in full again, and is not thrown out for it.
+        pairs.get(0).host.relay(10);
+        pairs.get(0).guest.hangUp();
+        pairs.get(0).host.next("LEFT");
+        pairs.get(0).host.isOpen();
+        new Visitor("a").closedWith(1008);
+        pairs.get(0).host.hangUp();
+        for (int i = 1; i < 4; i++) {
+            pairs.get(i).host.hangUp();
+            pairs.get(i).guest.hangUp();
+        }
+        new Visitor("a").isOpen();
+    }
+
+    @Test
     void tooManyTextFramesEndTheConnection() throws Exception {
         start(0, 0);
         Pair pair = pair(new Visitor("a"), new Visitor("b"), 0);
@@ -340,13 +530,20 @@ class ShareWebSocketHandlerTests {
     void messagesForTheOtherSideAreNoFreeRelay() throws Exception {
         start(0, 0);
         Pair pair = pair(new Visitor("a"), new Visitor("b"), 0);
-        String body = "\"" + "x".repeat(60_000) + "\"";
-        for (int i = 0; i < 17; i++) {
+        // 128 KiB of traffic, which comes in and goes out: 64 KiB in both directions together.
+        String body = "\"" + "x".repeat(10_000) + "\"";
+        for (int i = 0; i < 6; i++) {
             (i % 2 == 0 ? pair.host : pair.guest).signal(body);
             (i % 2 == 0 ? pair.guest : pair.host).next("SIGNAL");
         }
-        pair.guest.signal(body);
-        pair.guest.closedWith(1008);
+        // Sending the guest away does not begin anew.
+        pair.host.say("{\"type\":\"REJECT\"}");
+        pair.guest.next("REJECTED");
+        Visitor next = new Visitor("c");
+        next.join("id", pair.host.next("ROOM").get("id").asText()).next("PEER");
+        pair.host.next("PEER");
+        next.signal(body);
+        next.closedWith(1008);
         pair.host.next("LEFT");
     }
 
@@ -390,12 +587,14 @@ class ShareWebSocketHandlerTests {
         Pair pair = pair(new Visitor("a"), new Visitor("b"), 0);
         for (int i = 0; i < 3; i++) {
             pair.host.relay(10);
+            pair.guest.relay(10);
         }
-        assertEquals(0, pair.host.next("RELAY_REFUSED").get("limitBytes").asLong());
-        pair.host.nothing();
-        pair.guest.nothing();
-        pair.guest.relay(10);
-        pair.guest.next("RELAY_REFUSED");
+        for (Visitor visitor : List.of(pair.host, pair.guest)) { // Both hear it, whoever began.
+            JsonNode refusal = visitor.next("RELAY_REFUSED");
+            assertEquals(0, refusal.get("limitBytes").asLong());
+            assertEquals("pair", refusal.get("usedUp").asText());
+            visitor.nothing();
+        }
         handler.handleMessage(new Visitor("c").session, new BinaryMessage(new byte[200 << 10], false));
         allMemoryIsGivenBack();
     }
@@ -414,6 +613,7 @@ class ShareWebSocketHandlerTests {
         }
         pair.host.relay(256 << 10);
         assertEquals(3 << 20, pair.host.next("RELAY_REFUSED").get("limitBytes").asLong());
+        pair.guest.next("RELAY_REFUSED");
         pair.guest.nothing();
 
         // The next guest starts anew, and tiny frames are not free.
@@ -435,6 +635,119 @@ class ShareWebSocketHandlerTests {
 
         start(-1, 1 << 20);
         pair(new Visitor("a"), new Visitor("b", "lan"), -1);
+    }
+
+    @Test
+    void anAccountHasOneBudgetForTheDayAndEverybodyOneForTheMonth() throws Exception {
+        // 2 MiB of traffic a day are 1 MiB of files, a little less with what surrounds them.
+        start(0, 5 << 20, 1_000, PLENTY, 2 << 20, 0);
+        long first = ((1 << 20) - (64 << 10)) / 1_001 * 1_000;
+        Pair pair = pair(new Visitor("a", "lan"), new Visitor("b"), first);
+        for (int i = 0; i < 4; i++) {
+            pair.guest.relay(200 << 10);
+        }
+        Pair second = pair(new Visitor("c"), new Visitor("d", "lan"), ((224 << 10) - (64 << 10)) / 1_001 * 1_000);
+        pair.host.relay(200 << 10);
+        pair.host.nothing();
+        second.host.relay(100 << 10); // The first pair has used it up meanwhile.
+        for (Visitor visitor : List.of(second.host, second.guest)) {
+            assertEquals("day", visitor.next("RELAY_REFUSED").get("usedUp").asText());
+        }
+
+        Visitor late = new Visitor("e", "lan");
+        Visitor guest = new Visitor("f");
+        guest.join("id", late.host().get("id").asText());
+        JsonNode peer = guest.next("PEER");
+        assertEquals(0, peer.get("relayLimitBytes").asLong());
+        assertEquals("day", peer.get("usedUp").asText());
+        pair(new Visitor("g", "lan"), new Visitor("h", "minh"), first);
+        assertFalse(guestsOnly().has("usedUp"), "nothing is used up for those who never get anything");
+        handler.shutdown();
+
+        start(0, 5 << 20, 1_000, PLENTY, -1, 2 << 20);
+        pair = pair(new Visitor("a", "lan"), new Visitor("b"), first);
+        second = pair(new Visitor("c", "minh"), new Visitor("d"), first);
+        for (int i = 0; i < 5; i++) {
+            pair.host.relay(200 << 10);
+        }
+        second.guest.relay(100 << 10);
+        assertEquals("month", second.host.next("RELAY_REFUSED").get("usedUp").asText());
+        guest = new Visitor("e");
+        guest.join("id", new Visitor("f", "minh").host().get("id").asText());
+        assertEquals("month", guest.next("PEER").get("usedUp").asText());
+    }
+
+    private JsonNode guestsOnly() throws Exception {
+        Visitor guest = new Visitor("i");
+        guest.join("id", new Visitor("j").host().get("id").asText());
+        return guest.next("PEER");
+    }
+
+    @Test
+    void whoeverSendsToASlowVisitorHasToWaitAndNobodyHasToGo() throws Exception {
+        start(-1, -1);
+        Pair pair = pair(new Visitor("a"), new Visitor("b"), -1);
+        pair.guest.stuck = new CountDownLatch(1);
+        pair.host.relay(300 << 10);
+        verify(pair.host.socket, never()).suspend();
+        pair.host.relay(300 << 10);
+        verify(pair.host.socket).suspend();
+        pair.guest.signal("1"); // The other direction goes on.
+        pair.host.next("SIGNAL");
+
+        // Its answers to a ping are not read now, so they cannot be missed. Those of the slow one can.
+        Map<?, ?> connections = (Map<?, ?>) ReflectionTestUtils.getField(handler, "connections");
+        ReflectionTestUtils.setField(connections.get(pair.host.session.getId()), "lastSeen", System.nanoTime() - Duration.ofSeconds(121).toNanos());
+        handler.sendAndCheckHeartbeats();
+        pair.host.isOpen();
+
+        verify(pair.host.socket, never()).resume();
+        pair.guest.stuck.countDown();
+        verify(pair.host.socket, timeout(10_000)).resume();
+        handler.sendAndCheckHeartbeats();
+        pair.host.isOpen();
+        for (int i = 0; i < 2; i++) {
+            assertEquals(300 << 10, pair.guest.records.poll(10, TimeUnit.SECONDS).length);
+        }
+
+        // It also goes on when the slow one leaves.
+        pair.guest.stuck = new CountDownLatch(1);
+        pair.host.relay(300 << 10);
+        pair.host.relay(300 << 10);
+        verify(pair.host.socket, times(2)).suspend();
+        pair.guest.hangUp();
+        verify(pair.host.socket, timeout(10_000).times(2)).resume();
+        pair.host.next("LEFT");
+        pair.guest.stuck.countDown();
+    }
+
+    @Test
+    void manySlowVisitorsCostNobodyTheConnection() throws Exception {
+        start(-1, -1, 1_000, 8 << 20);
+        List<Pair> slow = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            Pair pair = pair(new Visitor("a" + i), new Visitor("b" + i), -1);
+            pair.guest.stuck = new CountDownLatch(1);
+            slow.add(pair);
+        }
+        // Each one sends in records of 60 KB, until the server stops reading.
+        for (Pair pair : slow) {
+            for (int i = 0; i < 100 && mockingDetails(pair.host.socket).getInvocations().stream()
+                    .noneMatch(call -> call.getMethod().getName().equals("suspend")); i++) {
+                pair.host.relay(61_461);
+            }
+            verify(pair.host.socket).suspend();
+        }
+        Pair other = pair(new Visitor("c"), new Visitor("d"), -1);
+        other.host.relay(300 << 10);
+        assertNotNull(other.guest.records.poll(10, TimeUnit.SECONDS));
+        assertTrue(held() <= 8 << 20);
+        for (Pair pair : slow) {
+            pair.host.isOpen();
+            pair.guest.isOpen();
+            pair.guest.stuck.countDown();
+        }
+        allMemoryIsGivenBack();
     }
 
     @Test
@@ -484,7 +797,7 @@ class ShareWebSocketHandlerTests {
         start(0, 0);
         Pair pair = pair(new Visitor("a"), new Visitor("b"), 0);
         Map<?, ?> connections = (Map<?, ?>) ReflectionTestUtils.getField(handler, "connections");
-        ReflectionTestUtils.setField(connections.get(pair.guest.session.getId()), "lastSeen", System.currentTimeMillis() - 121_000);
+        ReflectionTestUtils.setField(connections.get(pair.guest.session.getId()), "lastSeen", System.nanoTime() - Duration.ofSeconds(121).toNanos());
         handler.sendAndCheckHeartbeats();
         pair.guest.closedWith(1001);
         pair.host.next("LEFT");

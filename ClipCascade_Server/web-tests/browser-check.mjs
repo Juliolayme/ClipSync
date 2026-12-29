@@ -294,7 +294,7 @@ async function main() {
     await shoot(admin, 'users', '/#users', {ready: `document.querySelectorAll('#users-body tr').length === 3`});
     await shoot(admin, 'user-edit', '/#users', {wholePage: false, ready: `document.querySelector('#users-body .btn')`, act: page => page.click('#users-body .btn')});
     await shoot(admin, 'user-delete', '/#users', {wholePage: false, ready: `document.querySelector('#users-body .btn-danger')`, act: page => page.click('#users-body .btn-danger')});
-    await shoot(admin, 'server', '/#advanced', {ready: `document.querySelectorAll('#user-details-body tr').length >= 3 && document.getElementById('websocket-stats-output')?.textContent && document.getElementById('server-time-output').textContent`});
+    await shoot(admin, 'server', '/#advanced', {ready: `document.querySelectorAll('#user-details-body tr').length >= 3 && document.getElementById('websocket-stats-output')?.textContent && document.getElementById('relay-usage-output').textContent.includes('GB') && document.getElementById('server-time-output').textContent`});
   });
   await step('administrator edits, unlocks and deletes', async () => {
     await admin.goto('/#users');

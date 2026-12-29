@@ -73,6 +73,7 @@ async function pair(place, one = {}, other = {}) {
   await minh.shows('number');
   assert.equal(lan.text('share-number'), minh.text('share-number'));
   lan.click('number-yes');
+  minh.click('guest-yes');
   await lan.shows('ready');
   await minh.shows('ready');
   return {lan, minh};
@@ -110,6 +111,9 @@ test('while asked the focus is on the heading, and nobody can press what is not 
   assert.equal(lan.document.activeElement.id, 'number-heading');
   assert.equal(minh.byId('number-host').isShown, false);
   assert.equal(lan.byId('number-cancel').isShown, false);
+  assert.equal(lan.byId('number-guest').isShown, false);
+  assert.equal(minh.text('number-heading'), 'Máy kia có hiện số này không?');
+  assert.deepEqual([minh.document.activeElement.id, minh.byId('number-cancel').isShown], ['number-heading', false]);
   lan.click('number-no');
   await minh.shows('ended', 'Người kia không đồng ý');
   assert.notEqual(await withCode(lan), code);
@@ -128,10 +132,12 @@ test('a link pairs at once and is taken out of the address', async () => {
   const minh = open(place, {hash: new URL(lan.shared[0]).hash});
   assert.equal(share.readLink(lan.shared[0]).server, 'https://clip.test');
   await lan.shows('number');
+  await minh.shows('number', 'nhờ người kia bấm Đồng ý');
+  assert.equal(minh.byId('number-guest').isShown, false, 'whoever scanned is not asked');
   assert.deepEqual([minh.window.location.hash, minh.address], ['', '/share']);
   minh.click('number-cancel');
   await withCode(minh);
-  await until(() => lan.text('share-notice').includes('Máy kia đã rời đi'), 'the notice');
+  await until(() => lan.text('share-notice').includes('Vừa có máy kết nối rồi dừng'), 'the notice');
   await withCode(lan);
 
   const broken = open(place, {hash: '#1,abc'});
@@ -151,16 +157,134 @@ test('every way to fail before someone is reached leaves the person where they c
   place.server.sendsTooMany = 3;
   minh.enter('999999');
   await until(() => minh.text('share-notice').includes('sau 3 phút'), 'the other sentence');
+  for (const [reason, said, scan] of [['joins', 'kết nối quá nhiều lần', false], ['paused', 'dò mã', true], ['traffic', 'ngày mai', false], ['wrong', 'thử sai', true]]) {
+    place.server.reason = reason;
+    minh.enter('999999');
+    await until(() => minh.text('share-notice').includes(said), said);
+    // Never advice that would be refused as well.
+    assert.equal(minh.text('share-notice').includes('quét mã'), scan, reason);
+  }
   minh.document.getElementById('tab-mine').click();
   await withCode(minh);
   place.server.sockets.at(-1).tell({type: 'EXPIRED'});
   await until(() => minh.text('mine-text').includes('hết hạn'), 'the end of the code');
   minh.click('mine-again');
   await withCode(minh);
-  for (const [code, said] of [[1013, 'đang bận'], [1008, 'quá nhiều trang'], [1006, 'không trả lời']]) {
+  for (const [code, said] of [[1013, 'đang bận'], [1008, 'quá nhiều máy'], [1006, 'không trả lời']]) {
     const page = open({...place, server: {connect: () => { const socket = {send() {}, close() {}}; queueMicrotask(() => socket.onclose({code})); return socket; }}});
     await until(() => page.text('mine-text').includes(said), said);
     assert.equal(page.byId('mine-again').isShown, true);
+  }
+});
+
+test('typed digits: both answer, and a no of the guest is the end for it', async () => {
+  const place = world();
+  const [lan, minh] = [open(place), open(place)];
+  const code = await withCode(lan);
+  await withCode(minh);
+  minh.enter(code);
+  await lan.shows('number');
+  await minh.shows('number');
+  lan.byId('number-yes').focus();
+  lan.click('number-yes');
+  assert.equal(lan.text('number-heading'), 'Đang đợi người kia');
+  assert.deepEqual([lan.byId('number-host').isShown, lan.byId('number-cancel').isShown, lan.document.activeElement.id], [false, true, 'number-heading']);
+  await settle();
+  assert.deepEqual([lan.shown, minh.shown, place.network.peers.length], ['number', 'number', 0]);
+  minh.click('guest-no');
+  await minh.shows('ended', 'Kết nối này không an toàn');
+  assert.notEqual(await withCode(lan), code);
+
+  minh.click('end-again');
+  await withCode(minh);
+  minh.enter(await withCode(lan));
+  await minh.shows('number');
+  await lan.shows('number');
+  minh.click('guest-yes');
+  assert.equal(minh.text('number-heading'), 'Đang đợi người kia bấm Đồng ý');
+  assert.equal(minh.byId('number-cancel').isShown, true);
+  lan.click('number-yes');
+  await minh.shows('ready');
+  await lan.shows('ready');
+});
+
+test('three devices that begin and stop end it, and only a tap brings a new code', async () => {
+  const place = world();
+  const lan = open(place);
+  for (const said of ['Vừa có máy kết nối rồi dừng', 'Đã 2 lần có máy kết nối', null]) {
+    const minh = open(place);
+    const code = await withCode(lan);
+    await withCode(minh);
+    minh.enter(code);
+    await lan.shows('number');
+    minh.close();
+    if (said) await until(() => lan.shown === 'start' && lan.text('share-notice').includes(said), said);
+  }
+  await lan.shows('ended', 'Có máy thử kết nối nhiều lần rồi dừng');
+  assert.equal(lan.text('end-again'), 'Tạo mã mới');
+  const before = lan.sockets.length;
+  await settle();
+  assert.equal(lan.sockets.length, before);
+  lan.click('end-again');
+  await withCode(lan);
+  assert.equal(lan.byId('share-notice').hidden, true);
+});
+
+test('a page that was hidden goes on with the same code, and a guest waits for it', async () => {
+  const place = world();
+  const lan = open(place);
+  const code = await withCode(lan);
+  lan.click('share-link');
+  await until(() => lan.shared.length, 'the link');
+  lan.document.hidden = true;
+  lan.document.fire('visibilitychange');
+  place.server.closed(place.server.sockets[0], 1006);
+  await until(() => lan.text('share-until').includes('Đang nối lại'), 'the hint');
+  const minh = open(place, {hash: new URL(lan.shared[0]).hash});
+  await minh.shows('wait', 'Máy kia đang không mở trang Chia sẻ');
+  assert.match(minh.text('share-spoken'), /tối đa 1 phút/);
+  assert.equal(lan.digits, code);
+  lan.document.hidden = false;
+  lan.document.fire('visibilitychange');
+  await lan.shows('number');
+  await minh.shows('number');
+  assert.equal(lan.text('share-number'), minh.text('share-number'));
+
+  const other = open(place);
+  await withCode(other);
+  other.click('share-link');
+  await until(() => other.shared.length, 'the link');
+  place.server.closed(place.server.sockets.at(-1), 1006);
+  await until(() => other.text('share-until').includes('Đang nối lại'), 'the hint');
+  const hoa = open(place, {hash: new URL(other.shared[0]).hash});
+  await hoa.shows('wait', 'Máy kia đang không mở trang Chia sẻ');
+  place.server.waitedLongEnough();
+  await until(() => hoa.text('share-notice').includes('vẫn chưa quay lại'), 'the sentence');
+});
+
+test('when the day or the month is used up the page says which', async () => {
+  for (const [usedUp, said] of [['day', 'hôm nay đã dùng hết'], ['month', 'lượng dữ liệu của tháng này']]) {
+    const place = world({relayLimit: 0, usedUp});
+    const [lan, minh] = [open(place, {webRtc: false}), open(place)];
+    minh.enter(await withCode(lan));
+    await lan.shows('number');
+    await minh.shows('number');
+    lan.click('number-yes');
+    minh.click('guest-yes');
+    await lan.shows('ended', said);
+    await minh.shows('ended', said);
+  }
+});
+
+test('"saved" is only said when the other device is sure of it', async () => {
+  const disk = {createWritable: async () => ({write: async () => {}, close: async () => {}})};
+  for (const [pickers, said] of [[{}, /^.*Máy kia đã nhận đủ/], [{showSaveFilePicker: async () => disk}, /Đã đến và lưu trên máy kia/]]) {
+    const {lan, minh} = await pair(world(), {}, {pickers});
+    lan.choose(new File(['x'], 'a.txt'));
+    await minh.status('offered');
+    minh.press('accept');
+    await lan.status('done');
+    assert.match(lan.newest.textContent, said);
   }
 });
 
@@ -286,6 +410,8 @@ test('through the server the page says so, and how much still fits', async () =>
   other.enter(await withCode(one));
   await one.shows('number');
   one.click('number-yes');
+  await other.shows('number');
+  other.click('guest-yes');
   await one.shows('ended', 'Hai mạng này không cho hai máy nối với nhau');
   await other.shows('ended', 'Hai mạng này không cho hai máy nối với nhau');
 });

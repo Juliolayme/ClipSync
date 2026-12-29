@@ -11,13 +11,15 @@
  *     createPeer: () => RTCPeerConnection,     may return null where there is no WebRTC
  *     crypto: webCrypto(window.crypto),        or the same six functions made of something else
  *     clock: {setTimeout, clearTimeout},       optional
+ *     tries: {count: 0},                       the same object for every session of one open Share screen
  *     listener: (event) => {},                 see tell()
  *   });
  *   session.start();
  *
  * A file to send is {name, size, type, read(offset, length) -> Promise<Uint8Array>}. What is received
- * goes to a sink {start(index, file), write(bytes), end(index), finish(), abort()}. All of them may
- * return promises, and the next piece only comes after the last one is done.
+ * goes to a sink {start(index, file), write(bytes), end(index), finish(), abort(), keeps}. All of them may
+ * return promises, and the next piece only comes after the last one is done. keeps is true when the files
+ * are certainly saved after finish(), and not only handed to the browser's downloads.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -32,7 +34,7 @@
   const JSON_BYTES = 60 * KiB;
   const READ_BYTES = 17 * DATA_BYTES; // About 1 MiB at a time from the disk.
   const DIRECT_WINDOW = 8 * MiB; // The most that is on the way without an answer.
-  const RELAY_WINDOW = 4 * MiB; // Less, because the server drops whoever lets 8 MiB wait there.
+  const RELAY_WINDOW = 4 * MiB; // Less, because the server lets nobody send much more than the other one takes.
   const BUFFER_BYTES = 2 * MiB; // Waiting inside the browser. More only makes stopping slower.
   const ANSWER_BYTES = 512 * KiB;
   const MAX_FILES = 200;
@@ -46,6 +48,9 @@
   const LOST_MS = 8000;
   const CLOSED_MS = 1500; // So that "the other one left" comes first when that is the reason.
   const FOLLOW_MS = 15000; // How much longer the guest waits for what the host decides.
+  const RETURN_MS = [500, 1000, 2000, 5000, 10000, 15000]; // Between tries to reach the server again.
+  // Four digits are only safe when nobody can try again and again until they happen to agree.
+  const MAX_TRIES = 3;
 
   /* ---- Bytes and text. Not every app has TextDecoder. ---- */
   function concat(...parts) {
@@ -306,6 +311,8 @@
     }
   }
 
+  const USED_UP = ["day", "month"];
+  const WAITS = ["wrong", "joins", "paused", "traffic"]; // Why the server lets nobody in for a while.
   const isActive = (transfer) => transfer !== null && ["offered", "moving", "finishing"].includes(transfer.status);
 
   /* ---- One visit to the Share page, from the code to the end ---- */
@@ -320,10 +327,21 @@
       this.room = null;
       this.other = null; // {name, kind}
       this.number = null;
+      this.asks = false; // Whether the person has to say if the other device shows the same number.
+      this.isTyped = false; // Whether the guest typed digits. Then both have to answer.
+      this.agreedThere = false; // Whether the other side has said yes, or does not need to.
       this.notice = null; // Why there is a new code.
+      this.isOffline = false; // While waiting: there is no line to the server right now.
+      this.isAway = false; // Guests: the host has its page or app closed or asleep right now.
       this.ending = null;
+      this.usedUp = null; // "day" or "month" when that is why nothing goes through the server.
       this.relayLimit = 0;
       this.relayUsed = 0;
+
+      this.tries = options.tries || { count: 0 };
+      this.exchanged = false; // Whether this side has said enough for the other to know the number.
+      this.resume = null; // With this the host gets the same room again on another line.
+      this.returns = 0;
 
       this.timers = new Map();
       this.sleepers = new Set();
@@ -346,54 +364,108 @@
     /* ---- For whoever uses this ---- */
     /**
      * phase, in order: connecting, waiting (host: shows room.code and room.link), greeting, then
-     * asking (host: number, say yes or no) or confirming (guest: number), linking, ready, ended.
+     * asking (host) or confirming (guest), both with the number, linking, ready, ended.
+     * While asks is true this person has to answer with approve() or reject().
      */
     get state() {
-      const { phase, way, room, other, number, notice, ending } = this;
-      return { phase, way, room, other, number, notice, ending, relayLeft: this.relayLeft() };
+      const { phase, way, room, other, number, asks, isTyped, notice, ending, isOffline, isAway } = this;
+      return { phase, way, room, other, number, asks, isTyped, notice, ending, isOffline, isAway, tries: this.tries.count, relayLeft: this.relayLeft() };
     }
 
     start() {
+      if (this.tries.count >= MAX_TRIES) this.end("tries");
+      else this.connect();
+    }
+
+    connect() {
+      this.stopTimer("return");
+      this.hangUp();
       let socket;
       try {
         socket = this.options.openSocket();
       } catch (error) {
-        this.end("unreachable");
+        if (this.phase === "waiting") this.returnLater();
+        else this.end("unreachable");
         return;
       }
       this.socket = socket;
       let opened = false;
+      // What came on a line that has been given up since then does not count.
+      const own = (job, bytes) => this.receive(() => { if (this.socket === socket) return job(); }, bytes);
       socket.binaryType = "arraybuffer";
       socket.onopen = () => {
         opened = true;
-        this.toServer(this.isHost ? { type: "HOST", version: VERSION }
+        this.toServer(this.isHost ? this.hosting()
           : { type: "JOIN", version: VERSION, ...(this.options.join.id ? { id: this.options.join.id } : { code: this.options.join.code }) });
       };
       socket.onmessage = ({ data }) => {
         if (typeof data !== "string") {
           const bytes = new Uint8Array(data);
-          this.receive(() => this.onRelayed(bytes), bytes.length);
+          own(() => this.onRelayed(bytes), bytes.length);
           return;
         }
-        this.receive(() => this.onServer(JSON.parse(data)), data.length);
+        own(() => this.onServer(JSON.parse(data)), data.length);
       };
       socket.onerror = () => {}; // onclose follows.
-      socket.onclose = ({ code } = {}) => this.receive(() => this.onSocketClosed(opened, code));
+      socket.onclose = ({ code } = {}) => own(() => this.onSocketClosed(opened, code));
+      this.changed();
+    }
+    hosting() { return { type: "HOST", version: VERSION, ...(this.resume ? { resume: this.resume } : {}) }; }
+
+    /**
+     * For a page or an app that comes back to the front: while it slept, its line may have broken
+     * without a word. The code stays the same.
+     */
+    refresh() {
+      if (this.phase !== "waiting" || !this.resume) return;
+      this.returns = 0;
+      this.connect();
+    }
+    returnLater() {
+      this.isOffline = true;
+      this.after("return", RETURN_MS[Math.min(this.returns++, RETURN_MS.length - 1)], () => this.connect());
       this.changed();
     }
 
-    /** The yes of the host. Only now anything about the network is told. */
+    /** The yes to the number. Only when both have said it, anything about the network is told. */
     approve() {
-      if (this.phase !== "asking") return;
-      this.phase = "linking";
-      this.sendSealed({ op: "welcome" });
-      this.changed();
-      this.openDirect().catch(() => this.directFailed());
+      if (!this.asks) return;
+      this.asks = false;
+      if (this.isHost) this.sendSealed({ op: "welcome" });
+      if (this.agreedThere) this.link();
+      else this.changed();
     }
 
-    /** The no of the host. A new code follows. */
+    /** The no to the number. For the host a new code follows, also when the other one takes too long to answer. */
     reject() {
+      this.exchanged = false; // This was no try that nobody has seen.
       if (this.phase === "asking") this.renew(null);
+      else if (this.asks) this.end("unverified");
+    }
+
+    /** Both have said yes. */
+    link() {
+      this.phase = "linking";
+      this.exchanged = false;
+      this.tries.count = 0;
+      if (this.isHost) {
+        this.changed();
+        this.openDirect().catch(() => this.directFailed());
+        return;
+      }
+      if (this.isTyped) this.sendSealed({ op: "agree" });
+      this.after("direct", DIRECT_MS + FOLLOW_MS, () => this.end(this.relayLimit === 0 ? "noRoute" : "lost", { usedUp: this.usedUp }));
+      this.changed();
+    }
+
+    /**
+     * Someone has gone after the keys were exchanged, but before anybody could compare. True when that
+     * was once too often: a server in the middle could go on until both sides show the same number.
+     */
+    isOnceTooOften() {
+      if (!this.exchanged) return false;
+      this.exchanged = false;
+      return ++this.tries.count >= MAX_TRIES;
     }
 
     leave() {
@@ -482,8 +554,9 @@
       this.options.listener(event);
     }
     changed() { this.tell({ type: "state", state: this.state }); }
-    tellTransfer({ t, direction, status, by, reason, total, moved, files }) {
-      this.tell({ type: "transfer", transfer: { t, direction, status, by, reason, total, moved, files } });
+    /** kept: whether the files of a transfer that is done are certainly saved. */
+    tellTransfer({ t, direction, status, by, reason, total, moved, files, kept = false }) {
+      this.tell({ type: "transfer", transfer: { t, direction, status, by, reason, total, moved, files, kept } });
     }
 
     /* ---- Time and order ---- */
@@ -529,10 +602,21 @@
     onBroken(error) {
       if (this.phase === "ended") return;
       if (this.isHost && (this.phase === "greeting" || this.phase === "asking")) this.renew("broken");
-      else this.end("broken", { error });
+      else this.end(this.isOnceTooOften() ? "tries" : "broken", { error });
     }
 
     /* ---- The server ---- */
+    hangUp() {
+      const { socket } = this;
+      this.socket = null;
+      if (!socket) return;
+      socket.onopen = socket.onmessage = socket.onclose = null;
+      try {
+        socket.close();
+      } catch (error) {
+        // Closed already.
+      }
+    }
     toServer(message) {
       try {
         this.socket.send(typeof message === "object" && !(message instanceof Uint8Array) ? JSON.stringify(message) : message);
@@ -554,57 +638,90 @@
     async onServer(frame) {
       switch (frame.type) {
         case "ROOM":
-          if (!this.isHost || !["connecting", "renewing"].includes(this.phase)) return;
-          this.secret = this.crypto.random(32);
-          this.step = "hello";
-          this.room = { code: frame.code, id: frame.id, secret: this.secret, expiresInSeconds: frame.expiresInSeconds };
-          this.phase = "waiting";
-          this.changed();
+          if (this.isHost && ["connecting", "renewing", "waiting"].includes(this.phase)) this.onRoom(frame);
           break;
         case "PEER":
+          // A guest gets it again when the host was away and did not hear the first words.
+          if (this.isHost ? this.phase !== "waiting" : this.phase !== "connecting" && !(this.phase === "greeting" && this.step === "key")) return;
           this.relayLimit = Number.isSafeInteger(frame.relayLimitBytes) ? frame.relayLimitBytes : 0;
+          this.usedUp = USED_UP.includes(frame.usedUp) ? frame.usedUp : null;
           this.notice = null;
-          this.room = null; // The code is used up.
+          this.isAway = false;
+          this.stopTimer("expired");
           this.phase = "greeting";
-          if (this.isHost) this.after("answer", ANSWER_MS, () => this.renew("silent"));
-          else await this.sayHello();
+          if (this.isHost) {
+            this.secret = this.room.secret;
+            this.step = "hello";
+            this.after("answer", ANSWER_MS, () => this.renew("silent"));
+          } else await this.sayHello();
+          this.room = null; // The code is used up.
+          this.changed();
+          break;
+        case "AWAY":
+          if (this.isHost || (this.phase !== "connecting" && this.phase !== "greeting") || this.exchanged) return;
+          this.phase = "connecting";
+          this.isAway = true;
           this.changed();
           break;
         case "SIGNAL": return this.onSignal(frame.body);
-        case "NO_ROOM": return this.end("noRoom");
-        case "TOO_MANY": return this.end("tooMany", { minutes: frame.minutes });
-        case "REJECTED": return this.end("rejected");
+        case "NO_ROOM": return this.end(frame.away ? "away" : "noRoom");
+        case "TOO_MANY": return this.end("tooMany", { minutes: frame.minutes, why: WAITS.includes(frame.reason) ? frame.reason : "wrong" });
+        case "REJECTED": return this.end(this.isOnceTooOften() ? "tries" : "rejected");
         case "EXPIRED": return this.end("expired");
-        case "RELAY_REFUSED": return this.end("relayUsed");
+        case "RELAY_REFUSED": return this.end("relayUsed", { usedUp: USED_UP.includes(frame.usedUp) ? frame.usedUp : null });
         case "LEFT": return this.onLeft();
         default: // Not for this version.
       }
     }
 
+    /** A new room, or the one from before after the line to the server broke. */
+    onRoom({ code, id, resume, expiresInSeconds }) {
+      const isSame = this.phase === "waiting" && this.room.id === id;
+      if (this.phase === "waiting" && !isSame) this.notice = "replaced"; // The old code does not work any more.
+      this.resume = typeof resume === "string" ? resume : null; // Older servers forget the room at once.
+      this.returns = 0;
+      this.isOffline = false;
+      this.stopTimer("return");
+      // The server says so too, but perhaps there is no line to it at that moment.
+      this.after("expired", (expiresInSeconds + 5) * 1000, () => this.end("expired"));
+      if (!isSame) this.room = { code, id, secret: this.crypto.random(32), expiresInSeconds };
+      this.phase = "waiting";
+      this.changed();
+    }
+
     onLeft() {
       if (this.isHost && ["greeting", "asking", "renewing"].includes(this.phase)) {
         this.renew("left", { type: "HOST", version: VERSION });
+      } else if (this.isOnceTooOften()) {
+        this.end("tries");
       } else if (this.way === "direct" && this.disconnected) {
         this.end("lost"); // The other side has given up on the lost connection a moment earlier.
       } else if (this.way === "direct") {
         this.otherLeft = true; // Or only its line to the server broke. The channel shows which.
       } else {
-        this.end(this.phase === "linking" && this.relayLimit === 0 ? "noRoute" : "left");
+        this.end(this.phase === "linking" && this.relayLimit === 0 ? "noRoute" : "left", this.phase === "linking" ? { usedUp: this.usedUp } : {});
       }
     }
 
     onSocketClosed(opened, code) {
       this.socket = null;
       if (this.way === "direct") return; // The two do not need the server any more.
-      if (this.phase !== "connecting") this.end("lost");
+      if (this.phase === "waiting" && this.resume) this.returnLater();
+      else if (this.isOnceTooOften()) this.end("tries");
+      else if (this.phase !== "connecting" || this.isAway) this.end("lost");
       else this.end(code === 1013 ? "full" : code === 1008 ? "crowded" : opened ? "lost" : "unreachable");
     }
 
     /** Sends the guest away. The server answers with a new code, and the old secret is never used again. */
     renew(notice, message = { type: "REJECT" }) {
       for (const name of ["answer", "direct"]) this.stopTimer(name);
+      if (this.isOnceTooOften()) {
+        this.end("tries");
+        return;
+      }
       this.phase = "renewing";
       this.notice = notice;
+      this.asks = false;
       this.other = this.number = this.keyPair = this.signalIn = this.signalOut = null;
       this.toServer(message);
       this.changed();
@@ -625,6 +742,7 @@
       this.keyPair = await this.crypto.keyPair();
       this.nonce = this.crypto.random(32);
       this.secret = this.options.join.secret || null;
+      this.isTyped = !this.secret;
       this.step = "key";
       const commit = await this.crypto.sha256(concat(this.keyPair.publicKey, this.nonce));
       this.signal({ op: "hello", commit: toBase64Url(commit), scanned: Boolean(this.secret), ...this.introduction() });
@@ -636,11 +754,13 @@
       if (!body || body.op !== this.step) throw new Error("Not what comes next");
       if (this.step === "hello") {
         this.commit = fromBase64Url(body.commit, 32);
-        if (!body.scanned) this.secret = null;
+        this.isTyped = !body.scanned;
+        if (this.isTyped) this.secret = null;
         this.meet(body);
         this.keyPair = await this.crypto.keyPair();
         this.nonce = this.crypto.random(32);
         if (this.phase !== "greeting") return;
+        this.exchanged = true;
         this.step = "reveal";
         this.after("answer", ANSWER_MS, () => this.renew("silent"));
         this.signal({ op: "key", pub: toBase64Url(this.keyPair.publicKey), nonce: toBase64Url(this.nonce), ...this.introduction() });
@@ -653,6 +773,7 @@
         // Whoever chose the key only after seeing ours could have looked for one that gives the same number.
         if (!isSame(await this.crypto.sha256(concat(theirKey, theirNonce)), this.commit)) return this.end("unverified");
       } else {
+        this.exchanged = true;
         this.meet(body);
       }
       const [host, guest] = this.isHost ? [[this.keyPair.publicKey, this.nonce], [theirKey, theirNonce]]
@@ -673,18 +794,20 @@
       this.keyPair = this.secret = null;
       this.number = keys.number;
       this.phase = this.isHost ? "asking" : "confirming";
+      // With digits alone nothing proves to the guest who is there, so both have to compare.
+      this.asks = this.isHost || this.isTyped;
+      this.agreedThere = this.isHost && !this.isTyped;
       this.changed();
     }
 
     async onSealed(message) {
-      if (this.phase === "confirming") {
-        if (message.op !== "welcome") throw new Error("Not welcome yet");
-        this.phase = "linking";
-        this.after("direct", DIRECT_MS + FOLLOW_MS, () => this.end(this.relayLimit === 0 ? "noRoute" : "lost"));
-        this.changed();
+      if (this.phase === "confirming" || this.phase === "asking") {
+        // The guest answers only after the welcome, so its yes cannot come before the one of the host.
+        if (this.agreedThere || message.op !== (this.isHost ? "agree" : "welcome") || (this.isHost && this.asks)) throw new Error("Not yet");
+        this.agreedThere = true;
+        if (!this.asks) this.link();
         return;
       }
-      if (this.phase === "asking") throw new Error("Nobody has said yes");
       if (message.op === "relay" && !this.isHost) {
         if (this.relayLimit === 0) throw new Error("There is no way through the server");
         if (this.way !== "relay") this.useWay("relay");
@@ -778,7 +901,7 @@
     directFailed() {
       if (this.phase !== "linking") return;
       if (this.relayLimit !== 0 && this.socket) this.switchToRelay();
-      else this.end("noRoute");
+      else this.end("noRoute", { usedUp: this.usedUp });
     }
     directLost() {
       if (this.otherLeft) this.end("left");
@@ -874,6 +997,7 @@
           const transfer = this.outgoing(message.t, "finishing");
           if (!transfer) return;
           transfer.moved = transfer.total;
+          transfer.kept = message.kept === true; // Older devices do not say.
           this.finish(transfer, "done");
           return;
         }
@@ -1020,18 +1144,20 @@
         await sink.end(transfer.index);
         if (isActive(transfer)) await sink.finish();
       })) return;
-      this.sendRecord(jsonRecord({ op: "saved", t }));
+      transfer.kept = transfer.sink.keeps === true;
+      this.sendRecord(jsonRecord({ op: "saved", t, kept: transfer.kept }));
       this.finish(transfer, "done");
     }
 
     /* ---- The end ---- */
-    /** Reasons: self, left, rejected, expired, noRoom, tooMany, full, crowded, unreachable, lost, noRoute, relayUsed, unverified, broken. */
+    /** Reasons: self, left, rejected, expired, noRoom, away, tooMany, full, crowded, unreachable, lost, noRoute, relayUsed, tries, unverified, broken. */
     end(reason, detail = {}) {
       if (this.phase === "ended") return;
       const said = this.phase === "ready" && reason === "self";
       this.phase = "ended";
       this.ending = { reason, ...detail };
       this.room = null;
+      this.asks = this.isOffline = this.isAway = false;
       for (const name of [...this.timers.keys()]) this.stopTimer(name);
       for (const transfer of [this.sending, this.receiving]) if (isActive(transfer)) this.finish(transfer, "failed", null, "ended");
       for (const id of this.texts.keys()) this.tell({ type: "unseen", id });
@@ -1039,15 +1165,7 @@
       this.wake();
       const close = () => {
         this.closeDirect();
-        const { socket } = this;
-        this.socket = null;
-        if (!socket) return;
-        socket.onopen = socket.onmessage = socket.onclose = null;
-        try {
-          socket.close();
-        } catch (error) {
-          // Closed already.
-        }
+        this.hangUp();
       };
       this.send(() => ({ type: "LEAVE" }));
       // The goodbye needs a moment to get out.

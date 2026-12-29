@@ -12,6 +12,8 @@ services:
       CC_ALLOWED_ORIGINS: ${CC_ALLOWED_ORIGINS:-*}
       CC_SHARE_ENABLED: ${CC_SHARE_ENABLED:-false}
       CC_SHARE_GUEST_RELAY_MiB: ${CC_SHARE_GUEST_RELAY_MiB:-0}
+      CC_FILE_RELAY_DAILY_MiB: ${CC_FILE_RELAY_DAILY_MiB:-2048}
+      CC_RELAY_MONTHLY_GiB: ${CC_RELAY_MONTHLY_GiB:-0}
       CC_SESSION_PERSISTENCE_ENABLED: ${CC_SESSION_PERSISTENCE_ENABLED:-true}
 
       # Reverse Proxy Settings: trust only the proxy on the private backend network.

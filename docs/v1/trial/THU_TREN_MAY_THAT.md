@@ -11,7 +11,7 @@ Mất khoảng 20 phút, chưa tính hai mục phải chờ. Ghi Đạt hoặc �
 | 3 | Quét một mã QR khác, ví dụ mã trên bao bì | App nói đây không phải mã của ClipCascade và quét tiếp | |
 | 4 | Mở tab **Chia sẻ** trên điện thoại và **Chia sẻ với người khác…** trên máy tính, ghép bằng mã | Hai máy hiện cùng số, bấm đồng ý là nối được | |
 | 5 | Trong lúc đang ghép: gửi một ảnh, một tệp lớn và một đoạn chữ, cả hai chiều | Người nhận bấm **Nhận** rồi tệp mới về, mở được | |
-| 6 | Ghép lại bằng cách gõ 6 số thay vì quét | Vẫn nối được | |
+| 6 | Ghép lại bằng cách gõ 6 số thay vì quét | Máy gõ số cũng hỏi "Máy kia có hiện số này không?". Bấm **Đồng ý** ở máy thứ nhất và **Có** ở máy gõ số thì mới nối | |
 
 ## Còn lại từ các bản trước
 

@@ -127,6 +127,14 @@ services:
       # # 0 means nothing, -1 removes the limit. Default: 0
       # - CC_SHARE_GUEST_RELAY_MiB=0
 
+      # # ⚙️ How much the server passes on for one account in a day, in MiB, for files and the Share page together.
+      # # Everything counts twice, as received and as sent. 0 means nothing, -1 removes the limit. Default: 2048
+      # - CC_FILE_RELAY_DAILY_MiB=2048
+
+      # # ⚙️ The same for everybody together in a month, in GiB, for servers whose provider counts the traffic.
+      # # When it is used up, files only go directly from device to device. Default: 0 (no limit)
+      # - CC_RELAY_MONTHLY_GiB=0
+
       # # ------------------------------------------------- # #
       # #    Brute Force Attack (BFA) Protection Settings   # #
       # # ------------------------------------------------- # #

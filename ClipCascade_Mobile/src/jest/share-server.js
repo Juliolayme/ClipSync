@@ -4,10 +4,14 @@
 const {webcrypto} = require('crypto');
 const core = require('../share/share-core');
 
+// Nobody has to wait for somebody whose code is still good for ten minutes.
+const clock = {setTimeout: (run, ms) => { const timer = setTimeout(run, ms); timer.unref?.(); return timer; }, clearTimeout};
+
 class ShareServer {
   rooms = [];
   sockets = [];
   relayLimit = -1;
+  usedUp = undefined;
   codes = 100000;
   refuses = false; // nobody answers
 
@@ -21,7 +25,12 @@ class ShareServer {
         setTimeout(() => (server.refuses ? this.onclose?.({code: 1006}) : this.onopen?.()), 0);
       }
       send(data) { server.take(this, data); }
-      close() { server.leave(this); }
+      close() { server.lose(this); }
+      // The network is gone, and the phone hears it.
+      drop() {
+        server.lose(this);
+        setTimeout(() => this.onclose?.({code: 1006}), 0);
+      }
       tell(data) {
         const message = typeof data === 'object' && !(data instanceof ArrayBuffer) ? JSON.stringify(data) : data;
         setTimeout(() => this.onmessage?.({data: message}), 0);
@@ -31,15 +40,33 @@ class ShareServer {
 
   open(host) {
     this.codes += 1;
-    host.room = {host, code: String(this.codes), id: Buffer.alloc(16, this.codes % 256).toString('base64url')};
+    host.room = {host, code: String(this.codes), id: Buffer.alloc(16, this.codes % 256).toString('base64url'), resume: `resume ${this.codes}`};
     this.rooms.push(host.room);
-    host.tell({type: 'ROOM', code: host.room.code, id: host.room.id, expiresInSeconds: 600});
+    this.show(host.room);
+  }
+  show({host, code, id, resume}) { host.tell({type: 'ROOM', code, id, resume, expiresInSeconds: 600}); }
+  introduce({host, guest}) { for (const one of [host, guest]) one.tell({type: 'PEER', relayLimitBytes: this.relayLimit, usedUp: this.usedUp}); }
+
+  // Without a goodbye the room of a host stays until it comes back.
+  lose(socket) {
+    const {room} = socket;
+    if (room?.host !== socket || room.hostSpoke) {
+      this.leave(socket);
+      return;
+    }
+    socket.room = null;
+    room.host = null;
+    room.guest?.tell({type: 'AWAY', seconds: 60});
   }
 
   leave(socket) {
     const {room} = socket;
     if (!room) return;
     socket.room = null;
+    if (!room.host) {
+      room.guest = null;
+      return;
+    }
     this.rooms = this.rooms.filter(one => one !== room);
     const other = room.host === socket ? room.guest : room.host;
     if (!other) return;
@@ -55,24 +82,37 @@ class ShareServer {
       return;
     }
     const frame = JSON.parse(data);
-    if (frame.type === 'HOST') this.open(socket);
+    if (frame.type === 'HOST') {
+      const before = this.rooms.find(({resume}) => resume === frame.resume);
+      if (before) {
+        if (before.host) before.host.room = null;
+        before.host = socket;
+        socket.room = before;
+        this.show(before);
+        if (before.guest) this.introduce(before);
+      } else this.open(socket);
+    }
     if (frame.type === 'LEAVE') this.leave(socket);
-    if (frame.type === 'SIGNAL') other?.tell(frame);
+    if (frame.type === 'SIGNAL') {
+      if (room?.host === socket) room.hostSpoke = true;
+      other?.tell(frame);
+    }
     if (frame.type === 'REJECT' && other) {
       other.room = null;
       other.tell({type: 'REJECTED'});
+      this.rooms = this.rooms.filter(one => one !== room);
       this.open(socket);
     }
     if (frame.type === 'JOIN') {
-      const found = this.rooms.find(({id, code}) => (frame.id ? frame.id === id : frame.code === code));
+      const found = this.rooms.find(({id, code, guest}) => !guest && (frame.id ? frame.id === id : frame.code === code));
       if (!found) {
         socket.tell({type: 'NO_ROOM'});
         return;
       }
-      this.rooms = this.rooms.filter(one => one !== found);
       found.guest = socket;
       socket.room = found;
-      for (const one of [found.host, socket]) one.tell({type: 'PEER', relayLimitBytes: this.relayLimit});
+      if (found.host) this.introduce(found);
+      else socket.tell({type: 'AWAY', seconds: 60});
     }
   }
 
@@ -80,7 +120,7 @@ class ShareServer {
   somebody(role, join, wire = null) {
     const person = {texts: [], transfers: [], saved: [], state: {}};
     person.session = new core.Session({
-      role, join, device: {name: 'Chrome, Windows', kind: 'browser'}, crypto: core.webCrypto(webcrypto),
+      role, join, clock, device: {name: 'Chrome, Windows', kind: 'browser'}, crypto: core.webCrypto(webcrypto),
       createPeer: () => wire?.peer() ?? null, openSocket: () => new this.WebSocket('other'),
       listener: event => {
         if (event.type === 'state') person.state = event.state;

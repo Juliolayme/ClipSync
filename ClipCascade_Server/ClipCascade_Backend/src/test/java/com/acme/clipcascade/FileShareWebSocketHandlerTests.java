@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.*;
 
 import java.nio.ByteBuffer;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -27,6 +28,7 @@ import org.springframework.web.socket.WebSocketSession;
 
 import com.acme.clipcascade.config.ClipCascadeProperties;
 import com.acme.clipcascade.config.FileShareWebSocketHandler;
+import com.acme.clipcascade.config.TrafficBudget;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -47,7 +49,7 @@ class FileShareWebSocketHandlerTests {
         when(properties.getMaxWsGlobalConnections()).thenReturn(-1L);
         when(properties.getMaxWsConnectionsPerUser()).thenReturn(-1L);
         when(properties.getFileRelayLimitInBytes()).thenReturn(relayLimitBytes);
-        handler = new FileShareWebSocketHandler(properties);
+        handler = new FileShareWebSocketHandler(properties, new TrafficBudget(-1, 0, Clock.systemUTC(), null));
     }
 
     private class Device {
@@ -150,7 +152,7 @@ class FileShareWebSocketHandlerTests {
         Device alive = new Device();
         Map<?, ?> connections = (Map<?, ?>) ReflectionTestUtils.getField(handler, "connections");
         Object connection = connections.get(silent.session.getId());
-        ReflectionTestUtils.setField(connection, "lastSeen", System.currentTimeMillis() - 121_000);
+        ReflectionTestUtils.setField(connection, "lastSeen", System.nanoTime() - Duration.ofSeconds(121).toNanos());
 
         handler.sendAndCheckHeartbeats();
         verify(silent.session, timeout(10_000)).close(CloseStatus.GOING_AWAY);

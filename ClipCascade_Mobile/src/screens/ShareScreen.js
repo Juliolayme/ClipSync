@@ -16,7 +16,7 @@ import {
   refuseElsewhere, rejectSharing, sendFiles, sendText, shareAgain, showSharing, stopTransfer, takeNews, takeScanned, useShare,
 } from '../ShareSession';
 import {
-  clockText, describeFiles, endKey, isOver, outcomeKey, percentOf, progressText, startProblem, toneOf, webHost,
+  clockText, describeFiles, endKey, isOver, numberKeys, outcomeKey, percentOf, progressText, startProblem, toneOf, webHost,
 } from '../ShareRules';
 import core from '../share/share-core';
 import {useLanguage, useT} from '../I18n';
@@ -106,7 +106,9 @@ function MyCode({share, notify}) {
       <Body accessibilityLabel={code.split('').join(' ')} style={styles.digits}>{`${code.slice(0, 3)} ${code.slice(3)}`}</Body>
       <Body muted style={styles.middle}>{t('pair.mineHint')}</Body>
       <Button kind="accent" label={t('pair.sendLink')} onPress={sendLink} />
-      <Small style={[styles.gap, styles.middle]}>{t('pair.until', {time: clockText(until)})}</Small>
+      <Small style={[styles.gap, styles.middle]} accessibilityLiveRegion="polite">
+        {session.isOffline ? t('pair.reconnecting') : t('pair.until', {time: clockText(until)})}
+      </Small>
     </View>
   );
 }
@@ -207,18 +209,20 @@ function CompareNumber({session}) {
   const settled = useSettled();
   const isHost = session.phase === 'asking';
   const name = session.other?.name || t('pair.someone');
+  const {heading, body} = numberKeys(session);
+  const [yes, no] = isHost ? ['pair.agree', 'pair.refuse'] : ['pair.yes', 'pair.no'];
   return (
     <Screen>
       <Card>
-        <Heading view={first}>{isHost ? t('pair.askHeading', {name}) : t('pair.compareHeading')}</Heading>
+        <Heading view={first}>{t(heading, {name})}</Heading>
         <Body accessibilityLabel={session.number.split('').join(' ')} style={styles.number}>{session.number}</Body>
-        <Body>{isHost ? t('pair.askBody') : t('pair.compareBody', {name})}</Body>
-        {isHost ? (
+        <Body>{t(body, {name})}</Body>
+        {session.asks ? (
           <>
-            <Button kind="accent" label={t('pair.agree')} onPress={settled(approveSharing)} />
-            <Button label={t('pair.refuse')} onPress={settled(rejectSharing)} />
+            <Button kind="accent" label={t(yes)} onPress={settled(approveSharing)} />
+            <Button label={t(no)} onPress={settled(rejectSharing)} />
           </>
-        ) : <Button label={t('common.cancel')} onPress={leaveSharing} />}
+        ) : <Button label={t('common.cancel')} onPress={isHost ? rejectSharing : leaveSharing} />}
       </Card>
     </Screen>
   );
@@ -403,14 +407,14 @@ function Connected({share, notify}) {
 function Ended({share, notify}) {
   const t = useT();
   const first = useSpokenFirst();
-  const {session, items} = share;
-  const {reason} = session.ending;
+  const {session, items, role} = share;
+  const {ending} = session;
   return (
     <Screen>
       <Card>
-        <Heading view={first}>{t(endKey(reason, 'Heading'))}</Heading>
-        <Body style={styles.gap}>{t(endKey(reason, 'Body'))}</Body>
-        <Button kind="accent" label={t('pair.again')} onPress={shareAgain} />
+        <Heading view={first}>{t(endKey(ending, role, 'Heading'))}</Heading>
+        <Body style={styles.gap}>{t(endKey(ending, role, 'Body'))}</Body>
+        <Button kind="accent" label={t(ending.reason === 'tries' ? 'pair.newCode' : 'pair.again')} onPress={shareAgain} />
       </Card>
       {items.length > 0 && <Card title={t('pair.endList')}><Items items={items} notify={notify} /></Card>}
     </Screen>
@@ -468,11 +472,19 @@ export default function ShareScreen({canScan, plain, notify, back}) {
     );
   }
   if (other) return <OtherServer server={other.server} />;
-  if (phase === 'asking' || phase === 'confirming') return <CompareNumber key={session.number} session={session} />;
+  if (phase === 'asking' || phase === 'confirming') return <CompareNumber key={`${session.number} ${session.asks}`} session={session} />;
   if (phase === 'linking') return <Meeting key="linking" heading="pair.linkingHeading" body="pair.linkingBody" onCancel={leaveSharing} />;
   if (phase === 'greeting' && role === 'host') return <Meeting key="coming" heading="pair.comingHeading" body="pair.comingBody" />;
   if (role === 'guest' && (phase === 'connecting' || phase === 'greeting')) {
-    return <Meeting key="calling" heading="pair.callingHeading" body="pair.callingBody" onCancel={leaveSharing} />;
+    const isAway = !!session.isAway;
+    return (
+      <Meeting
+        key={isAway ? 'away' : 'calling'}
+        heading={isAway ? 'pair.awayHeading' : 'pair.callingHeading'}
+        body={isAway ? 'pair.awayBody' : 'pair.callingBody'}
+        onCancel={leaveSharing}
+      />
+    );
   }
   if (phase === 'ready') return <Connected share={share} notify={notify} />;
   if (phase === 'ended' && !startProblem(session.ending, {role, other: session.other})) return <Ended share={share} notify={notify} />;

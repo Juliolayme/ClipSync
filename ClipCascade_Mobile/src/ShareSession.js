@@ -8,7 +8,7 @@ import {getDataFromAsyncStorage} from './AsyncStorageManagement';
 import {getDownloadDirectory} from './DownloadDirectory';
 import {forgetFiles, phoneModel} from './FileSharing';
 import {t} from './I18n';
-import {describeFiles, isOver, MAX_ITEMS, noticeKey, problemWith, readScanned, readShareInfo, startProblem} from './ShareRules';
+import {describeFiles, isOver, MAX_ITEMS, noticeOf, problemWith, readScanned, readShareInfo, startProblem} from './ShareRules';
 import {createPeer, endTransfer, openSaver, openSocket, phoneCrypto, sourceOf, startTransfer, stay} from './ShareTools';
 import core from './share/share-core';
 
@@ -38,6 +38,7 @@ let own = {server: '', stunUrl: ''};
 let session = null;
 let crypto = null;
 let visible = false; // whether the tab is on screen
+let tries = {count: 0}; // how often somebody broke off, while the tab is open and the person has not started anew
 let nextKey = 1;
 const listeners = new Set();
 
@@ -175,7 +176,16 @@ export const takeNews = () => {
   return had;
 };
 
+// After a while behind other apps the line to the server may be gone without a word.
+const SLEPT_MS = 10000;
+let awaySince = 0;
+
 AppState.addEventListener('change', state => {
+  if (state !== 'active') awaySince = awaySince || Date.now();
+  else {
+    if (current.session?.isOffline || (awaySince && Date.now() - awaySince >= SLEPT_MS)) session?.refresh();
+    awaySince = 0;
+  }
   lastUse = Date.now();
   endWhenIdle();
   keepRunning();
@@ -206,7 +216,7 @@ const begin = async (role, join = null, {server, stunUrl} = own) => {
   const name = (await getDataFromAsyncStorage('file_device_name').catch(() => null)) || phoneModel();
   if (mine !== turn) return;
   const started = new core.Session({
-    role, join, crypto, device: {name, kind: 'android'},
+    role, join, tries, crypto, device: {name, kind: 'android'},
     openSocket: () => openSocket(server),
     createPeer: () => createPeer(stunUrl),
     listener: event => { if (session === started) onEvent(event); },
@@ -269,6 +279,7 @@ export const hideSharing = () => {
 
 const reset = () => {
   turn += 1;
+  tries = {count: 0};
   drop();
   change({...NOTHING, support: current.support, waiting: current.waiting, mayLeave: current.mayLeave});
   keepRunning();
@@ -283,7 +294,10 @@ export const closeSharing = () => {
 };
 
 export const approveSharing = () => session?.approve();
-export const rejectSharing = () => session?.reject();
+export const rejectSharing = () => {
+  change({notice: null});
+  session?.reject();
+};
 export const leaveSharing = () => {
   if (session) session.leave();
   else if (phaseNow()) hostAgain();
@@ -296,6 +310,7 @@ const hostAgain = () => {
 };
 
 export const shareAgain = () => {
+  if (current.session?.ending?.reason === 'tries') tries = {count: 0}; // Read, and the person wants to go on.
   change({items: [], notice: null});
   hostAgain();
 };
@@ -336,10 +351,11 @@ const onState = state => {
     }
   }
   const next = {session: state};
-  if (phase === 'waiting' && before !== 'waiting') {
+  // The same room comes again after the line to the server broke. Then nothing changes.
+  if (phase === 'waiting' && (before !== 'waiting' || room.id !== current.session.room.id)) {
     next.link = core.makeLink(current.server, room.id, room.secret);
     next.until = Date.now() + room.expiresInSeconds * 1000;
-    if (notice) next.notice = {tone: 'info', key: noticeKey(notice)};
+    if (notice) next.notice = {tone: 'info', ...noticeOf(notice, state.tries)};
   }
   if (phase === 'ready' && before !== 'ready') next.notice = null;
   change(next);

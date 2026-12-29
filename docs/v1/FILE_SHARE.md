@@ -23,7 +23,7 @@ each other by TCP. Everything else uses the server. No new library is needed.
 Available in both server modes, whatever `CC_P2P_ENABLED` says. All paths need a signed-in session.
 
 `GET /file-sharing` → `{"version":1,"relayLimitBytes":104857600}`. `relayLimitBytes` 0 means no relaying, -1 no limit.
-Setting: `CC_FILE_RELAY_LIMIT_MiB`, default 100. An older server answers 404 or its sign-in page: clients then hide the
+Setting: `CC_FILE_RELAY_LIMIT_MiB`, default 100. The budgets for each day and month in SHARE.md, "Traffic", count here too. An older server answers 404 or its sign-in page: clients then hide the
 feature and say, where the person looks for it, that the server needs an update.
 
 WebSocket `/filesharing` (same session cookie, origin rules and session revocation as the other sockets). It must **not** count
@@ -41,7 +41,7 @@ Server → client:
 - `{"type":"DEVICES","devices":[{"id","name","kind"}]}`: full snapshot of this user's devices, itself included, after each change.
 - `{"type":"MESSAGE","from":"<device id>","body":...}`. `from` is set by the server.
 - `{"type":"GONE","id":"<device id>"}` when a MESSAGE or a relay frame names a device that is not there.
-- `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N}` once, when a transfer passes the limit. Its later frames are dropped.
+- `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N,"usedUp":"transfer|day|month"}` once, when a transfer passes the limit, or the budget of the account's day or of the server's month is used up. Its later frames are dropped.
 
 Binary frames (relay): `target id (16 raw bytes) | transfer id (16 raw bytes) | sealed record`, at most 300 KiB. The server swaps
 the target id for the sender's id and forwards. It keeps nothing on disk and nothing in the log beyond ids and sizes. One slow
