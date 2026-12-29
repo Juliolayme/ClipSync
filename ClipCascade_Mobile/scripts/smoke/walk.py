@@ -209,10 +209,13 @@ def in_view(wanted):
 def reveal(wanted, kind=None):
     """Scrolls until the text is comfortably on screen."""
     for down in (True, False):
+        before = None
         for _ in range(12):
             node = find(read_nodes(), wanted, kind)
-            if node and 120 < node.center[1] < 1980:
+            # At the end of a page it stays where it is, however low.
+            if node and (120 < node.center[1] < 1980 or node.box == before):
                 return node
+            before = node and node.box
             scroll(down)
     fail(f"Could not scroll to: {wanted}")
 
