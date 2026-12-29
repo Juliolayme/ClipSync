@@ -54,7 +54,7 @@ WebSocket ping every 40 s as in `/p2psignaling`; a client silent for 120 s is dr
 Encryption on: `body = {"sealed": base64(nonce12 | ciphertext | tag16)}`, AES-256-GCM, key
 `HKDF-SHA256(ikm=K, salt="", info="clipcascade files signal v1", 32)`, random nonce, AAD = UTF-8 of `<from id>|<to id>`.
 Encryption off: the plain object. A device that gets the other form, or cannot open it, answers in plain
-`{"op":"decline","transfer":null,"reason":"encryption"}` at most once per sender and minute.
+`{"op":"decline","transfer":null,"reason":"encryption"}` at most once per sender and 3 seconds.
 
 - `{"op":"offer","transfer":"<uuid>","secret":base64(32 random bytes),"files":[{"name":"a.pdf","size":123}],"addresses":["192.168.1.5"],"port":50123}`
   1 to 500 files. `port` 0 when this side does not listen.
@@ -62,6 +62,10 @@ Encryption off: the plain object. A device that gets the other form, or cannot o
 - `{"op":"decline","transfer":"<uuid>","reason":"off|busy|space|invalid"}`
 - `{"op":"relay","transfer":"<uuid>"}` sender → receiver: no direct connection, records follow through the server.
 - `{"op":"cancel","transfer":"<uuid>","reason":"user|error|space"}` either way, at any time.
+
+After a server connection is lost a device gets a new id. A running direct transfer goes on. A `cancel` for it also counts from a
+new id: with encryption on when it opened as sealed, otherwise when the device list shows the same name and kind. Each side sends
+its own cancel to the new id too. Queued transfers find the device again by name and kind when exactly one fits.
 
 A transfer id is used once; a second offer with a known id is ignored. One transfer at a time in each direction; another offer
 is declined with `busy`, the sender's own next ones wait in its queue. No answer in 20 s: the sender gives up and says so.

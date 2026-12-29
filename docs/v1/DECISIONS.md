@@ -46,3 +46,8 @@ Mỗi dòng là một lựa chọn PM đã chốt thay chủ dự án, lý do v�
 | D71 | 29/12/2026 | Máy chủ trong gói dùng thử nhận tối đa 20 MB mỗi lần chép. Mặc định của máy chủ vẫn là 1 MB | Ảnh chụp màn hình và ảnh điện thoại thường lớn hơn 1 MB | Đặt `CC_MAX_MESSAGE_SIZE_IN_MiB` trước khi chạy |
 | D72 | 29/12/2026 | Nội dung chép lúc mất mạng không tự gửi khi có mạng lại, chỉ nằm trong lịch sử | Gửi muộn có thể đè lên thứ vừa chép ở máy kia. Mở lịch sử và chép lại là gửi được | Để dành cho bản sau |
 | D73 | 29/12/2026 | Gói dùng thử ký bằng khóa thử công khai của mẫu React Native | Khóa thật thuộc về chủ dự án. Khi chuyển sang bản ký thật, điện thoại phải gỡ bản thử | Ký bằng khóa của bạn lúc phát hành |
+| D80 | 29/12/2026 | Tệp gửi thẳng giữa hai máy bằng kết nối riêng (TCP), không dùng chế độ nối thẳng cũ | Chế độ cũ giữ cả tệp trong bộ nhớ và rất chậm trên máy tính. Cách mới chuyển 300 MB trong vài giây khi thử trên máy ảo |
+| D81 | 29/12/2026 | Không nối thẳng được thì tệp đi qua máy chủ, tối đa 100 MB mỗi lần gửi. Đổi mức này bằng `CC_FILE_RELAY_LIMIT_MiB` | Khác mạng vẫn gửi được tệp vừa, mà máy chủ không bị một người chiếm hết đường truyền |
+| D82 | 29/12/2026 | Tệp từ thiết bị cùng tài khoản tự lưu, không hỏi, không tự mở. Có công tắc tắt nhận | Đây là máy của chính bạn. Ai dùng chung tài khoản cũng gửi được, nên tệp không bao giờ tự mở |
+| D83 | 29/12/2026 | Gửi tệp giữa hai máy tính mới mở cổng nhận, còn với điện thoại thì điện thoại mở cổng | Windows chỉ hỏi tường lửa khi thật sự cần |
+| D84 | 29/12/2026 | Chưa gửi được cả thư mục, chưa gửi tiếp khi đứt giữa chừng, trang web không có gửi tệp | Làm phần dùng nhiều nhất trước |

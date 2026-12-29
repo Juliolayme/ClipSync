@@ -1,6 +1,12 @@
-# Cài ClipCascade bản dùng thử 3.9.0
+# Cài ClipCascade bản dùng thử 3.10.0
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử, chưa ký số, nên Windows và Android sẽ cảnh báo khi cài.
+
+**Đang dùng 3.9.0?** Làm ba bước này là đủ, không phải đăng nhập lại:
+
+1. Đóng cửa sổ máy chủ cũ. Chép thư mục `May chu\database` cũ vào thư mục `May chu` mới, rồi bấm đúp **start-server.bat** mới.
+2. Thoát app ở khay hệ thống. Chép `ClipCascade.exe` mới đè lên tệp cũ rồi mở lại.
+3. Mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật.
 
 Trong gói có:
 
@@ -43,13 +49,22 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 - **Từ máy tính sang điện thoại:** chép như bình thường, điện thoại tự nhận.
 - **Từ điện thoại sang máy tính:** chép xong thì mở app và bấm **Gửi nội dung vừa chép**, hoặc thêm ô ClipCascade vào bảng cài đặt nhanh. Bạn cũng có thể bấm **Chia sẻ** trong app bất kỳ rồi chọn ClipCascade. Android không cho app tự đọc nội dung chép khi chạy nền.
 
+## Gửi tệp
+
+- **Trên máy tính:** bấm chuột phải vào biểu tượng ở khay, chọn **Gửi tệp…**, chọn máy nhận, chọn tệp rồi bấm **Gửi**.
+- **Trên điện thoại:** ở màn hình chính, bấm **Gửi tệp**. Bạn cũng có thể bấm **Chia sẻ** trong app khác rồi chọn ClipCascade.
+- Tệp tự lưu vào thư mục `ClipCascade` trong thư mục tải xuống của máy nhận.
+- Cùng Wi-Fi thì tệp đi thẳng, không giới hạn dung lượng. Khác mạng thì tệp đi qua máy chủ, tối đa 100 MB mỗi lần gửi.
+- Gửi giữa hai máy Windows, tường lửa có thể hỏi một lần. Chọn mạng **Private** rồi **Allow access**.
+
 ## Khi gặp trục trặc
 
 | Chuyện gì xảy ra | Thử cách này |
 |---|---|
 | Điện thoại báo không tìm thấy máy chủ | Kiểm tra hai máy cùng Wi-Fi, cửa sổ máy chủ còn mở và tường lửa đã cho phép mạng Private |
 | Đăng nhập được nhưng không nhận gì | Mục Mã hóa phải giống nhau trên mọi thiết bị, và mật khẩu phải là mật khẩu mới |
-| Ảnh hoặc tệp không sang | Bản này nhận tối đa 20 MB mỗi lần chép |
+| Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
+| Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0, đang mở app và đăng nhập cùng tài khoản |
 | Muốn làm lại từ đầu | Đóng máy chủ rồi xóa thư mục `May chu\database`. Mọi tài khoản trên máy chủ sẽ mất |
 
 ## Cần biết
