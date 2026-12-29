@@ -1,10 +1,11 @@
 // Groups of settings used both before signing in and on the Settings screen.
 // `settings` comes from App.js: {data, set, disabled, limit, folder, certificate}.
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Keyboard, Modal, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import {Body, Card, Field, Heading, Small, SwitchRow, TextButton} from './ui';
 import {LIMIT_UNITS, NO_LOCAL_LIMIT} from '../ClipboardLimit';
 import {downloadDirectoryLabel} from '../DownloadDirectory';
+import {folderLabel} from '../FileSharing';
 import {UPDATE_CHECKS_ENABLED} from '../UpdateChecker';
 import {useT} from '../I18n';
 import {RADIUS, TOUCH, useTheme} from '../theme';
@@ -114,6 +115,45 @@ export function ClipboardSettings({settings}) {
       <Small>{t('settings.sensitiveNote')}</Small>
       <SizeLimit limit={settings.limit} disabled={settings.disabled} />
       <DownloadFolder folder={settings.folder} disabled={settings.disabled} />
+    </Card>
+  );
+}
+
+// `sharing` is {support, name, model, onName}.
+export function FileSharingSettings({settings, sharing}) {
+  const t = useT();
+  const [name, setName] = useState(sharing.name);
+  const save = useRef(null);
+  save.current = () => sharing.onName(name);
+  // Also when the person closes the keyboard or goes to another tab while still typing.
+  useEffect(() => {
+    const keyboard = Keyboard.addListener('keyboardDidHide', () => save.current());
+    return () => {
+      keyboard.remove();
+      save.current();
+    };
+  }, []);
+  if (sharing.support === 'no') {
+    return (
+      <Card title={t('settings.sharing')}>
+        <Body muted>{t('settings.sharingOldServer')}</Body>
+      </Card>
+    );
+  }
+  return (
+    <Card title={t('settings.sharing')}>
+      <Field
+        label={t('settings.deviceName')}
+        help={t('settings.deviceNameHelp')}
+        value={name}
+        placeholder={sharing.model}
+        maxLength={64}
+        returnKeyType="done"
+        onChangeText={setName}
+        onEndEditing={() => save.current()}
+      />
+      <Preference settings={settings} field="receive_files" label={t('settings.receiveFiles')} help={t('settings.receiveFilesHelp')} />
+      <Small>{t('settings.receivedFolder', {folder: folderLabel(settings.folder.uri)})}</Small>
     </Card>
   );
 }

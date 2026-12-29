@@ -1,0 +1,234 @@
+package com.clipcascade.files
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Base64
+import android.util.Log
+import com.clipcascade.AsyncStorageBridge
+import com.clipcascade.ProtectedStorage
+import com.clipcascade.ServerRequests
+import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.Call
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+
+/**
+ * Sending files on this phone, from the start of sync to its end: the
+ * connection to the server, and what the engine needs from Android.
+ * Everything about the connection happens on one thread, [line].
+ */
+internal class AndroidFileSharing(private val context: Context, private val report: (JsonObject) -> Unit) : FileEngine.Host {
+    private val saved = AsyncStorageBridge(context)
+    private val files = AndroidStorage(context, saved)
+    private val line = Executors.newSingleThreadScheduledExecutor { Thread(it, "FileSharing").apply { isDaemon = true } }
+    private val server = saved.getValue("server_url").orEmpty().trim().trimEnd('/')
+    private val client by lazy {
+        // A connection that broke without a word is noticed after two of these.
+        ServerRequests.client().readTimeout(20, TimeUnit.SECONDS).pingInterval(40, TimeUnit.SECONDS).followRedirects(false).build()
+    }
+    private val engine = FileEngine(this, sharedKey())
+    @Volatile private var connection: Connection? = null
+    @Volatile private var question: Call? = null
+    private var retry: ScheduledFuture<*>? = null
+    private var wait = FIRST_WAIT
+    private var toldName = ""
+    private var renamed = false
+    private var active = false
+
+    /** Whether the server can do it: "unknown", "yes" or "no". */
+    @Volatile private var support = "unknown"
+
+    private fun sharedKey(): ByteArray? {
+        if (saved.getValue("cipher_enabled") != "true") return null
+        val key = Base64.decode(ProtectedStorage.read(saved, "hashed_password").orEmpty(), Base64.DEFAULT)
+        check(key.size == 32) { "No encryption key" }
+        return key
+    }
+
+    fun state() = JsonObject(engine.state() + ("support" to JsonPrimitive(support)))
+
+    /** Connects now, also when the next try was to come later. */
+    fun connectNow(isFirst: Boolean = false) = onLine {
+        if (isFirst) files.removeLeftover()
+        wait = FIRST_WAIT
+        connect()
+    }
+
+    private fun onLine(task: () -> Unit) {
+        try {
+            line.execute(task)
+        } catch (_: RejectedExecutionException) {
+            // Sync has just stopped.
+        }
+    }
+
+    private fun connect() {
+        retry?.cancel(false)
+        if (connection != null) return
+        try {
+            val limit = askServer()
+            // It could do it a moment ago, so this is the sign-in page after the session ended.
+            if (limit == null && support == "yes") throw IOException("Signed out")
+            support = if (limit == null) "no" else "yes"
+            engine.changed()
+            if (limit == null) connectAfter(OLD_SERVER_WAIT) else connection = Connection(limit).also { it.open() }
+        } catch (error: Exception) {
+            Log.i(TAG, "No connection for files yet (${error.javaClass.simpleName})")
+            connectLater()
+        }
+    }
+
+    private fun connectLater() {
+        connectAfter(wait)
+        wait = minOf(wait * 2, LONGEST_WAIT)
+    }
+
+    private fun connectAfter(seconds: Long) {
+        if (!line.isShutdown) retry = line.schedule(::connect, seconds, TimeUnit.SECONDS)
+    }
+
+    private fun newQuestion() = client.newCall(ServerRequests.to("$server/file-sharing").build()).also { question = it }
+
+    /** How much the server passes on, or null for a server that does not know about files. */
+    private fun askServer(): Long? = newQuestion().execute().use { response ->
+        if (response.code >= 500 || response.code in listOf(401, 403, 408, 429)) throw IOException("Status ${response.code}")
+        // An older server sends an error or its sign-in page.
+        val answer = try {
+            if (response.isSuccessful) parseObject(response.peekBody(MAX_ANSWER).string()) else null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+        answer?.takeIf { it.number("version") == 1L }?.number("relayLimitBytes")
+    }
+
+    private inner class Connection(private val relayLimit: Long) : WebSocketListener(), Signal {
+        @Volatile private var socket: WebSocket? = null
+        private var openedAt = Long.MAX_VALUE
+
+        fun open() {
+            socket = client.newWebSocket(ServerRequests.to("$server/filesharing").build(), this)
+        }
+
+        fun close() {
+            socket?.close(1000, null)
+        }
+
+        override fun send(text: String) = socket?.send(text) ?: false
+        override fun send(frame: ByteArray) = socket?.send(frame.toByteString()) ?: false
+        override fun waiting() = socket?.queueSize() ?: 0
+
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            socket = webSocket
+            onLine {
+                if (connection === this) {
+                    openedAt = SystemClock.elapsedRealtime()
+                    toldName = deviceName()
+                    engine.connected(this, toldName, relayLimit)
+                }
+            }
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) = engine.received(this, text)
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = engine.received(this, bytes.toByteArray())
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = ended()
+        override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) = ended()
+
+        private fun ended() = onLine {
+            if (connection === this) {
+                forget()
+                // A server that lets the phone in and out again must not be asked all the time.
+                if (SystemClock.elapsedRealtime() - LONGEST_WAIT * 1000 > openedAt) wait = FIRST_WAIT
+                connectLater()
+            }
+        }
+
+        fun forget() {
+            connection = null
+            engine.disconnected(this)
+        }
+    }
+
+    private fun deviceName() = saved.getValue("file_device_name")?.trim()?.takeIf { it.isNotEmpty() } ?: Build.MODEL
+
+    /** The name is told once for each connection. A new one must not end a transfer, so it waits for that. */
+    fun rename() = onLine {
+        renamed = deviceName() != toldName
+        connectWithNewName()
+    }
+
+    private fun connectWithNewName() {
+        val connection = connection ?: return
+        if (!renamed || active) return
+        renamed = false
+        connection.forget()
+        connection.close()
+        connect()
+    }
+
+    fun send(deviceId: String, sources: List<Source>) = engine.send(deviceId, sources)
+    fun cancel(id: String) = engine.cancel(id)
+    fun dismiss(id: String) = engine.dismiss(id)
+
+    /** Returns when nothing is being sent or saved any more. */
+    fun stop() {
+        line.shutdownNow()
+        question?.cancel()
+        line.awaitTermination(3, TimeUnit.SECONDS)
+        // The other device is told before the connection closes.
+        engine.close()
+        connection?.close()
+        support = "unknown"
+        report(state())
+    }
+
+    /* For the engine */
+
+    override fun mayReceive() = saved.getValue("receive_files") != "false"
+    override fun storage() = files.open()
+    override fun changed(state: JsonObject) = report(JsonObject(state + ("support" to JsonPrimitive(support))))
+
+    private val processor = context.getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ClipCascade:files").apply { setReferenceCounted(false) }
+
+    @Suppress("DEPRECATION") // The mode that replaces it works only while the screen is on.
+    private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
+        ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ClipCascade:files")?.apply { setReferenceCounted(false) }
+
+    /** A transfer without movement ends by itself, so this cannot stay on. */
+    @SuppressLint("WakelockTimeout")
+    override fun busy(on: Boolean) {
+        if (on) {
+            processor.acquire()
+            wifi?.acquire()
+        } else {
+            wifi?.release()
+            processor.release()
+        }
+        onLine {
+            active = on
+            connectWithNewName()
+        }
+    }
+
+    private companion object {
+        const val TAG = "FileSharing"
+        const val FIRST_WAIT = 3L
+        const val LONGEST_WAIT = 60L
+        const val OLD_SERVER_WAIT = 600L
+        const val MAX_ANSWER = 8192L
+    }
+}

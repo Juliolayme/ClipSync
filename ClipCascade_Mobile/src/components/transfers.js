@@ -1,0 +1,86 @@
+// Files on their way to or from another device, on the home screen and on the
+// screen for sending. They look the same in both directions.
+import {Alert, StyleSheet, View} from 'react-native';
+import {Body, Small, TextButton} from './ui';
+import {cancelTransfer, dismissTransfer, folderLabel, openReceivedFolder} from '../FileSharing';
+import {fileNames, isMoving, isOver, percent, transferStatus, transferTitle, transferTone} from '../FileSharingRules';
+import {useLanguage, useT} from '../I18n';
+import {useTheme} from '../theme';
+
+function Progress({transfer, label}) {
+  const theme = useTheme();
+  const now = percent(transfer);
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityValue={{min: 0, max: 100, now}}
+      style={[styles.track, {backgroundColor: theme.border}]}
+    >
+      <View style={[styles.bar, {backgroundColor: theme.link, width: `${now}%`}]} />
+    </View>
+  );
+}
+
+function TransferItem({transfer}) {
+  const t = useT();
+  const theme = useTheme();
+  const {language} = useLanguage();
+  const title = transferTitle(transfer, t);
+  const over = isOver(transfer);
+
+  const openFolder = () => openReceivedFolder(transfer.folder)
+    .catch(() => Alert.alert(t('files.openFailedTitle'), `${folderLabel(transfer.folder)}\n\n${t('files.openFailedText')}`));
+
+  return (
+    <View style={[styles.item, {borderTopColor: theme.border}]}>
+      <Body style={styles.title}>{title}</Body>
+      <Small numberOfLines={2} ellipsizeMode="middle">{fileNames(transfer, t)}</Small>
+      {isMoving(transfer) && <Progress transfer={transfer} label={title} />}
+      <Body
+        color={theme[transferTone(transfer)]}
+        style={styles.status}
+        // Numbers that change all the time would talk over everything else.
+        accessibilityLiveRegion={isMoving(transfer) ? 'none' : 'polite'}
+      >
+        {transferStatus(transfer, t, language, folderLabel)}
+      </Body>
+      {isMoving(transfer) && transfer.way === 'relay' && <Small>{t('share.viaServer')}</Small>}
+      <View style={styles.actions}>
+        {!over && (
+          <TextButton
+            label={t('common.cancel')}
+            accessibilityLabel={`${t('common.cancel')}: ${title}`}
+            danger
+            onPress={() => cancelTransfer(transfer.id)}
+          />
+        )}
+        {over && !transfer.outgoing && transfer.finishedFiles > 0 && (
+          <TextButton label={t('share.openFolder')} onPress={openFolder} />
+        )}
+        {over && (
+          <TextButton
+            label={t('share.hide')}
+            accessibilityLabel={`${t('share.hide')}: ${title}`}
+            onPress={() => dismissTransfer(transfer.id)}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+// The newest on top.
+export function TransferList({transfers}) {
+  return [...transfers].reverse().map(transfer => <TransferItem key={transfer.id} transfer={transfer} />);
+}
+
+const styles = StyleSheet.create({
+  item: {borderTopWidth: 1, marginTop: 12, paddingTop: 12},
+  title: {fontWeight: '600'},
+  status: {marginTop: 4},
+  track: {height: 6, borderRadius: 3, marginTop: 8, overflow: 'hidden'},
+  bar: {height: 6, borderRadius: 3},
+  actions: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 16},
+});

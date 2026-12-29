@@ -260,6 +260,7 @@ const styles = StyleSheet.create({
   buttonSpinner: {marginRight: 8},
   textButton: {
     minHeight: TOUCH,
+    minWidth: TOUCH,
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 10,

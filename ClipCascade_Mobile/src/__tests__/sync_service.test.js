@@ -150,6 +150,52 @@ test('a lost connection is reported at once', async () => {
   expect(await tapSend('hello')).toBe('notConnected');
 });
 
+describe('files shared from another app', () => {
+  const {NativeModules} = require('react-native');
+  const {takeShared} = require('../FileSharing');
+  const share = () => {
+    phone.pendingShare = {
+      content: [IMAGE], type: 'files', sensitive: false, origin: 'share', requestId: null, clipboardBaselineRevision: String(++revision), expired: false,
+    };
+    DeviceEventEmitter.emit('SHARE_AVAILABLE');
+  };
+  const state = value => DeviceEventEmitter.emit('FILE_SHARING', JSON.stringify(value));
+
+  afterEach(() => state({support: 'unknown'}));
+
+  test('wait for a device to be chosen when there is one, and can still go to all', async () => {
+    state({support: 'yes', connected: true, devices: [{id: '1', name: 'PC', kind: 'windows'}]});
+    share();
+    await settle();
+    expect(mockClient.published).toEqual([]);
+    const shared = takeShared();
+    expect(shared.uris).toEqual([IMAGE]);
+    await shared.sendAsBefore();
+    expect(sent()).toEqual(['files']);
+    expect(takeShared()).toBeNull();
+  });
+
+  test.each([
+    ['an older server', {support: 'no'}],
+    ['nobody else is there', {support: 'yes', connected: true, devices: []}],
+    ['no answer yet', {support: 'unknown'}],
+  ])('go the usual way: %s', async (name, value) => {
+    state(value);
+    share();
+    await until(() => mockClient.published.length, 'the files to be sent');
+    expect(sent()).toEqual(['files']);
+    expect(takeShared()).toBeNull();
+  });
+
+  test('the service starts and stops file sharing', async () => {
+    expect(NativeModules.FileSharing.start).toHaveBeenCalled();
+    NativeModules.FileSharing.stop.mockClear();
+    phone.write('wsIsRunning', 'false');
+    await running;
+    expect(NativeModules.FileSharing.stop).toHaveBeenCalledTimes(1);
+  });
+});
+
 test('files that cannot be saved are explained in the language of the app', async () => {
   const {STRINGS} = require('../Strings');
   const {NativeModules} = require('react-native');

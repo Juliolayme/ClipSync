@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
+
+const require = createRequire(import.meta.url);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const {STRINGS, translate} = require('../Strings.js');
+const {
+  formatBytes, percent, recentTransfers, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+} = require('../FileSharingRules.js');
+
+const vi = (key, params) => translate('vi', key, params);
+const en = (key, params) => translate('en', key, params);
+const folder = () => 'Downloads/ClipCascade';
+const transfer = {
+  id: '1', outgoing: false, device: 'Máy của Lan', name: 'Phim.mp4', files: 1, finishedFiles: 0,
+  total: 50_000_000, moved: 12_345_678, speed: 0, phase: 'moving', outcome: null, way: 'tcp', folder: 'downloads',
+};
+const status = (changes, t = vi, language = 'vi') => transferStatus({...transfer, ...changes}, t, language, folder);
+
+test('sizes read like in Android’s own file list', () => {
+  const cases = [[0, '0 KB'], [1, '1 KB'], [999, '1 KB'], [1000, '1 KB'], [45_600, '46 KB'], [999_499, '1000 KB'], [999_500, '1.0 MB'],
+    [12_345_678, '12.3 MB'], [123_456_789, '123 MB'], [2_147_483_648, '2.1 GB'], [5e12, '5.0 TB'], [5e15, '5000 TB'], [-5, '0 KB']];
+  for (const [bytes, text] of cases) assert.equal(formatBytes(bytes, 'en'), text, String(bytes));
+  assert.equal(formatBytes(12_345_678, 'vi'), '12,3 MB');
+});
+
+test('every way a transfer can end has a sentence', () => {
+  const source = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/clipcascade/files/Transfers.kt'), 'utf8');
+  const list = /enum class Outcome\([^]*?\{([^]*?)\n\}/.exec(source)[1];
+  const codes = [...list.matchAll(/^ {4}[A-Z_]+\("(\w+)"/gm)].map(match => match[1]);
+  assert.ok(codes.length > 15 && codes.includes('done'));
+  for (const code of codes.filter(code => code !== 'done')) assert.ok(STRINGS.en[`share.end.${code}`], code);
+  const sentences = Object.keys(STRINGS.en).filter(key => key.startsWith('share.end.')).map(key => key.slice(10));
+  assert.deepEqual(sentences.sort(), codes.filter(code => code !== 'done').sort());
+});
+
+test('a transfer says what it is doing', () => {
+  assert.equal(transferTitle(transfer, vi), 'Từ Máy của Lan');
+  assert.equal(transferTitle({...transfer, outgoing: true, device: ''}, en), 'To another device');
+  assert.equal(fileNames({...transfer, files: 3}, vi), 'Phim.mp4 và 2 tệp khác');
+  assert.equal(status({phase: 'waiting'}), 'Đang chờ đến lượt');
+  assert.equal(status({}), '12,3 MB trên 50,0 MB');
+  assert.equal(status({speed: 3_210_000}), '12,3 MB trên 50,0 MB · 3,2 MB/s');
+  assert.equal(percent(transfer), 24);
+  assert.equal(percent({...transfer, total: 0, moved: 0}), 0);
+  assert.equal(percent({...transfer, total: 0, moved: 0, outcome: 'done'}), 100);
+});
+
+test('the end says what happened, what to do and what was kept', () => {
+  assert.equal(status({outcome: 'done', finishedFiles: 1}), 'Đã lưu 1 tệp vào Downloads/ClipCascade.');
+  assert.equal(status({outcome: 'done', outgoing: true, files: 2, finishedFiles: 2}, en, 'en'), 'Sent 2 files.');
+  assert.equal(status({outcome: 'cancelled'}), 'Đã hủy.');
+  assert.equal(status({outcome: 'lost', files: 3, finishedFiles: 2}),
+    `${STRINGS.vi['share.end.lost']} 2 trên 3 tệp đã đến trước đó và được giữ lại.`);
+  assert.deepEqual(['done', 'cancelled', 'cancelledThere', 'lost', null].map(outcome => transferTone({...transfer, outcome})),
+    ['ok', 'muted', 'muted', 'danger', 'muted']);
+});
+
+test('the home screen shows everything that is going on and the last three', () => {
+  const list = [null, 'done', 'done', 'lost', 'done', null].map((outcome, id) => ({id, outcome}));
+  assert.deepEqual(recentTransfers(list).map(item => item.id), [0, 3, 4, 5]);
+  assert.deepEqual(recentTransfers([]), []);
+});
+
+test('the list of devices explains why it is empty', () => {
+  assert.equal(devicesState({connected: false, devices: []}), 'sync');
+  assert.equal(devicesState({connected: true, devices: []}), 'alone');
+  assert.equal(devicesState({connected: true, devices: [{id: '1'}]}), 'ready');
+});
+
+test('only the files named after Android need a phone', () => {
+  const folderPath = path.join(root, 'android/app/src/main/java/com/clipcascade/files');
+  for (const name of fs.readdirSync(folderPath)) {
+    const needsPhone = /^import (android|com\.facebook|okhttp3|org\.json)/m.test(fs.readFileSync(path.join(folderPath, name), 'utf8'));
+    assert.equal(needsPhone, name.startsWith('Android'), name);
+  }
+});

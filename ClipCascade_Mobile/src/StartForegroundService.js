@@ -30,6 +30,7 @@ import {StompSocket} from './StompSocket';
 import * as binary from './BinaryProtocol';
 import {normalizeInboundPayload} from './InboundFiles';
 import {RelayRecipients} from './RelayRecipients';
+import {offerSharedFiles, startFileSharing, stopFileSharing} from './FileSharing';
 import {normalizeReceiveLimit, receiveLimitHeader, allowsContentSize, metadataContentSize,
   receiveCapabilityMessage, readReceiveCapability, base64ContentSize} from './TransferLimits';
 import {fragmentClipboard, yieldClipboardEvents, ClipboardJobs, ClipboardSuperseded,
@@ -204,6 +205,8 @@ module.exports = async (inputData = null) => {
               for (const key of ['server_mode', 'websocket_url', 'stun_url', 'maxsize']) {
                 await setDataInAsyncStorage(key, next[key]);
               }
+              // The server answers, so files can connect now as well.
+              if (run.isCurrent()) startFileSharing();
               return next;
             } catch (error) {
               if (!run.isCurrent() || serviceController.signal.aborted || transportStopped) return null;
@@ -2139,6 +2142,37 @@ module.exports = async (inputData = null) => {
           return sent;
         };
 
+        const sendShare = async (content, type, share) => {
+          block_image_once = false;
+          // 'share' comes from another app. 'clipboard' and 'history' are
+          // taps on Send, which means "send it now", also a second time.
+          const tapped = share.origin !== 'share';
+          if (tapped) previous_clipboard_content_hash = '';
+          const expectedGeneration = clipboardJobs.generation + 1;
+          const outcome = newSendOutcome();
+          const result = await sendClipBoard(content, type, outcome);
+          const status = result === false ? 'failed' : outcome.status;
+          // An item sent from the history is in the history already.
+          recordSentItem(type, outcome, share.sensitive === true || share.origin === 'history');
+          if (tapped) AppTools.finishSend(share.requestId, status);
+          if (!tapped && run.isCurrent() && type === 'text' && clipboardJobs.generation === expectedGeneration) {
+            try {
+              await NativeBridgeModule.copyTextToClipboard(content);
+            } catch (error) {
+              await setDataInAsyncStorage('wsStatusMessage', '❌ Clipboard error: ' + error);
+            }
+          }
+          return result;
+        };
+        // Files from another app can go straight to one device, if there is one.
+        const sendShareAsBefore = async (...args) => {
+          try {
+            if ((await sendShare(...args)) === false) throw new Error('Share was interrupted. Share it again.');
+          } catch (error) {
+            await setDataInAsyncStorage('wsStatusMessage', '❌ Share failed: ' + error);
+          }
+        };
+
         let deliveringShare = false;
         async function processPendingShares() {
           if (!run.isCurrent() || deliveringShare) return;
@@ -2148,26 +2182,9 @@ module.exports = async (inputData = null) => {
               NativeBridgeModule,
               isShareTransportReady,
               async (content, type, share) => {
-                block_image_once = false;
-                // 'share' comes from another app. 'clipboard' and 'history' are
-                // taps on Send, which means "send it now", also a second time.
-                const tapped = share.origin !== 'share';
-                if (tapped) previous_clipboard_content_hash = '';
-                const expectedGeneration = clipboardJobs.generation + 1;
-                const outcome = newSendOutcome();
-                const result = await sendClipBoard(content, type, outcome);
-                const status = result === false ? 'failed' : outcome.status;
-                // An item sent from the history is in the history already.
-                recordSentItem(type, outcome, share.sensitive === true || share.origin === 'history');
-                if (tapped) AppTools.finishSend(share.requestId, status);
-                if (!tapped && run.isCurrent() && type === 'text' && clipboardJobs.generation === expectedGeneration) {
-                  try {
-                    await NativeBridgeModule.copyTextToClipboard(content);
-                  } catch (error) {
-                    await setDataInAsyncStorage('wsStatusMessage', '❌ Clipboard error: ' + error);
-                  }
-                }
-                return result;
+                const offered = share.origin === 'share' && type === 'files' &&
+                  await offerSharedFiles(content, () => sendShareAsBefore(content, type, share));
+                return offered || sendShare(content, type, share);
               },
               async (error, share, connected) => {
                 if (share.origin !== 'share') {
@@ -2341,6 +2358,7 @@ module.exports = async (inputData = null) => {
       serviceController.abort();
       // Keep ownership until every old callback and native cleanup completes.
       // If cleanup fails/hangs, a new start times out instead of overlapping.
+      await stopFileSharing();
       await stopClipboard();
       cleanupClipboardListeners();
       await run.drain();

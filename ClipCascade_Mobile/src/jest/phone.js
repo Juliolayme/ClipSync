@@ -94,6 +94,23 @@ NativeModules.AppTools = {
   requestAddTile: jest.fn(async () => 'added'),
 };
 
+// AndroidFileSharingModule.kt. Tests send its state as FILE_SHARING events.
+NativeModules.FileSharing = {
+  getStateSync: () => null,
+  getModelSync: () => 'Pixel 5',
+  start: jest.fn(),
+  stop: jest.fn(async () => {}),
+  rename: jest.fn(),
+  describe: jest.fn(async uris => JSON.stringify(uris.map(uri => ({
+    uri, name: uri.split('/').pop(), size: phone.files[uri]?.length ?? -1,
+  })))),
+  send: jest.fn(async () => {}),
+  forget: jest.fn(),
+  cancel: jest.fn(),
+  dismiss: jest.fn(),
+  openDownloads: jest.fn(async () => {}),
+};
+
 NativeModules.ServerTlsModule = {
   configure: jest.fn(async () => {}),
   probe: jest.fn(async address => phone.probes[address] ?? 'ok'),

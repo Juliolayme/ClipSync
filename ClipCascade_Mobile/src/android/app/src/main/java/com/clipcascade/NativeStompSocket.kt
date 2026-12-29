@@ -7,13 +7,10 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import com.facebook.react.modules.network.ForwardingCookieHandler
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -23,26 +20,16 @@ import org.json.JSONObject
 /** A STOMP byte stream with bounded OkHttp buffering, not a new clipboard protocol. */
 internal class NativeStompSocket(private val context: ReactApplicationContext) {
     private val sockets = ConcurrentHashMap<Int, Connection>()
-    private val cookies = ForwardingCookieHandler(context)
 
     fun connect(id: Int, url: String, protocols: ReadableArray) {
         val connection = Connection(id)
         sockets[id] = connection
         try {
-            val builder = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
-                .writeTimeout(30, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS)
-            ServerTls.applyTo(builder)
-            val request = Request.Builder().url(url)
-            val address = request.build().url
-            cookies.get(address.toUri(), emptyMap()).forEach { (key, values) ->
-                if (key.equals("Cookie", true)) request.addHeader("Cookie", values.joinToString("; "))
-            }
-            val origin = address.newBuilder().username("").password("").encodedPath("/")
-                .query(null).fragment(null).build().toString().removeSuffix("/")
-            request.header("Origin", origin)
+            val request = ServerRequests.to(url)
             val versions = (0 until protocols.size()).mapNotNull { protocols.getString(it) }
             if (versions.isNotEmpty()) request.header("Sec-WebSocket-Protocol", versions.joinToString(","))
-            connection.socket = builder.build().newWebSocket(request.build(), connection)
+            connection.socket = ServerRequests.client().readTimeout(0, TimeUnit.MILLISECONDS).build()
+                .newWebSocket(request.build(), connection)
         } catch (error: Exception) {
             connection.failed(error)
         }
