@@ -2,12 +2,13 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/v1-android, feat/files-android, feat/files-android-fixes, feat/files-e2e]
+    branches: [feat/v1-app, feat/v1-android, feat/files-android, feat/files-android-fixes, feat/files-e2e, feat/link-android, feat/remote-qr]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
       - "scripts/v1/android_core_tests.sh"
       - "docs/v1/file_share_vectors.json"
+      - "docs/v1/link_vectors.json"
       - ".github/workflows/v1-android.yml"
 
 permissions:
@@ -96,7 +97,7 @@ jobs:
         # no language for each app and no clipboard preview.
         # The branches for sending files try one phone only, to save time.
         include: >-
-          ${{ fromJSON(contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e"]'), github.ref_name) && '[
+          ${{ fromJSON(contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android"]'), github.ref_name) && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[
           {"android": "Android 14", "api": 34, "part": "use"},
