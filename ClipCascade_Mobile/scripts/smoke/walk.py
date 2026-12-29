@@ -1612,6 +1612,475 @@ class Walk:
         wait_for(t("share.sent.one"))
         screen(f"sent-to-the-real-computer-{way}", "light")
 
+    # The Share tab, with a server that offers it: a real page in Chrome on the
+    # other side (directly) and the page's protocol under Node (through the server).
+
+    def sign_in_only(self):
+        sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
+        wait_for(t("tab.share"), timeout=20)
+        self.files = Path(tempfile.mkdtemp())
+        # Which no guest and no signed-in phone may see in the log.
+        self.codes = []
+
+    def code_on_screen(self):
+        """The link in the QR code as a camera would read it, and the six digits below it."""
+        from share_partner import read_code
+
+        x1, y1, x2, y2 = reveal(t("pair.qrLabel")).box
+        width, height = x2 - x1, y2 - y1
+        for version in range(1, 16):
+            side = version * 4 + 17
+            pixel = round(width / (side + 8))
+            if abs(pixel * (side + 8) - width) > 1:
+                continue
+            values = pixels([(x1 + pixel * (x + 4) + pixel // 2, y1 + pixel * (y + 4) + pixel // 2) for y in range(side) for x in range(side)])
+            rows = [[sum(value) < 384 for value in values[y * side:(y + 1) * side]] for y in range(side)]
+            try:
+                link = read_code(rows)
+            except (RuntimeError, UnicodeDecodeError):
+                continue
+            print(f"ok: the QR code can be read: version {version}, {pixel} pixels for a module, {width} x {height}")
+            self.codes.append(link.split(",")[2])
+            digits = next(n.text for n in read_nodes() if re.fullmatch(r"\d{3} \d{3}", n.text)).replace(" ", "")
+            return link, digits
+        fail(f"The QR code cannot be read, {width} x {height}")
+
+    def the_share_tab_shows_a_code(self):
+        open_tab("share")
+        wait_for(t("pair.sendLink"), timeout=30)
+        link, digits = self.code_on_screen()
+        if not link.startswith(f"http://10.0.2.2:{self.port}/share#1,"):
+            problem(f"The link leads elsewhere: {link.split('#')[0]}")
+        if not find(read_nodes(), t("pair.plainServer")):
+            reveal(t("pair.plainServer"))
+        screen("share-vi-light", "light")
+        dark(True)
+        screen("share-vi-dark", "dark")
+        self.code_on_screen()
+        dark(False)
+        font_scale(1.3)
+        wait_for(t("pair.heading"))
+        screen("share-vi-large-text", "light")
+        reveal(t("pair.plainServer"))
+        screen("share-vi-large-text-end")
+        font_scale(1.0)
+        wait_for(t("pair.heading"))
+        tap(t("pair.tabEnter"))
+        tap(t("pair.connect"))
+        wait_for(t("pair.enterWrong"))
+        screen("share-enter-vi", "light")
+        set_language("en-US")
+        wait_for(text("en", "pair.tabMine"))
+        tap(text("en", "pair.tabMine"))
+        wait_for(text("en", "pair.sendLink"))
+        screen("share-en", "light")
+        set_language("vi-VN")
+        wait_for(t("pair.sendLink"))
+        # The link goes to another app through Android's own sheet.
+        tap_node(reveal(t("pair.sendLink")))
+        wait_until(lambda nodes: not any(n.package == APP for n in nodes), "Android's sheet for sharing")
+        time.sleep(1)
+        screen("share-sheet", layout=False)
+        shell("input", "keyevent", "4")
+        wait_for(t("pair.sendLink"))
+        # Another tab gives the code up.
+        before = self.code_on_screen()
+        tap(t("tab.home"))
+        open_tab("share")
+        wait_for(t("pair.sendLink"))
+        if self.code_on_screen() == before:
+            problem("The old code is still there after leaving the tab")
+
+    def agree(self, number, name):
+        wait_for(t("pair.askHeading", name=name), timeout=30)
+        if not find(read_nodes(), number):
+            fail(f"The phone does not show {number}")
+        time.sleep(1)
+        tap(t("pair.agree"))
+
+    def a_browser_opens_the_link(self):
+        from share_partner import Browser
+
+        self.browser = browser = Browser(self.files)
+        open_tab("share")
+        wait_for(t("pair.sendLink"))
+        link, _ = self.code_on_screen()
+        # The page needs localhost, because Chrome lets no other http page encrypt.
+        browser.goto(link.replace("10.0.2.2", "localhost"))
+        browser.shows("number")
+        number = browser.text("share-number")
+        wait_for(number)
+        screen("share-asking-vi-light", "light")
+        dark(True)
+        screen("share-asking-vi-dark", "dark")
+        dark(False)
+        font_scale(1.3)
+        wait_for(number)
+        screen("share-asking-vi-large-text", "light")
+        font_scale(1.0)
+        self.browser_name = "Chrome, Linux"
+        self.agree(number, self.browser_name)
+        browser.shows("ready", 40)
+        wait_for(t("pair.wayDirect"))
+        if "nối thẳng" not in browser.text("other-way"):
+            problem(f"The page has another way: {browser.text('other-way')}")
+        screen("share-connected-vi-light", "light")
+        dark(True)
+        screen("share-connected-vi-dark", "dark")
+        dark(False)
+
+    def newest(self, kind):
+        return f"document.querySelector('#share-log > li[data-kind={kind}]')"
+
+    def texts_and_links_go_both_ways(self):
+        browser = self.browser
+        for value in ("Chào từ trình duyệt", "https://example.org/a?b=1"):
+            browser.run(f"document.getElementById('share-text').value = {json.dumps(value)}")
+            browser.click("#share-text-send")
+            reveal(value)
+            browser.wait(f"{self.newest('text')}.querySelector('[data-state=seen]')")
+        reveal(t("pair.open", host="example.org"))
+        screen("share-texts-vi", "light")
+        enter(t("pair.textLabel"), "Hello from the phone")
+        hide_keyboard()
+        tap_node(reveal(t("pair.textSend")))
+        browser.wait(f"{self.newest('text')}?.querySelector('pre').textContent === 'Hello from the phone'")
+        reveal(f"{t('pair.mine')} · {t('pair.textSeen')}")
+
+    def make_file(self, name, size):
+        file = self.files / name
+        file.write_bytes(os.urandom(size))
+        return file, hashlib.sha256(file.read_bytes()).hexdigest()
+
+    def check_saved(self, name, digest):
+        if (found := shell("sha256sum", f"{self.downloads}/{name}", timeout=120).split()[:1]) != [digest]:
+            problem(f"The phone saved something else as {name}: {found}")
+
+    def share_from_the_phone(self, name):
+        """As if it was picked in another app. The person then chooses somebody else."""
+        rows = shell("content", "query", "--uri", "content://media/external/downloads", "--projection", "_id:_display_name")
+        number = re.search(rf"_id=(\d+), _display_name={re.escape(name)}", rows).group(1)
+        shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "application/octet-stream",
+              "--eu", "android.intent.extra.STREAM", f"content://media/external/downloads/{number}")
+        wait_for(t("share.filesTitle"), timeout=20)
+        time.sleep(1)
+        return reveal(t("pair.toSomeone"))
+
+    def files_go_both_ways_directly(self):
+        browser = self.browser
+        small, digest = self.make_file("ghi chú nhỏ.txt", 3)
+        browser.choose(small)
+        wait_for(t("pair.offerIn"))
+        screen("share-offer-vi-light", "light")
+        time.sleep(1)
+        tap(t("pair.decline"))
+        browser.wait(f"{self.newest('files')}.dataset.status === 'declined'")
+        wait_for(t("pair.declinedMe"))
+        browser.choose(small)
+        wait_for(t("pair.offerIn"))
+        time.sleep(1)
+        tap(t("pair.accept"))
+        browser.wait(f"{self.newest('files')}.dataset.status === 'done'")
+        reveal(t("pair.doneIn", folder=t("share.downloads")))
+        self.check_saved(small.name, digest)
+        screen("share-received-vi", "light")
+        tap_node(self.share_from_the_phone(small.name))
+        browser.wait(f"{self.newest('files')}.dataset.status === 'offered'")
+        browser.click("#share-log [data-action=accept]")
+        reveal(t("pair.doneOut"))
+        self.arrived_in_the_browser(small.name, digest)
+
+    def arrived_in_the_browser(self, name, digest):
+        """Chrome puts a number behind the name when the file it was sent from lies there too."""
+        end = time.time() + 60
+        stem, ending = os.path.splitext(name)
+        while time.time() < end:
+            for file in self.files.glob("*" + ending):
+                if file.name != name and file.name.startswith(stem) and hashlib.sha256(file.read_bytes()).hexdigest() == digest:
+                    file.unlink()
+                    return
+            time.sleep(0.5)
+        problem(f"The browser did not save {name}: {[file.name for file in self.files.iterdir()]}")
+
+    LARGE = 200_000_000
+
+    def speed(self, what, started):
+        seconds = time.time() - started
+        print(f"SPEED {what}: {self.LARGE / 1e6:.0f} MB in {seconds:.1f} s, {self.LARGE / 1e6 / seconds:.1f} MB/s", flush=True)
+
+    def memory(self):
+        found = re.search(r"TOTAL PSS:\s+(\d+)|TOTAL\s+(\d+)", shell("dumpsys", "meminfo", APP))
+        return int(found.group(1) or found.group(2)) // 1024 if found else 0
+
+    def a_large_file_goes_both_ways_directly(self):
+        browser = self.browser
+        large, digest = self.make_file("phim thẳng.bin", self.LARGE)
+        open_tab("share")
+        print("memory before:", self.memory(), "MB")
+        browser.choose(large)
+        wait_for(t("pair.offerIn"))
+        time.sleep(1)
+        tap(t("pair.accept"))
+        started = time.time()
+        time.sleep(3)
+        # The person looks at something else meanwhile.
+        shell("input", "keyevent", "3")
+        if "AndroidShareService" not in services():
+            problem("Nothing keeps the app running in the background")
+        print("memory while receiving:", self.memory(), "MB")
+        browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 300)
+        self.speed("from Chrome, directly", started)
+        self.check_saved(large.name, digest)
+        launch()
+        node = self.share_from_the_phone(large.name)
+        tap_node(node)
+        browser.wait(f"{self.newest('files')}.dataset.status === 'offered'")
+        started = time.time()
+        browser.click("#share-log [data-action=accept]")
+        time.sleep(5)
+        print("memory while sending:", self.memory(), "MB")
+        browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 300)
+        self.speed("to Chrome, directly", started)
+        self.arrived_in_the_browser(large.name, digest)
+        reveal(t("pair.doneOut"))
+        shell("rm", f"{self.downloads}/{large.name}")
+        large.unlink()
+
+    def news_in_the_background_and_the_end(self):
+        browser = self.browser
+        open_tab("share")
+        shell("input", "keyevent", "3")
+        time.sleep(2)
+        browser.run("document.getElementById('share-text').value = 'Còn đó không?'")
+        browser.click("#share-text-send")
+        browser.wait(f"{self.newest('text')}.querySelector('[data-state=seen]')")
+        time.sleep(2)
+        if t("pair.newText") not in shell("dumpsys", "notification", "--noredact"):
+            problem("No notification about a message that came in the background")
+        launch()
+        reveal("Còn đó không?")
+        browser.click("#share-leave")
+        wait_for(t("pair.end.leftHeading"))
+        screen("share-ended-vi", "light")
+        time.sleep(3)
+        if "AndroidShareService" in services():
+            problem("The app still keeps itself running after the end")
+        tap(t("pair.again"))
+        wait_for(t("pair.sendLink"))
+        browser.stop()
+
+    def typed_digits_through_the_server(self):
+        from share_partner import Partner
+
+        self.partner = partner = Partner(f"http://localhost:{self.port}")
+        open_tab("share")
+        tap(t("pair.tabEnter"))
+        enter(t("pair.enterLabel"), "000000")
+        shell("input", "keyevent", "66")
+        wait_for(t("pair.noRoom"), timeout=30)
+        hide_keyboard()
+        screen("share-no-room-vi", "light")
+        partner.do("host")
+        code = partner.wait(phase="waiting")["code"]
+        enter(t("pair.enterLabel"), code)
+        shell("input", "keyevent", "66")
+        number = partner.wait(phase="asking")["number"]
+        wait_for(number)
+        wait_for(t("pair.compareHeading"))
+        screen("share-comparing-vi", "light")
+        partner.do("approve")
+        partner.wait(phase="ready", way="relay", timeout=40)
+        wait_until(lambda nodes: any(n.text.startswith(t("pair.wayRelay")[:-1]) for n in nodes), "the way through the server")
+        screen("share-relay-vi", "light")
+        partner.do("text", text="Qua máy chủ")
+        partner.wait(type="seen")
+        reveal("Qua máy chủ")
+
+    def a_large_file_goes_both_ways_through_the_server(self):
+        partner = self.partner
+        large, digest = self.make_file("phim qua máy chủ.bin", self.LARGE)
+        open_tab("share")
+        partner.do("send", files=[str(large)])
+        wait_for(t("pair.offerIn"))
+        time.sleep(1)
+        tap(t("pair.accept"))
+        started = time.time()
+        partner.wait(type="transfer", status="done", timeout=400)
+        self.speed("from Node, through the server", started)
+        self.check_saved(large.name, digest)
+        node = self.share_from_the_phone(large.name)
+        tap_node(node)
+        partner.wait(type="transfer", direction="in", status="offered")
+        started = time.time()
+        if partner.wait(type="saved", timeout=400)["sha256"] != digest:
+            problem("Something else arrived through the server")
+        self.speed("to Node, through the server", started)
+        partner.wait(type="transfer", status="done")
+        shell("rm", f"{self.downloads}/{large.name}")
+
+    def stopping_leaves_nothing_behind(self):
+        partner = self.partner
+        file, _ = self.make_file("dừng giữa chừng.bin", 30_000_000)
+        partner.do("pause", ms=4000)
+        for by_phone in (True, False):
+            open_tab("share")
+            partner.do("send", files=[str(file)])
+            number = partner.wait(type="transfer", status="offered")["t"]
+            wait_for(t("pair.offerIn"))
+            time.sleep(1)
+            tap(t("pair.accept"))
+            wait_until(lambda nodes: any(" trên " in n.text for n in nodes), "the progress")
+            if by_phone:
+                time.sleep(5)
+                stop = f"{t('pair.stop')}: {file.name}"
+                if not in_view(stop):
+                    problem("Nobody sees the button to stop without scrolling")
+                screen("share-receiving-vi", "light")
+                print("while it arrives:", self.all_downloads())
+                tap(stop)
+                partner.wait(type="transfer", status="cancelled", by="them", timeout=20)
+                reveal(t("pair.stoppedMe"))
+            else:
+                partner.do("cancel", t=number)
+                reveal(t("pair.stoppedThem"))
+            time.sleep(2)
+            if any("dừng" in name for name in self.all_downloads()):
+                problem(f"A part of the file stayed: {self.all_downloads()}")
+        # And when Android ends the app in the middle of it.
+        partner.do("send", files=[str(file)])
+        wait_for(t("pair.offerIn"))
+        time.sleep(1)
+        tap(t("pair.accept"))
+        wait_until(lambda nodes: any(" trên " in n.text for n in nodes), "the progress")
+        time.sleep(3)
+        if not any("dừng" in name for name in self.all_downloads()):
+            print("note: the part of the file cannot be seen from outside", self.all_downloads())
+        shell("kill", "-9", shell("pidof", APP).strip())
+        if partner.wait(phase="ended", timeout=60)["reason"] != "left":
+            problem(f"The other side saw another end: {partner.seen[-1]}")
+        launch()
+        wait_for(t("tab.share"), timeout=60)
+        time.sleep(5)
+        if any("dừng" in name for name in self.all_downloads()):
+            problem(f"A part of the file is still there after a restart: {self.all_downloads()}")
+        partner.do("pause", ms=0)
+
+    def all_downloads(self):
+        """Also what Android hides because it is not finished."""
+        return [line for line in shell("ls", "-a", self.downloads).splitlines() if line not in (".", "..")]
+
+    def codes_are_scanned_on_the_share_tab(self):
+        partner = self.partner
+        shell("pm", "grant", APP, "android.permission.CAMERA")
+        open_tab("share")
+        wait_for(t("pair.sendLink"))
+        secret = "A" * 43
+        for link, expected in ((f"http://10.0.2.2:{self.port}/link#1,{'B' * 22},{secret}", "pair.scanSignIn"),
+                               ("https://example.org/something-else", "pair.scanForeign")):
+            show_to_camera(code_png(link))
+            tap(t("pair.tabScan"))
+            wait_for(t(expected), timeout=60)
+            screen(expected.replace(".", "-"))
+            shell("input", "keyevent", "4")
+            wait_for(t("pair.sendLink"), timeout=30)
+        # Another server is named, and nothing is asked of it before a yes.
+        show_to_camera(code_png(f"https://khac.invalid/share#1,{'C' * 22},{secret}"))
+        tap(t("pair.tabScan"))
+        wait_for(t("pair.otherText", server="https://khac.invalid"), timeout=60)
+        screen("share-other-server-vi", "light")
+        tap(t("common.cancel"))
+        wait_for(t("pair.sendLink"), timeout=30)
+        tap(t("pair.tabScan"))
+        wait_for(t("pair.otherConnect"), timeout=60)
+        tap(t("pair.otherConnect"))
+        wait_for(t("pair.unreachable"), timeout=30)
+        partner.do("host")
+        link = partner.wait(phase="waiting")["link"].replace("localhost", "10.0.2.2")
+        self.codes.append(link.split(",")[2])
+        show_to_camera(code_png(link))
+        tap(t("pair.tabScan"))
+        number = partner.wait(phase="asking", timeout=60)["number"]
+        wait_for(number)
+        partner.do("reject")
+        wait_for(t("pair.end.rejectedHeading"))
+        screen("share-rejected-vi", "light")
+        tap(t("pair.again"))
+        wait_for(t("pair.sendLink"))
+
+    def somebody_comes_while_the_app_is_away(self):
+        """The person has sent the link and looks at the chat with the other one."""
+        partner = self.partner
+        open_tab("share")
+        wait_for(t("pair.sendLink"))
+        link, _ = self.code_on_screen()
+        shell("input", "keyevent", "3")
+        time.sleep(20)
+        services()
+        partner.do("join", link=link)
+        number = partner.wait(phase="confirming")["number"]
+        time.sleep(2)
+        if t("pair.askHeading", name="Máy thử") not in shell("dumpsys", "notification", "--noredact"):
+            problem("No notification that somebody wants to connect")
+        launch()
+        wait_for(number)
+        time.sleep(1)
+        tap(t("pair.refuse"))
+        partner.wait(phase="ended", reason="rejected")
+        wait_for(t("pair.sendLink"))
+
+    def something_from_another_app_waits_for_somebody(self):
+        """Without sync, straight to a person who comes later."""
+        partner = self.partner
+        shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "text/plain",
+              "--es", "android.intent.extra.TEXT", "Nho-xem-giup")
+        wait_for("Nho-xem-giup", timeout=30)
+        screen("share-where-text-vi", "light")
+        tap(t("pair.toSomeone"))
+        wait_for(t("pair.waitingTitle"))
+        screen("share-waiting-vi", "light")
+        _, digits = self.code_on_screen()
+        partner.do("join", code=digits)
+        number = partner.wait(phase="confirming")["number"]
+        scroll(down=False)
+        self.agree(number, "Máy thử")
+        partner.wait(phase="ready", timeout=60)
+        if partner.wait(type="text")["text"] != "Nho-xem-giup":
+            problem("The text from the other app did not go")
+        tap(t("pair.leave"))
+        wait_for(t("pair.end.selfHeading"))
+        partner.wait(phase="ended", reason="left")
+
+    def the_share_tab_with_sync_on(self):
+        """The choice between the person's own devices and somebody else."""
+        open_tab("home")
+        tap(t("sync.start"))
+        asked = wait_for("Allow", t("sync.connected"), timeout=40)
+        if asked.text == "Allow":
+            tap_node(asked)
+        wait_for(t("sync.connected"), timeout=60)
+        self.peer.connect()
+        self.peer.forget()
+        send = ("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "text/plain",
+                "--es", "android.intent.extra.TEXT")
+        shell(*send, "Cho-may-cua-toi")
+        wait_for("Cho-may-cua-toi", timeout=30)
+        time.sleep(2)
+        if self.peer.has("Cho-may-cua-toi"):
+            problem("A shared text went out before the person has chosen")
+        tap(t("pair.toAll"))
+        expect_peer(self.peer, "Cho-may-cua-toi", "a shared text, for all devices")
+        self.peer.disconnect()
+
+    def no_code_in_the_log_then_sign_out(self):
+        log = check_log()
+        for secret in self.codes:
+            if secret in log:
+                problem("The secret of a code is in the log")
+        self.partner.stop()
+        self.sign_out()
+        if find(read_nodes(), t("tab.share")):
+            problem("The tab is there without a sign-in")
+
     def clear_all_sign_out(self):
         open_tab("history")
         tap(t("history.clear"))
@@ -1695,6 +2164,23 @@ class Walk:
             files_with_the_real_server_and_the_real_computer,
         ],
     }
+    PARTS["share"] = [
+        sign_in_only,
+        the_share_tab_shows_a_code,
+        a_browser_opens_the_link,
+        texts_and_links_go_both_ways,
+        files_go_both_ways_directly,
+        a_large_file_goes_both_ways_directly,
+        news_in_the_background_and_the_end,
+        typed_digits_through_the_server,
+        a_large_file_goes_both_ways_through_the_server,
+        stopping_leaves_nothing_behind,
+        codes_are_scanned_on_the_share_tab,
+        somebody_comes_while_the_app_is_away,
+        something_from_another_app_waits_for_somebody,
+        the_share_tab_with_sync_on,
+        no_code_in_the_log_then_sign_out,
+    ]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
                                           the_scanner_asks_for_the_camera, the_camera_is_open_only_while_scanning,

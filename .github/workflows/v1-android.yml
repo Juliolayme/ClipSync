@@ -9,6 +9,9 @@ on:
       - "scripts/v1/android_core_tests.sh"
       - "docs/v1/file_share_vectors.json"
       - "docs/v1/link_vectors.json"
+      - "docs/v1/share_vectors.json"
+      - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js"
+      - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/qr.js"
       - ".github/workflows/v1-android.yml"
 
 permissions:
@@ -95,11 +98,15 @@ jobs:
         # no language for each app and no clipboard preview.
         # The branches for sending files try one phone only, to save time.
         include: >-
-          ${{ fromJSON(contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/share-android"]'), github.ref_name) && '[
+          ${{ fromJSON(github.ref_name == 'feat/share-android' && '[
+          {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
+          {"android": "Android 14, short", "api": 34, "part": "short"}
+          ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan"]'), github.ref_name) && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[
           {"android": "Android 14", "api": 34, "part": "use"},
           {"android": "Android 14, screens and problems", "api": 34, "part": "screens"},
+          {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
           {"android": "Android 11", "api": 30, "part": "short"}
           ]') }}
@@ -122,6 +129,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The other side of the Share tab: the web page's own code, in Chrome and in Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       # The second device reuses the desktop app's protocol code.
       - run: pip install -q -r ClipCascade_Desktop/src/requirements_linux_cli.txt
       - name: Enable KVM

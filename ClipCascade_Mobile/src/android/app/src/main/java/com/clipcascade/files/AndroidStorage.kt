@@ -25,8 +25,13 @@ import java.io.OutputStream
 import java.util.Locale
 import java.util.UUID
 
-/** Saves received files: in the folder the person chose, or in Downloads/ClipCascade. */
-internal class AndroidStorage(private val context: Context, private val saved: AsyncStorageBridge) {
+/**
+ * Saves received files: in the folder the person chose, or in Downloads/ClipCascade.
+ * [partKey] is where the unfinished file is noted down. Whoever saves at the same time as others needs its own.
+ */
+internal class AndroidStorage(
+    private val context: Context, private val saved: AsyncStorageBridge, private val partKey: String = "file_sharing_part",
+) {
     private val resolver = context.contentResolver
 
     /** A chosen folder can disappear, for example with its memory card. Then files go to Downloads. */
@@ -42,7 +47,7 @@ internal class AndroidStorage(private val context: Context, private val saved: A
 
     /** What a crash or a dead battery left behind. */
     fun removeLeftover() {
-        val part = saved.getValue(PART_KEY)?.takeIf { it.isNotEmpty() }?.let(Uri::parse) ?: return
+        val part = saved.getValue(partKey)?.takeIf { it.isNotEmpty() }?.let(Uri::parse) ?: return
         runCatching {
             when {
                 part.scheme == "file" -> File(part.path!!).delete()
@@ -52,7 +57,7 @@ internal class AndroidStorage(private val context: Context, private val saved: A
                     DocumentsContract.deleteDocument(resolver, part)
             }
         }
-        saved.setValue(PART_KEY, "")
+        saved.setValue(partKey, "")
     }
 
     private fun isPending(uri: Uri): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
@@ -74,7 +79,7 @@ internal class AndroidStorage(private val context: Context, private val saved: A
         private val place: Uri, private val output: OutputStream, private val publish: () -> Unit, private val delete: () -> Unit,
     ) : Part {
         init {
-            saved.setValue(PART_KEY, place.toString())
+            saved.setValue(partKey, place.toString())
         }
 
         override fun write(bytes: ByteArray, offset: Int, length: Int) = saving { output.write(bytes, offset, length) }
@@ -92,7 +97,7 @@ internal class AndroidStorage(private val context: Context, private val saved: A
         }
 
         private fun forget() {
-            if (saved.getValue(PART_KEY) == place.toString()) saved.setValue(PART_KEY, "")
+            if (saved.getValue(partKey) == place.toString()) saved.setValue(partKey, "")
         }
     }
 
@@ -199,7 +204,6 @@ internal class AndroidStorage(private val context: Context, private val saved: A
         /** Stands for Downloads/ClipCascade where a chosen folder has its address. */
         const val DOWNLOADS = "downloads"
         const val FOLDER_NAME = "ClipCascade"
-        private const val PART_KEY = "file_sharing_part"
         private const val PART_ENDING = ".part"
         private const val UNKNOWN_TYPE = "application/octet-stream"
     }

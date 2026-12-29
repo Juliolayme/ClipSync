@@ -27,4 +27,6 @@
     <string name="sync_stopped_channel">Sync has stopped</string>
     <string name="sync_stopped_title">Sync has stopped</string>
     <string name="sync_stopped_text">Tap to start it again.</string>
+
+    <string name="share_channel">Sharing</string>
 </resources>

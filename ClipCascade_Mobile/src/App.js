@@ -48,8 +48,10 @@ import {
 } from './DevicePreferences';
 import {clearHistory} from './ClipboardHistory';
 import {fileErrorKey} from './FileErrors';
-import {deviceNameChanged, phoneModel, useFileSharing} from './FileSharing';
+import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
 import {recentTransfers} from './FileSharingRules';
+import {describeFiles} from './ShareRules';
+import {canShareByCode, checkSharing, closeSharing, sendToSomeone, takeNews, useShare} from './ShareSession';
 import {refreshLanguage, useT} from './I18n';
 import {RADIUS, useTheme} from './theme';
 import Icon from './components/Icon';
@@ -62,6 +64,7 @@ import HomeScreen from './screens/HomeScreen';
 import SendFilesScreen from './screens/SendFilesScreen';
 import HistoryScreen from './screens/HistoryScreen';
 import SettingsScreen from './screens/SettingsScreen';
+import ShareScreen from './screens/ShareScreen';
 import BackgroundGuideScreen from './screens/BackgroundGuideScreen';
 
 const isCancel = error =>
@@ -79,6 +82,7 @@ const isCancel = error =>
  * Shared JavaScript app code
  * (folder) components/
  * (folder) screens/
+ * (folder) share/
  * (folder) assets/
  * (file) App.js
  * (file) AppVersion.js
@@ -107,6 +111,9 @@ const isCancel = error =>
  * (file) ServerDiscovery.js
  * (file) ServiceLifecycle.js
  * (file) ServiceStatus.js
+ * (file) ShareRules.js
+ * (file) ShareSession.js
+ * (file) ShareTools.js
  * (file) StartForegroundService.js
  * (file) StompShutdown.js
  * (file) StompSocket.js
@@ -153,6 +160,7 @@ const isCancel = error =>
  * (folder) android/app/src/main/java/com/clipcascade/files/
  * (folder) android/app/src/main/java/com/clipcascade/link/
  * (folder) android/app/src/main/java/com/clipcascade/scan/
+ * (folder) android/app/src/main/java/com/clipcascade/share/
  *
  * App identity and dependencies
  * (file) package.json
@@ -259,12 +267,12 @@ const deriveKey = (data, password) => new Promise((resolve, reject) => {
   );
 });
 
-function TabBar({tab, onChange}) {
+function TabBar({tab, tabs, onChange}) {
   const t = useT();
   const theme = useTheme();
   return (
     <View accessibilityRole="tablist" style={[styles.tabs, {backgroundColor: theme.surface, borderTopColor: theme.border}]}>
-      {[['home', 'sync'], ['history', 'history'], ['settings', 'gear']].map(([name, icon]) => {
+      {tabs.map(([name, icon]) => {
         const selected = tab === name;
         const color = selected ? theme.link : theme.muted;
         return (
@@ -300,6 +308,8 @@ function Notice({notice, onClose}) {
     </Pressable>
   );
 }
+
+const TABS = [['home', 'sync'], ['history', 'history'], ['share', 'share'], ['settings', 'gear']];
 
 // Main App
 export default function App() {
@@ -349,6 +359,7 @@ export default function App() {
   const [canScan] = useState(hasCamera);
   const [scanning, setScanning] = useState(false);
   const scanShownRef = useRef(false);
+  const shareBack = useRef(null);
 
   const [data, setData] = useState(DEFAULTS);
   const [historyEnabled, setHistoryEnabled] = useState(true);
@@ -368,6 +379,10 @@ export default function App() {
         return true;
       }
       if (phase !== 'main') return false;
+      if (tab === 'share' && shareBack.current) {
+        shareBack.current();
+        return true;
+      }
       if (tab === 'settings' && guideOpen) {
         setGuideOpen(false);
         return true;
@@ -566,6 +581,60 @@ export default function App() {
     setTab('home');
     setSendOpen(true);
   }, [sharing.shared]);
+
+  /* Sharing with somebody else by a code, docs/v1/SHARE.md */
+  const share = useShare();
+  const canShare = share.support === 'yes' || !!share.session;
+  const sharePhase = share.session?.phase;
+
+  useEffect(() => {
+    if (phase !== 'main' || !data.server_url) return undefined;
+    checkSharing(data.server_url);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') return;
+      checkSharing(data.server_url);
+      // The notification about it leads here.
+      if (takeNews()) setTab('share');
+    });
+    return () => subscription.remove();
+  }, [phase, data.server_url]);
+  // Somebody waits for a yes or a no.
+  useEffect(() => { if (sharePhase === 'asking') setTab('share'); }, [sharePhase]);
+  // The person looks at something else in the app. What came stays in the list.
+  const latestItem = share.items[0];
+  const latestSeen = useRef(null);
+  useEffect(() => {
+    if (!latestItem || latestSeen.current === latestItem.key) return;
+    latestSeen.current = latestItem.key;
+    if (latestItem.mine || tab === 'share') return;
+    const {transfer, text} = latestItem;
+    notify(transfer
+      ? t('pair.saidOffer', {name: share.session?.other?.name || t('pair.someone'), what: describeFiles(transfer.files, t)})
+      : t('pair.saidText', {text: text.slice(0, 100)}));
+  }, [latestItem, tab, share.session, notify, t]);
+
+  // While sync is on, its service takes what other apps share. Otherwise this does.
+  const mayTakeShares = phase === 'main' && running !== 'true' && !isChangingSync && share.support === 'yes';
+  useEffect(() => {
+    if (!mayTakeShares) return undefined;
+    const take = async () => {
+      const content = await NativeBridgeModule.takePendingShare();
+      if (!content) return;
+      if (content.origin !== 'share') AppTools.finishSend(content.requestId, 'notRunning');
+      else if (await canShareByCode()) offerContent(content);
+    };
+    const subscription = DeviceEventEmitter.addListener('SHARE_AVAILABLE', take);
+    take();
+    return () => subscription.remove();
+  }, [mayTakeShares, NativeBridgeModule, AppTools]);
+
+  useEffect(() => { if (tab === 'share' && !canShare) setTab('home'); }, [tab, canShare]);
+
+  const sendByCode = content => {
+    sendToSomeone(content);
+    setSendOpen(false);
+    setTab('share');
+  };
 
   // Up to Android 9, saving to Downloads needs a permission. The first files
   // may arrive while nobody is there to answer, so ask as soon as it matters.
@@ -945,6 +1014,7 @@ export default function App() {
       setNeedsRestart(false);
       setGuideOpen(false);
       setSendOpen(false);
+      closeSharing();
       setAdvancedOpen(false);
       setPhase('signIn');
       if (!told) notify(t('signOut.offline'), 'info');
@@ -1268,8 +1338,25 @@ export default function App() {
         onAdvanced={setAdvancedOpen}
       />
     );
-  } else if (sendOpen && canSendFiles) {
-    content = <SendFilesScreen sharing={sharing} onBack={() => setSendOpen(false)} notify={notify} />;
+  } else if (tab === 'share' && canShare) {
+    content = (
+      <ShareScreen
+        canScan={canScan}
+        plain={data.server_url.startsWith('http://')}
+        notify={notify}
+        back={shareBack}
+      />
+    );
+  } else if (sendOpen && (canSendFiles || share.support === 'yes')) {
+    content = (
+      <SendFilesScreen
+        sharing={sharing}
+        toDevices={canSendFiles}
+        onByCode={share.support === 'yes' ? sendByCode : undefined}
+        onBack={() => setSendOpen(false)}
+        notify={notify}
+      />
+    );
   } else {
     content = (
       <HomeScreen
@@ -1309,6 +1396,7 @@ export default function App() {
       {phase === 'main' && !linkShown && (
         <TabBar
           tab={tab}
+          tabs={TABS.filter(([name]) => name !== 'share' || canShare)}
           onChange={name => {
             if (name === tab) setSendOpen(false);
             setTab(name);

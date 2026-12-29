@@ -30,7 +30,8 @@ import {StompSocket} from './StompSocket';
 import * as binary from './BinaryProtocol';
 import {normalizeInboundPayload} from './InboundFiles';
 import {RelayRecipients} from './RelayRecipients';
-import {offerSharedFiles, startFileSharing, stopFileSharing} from './FileSharing';
+import {offerContent, offerSharedFiles, startFileSharing, stopFileSharing} from './FileSharing';
+import {canShareByCode} from './ShareSession';
 import {normalizeReceiveLimit, receiveLimitHeader, allowsContentSize, metadataContentSize,
   receiveCapabilityMessage, readReceiveCapability, base64ContentSize} from './TransferLimits';
 import {fragmentClipboard, yieldClipboardEvents, ClipboardJobs, ClipboardSuperseded,
@@ -2182,8 +2183,13 @@ module.exports = async (inputData = null) => {
               NativeBridgeModule,
               isShareTransportReady,
               async (content, type, share) => {
-                const offered = share.origin === 'share' && type === 'files' &&
-                  await offerSharedFiles(content, () => sendShareAsBefore(content, type, share));
+                const asBefore = () => sendShareAsBefore(content, type, share);
+                if (share.origin === 'share' && share.mayAsk && await canShareByCode()) {
+                  // It may be for somebody else, so nothing leaves before the person has chosen.
+                  offerContent({type, content}, asBefore);
+                  return true;
+                }
+                const offered = share.origin === 'share' && type === 'files' && await offerSharedFiles(content, asBefore);
                 return offered || sendShare(content, type, share);
               },
               async (error, share, connected) => {

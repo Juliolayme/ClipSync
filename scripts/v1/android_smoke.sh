@@ -53,6 +53,8 @@ if [ "\$1" = stop ]; then
   while kill -0 "\$(cat pid)" 2>/dev/null; do sleep 0.5; done
   exit 0
 fi
+# The Share tab needs a server that offers it, and room for large files in between.
+if [ "$PART" = share ]; then export CC_SHARE_ENABLED=true CC_FILE_RELAY_LIMIT_MiB=2000; fi
 # Blocked names stay blocked for as long as the walk needs to look at them.
 CC_ADMIN_INITIAL_PASSWORD="$PASSWORD" CC_LOCK_TIMEOUT_SECONDS=600 nohup java -jar "$(realpath "$SERVER_JAR")" >>"$(realpath "$OUT")/server.log" 2>&1 &
 echo \$! >pid

@@ -1,0 +1,108 @@
+// What the Share tab says and when, see docs/v1/SHARE.md. The protocol is in
+// share/share-core.js, the same file as on the web page.
+// Pure and CommonJS so the plain `node --test` suite can load it.
+const core = require('./share/share-core');
+const {ADDRESS, parseLinkCode} = require('./LinkCode');
+const {parseServerAddress} = require('./ServerAddress');
+const {formatBytes} = require('./FileSharingRules');
+
+const MAX_ITEMS = 200;
+
+// What a scanned code is, for someone who is signed in at `server`:
+//   {kind: 'own' | 'other', server, join}   a code of a Share page
+//   {kind: 'signIn'}                         one for signing in, see LinkCode.js
+//   {kind: 'foreign'}                        anything else
+const readScanned = (text, server) => {
+  const link = core.readLink(text);
+  // Plain letters only, so that the address shown is the address asked.
+  const address = link && ADDRESS.test(link.server) ? parseServerAddress(link.server) : null;
+  if (address) {
+    return {kind: address.url === server ? 'own' : 'other', server: address.url, join: {id: link.id, secret: link.secret}};
+  }
+  return {kind: parseLinkCode(text) ? 'signIn' : 'foreign'};
+};
+
+// The answer of /share-info: {stunUrl}, or null when this server does not offer it.
+const readShareInfo = text => {
+  try {
+    const info = JSON.parse(text);
+    if (info.version !== core.VERSION || info.enabled !== true) return null;
+    return {stunUrl: typeof info.stunUrl === 'string' ? info.stunUrl : ''};
+  } catch {
+    return null;
+  }
+};
+
+// The host of a text that is nothing but a web address, or null. Addresses that
+// could look like another one get no button.
+const webHost = text => {
+  const match = /^\s*https?:\/\/([a-z0-9.-]+(?::\d{1,5})?|\[[0-9a-f:.]+\](?::\d{1,5})?)(?:[/?#]\S*)?\s*$/i.exec(text);
+  return match && !text.includes('\\') ? match[1].toLowerCase() : null;
+};
+
+const isOver = status => !['offered', 'moving', 'finishing'].includes(status);
+
+const describeFiles = (files, t) => (files.length === 1 ? files[0].name : t('pair.files', {count: files.length}));
+
+// The sentence for an end before anybody was reached, or null.
+const startProblem = ({reason, minutes}, {role, other}) => {
+  switch (reason) {
+    case 'noRoom': case 'full': case 'crowded': case 'unreachable': case 'expired': return {key: `pair.${reason}`};
+    case 'tooMany': return {key: 'pair.tooMany', params: {count: minutes}};
+    case 'lost': return role === 'host' && !other ? {key: 'pair.waitLost'} : null;
+    default: return null;
+  }
+};
+
+const ENDS = new Set(['self', 'left', 'rejected', 'lost', 'noRoute', 'relayUsed', 'unverified', 'broken']);
+const endKey = (reason, part) => `pair.end.${ENDS.has(reason) ? reason : 'broken'}${part}`;
+
+// Why there is a new code.
+const noticeKey = why => ({left: 'pair.noticeLeft', silent: 'pair.noticeSilent', broken: 'pair.noticeBroken'}[why]);
+
+// The sentence for something that could not be sent. Throws anything else on.
+const problemWith = error => {
+  if (!(error instanceof core.ShareProblem)) throw error;
+  switch (error.reason) {
+    case 'tooManyFiles': return {key: 'pair.tooManyFiles', params: {max: core.MAX_FILES}};
+    case 'busy': return {key: 'pair.busy'};
+    case 'overLimit': return {key: 'pair.overLimit', size: error.detail.left};
+    case 'tooLong': return {key: 'pair.textTooLong', params: {max: core.MAX_TEXT}};
+    default: return {key: 'pair.failed'};
+  }
+};
+
+// One line about files: what is going on, or how it ended.
+const outcomeKey = ({direction, status, by, reason}) => {
+  const incoming = direction === 'in';
+  switch (status) {
+    case 'offered': return incoming ? 'pair.offerIn' : 'pair.offerOut';
+    case 'moving': return null;
+    case 'finishing': return incoming ? 'pair.finishingIn' : 'pair.finishingOut';
+    case 'done': return incoming ? 'pair.doneIn' : 'pair.doneOut';
+    case 'declined': return by === 'me' ? 'pair.declinedMe' : 'pair.declinedThem';
+    case 'cancelled': return by === 'me' ? 'pair.stoppedMe' : 'pair.stoppedThem';
+    default:
+  }
+  if (reason === 'interrupted') return 'pair.failedInterrupted';
+  if (reason === 'ended') return 'pair.failedEnded';
+  if (reason === 'changed') return 'pair.failedChanged';
+  if (reason === 'space') return by === 'me' ? 'pair.failedSpaceMe' : 'pair.failedSpaceThem';
+  return by === 'them' ? 'pair.failedThem' : incoming ? 'pair.failedSaveMe' : 'pair.failed';
+};
+
+const toneOf = ({status}) => (status === 'done' ? 'ok' : status === 'failed' ? 'danger' : 'muted');
+
+const progressText = ({transfer: {moved, total}, speed}, t, language) => {
+  const text = t('pair.progress', {moved: formatBytes(moved, language), total: formatBytes(total, language)});
+  return speed > 0 ? `${text} · ${formatBytes(speed, language)}/s` : text;
+};
+
+const percentOf = ({moved, total}) => (total > 0 ? Math.min(100, Math.floor((moved / total) * 100)) : 0);
+
+const clockText = at => [new Date(at).getHours(), new Date(at).getMinutes()].map(value => String(value).padStart(2, '0')).join(':');
+
+module.exports = {
+  MAX_ITEMS, readScanned, readShareInfo, webHost, isOver, describeFiles, startProblem, endKey, noticeKey, problemWith, outcomeKey,
+  toneOf, progressText, percentOf, clockText,
+};

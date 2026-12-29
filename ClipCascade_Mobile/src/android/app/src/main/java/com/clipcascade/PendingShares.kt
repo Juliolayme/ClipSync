@@ -10,17 +10,18 @@ object PendingShares {
     const val STARTUP_TIMEOUT_MS = 10_000L
     private data class Entry(
         val content: ClipboardContent, val createdAt: Long, val clipboardBaselineRevision: String,
-        val origin: String, val requestId: String?,
+        val origin: String, val requestId: String?, val mayAsk: Boolean,
     )
     private var pending: Entry? = null
 
+    /** [mayAsk]: the person expects to choose where it goes, as after "Share" in other apps. */
     @Synchronized
     fun add(
         content: ClipboardContent, clipboardBaselineRevision: String,
-        origin: String = FROM_SHARE, requestId: String? = null,
+        origin: String = FROM_SHARE, requestId: String? = null, mayAsk: Boolean = false,
     ) {
         clear()
-        pending = Entry(content, SystemClock.elapsedRealtime(), clipboardBaselineRevision, origin, requestId)
+        pending = Entry(content, SystemClock.elapsedRealtime(), clipboardBaselineRevision, origin, requestId, mayAsk)
     }
 
     @Synchronized
@@ -31,6 +32,7 @@ object PendingShares {
             putString("clipboardBaselineRevision", entry.clipboardBaselineRevision)
             putString("origin", entry.origin)
             putString("requestId", entry.requestId)
+            putBoolean("mayAsk", entry.mayAsk)
             putBoolean("expired", SystemClock.elapsedRealtime() - entry.createdAt >= STARTUP_TIMEOUT_MS)
         }
     }
