@@ -121,14 +121,3 @@ def start(operations, find_subject):
 # The history window and other helpers inherit the environment; only the app itself is probed.
 if os.environ.get("CLIPCASCADE_E2E_PROBE") and sys.orig_argv[-1].endswith("main.py"):
     start(_OPERATIONS, _application)
-
-    if os.environ.get("E2E_DEBUG"):  # Temporary, for repeat_check.py.
-        def _debug():
-            import logging
-            import time
-            while True:
-                logging.getLogger().setLevel(logging.DEBUG)
-                for name in ("PIL", "urllib3", "asyncio"):
-                    logging.getLogger(name).setLevel(logging.INFO)
-                time.sleep(1)
-        threading.Thread(target=_debug, daemon=True).start()

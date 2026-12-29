@@ -500,7 +500,7 @@ def show_lines(name, log, since):
     first = since.timestamp() - 5
     first = datetime.fromtimestamp(first, since.tzinfo).strftime("%Y-%m-%d %H:%M:%S")
     lines = [line for line in log.splitlines() if line[:1] == "2" and line[:19].replace("T", " ") >= first and "dock icon" not in line]
-    print(f"--- {name}: since then ---\n" + "\n".join(line[:300] for line in lines[-(1000 if os.environ.get("E2E_DEBUG") else 80):]), flush=True)
+    print(f"--- {name}: since then ---\n" + "\n".join(line[:300] for line in lines[-80:]), flush=True)
 
 
 def print_logs(apps, servers):
