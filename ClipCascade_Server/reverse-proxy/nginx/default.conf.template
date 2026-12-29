@@ -24,7 +24,7 @@ server {
     ssl_certificate_key /etc/nginx/certs/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
 
-    # One location preserves every HTTP API and BOTH WebSocket endpoints.
+    # One location preserves every HTTP API and ALL WebSocket endpoints.
     location / {
         proxy_pass http://clipcascade_backend;
         proxy_http_version 1.1;

@@ -67,7 +67,7 @@ docker compose -f compose.yml -f compose.nginx.yml exec nginx nginx -t
 ```
 
 [The template](nginx/default.conf.template) handles login, HTTP APIs, `/clipsocket`,
-and `/p2psignaling` in one location. It forwards the original host including its
+`/p2psignaling`, and `/filesharing` in one location. It forwards the original host including its
 port, supplies HTTPS information, and allows long-lived WebSockets. No separate
 WebSocket hostname, Origin removal, or `proxy_set_header Location` is needed.
 

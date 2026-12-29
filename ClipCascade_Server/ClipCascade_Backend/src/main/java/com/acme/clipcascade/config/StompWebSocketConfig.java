@@ -24,7 +24,6 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 import org.springframework.web.socket.handler.WebSocketSessionDecorator;
-import org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean;
 
 import jakarta.websocket.Session;
 import org.apache.tomcat.websocket.Constants;
@@ -159,29 +158,10 @@ public class StompWebSocketConfig implements WebSocketMessageBrokerConfigurer {
         return taskScheduler;
     }
 
-    // server-level WebSocket settings.
-    @Bean
-    public ServletServerContainerFactoryBean servletServerContainerFactoryBean() {
-        int maxMessageSizeInBytes = (int) clipCascadeProperties.getOverheadMaxMessageSizeInBytes();
-        ServletServerContainerFactoryBean factory = new ServletServerContainerFactoryBean();
-
-        /*
-         * [RECEIVE/SEND][EACH CONNECTION]
-         * Sets the maximum WebSocket message size (in bytes) allowed by the server
-         * (Tomcat).
-         * If a message exceeds this size, the connection is terminated without
-         * displaying an error in the console, as this limit is enforced at the server
-         * level.
-         */
-        factory.setMaxTextMessageBufferSize(maxMessageSizeInBytes); // default: 8 * 1024
-        factory.setMaxBinaryMessageBufferSize(maxMessageSizeInBytes); // default : 8 * 1024
-
-        return factory;
-    }
-
     // STOMP WebSocket transport settings
     @Override
     public void configureWebSocketTransport(@SuppressWarnings("null") WebSocketTransportRegistration registration) {
+        int maxMessageSizeInBytes = (int) clipCascadeProperties.getOverheadMaxMessageSizeInBytes();
         registration.addDecoratorFactory(liveWebSockets::decorate);
         registration.addDecoratorFactory(handler -> new WebSocketHandlerDecorator(handler) {
             @Override
@@ -196,10 +176,22 @@ public class StompWebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 // a slow transfer may continue without a whole-message deadline.
                 jakartaSession.getUserProperties().put(
                         Constants.BLOCKING_SEND_TIMEOUT_PROPERTY, SEND_STALL_TIMEOUT_MS);
+
+                /*
+                 * [RECEIVE][EACH CONNECTION]
+                 * Sets the maximum WebSocket message size (in bytes) allowed by the server
+                 * (Tomcat).
+                 * If a message exceeds this size, the connection is terminated without
+                 * displaying an error in the console, as this limit is enforced at the server
+                 * level.
+                 * Tomcat reserves buffers of this size, so it is set here for clipboard
+                 * connections only and not for every WebSocket of the server.
+                 */
+                session.setTextMessageSizeLimit(maxMessageSizeInBytes); // default: 8 * 1024
+                session.setBinaryMessageSizeLimit(maxMessageSizeInBytes); // default : 8 * 1024
                 super.afterConnectionEstablished(session);
             }
         });
-        int maxMessageSizeInBytes = (int) clipCascadeProperties.getOverheadMaxMessageSizeInBytes();
 
         /*
          * [RECEIVE/SEND][EACH CONNECTION]

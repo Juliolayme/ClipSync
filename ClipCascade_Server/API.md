@@ -22,6 +22,7 @@ a version number. Legacy JSON transfers remain supported.
 - [Authenticated HTTP endpoints](#authenticated-http-endpoints)
 - [Admin HTTP endpoints](#admin-http-endpoints)
 - [Clipboard WebSocket protocols](#clipboard-websocket-protocols)
+- [Sending files between two devices](#sending-files-between-two-devices)
 - [Clipboard payload encoding and encryption](#clipboard-payload-encoding-and-encryption)
 - [Size limits and deployment configuration](#size-limits-and-deployment-configuration)
 - [Recovery and troubleshooting](#recovery-and-troubleshooting)
@@ -179,8 +180,8 @@ constraints. Username and password changes require deriving a new clipboard key
 on every client because both inputs participate in key derivation.
 
 - Multiple concurrent login sessions are allowed (no configured maximum).
-- `POST /logout` ends the current HTTP session and closes its STOMP or P2P
-  signaling WebSockets. Other logins stay connected. Clients should still
+- `POST /logout` ends the current HTTP session and closes its STOMP, P2P
+  signaling, and file sharing WebSockets. Other logins stay connected. Clients should still
   clean up their local connections, including direct WebRTC peer connections.
 - `DELETE /logout-session` revokes every session for the current username, not
   merely the calling device. Admin per-user/global logout does the analogous
@@ -271,7 +272,7 @@ All routes here require a logged-in user, including the configuration endpoints.
 | --- | --- | --- |
 | GET | `/whoami` | `{"username":"alice","role":"USER"}`. |
 | GET | `/validate-session` | Plain text `OK`. |
-| GET | `/connected-devices` | `{"count":2}`: open sync connections of the authenticated username, without those opened with the caller's own session; `Cache-Control: no-store`. |
+| GET | `/connected-devices` | `{"count":2}`: open sync connections of the authenticated username, without those opened with the caller's own session and without `/filesharing`; `Cache-Control: no-store`. |
 | GET | `/csrf-token` | JSON containing `token`, `headerName`, and `parameterName`. |
 | GET | `/server-mode` | `{"mode":"P2P"}` or `{"mode":"P2S"}`. |
 | GET | `/stun-url` | `{"url":"..."}`; empty string in P2S mode. |
@@ -279,6 +280,7 @@ All routes here require a logged-in user, including the configuration endpoints.
 | GET | `/max-message-size` | `{"maxmessagesize":1.0}`; configured message size in MiB (example value). |
 | GET | `/donation-status` | `{"enabled":true}` or `{"enabled":false}`. |
 | GET | `/server-version` | `{"version":"..."}` for the running server. |
+| GET | `/file-sharing` | `{"version":1,"relayLimitBytes":104857600}` in both modes. `relayLimitBytes` is `0` when the server passes on no files and `-1` when there is no limit. Older servers answer `404`. See [Sending files between two devices](#sending-files-between-two-devices). |
 | GET | `/clipbinary/recipients` | P2S only. `{"format":"ccb1","recipients":[{"id":"<STOMP session ID>","binary":true}]}` for the authenticated username; `Cache-Control: no-store`. See [P2S capabilities](#p2s-transfer-capabilities-and-recipient-discovery). |
 | GET | `/latest-server-version` | JSON fetched from the project's version URL; fields follow that upstream document. Can return `400` if fetching/parsing fails. |
 | PUT | `/update-password` | JSON `{"newPassword":"<SHA3-512 digest>"}`. Updates the current user's password and expires their sessions. |
@@ -456,7 +458,7 @@ range are clamped. Even an empty result reports at least one page. Response exam
 First log in over HTTP, then send the authenticated session cookie with the
 WebSocket upgrade request. Convert `http` → `ws` or `https` → `wss` and append the
 endpoint to the server base URL. Preserve path casing. Origin checks use
-`CC_ALLOWED_ORIGINS`. Only the configured mode's socket is registered. These are
+`CC_ALLOWED_ORIGINS`. Only the configured mode's clipboard socket is registered. These are
 native WebSockets; there is no SockJS endpoint or HTTP long-poll fallback.
 The HTTP session supplies the principal: STOMP `login`/`passcode` headers are not
 a substitute for the cookie. The current configuration does not require a CSRF
@@ -777,6 +779,48 @@ The optional per-connection signaling limiter is a token bucket: capacity and
 refill per second both equal `CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC`. Values `<= 0`
 disable it. Excess nonempty messages are silently dropped, with no retry hint.
 Avoid rapid reconnect/offer loops and bursts of redundant candidates.
+
+## Sending files between two devices
+
+`/filesharing` is a WebSocket that exists in both modes, next to the clipboard one. Signed-in
+apps use it to find each other, to agree on a transfer, and to pass the files through the
+server when they cannot connect directly. The [design](../docs/v1/FILE_SHARE.md) has the whole
+protocol, including what the apps do between themselves. This is the server's part.
+
+Text frames are JSON of at most 64 KiB. `HELLO` comes first, once, within 10 seconds:
+
+```json
+{"type":"HELLO","version":1,"name":"Lan's laptop","kind":"windows"}
+```
+
+`kind` is `windows`, `mac`, `linux`, or `android`. The server removes control characters from the
+name, cuts it at 64 characters, and uses the kind when nothing is left.
+
+| Frame | Direction | Meaning |
+| --- | --- | --- |
+| `{"type":"WELCOME","id":"<uuid>"}` | Server → client | Answer to `HELLO`: the connection's own device ID, new each time |
+| `{"type":"DEVICES","devices":[{"id","name","kind"}]}` | Server → client | All devices of this user, itself included, after each change; order is unspecified |
+| `{"type":"MESSAGE","to":"<id>","body":<JSON>}` | Client → server | Passes `body` on to one device of the same user |
+| `{"type":"MESSAGE","from":"<id>","body":<JSON>}` | Server → client | `from` is set by the server; one the sender wrote is dropped |
+| `{"type":"GONE","id":"<id>"}` | Server → client | The device a message or binary frame named is not there |
+| `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N}` | Server → client | Sent once when a transfer passes the limit; its later frames are dropped |
+
+A binary frame is `target ID (16 bytes) | transfer ID (16 bytes) | record`, at most 300 KiB in all.
+The server replaces the target's ID by the sender's and passes it on. It counts each record
+without its 17 bytes of type and tag, and allows 64 KiB on top of the limit for the records around
+the files, so files of exactly `CC_FILE_RELAY_LIMIT_MiB` still pass.
+
+The server ignores frames it does not understand. It closes the socket with:
+
+| Code | When |
+| --- | --- |
+| `1001` | Nothing came from the client for 120 seconds, not even an answer to the ping sent every 40 seconds |
+| `1008` | `Session revoked`, `HELLO expected` (missing, late, or not valid), or `Too many connections` |
+| `1009` | A frame was too large |
+| `1013` | `Too slow`: more than 8 MiB were waiting for this client |
+
+These connections are not counted as devices or online users. `CC_MAX_WS_CONNECTIONS_PER_USER`
+and `CC_MAX_WS_GLOBAL_CONNECTIONS` apply to them in both modes, counted apart from clipboard ones.
 
 ## Clipboard payload encoding and encryption
 
@@ -1264,8 +1308,9 @@ Client-relevant server settings (defaults from this tree):
 | `CC_MAX_MESSAGE_SIZE_IN_MiB` | `1` | Base message size when byte override is not positive; nonpositive MiB falls back to 1 |
 | `CC_MAX_MESSAGE_SIZE_IN_BYTES` | `0` | Positive value overrides MiB setting |
 | `CC_P2P_STUN_URL` | `stun:stun.l.google.com:19302` | P2P ICE discovery URL |
-| `CC_MAX_WS_GLOBAL_CONNECTIONS` | `-1` | P2P global connection cap; `-1` unlimited |
-| `CC_MAX_WS_CONNECTIONS_PER_USER` | `-1` | P2P per-user connection cap; `-1` unlimited |
+| `CC_MAX_WS_GLOBAL_CONNECTIONS` | `-1` | P2P global connection cap, and apart from it the cap for `/filesharing` in both modes; `-1` unlimited |
+| `CC_MAX_WS_CONNECTIONS_PER_USER` | `-1` | P2P per-user connection cap, and apart from it the cap for `/filesharing` in both modes; `-1` unlimited |
+| `CC_FILE_RELAY_LIMIT_MiB` | `100` | Largest file transfer passed on by the server, both modes; `0` off, `-1` unlimited |
 | `CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC` | `-1` | P2P token bucket; nonpositive disables |
 | `CC_SESSION_TIMEOUT` | `525960m` | HTTP session inactivity timeout |
 | `CC_SESSION_PERSISTENCE_ENABLED` | `true` | JDBC sessions that survive a restart, H2/PostgreSQL |
@@ -1373,6 +1418,7 @@ When changing the protocol, update this guide alongside these sources:
 - [STOMP configuration](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/StompWebSocketConfig.java)
 - [Binary relay endpoint and validation](ClipCascade_Backend/src/main/java/com/acme/clipcascade/controller/BinaryClipboardController.java)
 - [P2S capabilities, recipient snapshots, and delivery](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/P2SDeliveryService.java)
+- [File sharing handler](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/FileShareWebSocketHandler.java)
 - [P2P signaling handler](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/P2PWebSocketHandler.java)
 - [Configuration and size calculations](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/ClipCascadeProperties.java)
 - [Official desktop HTTP client](../ClipCascade_Desktop/src/utils/request_manager.py)
