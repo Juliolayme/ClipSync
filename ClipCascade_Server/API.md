@@ -920,6 +920,7 @@ who is signed in, `CC_SHARE_GUEST_RELAY_MiB` for a guest. A frame counts as 256 
 | Rooms | 2,000, pairs included |
 | Sockets | 4,500, or fewer on a small server: at most a quarter of the Java heap |
 | Text frames of one socket | 300 a minute |
+| `SIGNAL` frames of one pair | 1 MiB in all, which is many times what a handshake needs |
 | Without a room | 30 seconds |
 | Waiting for a slow client | 8 MiB, and an eighth of the heap for everybody together; then whoever takes up most is closed |
 

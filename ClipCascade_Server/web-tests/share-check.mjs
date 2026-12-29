@@ -193,6 +193,16 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     },
 
     async run(account) {
+      for (const [what, before] of Object.entries({nothing: '', catchShare, noPickers, rememberPeers})) {
+        const began = Date.now();
+        const answer = await fetch(`${base}/share`, {signal: AbortSignal.timeout(10000)}).then(got => got.text()).then(text => text.length, String);
+        const page = await Page.open(what);
+        if (before) await page.call('Page.addScriptToEvaluateOnNewDocument', {source: before});
+        const got = await Promise.race([page.goto('/share').then(() => 'loaded', String), sleep(8000).then(() => 'nothing')]);
+        console.log(`    try ${what}: ${answer}, ${got}, ${Date.now() - began} ms`);
+        const second = await Promise.race([page.evaluate('document.body.innerText.slice(0, 300) + typeof BarcodeDetector').catch(String), sleep(3000).then(() => 'nothing')]);
+        console.log(`    ${JSON.stringify(second)}`);
+      }
       const lan = await open('lan', {before: `${catchShare}${noPickers}${rememberPeers}`});
       const minh = await open('minh', {before: `${noPickers}${rememberPeers}`});
 

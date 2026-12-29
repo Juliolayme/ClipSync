@@ -5,8 +5,8 @@
  *
  *   BASE_URL=http://localhost:8080 ADMIN_PASSWORD=... node browser-check.mjs <output folder>
  *
- * The server must have an empty database, CC_SIGNUP_ENABLED=true and CC_SHARE_ENABLED=true. The Share
- * page is checked in share-check.mjs. With P2P=true it only checks
+ * The server must have an empty database and CC_SIGNUP_ENABLED=true. With SHARE=true it only checks the
+ * Share page, see share-check.mjs, for a server started with CC_SHARE_ENABLED=true. With P2P=true it only checks
  * that text travels directly between two pages, for a server started with CC_P2P_ENABLED=true and
  * CC_MAX_WS_CONNECTIONS_PER_USER=2.
  */
@@ -414,7 +414,6 @@ async function main() {
     await first.waitFor(ready);
   });
   await step('changing the username', () => renameAdmin(admin));
-  await share.run([name, newPassword]);
   await step('signing out', async () => {
     await first.click('#logout-link');
     await first.waitFor(`location.pathname === '/logout'`);
@@ -467,7 +466,7 @@ async function mainP2P() {
 }
 
 try {
-  await (process.env.P2P === 'true' ? mainP2P() : main());
+  await (process.env.P2P === 'true' ? mainP2P() : process.env.SHARE === 'true' ? share.run(['admin', adminPassword]) : main());
 } catch (error) {
   problems.push(error.stack || String(error));
 }

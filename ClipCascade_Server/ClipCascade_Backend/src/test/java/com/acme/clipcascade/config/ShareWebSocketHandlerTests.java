@@ -329,6 +329,20 @@ class ShareWebSocketHandlerTests {
     }
 
     @Test
+    void messagesForTheOtherSideAreNoFreeRelay() throws Exception {
+        start(0, 0);
+        Pair pair = pair(new Visitor("a"), new Visitor("b"), 0);
+        String body = "\"" + "x".repeat(60_000) + "\"";
+        for (int i = 0; i < 17; i++) {
+            (i % 2 == 0 ? pair.host : pair.guest).signal(body);
+            (i % 2 == 0 ? pair.guest : pair.host).next("SIGNAL");
+        }
+        pair.guest.signal(body);
+        pair.guest.closedWith(1008);
+        pair.host.next("LEFT");
+    }
+
+    @Test
     void framesComeInPartsAndOnlyUpToTheirLimit() throws Exception {
         start(-1, -1);
         Pair pair = pair(new Visitor("a"), new Visitor("b"), -1);

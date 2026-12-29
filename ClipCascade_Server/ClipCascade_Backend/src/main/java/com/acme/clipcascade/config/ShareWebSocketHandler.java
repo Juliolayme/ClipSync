@@ -324,9 +324,15 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
         TextMessage signal = json(Map.of("type", "SIGNAL", "body", body));
         synchronized (lock) {
             ShareConnection other = partner(connection);
-            if (other != null) {
-                other.send(signal);
+            if (other == null) {
+                return;
             }
+            if (!connection.room().signal(signal.getPayloadLength())) {
+                refused++;
+                connection.close(CloseStatus.POLICY_VIOLATION.withReason("Too many messages"));
+                return;
+            }
+            other.send(signal);
         }
         keepMemoryFree();
     }

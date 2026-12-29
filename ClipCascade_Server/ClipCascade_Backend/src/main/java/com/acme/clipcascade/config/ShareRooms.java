@@ -18,6 +18,8 @@ class ShareRooms<M> {
 
     static final int MAX_ROOMS = 2_000;
     static final int EXPIRES_SECONDS = 600;
+    // Many times what two devices need to find each other. Without it, strangers could send anything this way.
+    static final int MAX_SIGNAL_BYTES = 1 << 20;
 
     /** The guest is null until someone has joined. */
     static final class Room<M> {
@@ -28,6 +30,7 @@ class ShareRooms<M> {
         private long deadline;
         private long relayLimitBytes;
         private long relayedBytes;
+        private int signalBytes;
 
         private Room(M host) {
             this.host = host;
@@ -56,6 +59,12 @@ class ShareRooms<M> {
 
         long relayLimitBytes() {
             return relayLimitBytes;
+        }
+
+        /** Counts a message for the other side. False when the two have used up what they get. */
+        boolean signal(int bytes) {
+            signalBytes += bytes;
+            return signalBytes <= MAX_SIGNAL_BYTES;
         }
 
         /** Counts what is about to be passed on. False when that would be more than allowed. */
@@ -100,6 +109,7 @@ class ShareRooms<M> {
         close(room);
         room.guest = null;
         room.relayedBytes = 0;
+        room.signalBytes = 0;
         giveCode(room);
     }
 
