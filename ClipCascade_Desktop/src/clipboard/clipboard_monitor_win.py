@@ -26,6 +26,8 @@ _CF_CAN_INCLUDE_HISTORY = win32clipboard.RegisterClipboardFormat(
 _CF_CAN_UPLOAD_CLOUD = win32clipboard.RegisterClipboardFormat(
     "CanUploadToCloudClipboard"
 )
+# Only spreadsheets offer copied cells in these formats.
+_CF_SPREADSHEET_CELLS = [win32clipboard.RegisterClipboardFormat(name) for name in ("Biff12", "Biff8")]
 _CLIPBOARD_OPEN_MAX_ATTEMPTS = 5
 _CLIPBOARD_OPEN_RETRY_DELAY_SEC = 0.02
 
@@ -71,7 +73,10 @@ def _is_sensitive_clipboard():
     Fail closed on any marker inspection error.
     """
     try:
-        if win32clipboard.IsClipboardFormatAvailable(_CF_EXCLUDE_MONITOR):
+        # Excel puts this marker on every copy of ordinary cells, so there it says
+        # nothing about secrets. The two markers below still count for cells too.
+        if (win32clipboard.IsClipboardFormatAvailable(_CF_EXCLUDE_MONITOR)
+                and not any(map(win32clipboard.IsClipboardFormatAvailable, _CF_SPREADSHEET_CELLS))):
             return True
         if not _read_dword_marker_allows_sync(_CF_CAN_INCLUDE_HISTORY, "CanIncludeInClipboardHistory"):
             return True

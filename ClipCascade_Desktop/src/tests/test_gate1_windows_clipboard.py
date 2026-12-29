@@ -125,6 +125,18 @@ def test_cells_are_text_and_pictures_stay_pictures(events):
     assert next_event(events, "image").convert("RGB").getpixel((5, 5)) == (61, 100, 200)
 
 
+def test_ordinary_excel_cells_are_not_taken_for_a_secret(events):
+    """Excel 16 marks every copy of cells as "not for monitors"."""
+    cells = "Tên\tSố\r\nCám\t12\r\n"
+    source("excel-cells", cells, "63")
+    assert next_event(events, "text") == cells
+
+
+def test_excel_cells_with_another_marker_are_blocked(events):
+    source("marked-excel-cells", "SECRET-excel")
+    assert_blocked(events, "SECRET-excel")
+
+
 def test_marked_cells_are_blocked(events):
     """The text must not get past the markers by another way."""
     source("marked-cells", "SECRET-cells", "62")

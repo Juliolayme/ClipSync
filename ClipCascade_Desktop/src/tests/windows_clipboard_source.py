@@ -107,6 +107,17 @@ def main():
         set_clipboard((win32con.CF_DIB, dib(int(args[0]))))
     elif mode == "cells":  # Like a spreadsheet: the text and a picture of it.
         set_clipboard(text, (win32con.CF_DIB, dib(int(args[1]))))
+    elif mode == "excel-cells":  # Excel 16 adds the marker without data to ordinary cells.
+        hwnd = win32gui.CreateWindow("STATIC", "", 0, 0, 0, 0, 0, 0, 0, 0, None)
+        set_clipboard(text, (win32con.CF_DIB, dib(int(args[1]))), (register("Biff12"), b"cells"),
+                      (register("ExcludeClipboardContentFromMonitorProcessing"), None), owner=hwnd)
+        for _ in range(200):  # The one who promised data must stay for a while.
+            win32gui.PumpWaitingMessages()
+            time.sleep(0.01)
+    elif mode == "marked-excel-cells":
+        set_clipboard(text, (register("Biff12"), b"cells"),
+                      (register("ExcludeClipboardContentFromMonitorProcessing"), b"\0"),
+                      (register("CanIncludeInClipboardHistory"), struct.pack("<I", 0)))
     elif mode == "marked-cells":
         set_clipboard(text, (win32con.CF_DIB, dib(int(args[1]))),
                       (register("CanIncludeInClipboardHistory"), struct.pack("<I", 0)))
