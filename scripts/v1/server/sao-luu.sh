@@ -57,7 +57,8 @@ main() {
   fi
 
   dich=$SAO_LUU/clipcascade-$(date +%Y%m%d-%H%M%S).tar.gz
-  (umask 077 && tar -C "$tam" -czf "$tam/goi" du-lieu cau-hinh.env) && gzip -t "$tam/goi" \
+  # $tam chỉ root vào được. chmod vì có máy đặt sẵn quyền cho thư mục, khi đó umask không có tác dụng.
+  tar -C "$tam" -czf "$tam/goi" du-lieu cau-hinh.env && gzip -t "$tam/goi" && chmod 600 "$tam/goi" \
     && mv "$tam/goi" "$dich" || dung "Không ghi được bản sao lưu."
   # Tên tệp là ngày giờ nên xếp theo tên là xếp theo thời gian.
   find "$SAO_LUU" -maxdepth 1 -type f -name 'clipcascade-[0-9]*.tar.gz' | sort -r | tail -n +$((GIU + 1)) \

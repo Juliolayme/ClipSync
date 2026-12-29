@@ -80,7 +80,7 @@ run_caddy() {
   expect "$password" "$THU_WORK/out"
   sed "s/^Mật khẩu đầu tiên: .*/Mật khẩu đầu tiên: (có)/" "$THU_WORK/out"
   trust
-  sudo docker run -d --name hang-xom caddy:2-alpine sleep infinity >/dev/null
+  sudo docker run -d --restart unless-stopped --name hang-xom caddy:2-alpine sleep infinity >/dev/null
   [ "$(sudo stat -c '%a %U' $APP/cau-hinh.env)" = "600 root" ] || fail "the settings file is readable by others"
   [ "$(sudo stat -c '%a' $APP/du-lieu)" = 700 ] || fail "the database folder is open"
   open=$(sudo ss -H -ltn | awk '{print $4}' | grep -E ':(80|443|8080)$' | sort | tr '\n' ' ')
@@ -118,7 +118,7 @@ run_caddy() {
   title "Backup and restore"
   sudo $APP/sao-luu.sh || fail "sao-luu.sh"
   saved=$(sudo find $APP/sao-luu -name 'clipcascade-*.tar.gz')
-  [ "$(sudo stat -c %a "$saved")" = 600 ] || fail "others can read the backup"
+  [ "$(sudo stat -c %a "$saved")" = 600 ] || { sudo ls -la $APP $APP/sao-luu; getfacl -p /opt; fail "others can read the backup"; }
   client add_user --user sau --password "them sau khi sao luu"
   sudo $APP/khoi-phuc.sh --dong-y "$saved" || fail "khoi-phuc.sh"
   client can --user lan --password "mat khau cua lan"
