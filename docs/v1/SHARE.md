@@ -102,3 +102,20 @@ Every end has its own sentence. Leaving with something on the way asks first. Th
 Saving in the browser: with `showSaveFilePicker` straight to disk; elsewhere in memory, up to 1 GB on a computer and 300 MB on a phone, checked before **Nhận**, with a hint to use the app for more.
 
 The protocol lives in one file without any page code, `share-core.js`, which the Android app uses unchanged. Test vectors: `docs/v1/share_vectors.json`.
+
+## The Android app
+
+A fourth tab **Chia sẻ**, only when `/share-info` of the server says `enabled`. The same three ways in, the same steps and sentences as on the page.
+
+- `ClipCascade_Mobile/src/share/` holds the page's `share-core.js` and `qr.js` unchanged; a test compares the files. `ShareSession.js` runs a visit outside the screens,
+  `ShareTools.js` gives `share-core.js` what the phone has, `ShareRules.js` picks the sentences.
+- Cryptography, the socket, the data channel and the files are in Kotlin (`android/…/share`). Pieces of files never go to JavaScript: `share-core.js` gets stand-ins of the same length, decides
+  what is sent, counted and saved, and Kotlin does that with the real bytes. The data channel uses the WebRTC library that react-native-webrtc brings along.
+- The code works as long as the tab is on screen or the app is behind another app; changing the tab gives it up. While two devices are connected, or a code waits behind another app, a foreground
+  service keeps the app running, of the type `remoteMessaging` like the one for sync. It ends with the connection, when the app is swiped away, or after 30 minutes behind other apps without use. When Android refuses it, the
+  screen says to keep the app open.
+- Received files go where all received files go (docs/v1/FILE_SHARE.md, "Saving"). Files of a transfer that were finished before it stopped stay.
+- A scanned code of another server is named and asked about before anything is sent there. A code for signing in says where it belongs.
+- **Share** in other apps asks where to: a device of the person, all of them through the clipboard, or **Người khác, bằng mã**. This also counts for texts and pictures, and works while sync is stopped.
+  The menu for selected text still sends at once. Without the Share tab nothing changes.
+- On a server with `http://` two apps can share. A browser on the other side needs `https://`; the tab says so.

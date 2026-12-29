@@ -25,4 +25,6 @@
     <string name="sync_stopped_channel">Đồng bộ đã dừng</string>
     <string name="sync_stopped_title">Đồng bộ đã dừng</string>
     <string name="sync_stopped_text">Bấm để bật lại.</string>
+
+    <string name="share_channel">Chia sẻ</string>
 </resources>

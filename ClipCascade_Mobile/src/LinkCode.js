@@ -58,4 +58,4 @@ const ENDS = new Set(['incomplete', 'taken', 'expired', 'refused', 'interrupted'
   'unreachableAtHome', 'notClipCascade']);
 const linkEndKey = reason => `${ENDS.has(reason) ? 'link' : 'login'}.error.${reason}`;
 
-module.exports = {ENDS, linkEndKey, parseLinkCode};
+module.exports = {ADDRESS, ENDS, linkEndKey, parseLinkCode};

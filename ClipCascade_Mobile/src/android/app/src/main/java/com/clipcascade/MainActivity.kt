@@ -154,7 +154,8 @@ class MainActivity : ReactActivity() {
             } catch (_: SecurityException) {
                 ClipboardObservations.beginShare(null, contentResolver)
             }
-            PendingShares.add(content, baseline)
+            // The menu for selected text sends at once, as it says.
+            PendingShares.add(content, baseline, mayAsk = intent.action != Intent.ACTION_PROCESS_TEXT)
             // Buffer first, then consume before notifying JavaScript. Keep URI
             // grant flags so the buffered attachments remain readable.
             clearShareIntent(intent)

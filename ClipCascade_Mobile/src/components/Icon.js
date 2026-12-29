@@ -13,6 +13,7 @@ const SOURCES = {
   pin: require('../assets/icons/pin.png'),
   pinned: require('../assets/icons/pinned.png'),
   search: require('../assets/icons/search.png'),
+  share: require('../assets/icons/share.png'),
   show: require('../assets/icons/show.png'),
   sync: require('../assets/icons/sync.png'),
   trash: require('../assets/icons/trash.png'),

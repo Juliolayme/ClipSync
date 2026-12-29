@@ -112,6 +112,12 @@
         android:exported="false" 
         tools:replace="android:foregroundServiceType"/>
 
+      <!-- While two devices are connected on the Share tab. -->
+      <service
+        android:name=".share.AndroidShareService"
+        android:foregroundServiceType="remoteMessaging"
+        android:exported="false" />
+
       <receiver
         android:name=".BootReceiver"
         android:enabled="true"

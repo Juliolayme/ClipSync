@@ -22,8 +22,8 @@ const parse = json => {
   }
 };
 
-// `shared` holds files from another app until the person chooses where they go:
-// {uris, sendAsBefore}.
+// `shared` holds what came from another app until the person chooses where it
+// goes: {uris, sendAsBefore} or {text, sendAsBefore}.
 let current = {...parse(native?.getStateSync()), shared: null};
 const listeners = new Set();
 
@@ -158,6 +158,11 @@ export const offerSharedFiles = async (uris, sendAsBefore) => {
   change({shared: {uris, sendAsBefore}});
   return true;
 };
+
+// From another app's Share menu: {type, content}. Without `sendAsBefore` there
+// is no sync that could send it to all devices.
+export const offerContent = ({type, content}, sendAsBefore = null) =>
+  change({shared: {...(type === 'text' ? {text: content} : {uris: [].concat(content)}), sendAsBefore}});
 
 /* For the screens */
 

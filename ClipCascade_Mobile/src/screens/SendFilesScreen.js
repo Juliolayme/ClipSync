@@ -1,4 +1,5 @@
-// Pick files, pick one of the person's devices, watch them go.
+// Pick files, pick one of the person's devices, watch them go. What another app
+// has shared can also go to somebody else, by a code (ShareScreen.js).
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
@@ -29,10 +30,13 @@ function ChosenFiles({files}) {
   );
 }
 
-export default function SendFilesScreen({sharing, onBack, notify}) {
+// toDevices  whether files can go to the person's own devices now
+// onByCode   gets {files} or {text} for somebody else; missing when the server does not offer it
+export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, notify}) {
   const t = useT();
   const theme = useTheme();
   const [files, setFiles] = useState([]);
+  const [text, setText] = useState(null);
   const [reading, setReading] = useState(false);
   const [sendAsBefore, setSendAsBefore] = useState(null);
   const latest = useRef(files);
@@ -62,7 +66,8 @@ export default function SendFilesScreen({sharing, onBack, notify}) {
     const shared = takeShared();
     if (!shared) return;
     setSendAsBefore(() => shared.sendAsBefore);
-    choose(() => describeFiles(shared.uris));
+    setText(shared.text ?? null);
+    if (shared.text === undefined) choose(() => describeFiles(shared.uris));
   }, [sharing.shared, choose]);
 
   // Leaving without sending gives back the access to the files.
@@ -86,18 +91,32 @@ export default function SendFilesScreen({sharing, onBack, notify}) {
     onBack();
   };
 
+  const byCode = () => {
+    // The files are needed later, so the access to them is not given back here.
+    latest.current = [];
+    onByCode(text === null ? {files} : {text});
+  };
+
   const state = devicesState(sharing);
+  const toDevice = toDevices && text === null;
+  const ready = text !== null || files.length > 0;
   const {earlier} = splitTransfers(sharing.transfers);
   return (
     <Screen view={view}>
       <View style={styles.header}>
         <IconButton icon="back" label={t('common.back')} color={theme.text} onPress={onBack} />
-        <Heading style={styles.title}>{t('share.title')}</Heading>
+        <Heading style={styles.title}>{t(text === null ? 'share.title' : 'pair.sendText')}</Heading>
       </View>
 
       <CurrentTransfers transfers={sharing.transfers} />
 
-      <Card title={t('share.filesTitle')}>
+      {text !== null && (
+        <Card title={t('pair.chosenText')}>
+          <Body numberOfLines={5}>{text}</Body>
+        </Card>
+      )}
+
+      {text === null && <Card title={t('share.filesTitle')}>
         {files.length > 0 ? <ChosenFiles files={files} /> : <Body muted>{t('share.filesText')}</Body>}
         <Button
           kind={files.length ? 'plain' : 'accent'}
@@ -105,23 +124,23 @@ export default function SendFilesScreen({sharing, onBack, notify}) {
           busy={reading}
           onPress={() => choose(pickFiles)}
         />
-      </Card>
+      </Card>}
 
       <Card title={t('share.deviceTitle')}>
-        {state === 'sync' && (
+        {toDevice && state === 'sync' && (
           <View style={styles.waiting}>
             <ActivityIndicator color={theme.link} />
             <Body muted style={styles.waitingText}>{t('share.connecting')}</Body>
           </View>
         )}
-        {state === 'alone' && (
+        {toDevice && state === 'alone' && (
           <View accessibilityLiveRegion="polite">
             <Body>{t('share.aloneTitle')}</Body>
             <Body muted>{t('share.aloneText')}</Body>
           </View>
         )}
-        {state === 'ready' && !files.length && <Body muted>{t('share.pickFirst')}</Body>}
-        {state === 'ready' && sharing.devices.map(device => (
+        {toDevice && state === 'ready' && !files.length && <Body muted>{t('share.pickFirst')}</Body>}
+        {toDevice && state === 'ready' && sharing.devices.map(device => (
           <Button
             key={device.id}
             label={t('share.sendTo', {device: `${device.name || t('share.unnamed')}${KINDS[device.kind] ? ` (${KINDS[device.kind]})` : ''}`})}
@@ -129,7 +148,16 @@ export default function SendFilesScreen({sharing, onBack, notify}) {
             onPress={() => send(device)}
           />
         ))}
-        {!!sendAsBefore && files.length > 0 && <TextButton label={t('share.asBefore')} onPress={sendTheUsualWay} />}
+        {!!sendAsBefore && ready && (
+          onByCode ? <Button label={t('pair.toAll')} disabled={reading} onPress={sendTheUsualWay} />
+            : <TextButton label={t('share.asBefore')} onPress={sendTheUsualWay} />
+        )}
+        {!!onByCode && (
+          <>
+            <Button label={t('pair.toSomeone')} disabled={!ready || reading} onPress={byCode} />
+            <Small style={styles.help}>{t('pair.toSomeoneHelp')}</Small>
+          </>
+        )}
       </Card>
 
       {earlier.length > 0 && (
@@ -144,6 +172,7 @@ export default function SendFilesScreen({sharing, onBack, notify}) {
 const styles = StyleSheet.create({
   header: {flexDirection: 'row', alignItems: 'center', marginLeft: -12},
   title: {flex: 1},
+  help: {marginTop: 4},
   waiting: {flexDirection: 'row', alignItems: 'center', minHeight: 48},
   waitingText: {flex: 1, marginLeft: 12},
 });

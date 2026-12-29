@@ -132,8 +132,14 @@ def trash(p):
     p.line((14, 10.3), (14, 16.6))
 
 
+def share(p):
+    p.line((17.6, 5.4), (6.4, 12), (17.6, 18.6))
+    for x, y in ((17.6, 5.4), (6.4, 12), (17.6, 18.6)):
+        p.dot(x, y, 3.1)
+
+
 if __name__ == "__main__":
-    for shape in (back, chevron, clear, down, gear, hide, history, image, pin, pinned, search, show, sync, trash):
+    for shape in (back, chevron, clear, down, gear, hide, history, image, pin, pinned, search, share, show, sync, trash):
         pen = Pen()
         shape(pen)
         for density in (1, 2, 3, 4):

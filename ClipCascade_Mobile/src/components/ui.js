@@ -27,10 +27,12 @@ export function Screen({children, style, view}) {
   );
 }
 
-export function Heading({children, level = 'title', style}) {
+// `view` gets the text itself, to move the screen reader there.
+export function Heading({children, level = 'title', style, view}) {
   const theme = useTheme();
   return (
     <Text
+      ref={view}
       accessibilityRole="header"
       style={[level === 'title' ? styles.title : styles.section, {color: theme.text}, style]}
     >
