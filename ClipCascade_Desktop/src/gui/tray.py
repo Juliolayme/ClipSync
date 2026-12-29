@@ -56,6 +56,7 @@ class TaskbarPanel:
         on_shutdown_callback: callable = None,
         history_panel=None,  # type= history.panel.HistoryPanel
         files_panel=None,  # type= files.panel.FilesPanel
+        link_panel=None,  # type= link.panel.LinkPanel
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -68,6 +69,7 @@ class TaskbarPanel:
         self.on_shutdown_callback = on_shutdown_callback
         self.history_panel = history_panel
         self.files_panel = files_panel
+        self.link_panel = link_panel
         self.files_status = ""  # What is being sent or received now.
         self.history_hotkey = ""  # Shown next to the menu entry once registered.
         self._shutdown_done = threading.Event()
@@ -258,6 +260,9 @@ class TaskbarPanel:
         latest = self.new_version_available is not None and self.new_version_available[1] == APP_VERSION
         menu_items = [
             Menu.SEPARATOR,
+            # Another phone needs a sign-in here that still counts.
+            *([item("link", t("tray_link"), self._open_link)]
+              if self.link_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             item("language", t("tray_language"), self._create_language_menu()),
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
@@ -378,6 +383,9 @@ class TaskbarPanel:
 
     def _open_files(self, icon=None, item=None):
         self.files_panel.open()
+
+    def _open_link(self, icon=None, item=None):
+        self.link_panel.open()
 
     def _connection_status(self):
         if self.is_disconnecting:

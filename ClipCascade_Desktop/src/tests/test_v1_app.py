@@ -33,9 +33,11 @@ except Exception as error:
 import i18n  # noqa: E402
 from core import application  # noqa: E402
 from fake_file_server import FakeFileServer  # noqa: E402
+from fake_link_server import FakeLinkServer  # noqa: E402
 from files import network, transfer  # noqa: E402
 from files.service import FileService  # noqa: E402
 from gui import info, login, tk_owner  # noqa: E402
+from link import crypto as link_crypto, service as link_service  # noqa: E402
 from utils import reconnect, secret_storage  # noqa: E402
 from utils.login_errors import LoginFailure  # noqa: E402
 
@@ -206,6 +208,39 @@ class TestApplication(unittest.TestCase):
         self.assertEqual(len(notices), 1, "the open window says itself what it sent")
         self.assertFalse(self.window.is_alive(), "the window outlived the app")
         wait(lambda: not phone.signals.devices, "leaving the list of devices")
+
+    def test_adding_a_phone(self):
+        server = FakeLinkServer().start()
+        self.addCleanup(server.stop)
+        app, _ = self.new_app(**{**self.saved_login(server_url=server.url), "cookie": {"JSESSIONID": "good"}})
+        app.request_manager.get_metadata = lambda: None
+        app.transport_manager.connect = lambda: (True, "")
+        codes, real = [], link_crypto.code_text
+
+        def use(tray):
+            entry = next(entry for entry in tray.icon.menu.items if getattr(entry, "_clipcascade_key", "") == "link")
+            self.assertEqual(entry.text, i18n.STRINGS["vi"]["tray_link"])
+            phase = lambda: app.link_service.snapshot()["phase"]
+            tray._open_link()
+            wait(lambda: phase() == "waiting", "the window asking for a code", 60)
+            server.claim(codes[-1])
+            wait(lambda: phase() == "claimed", "the question")
+            self.assertTrue(app.link_panel._answer({"op": "approve", "number": server.number}))
+            wait(lambda: phase() == "done", "the phone to be signed in")
+            self.window = app.link_panel._process
+            app.link_panel._answer({"op": "new"})
+            wait(lambda: phase() == "waiting", "another code")
+            self.assertEqual(len(server.open_links), 1)
+            tray.on_logoff_callback()
+            self.assertEqual(server.open_links, [], "signing out ends the link")
+            asked = [path for _, path in server.requests]
+            self.assertLess(max(i for i, path in enumerate(asked) if path.startswith("/device-links/")),
+                            asked.index("/logout"), "while the session was still valid")
+
+        with mock.patch.object(link_crypto, "code_text", lambda *args: (codes.append(real(*args)), codes[-1])[1]), \
+                mock.patch.object(link_service, "own_addresses", lambda: ["192.168.1.5"]):
+            self.run_app(app, use)
+        self.assertFalse(self.window.is_alive(), "the window outlived the app")
 
     def test_a_refused_saved_sign_in_opens_the_window(self):
         app, _ = self.new_app(**self.saved_login(server_url="http://127.0.0.1:9"))

@@ -24,6 +24,7 @@ OTHER_FILES = [
     os.path.join("utils", "notification_manager.py"), os.path.join("utils", "login_errors.py"),
     os.path.join("history", "present.py"), os.path.join("history", "panel.py"),
     os.path.join("files", "present.py"), os.path.join("files", "panel.py"),
+    os.path.join("link", "service.py"), os.path.join("link", "panel.py"),
 ]
 # Reviewed literals that are not interface text.
 ALLOWED = {

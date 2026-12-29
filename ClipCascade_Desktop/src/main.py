@@ -34,6 +34,10 @@ def main():
         from files.self_test import run_self_test
 
         sys.exit(run_self_test(sys.argv[2]))
+    if sys.argv[1:2] == ["--self-test-link"]:
+        from link.self_test import run_self_test
+
+        sys.exit(run_self_test(sys.argv[2]))
     try:
         Main()
     except KeyboardInterrupt:

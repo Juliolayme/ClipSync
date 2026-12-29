@@ -81,4 +81,5 @@ if __name__ == "__main__":
     check_first_window(path, sys.argv[2])
     check_itself(path, "history")
     check_itself(path, "files")
+    check_itself(path, "link")
     print("The packaged app works")

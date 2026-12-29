@@ -995,5 +995,247 @@ class TestFilesWindow(WindowCase):
         self.assertEqual(window.error_label.cget("text"), i18n.t("preferences_not_saved"))
 
 
+class TestLinkWindow(WindowCase):
+    """The window with a QR code for a phone."""
+
+    CODE = "http://192.168.1.5:8080/link#1,yMnKy8zNzs_Q0dLT1NXW1w,AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8,100.101.102.103"
+    CLAIMED = {"phase": "claimed", "name": "Điện thoại của Lan", "kind": "android", "number": "0421", "left": None}
+
+    class App:
+        """The app on the other end of the pipe, with what it shows set by the test."""
+
+        def __init__(self, view):
+            self.requests, self.inbox, self.view, self.closed = [], [], view, False
+
+        def send(self, request):
+            self.requests.append(request)
+            value = {"state": self.view, "new": None}.get(request["op"], True)
+            self.inbox.append({"reply": request["seq"], "value": value})
+
+        def set(self, view):
+            self.view = view
+            self.inbox.append({"event": "changed"})
+
+        def poll(self):
+            return bool(self.inbox)
+
+        def recv(self):
+            return self.inbox.pop(0)
+
+        def close(self):
+            self.closed = True
+
+        def asked(self, *operations):
+            return [request["op"] for request in self.requests if request["op"] in operations]
+
+    def waiting(self, left=119.5, code=CODE, home=True):
+        from link import qr
+        return {"phase": "waiting", "left": left, "home": home,
+                "rows": ["".join("01"[dark] for dark in row) for row in qr.encode(code.encode())]}
+
+    def open(self, view):
+        from gui.link_window import LinkWindow
+
+        self.app = self.App(view)
+        root = tk.Tk()
+        window = LinkWindow(self.app, root)
+        self.addCleanup(window.close)
+        pump(root, lambda: window.view is view)
+        pump(root)
+        return window
+
+    def set(self, window, view):
+        self.app.set(view)
+        pump(window.root, lambda: window.view is view)
+        pump(window.root)
+
+    @staticmethod
+    def buttons(window):
+        return [widget for widget in descendants(window.root) if isinstance(widget, ttk.Button) and widget.winfo_viewable()]
+
+    def failures(self):
+        return ["sign_in", *(key.removeprefix("link_end_title.") for key in i18n.STRINGS["en"]
+                             if key.startswith("link_end_title."))]
+
+    def test_looks(self):
+        for language, dark in LOOKS:
+            look = self.look(language, dark)
+            window = self.open({"phase": "starting", "left": None})
+            self.inspect(window.root, f"link-starting-{look}", window.theme)
+            for name, view in (
+                ("waiting", self.waiting()), ("claimed", self.CLAIMED), ("approved", {**self.CLAIMED, "phase": "approved"}),
+                ("done", {**self.CLAIMED, "phase": "done"}),
+                *((f"error-{reason}", {"phase": "failed", "reason": reason, "left": None})
+                  for reason in ("connection", "expired", "needs_update")),
+            ):
+                self.app.set(view)
+                pump(window.root, lambda: window.view is view)
+                self.inspect(window.root, f"link-{name}-{look}", window.theme)
+            window.close()
+
+    def test_everything_fits_at_every_size_of_text(self):
+        """125 to 200 % scaling, in the smallest window and with the longest name."""
+        long_name = {**self.CLAIMED, "name": "Điện thoại W của phòng kinh doanh " * 2}
+        for scale in (1.0, 1.25, 1.5, 2.0):
+            for language in i18n.LANGUAGES:
+                i18n.set_language(language)
+                with mock.patch.object(tk.Misc, "winfo_fpixels", lambda *args: 96 * scale):
+                    window = self.open(self.waiting())
+                self.assertEqual(window.theme.scale, scale)
+                px, root = window.theme.px, window.root
+                if px(680) + 40 > root.winfo_screenwidth() or px(400) + 80 > root.winfo_screenheight():
+                    window.close()  # No such screen here.
+                    continue
+                root.geometry(f"{px(680)}x{px(400)}")
+                pump(root, lambda: root.winfo_width() == px(680))
+                name = f"link-small-{round(scale * 100)}-{language}"
+                self.fits(window)
+                self.photograph(root, name, window.theme)
+                self.assertGreaterEqual(window._code.width(), px(280) + 8 * px(280) // 45)
+                self.assertLessEqual(window.code_place.winfo_rooty() + window.code_place.winfo_height(),
+                                     root.winfo_rooty() + root.winfo_height())
+                for view in (long_name, {**long_name, "phase": "done"}, *(
+                        {"phase": "failed", "reason": reason, "left": None} for reason in self.failures())):
+                    self.app.set(view)
+                    pump(root, lambda: window.view is view)
+                    self.fits(window)
+                    if view is long_name:
+                        self.photograph(root, f"{name}-claimed", window.theme)
+                window.close()
+
+    def fits(self, window):
+        """Like inspect(), without a picture and in a moment."""
+        root = window.root
+        for _ in range(5):  # A text that wraps anew moves the ones below it.
+            root.update()
+        for widget in descendants(root):
+            if isinstance(widget, (ttk.Label, ttk.Button)) and widget.winfo_viewable():
+                text = widget.cget("text")
+                self.assertLessEqual(widget.winfo_reqwidth(), widget.winfo_width(), msg=text)
+                self.assertLessEqual(widget.winfo_reqheight(), widget.winfo_height(), msg=text)
+                for start, size, outer, most in (
+                    (widget.winfo_rootx(), widget.winfo_width(), root.winfo_rootx(), root.winfo_width()),
+                    (widget.winfo_rooty(), widget.winfo_height(), root.winfo_rooty(), root.winfo_height()),
+                ):
+                    self.assertTrue(outer <= start and start + size <= outer + most, msg=text)
+
+    def test_the_code_on_the_screen(self):
+        """Dark on white with its quiet zone, also in the dark theme and at any scaling."""
+        from gui.link_window import QUIET_MODULES, draw_code
+
+        view = self.waiting()
+        for dark in (False, True):
+            self.look("en", dark)
+            window = self.open(view)
+            label = window.code_label
+            x, y = label.winfo_rootx(), label.winfo_rooty()
+            options = {} if sys.platform in ("win32", "darwin") else {"xdisplay": ""}
+            window.root.lift()
+            pump(window.root)
+            shot = ImageGrab.grab((x, y, x + label.winfo_width(), y + label.winfo_height()), **options).convert("L")
+            side = len(view["rows"]) + 2 * QUIET_MODULES
+            zoom = shot.width // side
+            self.assertEqual((shot.width, shot.height), (side * zoom, side * zoom))
+            self.assertGreaterEqual(len(view["rows"]) * zoom, window.theme.px(280))
+            seen = ["".join("1" if shot.getpixel((round((column + 0.5) * zoom), round((row + 0.5) * zoom))) < 128 else "0"
+                            for column in range(side)) for row in range(side)]
+            light = ["0" * side] * QUIET_MODULES
+            self.assertEqual(seen, [*light, *(f"0000{row}0000" for row in view["rows"]), *light])
+            self.assertEqual(shot.getextrema(), (0, 255))
+            window.close()
+        for width in (280, 350, 420, 560):
+            picture = draw_code(view["rows"], width)
+            self.assertEqual(picture.width % side, 0)
+            self.assertGreaterEqual(picture.width * len(view["rows"]) // side, width)
+
+    def test_enter_lets_nobody_in(self):
+        window = self.open(self.waiting())
+        root = window.root
+
+        def press(key):
+            (root.focus_get() or root).event_generate(key)
+            pump(root)
+
+        for key in ("<Return>", "<space>", "<KP_Enter>"):
+            press(key)
+        self.set(window, self.CLAIMED)
+        root.focus_force()
+        pump(root)
+        self.assertNotIsInstance(root.focus_get(), ttk.Button)
+        for key in ("<Return>", "<KP_Enter>", "<space>"):
+            press(key)
+        self.assertEqual(self.app.asked("approve", "refuse"), [])
+        press("<Tab>")
+        self.assertIs(root.focus_get(), window.refuse_button)
+        press("<Tab>")
+        self.assertIs(root.focus_get(), window.approve_button)
+        press("<Return>")
+        press("<KP_Enter>")
+        self.assertEqual(self.app.asked("approve", "refuse"), [])
+        press("<space>")
+        self.assertEqual(self.app.asked("approve", "refuse"), ["approve"])
+
+    def test_the_question(self):
+        window = self.open(self.waiting())
+        self.set(window, self.CLAIMED)
+        self.assertEqual(window.number_label.cget("text"), "0421")
+        self.assertIn("Điện thoại của Lan (Android)", window.phone_label.cget("text"))
+        self.assertFalse(window.code_label.winfo_viewable())
+        window.approve_button.invoke()
+        self.assertEqual(self.app.requests[-1]["number"], "0421")
+        self.set(window, {**self.CLAIMED, "phase": "approved"})
+        self.assertEqual(self.buttons(window), [])
+        self.set(window, {**self.CLAIMED, "phase": "done"})
+        self.assertEqual(self.buttons(window), [window.close_button])
+        self.assertIs(window.root.focus_get(), window.close_button)
+        window.close()
+        window = self.open(self.CLAIMED)
+        window.refuse_button.invoke()
+        self.assertEqual(self.app.asked("approve", "refuse"), ["refuse"])
+        window.close()
+        window = self.open({**self.CLAIMED, "name": "", "kind": ""})
+        self.assertEqual(window.phone_label.cget("text"), i18n.t("link_unnamed"))
+
+    def test_the_time_left(self):
+        window = self.open(self.waiting(left=61.2))
+        self.assertIn("1:0", window.time_label.cget("text"))
+        first = window._code
+        self.set(window, {**self.waiting(left=1.0)})
+        self.assertIs(window._code, first, "the same code is not drawn again")
+        self.assertIn("0:01", window.time_label.cget("text"))
+        pump(window.root, lambda: window.time_label.cget("text") == i18n.t("link_renewing"))
+        self.set(window, self.waiting(code=self.CODE.replace("AAEC", "BBBB"), home=False))
+        self.assertIsNot(window._code, first)
+        self.assertFalse(window.home_label.winfo_ismapped())
+
+    def test_starting_again(self):
+        labels = {"expired": "link_new_code", "refused": "link_new_code", "left": "link_new_code",
+                  "not_finished": "link_new_code", "connection": "retry", "server": "retry", "busy": "retry",
+                  "no_network": "retry", "needs_update": None, "sign_in": None}
+        self.assertEqual(set(labels), set(self.failures()))
+        window = self.open(self.waiting())
+        for reason, label in labels.items():
+            self.set(window, {"phase": "failed", "reason": reason, "left": None})
+            expected = [i18n.t("close"), *([i18n.t(label)] if label else [])]
+            self.assertEqual([button.cget("text") for button in self.buttons(window)], expected, msg=reason)
+        self.set(window, {"phase": "failed", "reason": "expired", "left": None})
+        self.app.view = self.waiting()
+        window.focus()
+        pump(window.root)
+        self.assertIs(window.root.focus_get(), window.again_button)
+        window.root.focus_get().event_generate("<Return>")
+        pump(window.root, lambda: window.view["phase"] == "waiting")
+        self.assertEqual(self.app.asked("new"), ["new", "new"])
+
+    def test_closing(self):
+        for view in (self.waiting(), self.CLAIMED):
+            window = self.open(view)
+            window.root.focus_force()
+            pump(window.root)
+            window.root.event_generate("<Escape>")
+            self.assertTrue(self.app.closed)
+            self.assertEqual(self.app.asked("approve"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
