@@ -220,7 +220,10 @@ internal class RecordCipher(key: ByteArray) {
     fun seal(type: Int, content: ByteArray = ByteArray(0)): ByteArray = seal(byteArrayOf(type.toByte()) + content)
 
     /** Throws a GeneralSecurityException for anything but the next record. */
-    fun open(sealed: ByteArray): ByteArray = next(Cipher.DECRYPT_MODE).doFinal(sealed)
+    fun open(sealed: ByteArray): ByteArray {
+        if (sealed.size <= TAG_LENGTH) throw GeneralSecurityException("Too short")
+        return next(Cipher.DECRYPT_MODE).doFinal(sealed)
+    }
 
     private fun next(mode: Int): Cipher {
         val nonce = ByteBuffer.allocate(12).putInt(0).putLong(counter++).array()
