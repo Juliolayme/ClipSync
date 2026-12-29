@@ -79,6 +79,8 @@ beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   jest.spyOn(BackHandler, 'addEventListener');
+  // Jest's own stand-in answers with no time at all, and a notice would be gone at once.
+  AccessibilityInfo.getRecommendedTimeoutMillis.mockImplementation(async ms => ms);
   global.fetch = jest.fn((url, init = {}) => new Promise((resolve, reject) => {
     const fail = () => reject(new TypeError('Network request failed'));
     if (url.includes('githubusercontent')) { fail(); return; }
