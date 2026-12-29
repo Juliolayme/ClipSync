@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const {STRINGS, translate} = require('../Strings.js');
 const {
-  formatBytes, percent, recentTransfers, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  formatBytes, percent, recentTransfers, splitTransfers, transferTitle, fileNames, transferStatus, transferTone, devicesState,
 } = require('../FileSharingRules.js');
 
 const vi = (key, params) => translate('vi', key, params);
@@ -65,6 +65,16 @@ test('the home screen shows everything that is going on and the last three', () 
   const list = [null, 'done', 'done', 'lost', 'done', null].map((outcome, id) => ({id, outcome}));
   assert.deepEqual(recentTransfers(list).map(item => item.id), [0, 3, 4, 5]);
   assert.deepEqual(recentTransfers([]), []);
+});
+
+test('what goes on comes first, and what just ended keeps its place', () => {
+  const ids = outcomes => {
+    const {current, earlier} = splitTransfers(outcomes.map((outcome, id) => ({id, outcome})));
+    return [current.map(item => item.id), earlier.map(item => item.id)];
+  };
+  assert.deepEqual(ids(['done', null, 'lost', null]), [[1, 3], [0, 2]]);
+  assert.deepEqual(ids(['done', 'done']), [[1], [0]]);
+  assert.deepEqual(ids([]), [[], []]);
 });
 
 test('the list of devices explains why it is empty', () => {

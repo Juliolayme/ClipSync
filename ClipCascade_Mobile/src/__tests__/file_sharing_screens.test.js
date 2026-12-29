@@ -140,6 +140,28 @@ test('an empty list of devices says what to do, and fills by itself', async () =
   await until(() => button('Send to DESKTOP-1 (Windows)') && button('Send to another device'), 'both devices');
 });
 
+test('what is on its way stands above everything else on both screens', async () => {
+  const above = (first, second) => {
+    const all = texts();
+    expect(all).toContain(first);
+    expect(all.indexOf(first)).toBeLessThan(all.indexOf(second));
+  };
+  const old = {...COMING, id: 'old', device: 'OLD', outcome: 'done', finishedFiles: 2};
+  const coming = {...COMING, id: `top-${number}`};
+  await report({...READY, transfers: [old, coming]});
+  above('From DESKTOP-1', en['send.title']);
+  above(en['send.title'], 'From OLD');
+  await press(en['share.title']);
+  await shows(en['share.pickFirst']);
+  above('From DESKTOP-1', en['share.filesTitle']);
+  above(en['share.deviceTitle'], 'From OLD');
+  await press(`${en['common.cancel']}: From DESKTOP-1`);
+  expect(native.cancel).toHaveBeenCalledWith(coming.id);
+  // The end shows where the progress was.
+  await report({...READY, transfers: [old, {...coming, outcome: 'cancelled'}]});
+  above(en['share.end.cancelled'], en['share.filesTitle']);
+});
+
 test('files from the Share menu open the screen, with the old way as a choice', async () => {
   const {offerSharedFiles} = require('../FileSharing');
   const sendAsBefore = jest.fn();

@@ -3,9 +3,9 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
 import {Body, Button, Card, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
-import {TransferList} from '../components/transfers';
+import {CurrentTransfers, TransferList} from '../components/transfers';
 import {describeFiles, forgetFiles, pickFiles, sendFiles, takeShared} from '../FileSharing';
-import {devicesState, formatBytes} from '../FileSharingRules';
+import {devicesState, formatBytes, splitTransfers} from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
 import {useTheme} from '../theme';
 
@@ -37,6 +37,7 @@ export default function SendFilesScreen({sharing, onBack, notify}) {
   const [sendAsBefore, setSendAsBefore] = useState(null);
   const latest = useRef(files);
   latest.current = files;
+  const view = useRef(null);
 
   // `load` answers with the described files.
   const choose = useCallback(async load => {
@@ -73,6 +74,8 @@ export default function SendFilesScreen({sharing, onBack, notify}) {
       latest.current = [];
       setFiles([]);
       setSendAsBefore(null);
+      // The progress shows at the top.
+      view.current?.scrollTo({y: 0});
     } catch {
       notify(t('share.notSent'), 'danger');
     }
@@ -84,12 +87,15 @@ export default function SendFilesScreen({sharing, onBack, notify}) {
   };
 
   const state = devicesState(sharing);
+  const {earlier} = splitTransfers(sharing.transfers);
   return (
-    <Screen>
+    <Screen view={view}>
       <View style={styles.header}>
         <IconButton icon="back" label={t('common.back')} color={theme.text} onPress={onBack} />
         <Heading style={styles.title}>{t('share.title')}</Heading>
       </View>
+
+      <CurrentTransfers transfers={sharing.transfers} />
 
       <Card title={t('share.filesTitle')}>
         {files.length > 0 ? <ChosenFiles files={files} /> : <Body muted>{t('share.filesText')}</Body>}
@@ -126,9 +132,9 @@ export default function SendFilesScreen({sharing, onBack, notify}) {
         {!!sendAsBefore && files.length > 0 && <TextButton label={t('share.asBefore')} onPress={sendTheUsualWay} />}
       </Card>
 
-      {sharing.transfers.length > 0 && (
-        <Card title={t('share.transfers')}>
-          <TransferList transfers={sharing.transfers} />
+      {earlier.length > 0 && (
+        <Card title={t('share.earlier')}>
+          <TransferList transfers={earlier} />
         </Card>
       )}
     </Screen>

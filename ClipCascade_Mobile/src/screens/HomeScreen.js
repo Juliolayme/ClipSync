@@ -1,7 +1,8 @@
 import {useState} from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {Banner, Body, Button, Card, Heading, Screen, Small, TextButton} from '../components/ui';
-import {TransferList} from '../components/transfers';
+import {CurrentTransfers, TransferList} from '../components/transfers';
+import {splitTransfers} from '../FileSharingRules';
 import {directStatus, syncDetail, syncState} from '../SyncStatus';
 import {useT} from '../I18n';
 import {useTheme} from '../theme';
@@ -60,6 +61,8 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
     stopped: 'sync.stoppedText',
   }[state] || 'sync.changingText';
 
+  const {earlier} = splitTransfers(sharing.transfers);
+
   return (
     <Screen>
       <Heading>ClipCascade</Heading>
@@ -82,6 +85,8 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
           onPress={onToggle}
         />
       </Card>
+
+      <CurrentTransfers transfers={sharing.transfers} />
 
       {update.available && (
         <Banner title={t('update.title')} action={<TextButton label={t('update.open')} onPress={update.onOpen} />}>
@@ -117,11 +122,11 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
         </Card>
       )}
 
-      {(sharing.available || sharing.transfers.length > 0) && (
+      {(sharing.available || earlier.length > 0) && (
         <Card title={t('share.homeTitle')}>
           {sharing.available && <Body muted>{t('share.homeText')}</Body>}
           {sharing.available && <Button label={t('share.title')} onPress={sharing.onOpen} />}
-          <TransferList transfers={sharing.transfers} />
+          <TransferList transfers={earlier} />
         </Card>
       )}
 

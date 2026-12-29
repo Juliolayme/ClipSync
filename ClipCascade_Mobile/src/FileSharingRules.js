@@ -21,6 +21,13 @@ const isOver = transfer => !!transfer.outcome;
 
 const isMoving = transfer => !isOver(transfer) && transfer.phase === 'moving';
 
+// `current`: all that still go on and the newest one, which stays in its place
+// when it ends. `earlier`: the others.
+const splitTransfers = transfers => {
+  const isCurrent = (transfer, index) => !isOver(transfer) || index === transfers.length - 1;
+  return {current: transfers.filter(isCurrent), earlier: transfers.filter((...item) => !isCurrent(...item))};
+};
+
 // The home screen has room for what is going on and the last few that ended.
 const recentTransfers = transfers => transfers.filter((transfer, index) => !isOver(transfer) || index >= transfers.length - 3);
 
@@ -64,5 +71,5 @@ const transferTone = transfer =>
 const devicesState = state => (!state.connected ? 'sync' : state.devices.length ? 'ready' : 'alone');
 
 module.exports = {
-  formatBytes, isOver, isMoving, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
 };

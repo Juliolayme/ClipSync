@@ -13,10 +13,11 @@ import {
 import Icon from './Icon';
 import {RADIUS, TOUCH, useTheme} from '../theme';
 
-export function Screen({children, style}) {
+export function Screen({children, style, view}) {
   const theme = useTheme();
   return (
     <ScrollView
+      ref={view}
       style={{backgroundColor: theme.bg}}
       contentContainerStyle={[styles.screen, style]}
       keyboardShouldPersistTaps="handled"

@@ -1,9 +1,9 @@
 // Files on their way to or from another device, on the home screen and on the
 // screen for sending. They look the same in both directions.
 import {Alert, StyleSheet, View} from 'react-native';
-import {Body, Small, TextButton} from './ui';
+import {Body, Card, Small, TextButton} from './ui';
 import {cancelTransfer, dismissTransfer, folderLabel, openReceivedFolder} from '../FileSharing';
-import {fileNames, isMoving, isOver, percent, transferStatus, transferTitle, transferTone} from '../FileSharingRules';
+import {fileNames, isMoving, isOver, percent, splitTransfers, transferStatus, transferTitle, transferTone} from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
 import {useTheme} from '../theme';
 
@@ -74,6 +74,19 @@ function TransferItem({transfer}) {
 // The newest on top.
 export function TransferList({transfers}) {
   return [...transfers].reverse().map(transfer => <TransferItem key={transfer.id} transfer={transfer} />);
+}
+
+// What is going on now, for the top of a screen, so that nobody has to scroll
+// to see it or to cancel it.
+export function CurrentTransfers({transfers}) {
+  const t = useT();
+  const {current} = splitTransfers(transfers);
+  if (!current.length) return null;
+  return (
+    <Card title={t('share.transfers')}>
+      <TransferList transfers={current} />
+    </Card>
+  );
 }
 
 const styles = StyleSheet.create({
