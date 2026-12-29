@@ -1,0 +1,730 @@
+// Run with: node --test ClipCascade_Server/web-tests/share-core.test.mjs
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {webcrypto} from 'node:crypto';
+import test from 'node:test';
+import {Clock, file, meet, pair, Person, settle, share, until, world} from './share-world.mjs';
+
+const {internals} = share;
+const MiB = 1024 * 1024;
+const vectors = JSON.parse(readFileSync(new URL('../../docs/v1/share_vectors.json', import.meta.url), 'utf8'));
+const bytes = text => internals.fromBase64Url(text);
+const {subtle} = webcrypto;
+
+/* ---- Against the numbers of the independent implementation ---- */
+
+/** Cryptography that is not random: this key, and these random values in turn. */
+async function fixedCrypto(jwk, ...values) {
+  const crypto = share.webCrypto(webcrypto);
+  const curve = {name: 'ECDH', namedCurve: 'P-256'};
+  const privateKey = await subtle.importKey('jwk', jwk, curve, false, ['deriveBits']);
+  const publicKey = internals.concat(Uint8Array.of(4), bytes(jwk.x), bytes(jwk.y));
+  return {...crypto,
+    random: length => { const value = values.shift() ?? crypto.random(length); assert.equal(value.length, length); return value; },
+    keyPair: async () => ({publicKey, agree: async theirs => new Uint8Array(await subtle.deriveBits(
+      {name: 'ECDH', public: await subtle.importKey('raw', theirs, curve, false, [])}, privateKey, 256))}),
+  };
+}
+
+for (const handshake of vectors.handshakes) {
+  const how = handshake.scanned ? 'a scanned code' : 'typed digits';
+  test(`the keys and the number match the vectors, with ${how}`, async () => {
+    const crypto = share.webCrypto(webcrypto);
+    const host = bytes(handshake.key.pub);
+    const guest = bytes(handshake.reveal.pub);
+    const keys = await internals.deriveKeys(crypto, {
+      shared: bytes(handshake.shared), secret: handshake.scanned ? bytes(vectors.secret) : new Uint8Array(32),
+      hostKey: host, guestKey: guest, hostNonce: bytes(vectors.hostNonce), guestNonce: bytes(vectors.guestNonce),
+    });
+    assert.equal(keys.number, handshake.number);
+    for (const way of ['signal', 'relay']) {
+      for (const side of ['host', 'guest']) assert.equal(internals.toBase64Url(keys[way][side]), handshake.keys[`${way} ${side}`]);
+    }
+    for (const side of ['host', 'guest']) {
+      const cipher = await crypto.cipher(keys.signal[side]);
+      const bodies = handshake.bodies.filter(({from}) => from === side);
+      const nonces = bodies.map(({nonce}) => bytes(nonce));
+      const out = new internals.SealedMessages({random: () => nonces.shift()}, cipher);
+      const into = new internals.SealedMessages(crypto, cipher);
+      for (const {plain, sealed} of bodies) {
+        const {n, ...message} = JSON.parse(plain);
+        assert.deepEqual(await out.seal(message), {sealed});
+        assert.deepEqual(await into.open({sealed}), {...message, n});
+      }
+      for (const {from, count, record, frame} of handshake.records) {
+        if (from !== side) continue;
+        for (const [method, given, expected] of [['seal', record, frame], ['open', frame, record]]) {
+          const records = new internals.RelayRecords(await crypto.cipher(keys.relay[side]));
+          records.count = count;
+          assert.equal(internals.toBase64Url(await records[method](bytes(given))), expected);
+        }
+      }
+    }
+  });
+
+  test(`two devices with the keys of the vectors say the same on the wire, with ${how}`, async () => {
+    const place = world();
+    const {lan, minh} = await meet(place, {scanned: handshake.scanned,
+      host: {crypto: await fixedCrypto(vectors.hostKey, bytes(vectors.secret), bytes(vectors.hostNonce), bytes(handshake.bodies[0].nonce)), device: {name: handshake.key.name, kind: handshake.key.kind}},
+      guest: {crypto: await fixedCrypto(vectors.guestKey, bytes(vectors.guestNonce)), device: {name: handshake.hello.name, kind: handshake.hello.kind}}});
+    await lan.is('asking');
+    await minh.is('confirming');
+    assert.deepEqual([lan.state.number, minh.state.number], [handshake.number, handshake.number]);
+    assert.deepEqual(minh.state.other, {name: 'Máy của Lan', kind: 'android'});
+    lan.session.approve();
+    await lan.is('ready');
+    const said = place.server.seen.filter(([, frame]) => frame.type === 'SIGNAL').map(([from, {body}]) => [from, body]);
+    assert.deepEqual(said.slice(0, 4), [['guest', handshake.hello], ['host', handshake.key], ['guest', handshake.reveal], ['host', {sealed: handshake.bodies[0].sealed}]]);
+  });
+}
+
+test('the link in the vectors is made and read', () => {
+  assert.equal(share.makeLink('https://clip.example.com', vectors.id, bytes(vectors.secret)), vectors.link);
+  assert.deepEqual(share.readLink(vectors.link), {server: 'https://clip.example.com', id: vectors.id, secret: bytes(vectors.secret)});
+  assert.equal(share.readLink(new URL(vectors.link).hash).server, '');
+  const broken = ['', '#', '357452', vectors.link.slice(0, -1), `${vectors.link}A`, vectors.link.replace('#1', '#2'), vectors.link.replace('https', 'javascript'),
+    vectors.link.replace('/share#', '/link#'), `${vectors.link} x`, vectors.link.replace('clip.', 'clip"onclick="')];
+  for (const text of broken) assert.equal(share.readLink(text), null, text);
+  assert.deepEqual(['357452', ' 357 452 ', '357-452', '35745', '3574522', '٣٥٧٤٥٢', 'abcdef'].map(share.readCode), ['357452', '357452', '357452', null, null, null, null]);
+});
+
+/* ---- Pairing ---- */
+
+async function bothAsked(lan, minh) {
+  await lan.is('asking');
+  await minh.is('confirming');
+}
+
+test('scanned or typed, both see the same number, and nothing about the network is said before the yes', async () => {
+  for (const scanned of [true, false]) {
+    const place = world();
+    const {lan, minh} = await meet(place, {scanned});
+    await lan.is('asking');
+    await minh.is('confirming');
+    assert.match(lan.state.number, /^\d{4}$/);
+    assert.equal(lan.state.number, minh.state.number);
+    assert.deepEqual(lan.state.other, {name: 'guest device', kind: 'browser'});
+    await settle();
+    assert.equal(place.network.peers.length, 0);
+    assert.doesNotMatch(JSON.stringify(place.server.seen), /sdp|candidate|sealed/);
+    lan.session.approve();
+    await minh.is('ready');
+    await lan.is('ready');
+    assert.deepEqual([lan.state.way, minh.state.way], ['direct', 'direct']);
+    assert.doesNotMatch(JSON.stringify(place.server.seen), /sdp|candidate/, 'even then only sealed');
+    assert.ok(place.server.seen.every(([, {type}]) => ['HOST', 'JOIN', 'SIGNAL'].includes(type)));
+  }
+});
+
+test('the no sends the guest away and gives the host a new code with a new secret', async () => {
+  const place = world();
+  const {lan, minh} = await meet(place);
+  const first = lan.events.find(({state}) => state?.room).state.room;
+  await lan.is('asking');
+  lan.session.reject();
+  await minh.is('ended');
+  assert.equal(minh.reason, 'rejected');
+  await lan.is('waiting');
+  assert.notEqual(lan.state.room.code, first.code);
+  assert.notDeepEqual(lan.state.room.secret, first.secret);
+  const {id, secret} = lan.state.room;
+  const hoa = new Person(place, 'guest', {join: {id, secret}});
+  await lan.is('asking');
+  assert.equal(lan.state.number, hoa.state.number);
+});
+
+test('someone in the middle gives the two sides different numbers, or none', async () => {
+  // The server answers in the guest's place and in the host's place with keys of its own.
+  for (const scanned of [true, false]) {
+    const place = world();
+    const mine = await share.webCrypto(webcrypto).keyPair();
+    const nonce = new Uint8Array(32).fill(5);
+    const commit = internals.toBase64Url(new Uint8Array(await subtle.digest('SHA-256', internals.concat(mine.publicKey, nonce))));
+    const own = {pub: internals.toBase64Url(mine.publicKey), nonce: internals.toBase64Url(nonce)};
+    place.server.change = body => [body.op === 'hello' ? {...body, commit} : ['key', 'reveal'].includes(body.op) ? {...body, ...own} : body];
+    const {lan, minh} = await meet(place, {scanned});
+    await lan.is('asking');
+    await minh.is('confirming');
+    // One time in 10,000 they would be the same all the same.
+    assert.notEqual(lan.state.number, minh.state.number);
+  }
+});
+
+test('a key that does not fit the commitment ends it before a number is shown', async () => {
+  for (const field of ['commit', 'pub', 'nonce']) {
+    const place = world();
+    const other = await share.webCrypto(webcrypto).keyPair();
+    const swapped = {commit: new Uint8Array(32), pub: other.publicKey, nonce: new Uint8Array(32)}[field];
+    place.server.change = (body, from) => [from === 'guest' && body[field] ? {...body, [field]: internals.toBase64Url(swapped)} : body];
+    const {lan} = await meet(place);
+    await lan.is('ended');
+    assert.equal(lan.reason, 'unverified', field);
+    assert.ok(!lan.states.includes('asking'));
+  }
+});
+
+test('a visitor who says nonsense or nothing costs the host only the code', async () => {
+  const nonsense = [{op: 'reveal'}, {op: 'hello', commit: 'x'}, {op: 'hello'}, null, 7, {sealed: 'AAAA'}];
+  for (const said of nonsense) {
+    const place = world();
+    place.server.change = (body, from) => from === 'guest' ? [said] : undefined;
+    const {lan} = await meet(place);
+    await until(() => lan.state.notice, 'the notice');
+    await lan.is('waiting');
+    assert.equal(lan.state.notice, 'broken', JSON.stringify(said));
+  }
+  const place = world();
+  place.server.change = (body, from) => from === 'guest' ? [] : undefined;
+  const {lan, minh} = await meet(place);
+  await lan.is('greeting');
+  await place.clock.pass(14000);
+  assert.equal(lan.phase, 'greeting');
+  await place.clock.pass(1000);
+  await lan.is('waiting');
+  assert.equal(lan.state.notice, 'silent');
+  assert.equal(minh.reason, 'rejected');
+});
+
+test('a guest who leaves before the yes, or just when it is said no, leaves the host with a new code', async () => {
+  for (const alsoReject of [false, true]) {
+    const place = world();
+    const {lan, minh} = await meet(place);
+    await lan.is('asking');
+    minh.session.leave();
+    if (alsoReject) { await Promise.resolve(); lan.session.reject(); }
+    await until(() => lan.phase === 'waiting', 'a new code');
+    assert.equal(minh.reason, 'self');
+    assert.ok(lan.state.room.code);
+  }
+});
+
+test('a guest waits patiently for a host whose page is asleep', async () => {
+  const place = world();
+  const asleep = [];
+  place.server.change = (body, from) => { if (from === 'host') { asleep.push(body); return []; } };
+  const {minh} = await meet(place, {host: {clock: new Clock()}});
+  await until(() => asleep.length === 1, 'the answer');
+  await place.clock.pass(300000);
+  assert.equal(minh.phase, 'greeting');
+});
+
+test('every way the server says no has its own reason', async () => {
+  const place = world();
+  const wrong = new Person(place, 'guest', {join: {code: '000000'}});
+  await wrong.is('ended');
+  assert.equal(wrong.reason, 'noRoom');
+  const often = new Person(world({sendsTooMany: 7}), 'guest', {join: {code: '000000'}});
+  await often.is('ended');
+  assert.deepEqual(often.state.ending, {reason: 'tooMany', minutes: 7});
+
+  const late = new Person(place, 'host');
+  await late.is('waiting');
+  place.server.sockets.at(-1).tell({type: 'EXPIRED'});
+  await late.is('ended');
+  assert.deepEqual([late.reason, late.state.room], ['expired', null]);
+
+  for (const [code, reason] of [[1013, 'full'], [1008, 'crowded'], [1006, 'unreachable']]) {
+    const refused = new Person(place, 'host', {openSocket: () => { const socket = {send() {}, close() {}}; queueMicrotask(() => socket.onclose({code})); return socket; }});
+    await refused.is('ended');
+    assert.equal(refused.reason, reason);
+  }
+  const {lan} = await meet(world());
+  await lan.is('asking');
+  lan.world.server.closed(lan.world.server.sockets[0], 1006);
+  await lan.is('ended');
+  assert.equal(lan.reason, 'lost');
+  const nowhere = new Person(place, 'host', {openSocket: () => { throw new Error('blocked'); }});
+  assert.equal(nowhere.reason, 'unreachable');
+});
+
+/* ---- Sealed messages ---- */
+
+test('a sealed message that was changed, repeated, left out or turned around ends the session', async () => {
+  const flip = ({sealed}) => ({sealed: sealed.slice(0, -2) + (sealed.at(-2) === 'A' ? 'B' : 'A') + sealed.at(-1)});
+  const attacks = {
+    changed: body => [flip(body)], repeated: body => [body, body], plain: () => [{op: 'sdp', sdp: 'offer 0'}],
+    leftOut: (body, count) => count === 1 ? [] : [body],
+  };
+  for (const [name, attack] of Object.entries(attacks)) {
+    const place = world();
+    let count = 0;
+    place.server.change = (body, from) => from === 'host' && body.sealed ? attack(body, count++) : undefined;
+    const {lan, minh} = await meet(place);
+    await bothAsked(lan, minh);
+    lan.session.approve();
+    await minh.is('ended');
+    assert.equal(minh.reason, 'broken', name);
+    await until(() => lan.phase === 'ended', `${name}: the host to end too`);
+  }
+  // What the guest said comes back to it.
+  const place = world();
+  const {lan, minh} = await meet(place);
+  await lan.is('asking');
+  await minh.is('confirming');
+  minh.session.sendSealed({op: 'welcome'});
+  await until(() => lan.state.notice === 'broken', 'the host to refuse a sealed message before the yes');
+});
+
+test('the guest believes nothing before the welcome', async () => {
+  const place = world();
+  const {lan, minh} = await meet(place);
+  await minh.is('confirming');
+  await lan.is('asking');
+  lan.session.sendSealed({op: 'sdp', sdp: 'offer 0'});
+  await minh.is('ended');
+  assert.equal(minh.reason, 'broken');
+  assert.equal(place.network.peers.length, 0);
+});
+
+/* ---- The way ---- */
+
+test('without a direct way everything goes through the server, sealed, or the reason is told', async () => {
+  const place = world({relayLimit: 5 * MiB});
+  place.network.works = false;
+  const {lan, minh} = await meet(place);
+  await bothAsked(lan, minh);
+  lan.session.approve();
+  await minh.is('linking');
+  await place.clock.pass(11900);
+  assert.equal(lan.phase, 'linking');
+  await place.clock.pass(200);
+  await lan.is('ready');
+  await minh.is('ready');
+  assert.deepEqual([lan.state.way, minh.state.way], ['relay', 'relay']);
+  minh.takesEverything();
+  lan.takesEverything();
+  const sent = file('a.bin', 3 * MiB + 17);
+  lan.session.sendText('Xin chào');
+  lan.session.offer([sent]);
+  minh.session.offer([file('b.txt', 'từ khách')]);
+  await until(() => minh.saved.length && lan.saved.length, 'both files');
+  assert.ok(minh.saved[0].bytes.equals(sent.content));
+  assert.equal(lan.saved[0].bytes.toString(), 'từ khách');
+  assert.deepEqual(minh.texts, ['Xin chào']);
+  const wire = Buffer.concat(place.server.frames.map(([, frame]) => Buffer.from(frame)));
+  assert.ok(!wire.includes(Buffer.from(sent.content.subarray(5000, 5100))));
+  assert.ok(!wire.includes(Buffer.from('từ khách')));
+
+  const poor = world({relayLimit: 0});
+  poor.network.works = false;
+  const people = await meet(poor);
+  await bothAsked(people.lan, people.minh);
+  people.lan.session.approve();
+  await people.minh.is('linking');
+  await poor.clock.pass(12100);
+  await people.lan.is('ended');
+  await people.minh.is('ended');
+  assert.deepEqual([people.lan.reason, people.minh.reason], ['noRoute', 'noRoute']);
+});
+
+test('a device without WebRTC uses the server at once, or when the other one has waited long enough', async () => {
+  const none = {createPeer: () => null};
+  const quick = await pair(world(), {host: none});
+  assert.deepEqual([quick.lan.state.way, quick.minh.state.way], ['relay', 'relay']);
+  const place = world();
+  const {lan, minh} = await meet(place, {guest: none});
+  await bothAsked(lan, minh);
+  lan.session.approve();
+  await minh.is('linking');
+  await place.clock.pass(12100);
+  await minh.is('ready');
+  assert.equal(lan.state.way, 'relay');
+});
+
+test('a direct way that is lost for 8 seconds gives way to the server, and texts are not lost', async () => {
+  const place = world();
+  const {lan, minh} = await pair(place);
+  minh.takesEverything();
+  place.network.lose();
+  await place.clock.pass(7000);
+  place.network.recover();
+  await place.clock.pass(5000);
+  assert.equal(lan.state.way, 'direct', 'back in time');
+
+  let sent = 0;
+  const t = lan.session.offer([file('lớn.bin', 30 * MiB, {read: async (offset, length) => { sent++; return new Uint8Array(length); }})]);
+  await until(() => minh.transfers.get(t)?.moved > MiB, 'the first part');
+  place.network.lose();
+  lan.session.sendText('một');
+  lan.session.sendText('hai');
+  await place.clock.pass(8100);
+  await until(() => lan.state.way === 'relay' && minh.state.way === 'relay', 'the server');
+  await until(() => lan.seen.length === 2, 'both texts to be seen');
+  assert.deepEqual(minh.texts, ['một', 'hai']);
+  for (const one of [lan, minh]) assert.deepEqual([one.transfers.get(t).status, one.transfers.get(t).reason], ['failed', 'interrupted']);
+  assert.equal(minh.aborted, 1);
+  assert.ok(sent < 30);
+  const next = lan.session.offer([file('nhỏ.txt', 'lại')]);
+  await lan.transfer(next, 'done');
+  assert.equal(minh.saved[0].name, 'nhỏ.txt');
+});
+
+test('texts that arrived but were not answered in time are not shown twice', async () => {
+  const place = world();
+  const {lan, minh} = await pair(place);
+  const answer = minh.session.sendRecord;
+  minh.session.sendRecord = () => {};
+  lan.session.sendText('một lần');
+  await until(() => minh.texts.length === 1, 'the text');
+  minh.session.sendRecord = answer;
+  place.network.lose('failed');
+  await place.clock.pass(2000);
+  await until(() => lan.seen.length === 1, 'the answer');
+  assert.deepEqual(minh.texts, ['một lần']);
+});
+
+test('without a relay a lost connection is the end, and unanswered texts are named', async () => {
+  const place = world({relayLimit: 0});
+  const {lan, minh} = await pair(place);
+  place.network.lose();
+  const id = lan.session.sendText('mất');
+  await place.clock.pass(8100);
+  await lan.is('ended');
+  await minh.is('ended');
+  assert.deepEqual([lan.reason, minh.reason], ['lost', 'lost']);
+  assert.deepEqual(lan.unseen, [id]);
+});
+
+test('once connected directly the two go on without the server', async () => {
+  const place = world();
+  const {lan, minh} = await pair(place);
+  for (const socket of place.server.sockets) place.server.closed(socket, 1006);
+  await settle();
+  lan.session.sendText('vẫn được');
+  await until(() => minh.texts.length === 1, 'the text');
+  lan.session.leave();
+  await minh.is('ended');
+  assert.equal(minh.reason, 'left');
+});
+
+test('someone who closes the page is said to have left, on both ways', async () => {
+  for (const host of [{}, {createPeer: () => null}]) {
+    const place = world();
+    const {lan, minh} = await pair(place, {host});
+    minh.session.leave();
+    assert.equal(minh.reason, 'self');
+    await lan.is('ended');
+    assert.equal(lan.reason, 'left');
+  }
+  // The page is gone without a word: only the server and the network notice.
+  const place = world();
+  const {lan} = await pair(place);
+  place.server.closed(place.server.sockets[1], 1006);
+  await settle();
+  assert.equal(lan.phase, 'ready', 'perhaps only its line to the server broke');
+  place.network.lose();
+  await place.clock.pass(1600);
+  await lan.is('ended');
+  assert.equal(lan.reason, 'left');
+});
+
+/* ---- Relay records ---- */
+
+test('a relayed record that was changed, repeated or left out ends the session', async () => {
+  const flip = frame => { const copy = new Uint8Array(frame.slice(0)); copy[9] ^= 1; return copy.buffer; };
+  for (const attack of [frame => [flip(frame)], frame => [frame, frame], (frame, count) => count === 0 ? [] : [frame]]) {
+    const place = world();
+    const {lan, minh} = await pair(place, {host: {createPeer: () => null}});
+    let count = 0;
+    place.server.change = (frame, from) => frame instanceof ArrayBuffer && from === 'host' ? attack(frame, count++) : undefined;
+    lan.session.sendText('một');
+    lan.session.sendText('hai');
+    await minh.is('ended');
+    assert.equal(minh.reason, 'broken');
+    assert.ok(minh.texts.length <= 1);
+  }
+});
+
+test('what does not fit through the server any more is refused before it starts', async () => {
+  const place = world({relayLimit: MiB});
+  const {lan, minh} = await pair(place, {host: {createPeer: () => null}});
+  minh.onTransfer = null;
+  assert.throws(() => lan.session.offer([file('a', 1.2 * MiB)]), ({reason, detail}) => reason === 'overLimit' && detail.left >= MiB);
+  const t = lan.session.offer([file('a', MiB)]);
+  await minh.transfer(t, 'offered');
+  assert.throws(() => minh.session.offer([file('b', MiB)]), ({reason}) => reason === 'overLimit', 'the running one counts too');
+  minh.takesEverything();
+  minh.session.accept(t, minh.sink());
+  await lan.transfer(t, 'done');
+  assert.equal(minh.saved[0].bytes.length, MiB, 'exactly the limit still passes');
+  assert.throws(() => lan.session.offer([file('a', MiB / 2)]), ({reason}) => reason === 'overLimit');
+  assert.ok(lan.session.state.relayLeft < MiB / 8);
+  lan.session.sendText('còn chỗ cho chữ');
+  await until(() => lan.seen.length === 1, 'the text');
+
+  // A server that counts differently still ends it with a clear reason.
+  place.server.relayLimit = 0;
+  minh.session.sendText('x');
+  await minh.is('ended');
+  assert.equal(minh.reason, 'relayUsed');
+});
+
+/* ---- Files ---- */
+
+test('files arrive whole and in order, both ways at once, empty ones too', async () => {
+  const {lan, minh} = await pair(world());
+  minh.takesEverything();
+  lan.takesEverything();
+  const files = [file('rỗng.txt', ''), file('một.bin', 1), file('đúng.bin', 61440), file('hơn.bin', 61441), file('to.bin', 3 * MiB + 1), file('cuối.txt', '')];
+  const out = lan.session.offer(files);
+  const back = minh.session.offer([file('ngược.bin', 2 * MiB)]);
+  assert.deepEqual([out % 2, back % 2], [0, 1]);
+  await lan.transfer(out, 'done');
+  await minh.transfer(back, 'done');
+  assert.deepEqual(minh.saved.map(({name}) => name), files.map(({name}) => name));
+  minh.saved.forEach(({bytes: got}, index) => assert.ok(got.equals(files[index].content), files[index].name));
+  assert.equal(lan.saved[0].bytes.length, 2 * MiB);
+  assert.equal(lan.transfers.get(out).moved, lan.transfers.get(out).total);
+  assert.equal(lan.session.offer([file('nữa', 1)]), out + 2);
+});
+
+test('nothing is sent before the yes, and a no is told', async () => {
+  const {lan, minh} = await pair(world());
+  let read = 0;
+  const t = lan.session.offer([file('a.txt', 10, {read: async () => { read++; return new Uint8Array(10); }})]);
+  await minh.transfer(t, 'offered');
+  await settle();
+  assert.equal(read, 0);
+  assert.throws(() => lan.session.offer([file('b', 1)]), {reason: 'busy'});
+  minh.session.decline(t);
+  await lan.transfer(t, 'declined');
+  assert.equal(lan.transfers.get(t).by, 'them');
+  assert.equal(minh.session.accept(t, minh.sink()), false);
+  minh.takesEverything();
+  await lan.transfer(lan.session.offer([file('b', 1)]), 'done');
+});
+
+test('either side can stop a transfer at every point, and the next one still works', async () => {
+  const moments = {
+    offered: transfer => transfer.status === 'offered', started: transfer => transfer.status === 'moving',
+    midway: transfer => transfer.moved > 2 * MiB, finishing: transfer => transfer.status === 'finishing',
+  };
+  for (const host of [{}, {createPeer: () => null}]) {
+    for (const [moment, reached] of Object.entries(moments)) {
+      for (const who of ['lan', 'minh']) {
+        const people = await pair(world(), {host});
+        const {lan, minh} = people;
+        minh.takesEverything();
+        const accept = minh.onTransfer;
+        if (moment === 'offered') minh.onTransfer = null;
+        let stopped = false;
+        const watch = person => {
+          const before = person.onTransfer;
+          person.onTransfer = transfer => {
+            before?.(transfer);
+            if (!stopped && person === people[who] && reached(transfer)) {
+              stopped = true;
+              queueMicrotask(() => person.session.cancel(transfer.t));
+            }
+          };
+        };
+        watch(lan);
+        watch(minh);
+        const t = lan.session.offer([file('a.bin', 1000), file('to.bin', 0, {size: 20 * MiB, read: async (offset, length) => new Uint8Array(length)})]);
+        const over = ['cancelled', 'done']; // At the very end it can be too late to stop.
+        await until(() => over.includes(lan.transfers.get(t)?.status) && over.includes(minh.transfers.get(t)?.status), `${moment} ${who}`);
+        assert.ok(stopped);
+        if (moment !== 'finishing') {
+          assert.deepEqual([lan, minh].map(one => one.transfers.get(t).status), ['cancelled', 'cancelled'], `${moment} ${who}`);
+          assert.equal(people[who].transfers.get(t).by, 'me');
+          assert.equal(minh.saved.length, 0);
+          if (moment !== 'offered') { await settle(); assert.equal(minh.aborted, 1, 'what was saved so far is thrown away'); }
+        }
+        minh.onTransfer = accept;
+        lan.onTransfer = null;
+        minh.saved.length = 0;
+        const next = lan.session.offer([file('sau.txt', 'được')]);
+        await lan.transfer(next, 'done');
+        assert.equal(minh.saved[0].bytes.toString(), 'được');
+      }
+    }
+  }
+});
+
+test('a slow receiver never has more than 8 MiB on the way, and gets everything', async () => {
+  for (const [host, window] of [[{}, 8 * MiB], [{createPeer: () => null}, 4 * MiB]]) {
+    const {lan, minh} = await pair(world(), {host});
+    let open;
+    let gate = new Promise(resolve => { open = resolve; });
+    let written = 0;
+    minh.takesEverything({write: async data => { await gate; written += data.length; }});
+    let read = 0;
+    const size = 24 * MiB;
+    const t = lan.session.offer([file('to.bin', 0, {size, read: async (offset, length) => { read = offset + length; return new Uint8Array(length); }})]);
+    await until(() => lan.session.sending.sent > window - 61440, 'the sender to stop');
+    await settle();
+    assert.ok(lan.session.sending.sent <= window, `${lan.session.sending.sent} on the way`);
+    assert.ok(read <= window + 2 * MiB);
+    assert.equal(written, 0);
+    assert.equal(lan.transfers.get(t).moved, 0, 'only what was saved counts');
+    const {clock} = lan.world;
+    open();
+    for (gate = null; lan.transfers.get(t).status !== 'done';) await clock.pass(50);
+    assert.equal(written, size);
+  }
+});
+
+test('a file that changed, shrank or disappeared stops the transfer on both sides', async () => {
+  const reads = [async () => { throw new Error('NotReadableError'); }, async (offset, length) => new Uint8Array(length - 1), async () => null];
+  for (const read of reads) {
+    const {lan, minh} = await pair(world());
+    minh.takesEverything();
+    const good = file('a', 2 * MiB);
+    const t = lan.session.offer([good, file('b', 2 * MiB, {read: (offset, length) => offset === 0 ? good.read(0, length) : read(offset, length)})]);
+    await lan.transfer(t, 'failed');
+    await minh.transfer(t, 'failed');
+    assert.deepEqual([lan.transfers.get(t).reason, minh.transfers.get(t).reason, minh.transfers.get(t).by], ['changed', 'error', 'them']);
+    await settle();
+    assert.equal(minh.aborted, 1);
+    assert.equal(minh.saved.length, 0);
+  }
+});
+
+test('a disk that is full or fails stops the transfer, and the sender learns why', async () => {
+  const full = Object.assign(new Error('full'), {reason: 'space'});
+  const failures = [[{write: async () => { throw full; }}, 'space'], [{start: () => { throw new Error('no'); }}, 'error'], [{end: async () => { throw new Error('no'); }}, 'error'], [{finish: async () => { throw full; }}, 'space']];
+  for (const [more, reason] of failures) {
+    const {lan, minh} = await pair(world());
+    minh.takesEverything(more);
+    const t = lan.session.offer([file('a', 100), file('b', 100)]);
+    await lan.transfer(t, 'failed');
+    assert.deepEqual([lan.transfers.get(t).reason, minh.transfers.get(t).reason], [reason, reason]);
+  }
+});
+
+test('the end during a transfer stops it on both sides and throws away what was saved', async () => {
+  const {lan, minh} = await pair(world());
+  minh.takesEverything();
+  const t = lan.session.offer([file('a', 9 * MiB)]);
+  await until(() => minh.transfers.get(t)?.moved > MiB, 'the first part');
+  lan.session.leave();
+  await minh.is('ended');
+  await settle();
+  assert.deepEqual([lan.transfers.get(t).reason, minh.transfers.get(t).reason, minh.aborted], ['ended', 'ended', 1]);
+});
+
+/* ---- A device that does not keep to the rules ---- */
+
+test('records that are not allowed end the session or the transfer, and never write too much', async () => {
+  const {jsonRecord, dataRecord} = internals;
+  const offer = (t, files) => jsonRecord({op: 'offer', t, files});
+  const one = {name: 'a', size: 5, type: ''};
+  const ends = {
+    'an empty record': [new Uint8Array(0)], 'an unknown kind': [Uint8Array.of(3, 1)], 'broken JSON': [Uint8Array.of(1, 123)], 'broken UTF-8': [Uint8Array.of(1, 34, 0xc0, 0x80, 34)],
+    'no operation': [jsonRecord({})], 'data for nothing': [dataRecord(2, new Uint8Array(4))], 'a number of the wrong side': [offer(1, [one])],
+    'number 0': [offer(0, [one])], 'no files': [offer(2, [])], 'too many files': [offer(2, Array(201).fill(one))], 'a negative size': [offer(2, [{...one, size: -1}])],
+    'a size that is no number': [offer(2, [{...one, size: '5'}])], 'sizes that add up to too much': [offer(2, [{...one, size: 2 ** 53 - 1}, one])], 'a second offer': [offer(2, [one]), offer(4, [one])],
+    'data before the yes': [offer(2, [one]), dataRecord(2, new Uint8Array(5))], 'an answer to nothing': [jsonRecord({op: 'accept', t: 1})],
+    'an empty text': [jsonRecord({op: 'text', id: 1, text: ''})], 'a text that is too long': [jsonRecord({op: 'text', id: 1, text: 'x'.repeat(10001)})], 'a text without a number': [jsonRecord({op: 'text', text: 'a'})],
+    'too much JSON': [jsonRecord({op: 'text', id: 1, text: 'x'.repeat(61440)})], 'too much data': [dataRecord(2, new Uint8Array(61441))],
+  };
+  for (const [name, records] of Object.entries(ends)) {
+    const {lan, minh} = await pair(world());
+    for (const record of records) lan.session.channel.send(record);
+    await minh.is('ended');
+    assert.equal(minh.reason, 'broken', name);
+    assert.deepEqual(minh.texts, []);
+  }
+
+  const start = [offer(2, [one, one]), null];
+  const wrong = {
+    'more than the size': [jsonRecord({op: 'file', t: 2, index: 0}), dataRecord(2, new Uint8Array(6))], 'less than the size': [jsonRecord({op: 'file', t: 2, index: 0}), dataRecord(2, new Uint8Array(4)), jsonRecord({op: 'file', t: 2, index: 1})],
+    'data before a file': [dataRecord(2, new Uint8Array(1))], 'files out of order': [jsonRecord({op: 'file', t: 2, index: 1})], 'the end too early': [jsonRecord({op: 'file', t: 2, index: 0}), dataRecord(2, new Uint8Array(5)), jsonRecord({op: 'sent', t: 2})],
+  };
+  for (const [name, records] of Object.entries(wrong)) {
+    const {lan, minh} = await pair(world());
+    minh.takesEverything();
+    lan.session.lastSent = 2;
+    for (const record of [...start, ...records]) {
+      if (record) lan.session.channel.send(record);
+      else await minh.transfer(2, 'moving');
+    }
+    await minh.transfer(2, 'failed');
+    assert.equal(minh.saved.length, 0, name);
+    assert.equal(minh.phase, 'ready', name);
+    lan.session.channel.send(dataRecord(2, new Uint8Array(1)));
+    await settle();
+    assert.equal(minh.phase, 'ready', 'what was still on the way is ignored');
+  }
+});
+
+test('a sender that does not wait for answers is cut off before it fills the memory', async () => {
+  const {lan, minh} = await pair(world());
+  minh.takesEverything({write: () => new Promise(() => {})});
+  const t = lan.session.offer([file('a', 0, {size: 100 * MiB, read: () => new Promise(() => {})})]);
+  await minh.transfer(t, 'moving');
+  lan.session.channel.send(internals.jsonRecord({op: 'file', t, index: 0}));
+  for (let i = 0; i < 300; i++) lan.session.channel.send(internals.dataRecord(t, new Uint8Array(61440)));
+  await minh.is('ended');
+  assert.equal(minh.reason, 'broken');
+});
+
+test('answers for more than was sent end the session', async () => {
+  const {lan, minh} = await pair(world());
+  minh.onTransfer = null;
+  const t = lan.session.offer([file('a', 100, {read: () => new Promise(() => {})})]);
+  await minh.transfer(t, 'offered');
+  minh.session.channel.send(internals.jsonRecord({op: 'accept', t}));
+  minh.session.channel.send(internals.jsonRecord({op: 'got', t, bytes: 100}));
+  await lan.is('ended');
+  assert.equal(lan.reason, 'broken');
+});
+
+/* ---- Texts and names ---- */
+
+test('texts arrive as they were written, and only within the limit', async () => {
+  const {lan, minh} = await pair(world());
+  const texts = ['Chào 👋🏽 bạn', '<img src=x onerror=alert(1)>', 'https://example.com/?a=1&b=2', '\u0001'.repeat(10000), '𝒳'.repeat(10000), ' hai\ndòng '];
+  for (const text of texts) lan.session.sendText(text);
+  await until(() => lan.seen.length === texts.length, 'all to be seen');
+  assert.deepEqual(minh.texts, texts);
+  assert.throws(() => lan.session.sendText(''), {reason: 'empty'});
+  assert.throws(() => lan.session.sendText('x'.repeat(10001)), {reason: 'tooLong'});
+  lan.session.leave();
+  assert.throws(() => lan.session.sendText('x'), {reason: 'notReady'});
+});
+
+test('file names from the other side cannot lead anywhere', async () => {
+  const names = {
+    '../../etc/passwd': 'passwd', 'C:\\Windows\\a.exe': 'a.exe', '..': 'file', '': 'file', 'CON': '_CON', 'nul.txt': '_nul.txt', '.bashrc': 'bashrc',
+    'ảnh\u202Egpj.exe': 'ảnhgpj.exe', 'a<b>:"|?*.txt': 'a_b______.txt', 'báo cáo.pdf ': 'báo cáo.pdf', 'a\u0000b': 'ab', 'a.': 'a',
+  };
+  for (const [name, clean] of Object.entries(names)) assert.equal(share.cleanFileName(name), clean, name);
+  const long = share.cleanFileName(`${'ế'.repeat(500)}.docx`);
+  assert.ok(long.endsWith('ế.docx') && Array.from(long).length === 120);
+  assert.equal(share.cleanName(`  Máy\u202e của\n Lan ${'x'.repeat(80)}`).length, 40);
+
+  const {lan, minh} = await pair(world());
+  const list = Array.from({length: 200}, (_, index) => file(`${index} ${'ế'.repeat(300)}.txt`, 1));
+  const t = lan.session.offer(list);
+  await minh.transfer(t, 'offered');
+  assert.equal(minh.transfers.get(t).files.length, 200);
+  assert.ok(minh.transfers.get(t).files[199].name.startsWith('199 ế'));
+  assert.throws(() => minh.session.offer([...list, file('b', 1)]), {reason: 'tooManyFiles'});
+});
+
+test('own text coding agrees with the usual one', () => {
+  const samples = ['', 'a', 'ế', '€', '🙂', 'a\u0000z', '\ud800', '\uffff', 'Tiếng Việt '.repeat(50)];
+  for (const text of samples) {
+    const expected = new TextEncoder().encode(text);
+    assert.deepEqual(internals.utf8(text), expected);
+    assert.equal(internals.fromUtf8(expected), new TextDecoder('utf-8', {ignoreBOM: true}).decode(expected));
+  }
+  for (const wrong of [[0x80], [0xc0, 0x80], [0xe0, 0x80, 0x80], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80], [0xe1, 0x80], [0xff]]) {
+    assert.throws(() => internals.fromUtf8(Uint8Array.from(wrong)));
+  }
+  for (let length = 0; length < 40; length++) {
+    const value = webcrypto.getRandomValues(new Uint8Array(length));
+    assert.equal(internals.toBase64Url(value), Buffer.from(value).toString('base64url'));
+    assert.deepEqual(internals.fromBase64Url(internals.toBase64Url(value)), value);
+  }
+});
+
+test('the file has no page code and also loads as a plain script', () => {
+  const code = readFileSync(new URL('../ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(code.replace(/\/\*[\s\S]*?\*\//g, ''), /\b(?:document|window|navigator|localStorage|fetch|console)\b/);
+  assert.doesNotMatch(code, /TextDecoder\(|TextEncoder\(|\\p\{|\.at\(/, 'not in every app');
+  const root = {};
+  new Function('globalThis', 'module', code)(root, undefined);
+  assert.equal(typeof root.ClipCascadeShare.Session, 'function');
+});

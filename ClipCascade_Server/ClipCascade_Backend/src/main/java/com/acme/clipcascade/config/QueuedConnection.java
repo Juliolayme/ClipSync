@@ -1,0 +1,149 @@
+package com.acme.clipcascade.config;
+
+import java.util.ArrayDeque;
+import java.util.Queue;
+import java.util.concurrent.Executor;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketMessage;
+import org.springframework.web.socket.WebSocketSession;
+
+import com.acme.clipcascade.utils.TimeUtility;
+
+/**
+ * One WebSocket connection. What goes to it waits in a bounded queue and is written on a thread of
+ * its own, so sending never blocks and a slow device costs nobody else anything.
+ */
+abstract class QueuedConnection {
+
+    static final int MAX_WAITING_BYTES = 8 << 20;
+    // Counted for each waiting frame, so that tiny frames cannot use much more memory than they claim.
+    static final int FRAME_COST = 256;
+
+    private static final Logger logger = LoggerFactory.getLogger(QueuedConnection.class);
+
+    private record Waiting(WebSocketMessage<?> message, int cost) {
+    }
+
+    private final WebSocketSession session;
+    private final Executor workers;
+
+    private volatile long lastSeen = TimeUtility.getCurrentTimeInMilliseconds();
+
+    private final Queue<Waiting> queue = new ArrayDeque<>();
+    private int waitingBytes;
+    private boolean writing;
+    private boolean closed;
+
+    QueuedConnection(WebSocketSession session, Executor workers) {
+        this.session = session;
+        this.workers = workers;
+    }
+
+    /** What the log calls it. */
+    abstract String description();
+
+    /** Runs once on a thread of its own when this side ends the connection. */
+    abstract void onClose();
+
+    /** Told each time more or less is waiting than before. */
+    void waitingChanged(int bytes) {
+    }
+
+    String sessionId() {
+        return session.getId();
+    }
+
+    void seen() {
+        lastSeen = TimeUtility.getCurrentTimeInMilliseconds();
+    }
+
+    long lastSeen() {
+        return lastSeen;
+    }
+
+    void send(WebSocketMessage<?> message) {
+        // Asked now, because writing a binary message empties it.
+        int cost = message.getPayloadLength() + FRAME_COST;
+        synchronized (this) {
+            if (closed) {
+                return;
+            }
+            if (waitingBytes + cost <= MAX_WAITING_BYTES) {
+                waitingBytes += cost;
+                waitingChanged(cost);
+                queue.add(new Waiting(message, cost));
+                if (!writing) {
+                    writing = true;
+                    workers.execute(this::writeQueue);
+                }
+                return;
+            }
+        }
+        closeTooSlow();
+    }
+
+    void closeTooSlow() {
+        logger.info("{} is too slow, closing it", description());
+        close(CloseStatus.SERVICE_OVERLOAD.withReason("Too slow"));
+    }
+
+    private void writeQueue() {
+        for (Waiting next = next(null); next != null; next = next(next)) {
+            try {
+                session.sendMessage(next.message());
+            } catch (Exception e) {
+                logger.debug("Could not write to {}", description());
+                close(CloseStatus.SERVER_ERROR);
+                return;
+            }
+        }
+    }
+
+    private synchronized Waiting next(Waiting written) {
+        if (written != null && !closed) { // Closing has already given everything back.
+            waitingBytes -= written.cost();
+            waitingChanged(-written.cost());
+        }
+        Waiting next = queue.poll();
+        writing = next != null;
+        return next;
+    }
+
+    /** Takes effect at once. The socket itself closes later, because that waits for a write in progress. */
+    void close(CloseStatus status) {
+        if (!stop()) {
+            return;
+        }
+        workers.execute(() -> {
+            onClose();
+            try {
+                session.close(status);
+            } catch (Exception e) {
+                logger.debug("Could not close {}", description());
+            }
+        });
+    }
+
+    /** From now on nothing goes in or out. False if that was already so. */
+    synchronized boolean stop() {
+        if (closed) {
+            return false;
+        }
+        closed = true;
+        queue.clear();
+        waitingChanged(-waitingBytes);
+        waitingBytes = 0;
+        return true;
+    }
+
+    synchronized boolean isClosed() {
+        return closed;
+    }
+
+    synchronized int waitingBytes() {
+        return waitingBytes;
+    }
+}

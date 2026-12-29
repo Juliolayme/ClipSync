@@ -313,6 +313,22 @@ public class ClipCascadeProperties {
     @Value("${app.files.relay-limit-mib:100}")
     private long fileRelayLimitInMiB;
 
+    /*
+     * Share page (/share), where two devices pair with a code and send each other
+     * files and text without an account (default: false). It needs HTTPS.
+     */
+    @Value("${CC_SHARE_ENABLED:false}")
+    private boolean shareEnabled;
+
+    /*
+     * How much the server passes on for two people on the Share page who both have
+     * no account, in MiB, when they cannot reach each other directly (default: 0,
+     * nothing). -1 removes the limit. When one of them is signed in,
+     * CC_FILE_RELAY_LIMIT_MiB counts instead, if it is larger.
+     */
+    @Value("${CC_SHARE_GUEST_RELAY_MiB:0}")
+    private long shareGuestRelayLimitInMiB;
+
     // CAPTCHA difficulty: 0 (easiest) to 100 (hardest). Default: 100.
     @Value("${CC_CAPTCHA_DIFFICULTY_PERCENT:100}")
     private int captchaDifficultyPercent;
@@ -511,6 +527,14 @@ public class ClipCascadeProperties {
         return fileRelayLimitInMiB < 0 ? -1 : fileRelayLimitInMiB << 20;
     }
 
+    public boolean isShareEnabled() {
+        return shareEnabled;
+    }
+
+    public long getShareGuestRelayLimitInBytes() {
+        return shareGuestRelayLimitInMiB < 0 ? -1 : shareGuestRelayLimitInMiB << 20;
+    }
+
     public String getAdminUsername() {
         return adminUsername;
     }
@@ -570,6 +594,8 @@ public class ClipCascadeProperties {
                 ",\n maxWsConnectionsPerUser='" + getMaxWsConnectionsPerUser() + "'" +
                 ",\n p2pSignalingRateLimitPerSec='" + getP2pSignalingRateLimitPerSec() + "'" +
                 ",\n fileRelayLimitInBytes='" + getFileRelayLimitInBytes() + "'" +
+                ",\n shareEnabled='" + isShareEnabled() + "'" +
+                ",\n shareGuestRelayLimitInBytes='" + getShareGuestRelayLimitInBytes() + "'" +
                 ",\n captchaDifficultyPercent='" + getCaptchaDifficultyPercent() + "'" +
                 "\n}";
     }

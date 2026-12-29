@@ -141,6 +141,7 @@ public class ClipCascadeController {
         model.addAttribute("lockMinutes", locked != null && locked.matches("[1-9]\\d{0,5}") ? locked : null);
         model.addAttribute("signupEnabled", clipCascadeProperties.isSignupEnabled());
         model.addAttribute("donationsEnabled", clipCascadeProperties.isDonationsEnabled());
+        model.addAttribute("shareEnabled", clipCascadeProperties.isShareEnabled());
         return "login"; // login.html
     }
 
