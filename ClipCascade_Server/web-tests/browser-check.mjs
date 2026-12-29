@@ -102,6 +102,8 @@ class Page {
   async goto(address, server = base) {
     this.step = address;
     await this.call('Page.navigate', {url: 'about:blank'});
+    // Chrome never answers a second navigation that comes while a page with an open socket is still being left.
+    await this.evaluate(`document.readyState === 'complete' || new Promise(resolve => window.addEventListener('load', resolve))`).catch(() => {});
     const before = this.loads || 0;
     await this.call('Page.navigate', {url: server + address});
     for (const end = Date.now() + 20000; (this.loads || 0) <= before; await sleep(50)) {
