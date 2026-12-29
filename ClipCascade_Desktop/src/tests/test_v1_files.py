@@ -24,7 +24,7 @@ v1_support.ensure_crypto()
 import i18n  # noqa: E402
 import websocket  # noqa: E402
 from fake_file_server import FakeFileServer  # noqa: E402
-from files import carrier, crypto, network, present, saving, service, signaling, transfer  # noqa: E402
+from files import carrier, crypto, devices, network, present, saving, service, signaling, transfer  # noqa: E402
 from files.panel import FilesPanel  # noqa: E402
 from files.service import FileService  # noqa: E402
 from v1_support import MemoryConfig  # noqa: E402
@@ -297,15 +297,89 @@ class TestTransfers(FilesCase):
         self.send(one, two, self.write("b.bin", b"b"))
         wait(lambda: "b.bin" in os.listdir(two.test_folder), "the next one")
 
+    def relayed(self):
+        """Two devices in the middle of a transfer that would go on for longer than any test looks at it."""
+        one, two = self.pair()
+        self.send(one, two, self.write("a.bin", bytes(40 * MIB)))
+        wait(lambda: self.last(two)["done"], "the first data")
+        return one, two
+
     def test_a_relayed_transfer_ends_with_the_server(self):
+        """The server cuts one device after the other, so the second can hear first that the other one is gone."""
         self.only_relay()
+        self.slow_disk()
+        self.patch(transfer, "GONE_GRACE_SEC", 10)  # A busy machine can take its time between the two.
+        for first in (None, "Máy một", "Máy hai"):
+            with self.subTest(first=first):
+                one, two = self.relayed()
+                if first is not None:
+                    self.server.drop(first)
+                    time.sleep(0.2)
+                self.server.drop_all()
+                self.assertEqual(self.finish(one, two), ("connection", "connection"))
+                self.assertEqual(self.files(two), {})
+                one.stop()
+                two.stop()
+
+    def test_a_relayed_transfer_ends_when_one_device_is_gone(self):
+        self.only_relay()
+        self.slow_disk()
+        for name, reasons in (("Máy một", ("connection", "gone")), ("Máy hai", ("gone", "connection"))):
+            with self.subTest(name):
+                one, two = self.relayed()
+                self.server.drop(name)
+                self.assertEqual(self.finish(one, two), reasons)
+                self.assertEqual(self.files(two), {})
+                one.stop()
+                two.stop()
+
+    def queue_behind_another(self, size=40 * MIB):
+        """A second file waits while the first goes the direct way, which does not need the server."""
         one, two = self.pair()
         self.slow_disk()
-        self.send(one, two, self.write("a.bin", bytes(8 * MIB)))
+        self.send(one, two, self.write("a.bin", bytes(size)))
+        self.send(one, two, self.write("b.bin", b"b"))
         wait(lambda: self.last(two)["done"], "the first data")
+        return one, two
+
+    def test_the_queue_goes_on_after_the_server_restarted(self):
+        one, two = self.queue_behind_another(12 * MIB)
+        old_id = self.id_of(one, two)
         self.server.drop_all()
-        self.assertEqual(self.finish(one, two), ("connection", "connection"))
-        self.assertEqual(self.files(two), {})
+        wait(lambda: [found["phase"] for found in one.snapshot()["transfers"]] == ["ended"] * 2, "both")
+        self.assertEqual([found["reason"] for found in one.snapshot()["transfers"]], ["done", "done"])
+        self.assertNotEqual(self.id_of(one, two), old_id)
+        self.assertEqual(self.files(two)["b.bin"], b"b")
+
+    def test_the_queue_waits_a_little_for_a_device_that_is_away(self):
+        one, two = self.queue_behind_another()
+        two.stop()
+        wait(lambda: one.snapshot()["transfers"][1]["phase"] == "ended", "the first one")
+        time.sleep(0.5)
+        self.assertEqual(self.last(one)["phase"], "waiting")
+        two = self.device("Máy hai")
+        self.assertEqual(self.finish(one), ("done",))
+        self.assertEqual(self.files(two), {"b.bin": b"b"})
+
+    def test_the_queue_gives_up_on_a_device_that_stays_away(self):
+        self.patch(service, "RETURN_GRACE_SEC", 0.5)
+        one, two = self.queue_behind_another()
+        two.stop()
+        self.assertEqual(self.finish(one), ("gone",))
+
+    def test_the_queue_never_goes_to_another_device_with_the_same_name(self):
+        self.patch(service, "RETURN_GRACE_SEC", 0.5)
+        one, two = self.pair()
+        twin = RawDevice(self.server, "Máy hai", service.KIND)
+        wait(lambda: len(one.signals.devices) == 2, "the other one")
+        self.slow_disk()
+        two_id = next(device["id"] for device in one.signals.devices if device["id"] != twin.id)
+        for name, size in (("a.bin", 40 * MIB), ("b.bin", 1)):
+            self.assertIsNone(one.send(two_id, [self.write(name, bytes(size))]))
+        wait(lambda: self.last(two)["done"], "the first data")
+        two.stop()
+        self.assertEqual(self.finish(one), ("gone",))
+        self.assertIsNone(twin.silent_for(0.3))
 
 
 class TestRefusals(FilesCase):
@@ -485,6 +559,54 @@ class TestCancelling(FilesCase):
             self.assertLess(time.monotonic() - started, 2)
             one.stop()
             two.stop()
+
+    def test_after_connecting_to_the_server_again(self):
+        """A direct transfer goes on meanwhile, but its devices have other ids then."""
+        self.slow_disk()
+        for encrypted in (True, False):
+            for dropped in ("Máy một", "Máy hai", None):
+                for who in (0, 1):
+                    with self.subTest(encrypted=encrypted, dropped=dropped, who=who):
+                        devices = one, two = self.pair(encrypted=encrypted)
+                        self.send(one, two, self.write("a.bin", bytes(40 * MIB)))
+                        wait(lambda: self.last(two)["done"], "some data")
+                        old = {one.signals.own_id, two.signals.own_id}
+                        changed = [device for device in devices if dropped in (None, device.device_name)]
+                        self.server.drop(dropped) if dropped else self.server.drop_all()
+                        wait(lambda: not old & {device.signals.own_id for device in changed}
+                             and all(device.signals.devices and device.signals.devices[0]["id"] == other.signals.own_id
+                                     for device, other in ((one, two), (two, one))), "finding each other again")
+                        devices[who].cancel(self.last(devices[who])["id"])
+                        self.assertEqual(
+                            self.finish(devices[who], devices[1 - who]), ("cancelled_here", "cancelled_there"))
+                        self.assertEqual(self.files(two), {})
+                        one.stop()
+                        two.stop()
+
+    def test_only_the_same_device_may_after_connecting_again(self):
+        self.slow_disk()
+        for encrypted in (True, False):
+            with self.subTest(encrypted=encrypted):
+                one, two = self.pair(encrypted=encrypted)
+                self.send(one, two, self.write("a.bin", bytes(40 * MIB)))
+                wait(lambda: self.last(two)["done"], "some data")
+                cancel = {"op": "cancel", "transfer": self.last(two)["id"], "reason": "user"}
+                others = [RawDevice(self.server, "Máy ba", service.KIND), RawDevice(self.server, "Máy một", "android")]
+                if encrypted:
+                    others.append(RawDevice(self.server, "Máy một", service.KIND))  # The name alone is no proof then.
+                for other in others:
+                    other.send(two.signals.own_id, cancel)
+                    self.assertEqual(other.silent_for(0.3) is not None, encrypted)
+                self.assertIsNone(self.last(two)["reason"])
+                again = RawDevice(self.server, "Máy một", service.KIND)
+                if encrypted:
+                    cancel = crypto.seal_body(KEY, again.id, two.signals.own_id, cancel, os.urandom(12))
+                again.send(two.signals.own_id, cancel)
+                self.assertEqual(self.finish(two), ("cancelled_there",))
+                for other in (*others, again):
+                    other.socket.close()
+                one.stop()
+                two.stop()
 
     def test_quitting(self):
         for way in ("tcp", "relay"):
@@ -681,6 +803,18 @@ class TestOffers(FilesCase):
         for body in (unreadable, "text", None, {"op": "decline", "transfer": None, "reason": "encryption"}):
             self.other.send(self.two.signals.own_id, body)
         self.assertIsNone(self.other.silent_for(0.5))
+
+    def test_the_next_try_is_answered_again(self):
+        """Otherwise the sender waits for nothing and then hears that this device did not answer."""
+        unreadable = {"sealed": base64.b64encode(bytes(60)).decode()}
+        now = time.monotonic()
+        with mock.patch.object(service.time, "monotonic", side_effect=lambda: now):
+            self.assertEqual(self.answer(unreadable)["reason"], "encryption")
+            now += 2.9
+            self.other.send(self.two.signals.own_id, unreadable)
+            self.assertIsNone(self.other.silent_for(0.5))
+            now += 0.2
+            self.assertEqual(self.answer(unreadable)["reason"], "encryption")
 
     def test_a_flood_through_the_relay_does_not_pile_up(self):
         self.patch(carrier, "_MAX_QUEUED", MIB)
@@ -886,6 +1020,14 @@ class TestConnection(FilesCase):
         self.assertEqual(self.finish(one, two), ("done", "done"))
         wait(lambda: [device["name"] for device in one.signals.devices] == ["Tên mới"], "the new name")
 
+    def test_the_transfers_can_be_seen_while_the_folder_cannot_be_reached(self):
+        one, two = self.pair()
+        self.send(one, two, self.write("a.txt", b"a"))
+        self.finish(one, two)
+        shown = two.snapshot()["transfers"]
+        with mock.patch.object(saving, "receive_folder", side_effect=AssertionError("looked for the folder")):
+            self.assertEqual(two.transfers(), shown)
+
     def test_nothing_private_in_the_log(self):
         with self.assertLogs(level=logging.DEBUG) as logs:
             one, two = self.pair()
@@ -944,8 +1086,20 @@ class TestPresentation(unittest.TestCase):
 
     def test_the_tray_shows_what_is_moving(self):
         moving = {"direction": "receive", "device": "Máy Lan", "phase": "moving", "reason": None, "done": 45, "total": 100}
-        self.assertEqual(present.tray_text([{**moving, "phase": "waiting"}, moving]), "Receiving files from Máy Lan: 45%")
+        self.assertEqual(present.tray_text([{**moving, "phase": "waiting"}, moving]), "Receiving files from Máy Lan")
         self.assertEqual(present.tray_text([{**moving, "reason": "done"}]), "")
+
+
+class TestDevices(unittest.TestCase):
+    def test_finding_one_again(self):
+        lan, lan_again, twin = ({"id": number, "name": "Lan", "kind": "android"} for number in "123")
+        laptop = {"id": "4", "name": "Lan", "kind": "windows"}
+        for listed, by_name, expected in (
+            ([laptop, lan], True, lan), ([lan, twin], False, lan), ([laptop, lan_again], True, lan_again),
+            ([lan_again, twin], True, None), ([lan_again], False, None), ([laptop], True, None), ([], True, None),
+        ):
+            with self.subTest(listed=listed, by_name=by_name):
+                self.assertIs(devices.find_again(lan, listed, by_name), expected)
 
 
 class TestPanel(unittest.TestCase):

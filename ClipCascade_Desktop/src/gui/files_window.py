@@ -6,6 +6,7 @@ import unicodedata
 from tkinter import filedialog, ttk
 
 from files import present
+from files.devices import find_again, is_only_one
 from gui import child_window
 from history.present import fit_lines
 from i18n import t, tn
@@ -121,6 +122,8 @@ class FilesWindow(child_window.ChildWindow):
         self.paths = []
         self.rows = {}
         self._chosen = None  # The device to send to.
+        self._remembered = None  # The last one chosen, also while it is away.
+        self._known_by_name = False  # No other device looked like that one when it was chosen.
         self._shown_devices = None
         self._refresh_timer = None
         self._build()
@@ -270,16 +273,16 @@ class FilesWindow(child_window.ChildWindow):
         self.notice.pack_forget()
         self.sending.pack(fill="x")
         focused = getattr(self.root.focus_get(), "device_id", None)
-        before = self._chosen
         for child in self.device_list.winfo_children():
             child.destroy()
         for device in sorted(devices, key=lambda device: _alphabetical(device["name"])):
             self._add_device(device, focused)
-        # A device that was away for a moment comes back with another id.
-        self.device_var.set(next(
-            (device["id"] for key in (lambda device: device["id"], lambda device: (device["name"], device["kind"]))
-             for device in devices if before is not None and key(device) == key(before)),
-            devices[0]["id"] if len(devices) == 1 else ""))
+        if self._remembered is None:
+            chosen = devices[0] if len(devices) == 1 else None
+        else:
+            # Nobody else takes the place of one that is away: the files would go to the wrong device.
+            chosen = find_again(self._remembered, devices, self._known_by_name)
+        self.device_var.set(chosen["id"] if chosen else "")
 
     def _add_device(self, device, focused):
         px = self.theme.px
@@ -337,8 +340,10 @@ class FilesWindow(child_window.ChildWindow):
             (self.send_button if self.device_var.get() else self.choose_button).focus_set()
 
     def _show_choice(self):
-        self._chosen = next(
-            (device for device in (self.state or {}).get("devices", ()) if device["id"] == self.device_var.get()), None)
+        devices = (self.state or {}).get("devices", ())
+        self._chosen = next((device for device in devices if device["id"] == self.device_var.get()), None)
+        if self._chosen and (self._remembered is None or self._chosen["id"] != self._remembered["id"]):
+            self._remembered, self._known_by_name = self._chosen, is_only_one(self._chosen, devices)
         text = t("files_none_chosen")
         if self.paths:
             size = 0

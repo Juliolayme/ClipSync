@@ -908,17 +908,54 @@ class TestFilesWindow(WindowCase):
         self.assertIsNone(window.prompt)
         self.assertIs(root.focus_get(), window.rename_button)
 
+    def list_devices(self, window, *devices):
+        self.app.set(devices=list(devices))
+        pump(window.root, lambda: window.state["devices"] == list(devices))
+        pump(window.root)
+        return window.device_var.get()
+
+    def test_the_only_device_is_chosen_at_first(self):
+        window = self.open()
+        self.assertEqual(self.list_devices(window, self.PHONE), self.PHONE["id"])
+        self.assertEqual(self.list_devices(window, self.PHONE, self.LAPTOP), self.PHONE["id"])
+        self.assertEqual(self.list_devices(window, self.LAPTOP), "", "it was shown as chosen, so it counts")
+
     def test_a_device_that_comes_back_is_still_chosen(self):
-        window = self.open(devices=[self.PHONE, self.LAPTOP])
-        window.device_var.set(self.LAPTOP["id"])
-        self.app.set(devices=[self.PHONE])
-        pump(window.root, lambda: len(window.device_list.winfo_children()) == 1)
-        self.assertEqual(window.device_var.get(), self.PHONE["id"], "the only one there is")
-        window.device_var.set(self.PHONE["id"])
+        path, = self.make_files("a.txt")
         again = {**self.PHONE, "id": self.LONG["id"]}
-        self.app.set(devices=[self.LAPTOP, again])
-        pump(window.root, lambda: len(window.device_list.winfo_children()) == 2)
-        self.assertEqual(window.device_var.get(), again["id"])
+        for back in (self.PHONE, again):
+            window = self.open(devices=[self.PHONE, self.LAPTOP])
+            self.choose(window, [path])
+            window.device_var.set(self.PHONE["id"])
+            self.assertEqual(self.list_devices(window, self.LAPTOP), "", "nobody takes its place")
+            window.send_button.invoke()
+            self.assertEqual(self.app.asked("send"), [])
+            self.list_devices(window)  # Also while there is no connection to the server at all.
+            window._show_choice()
+            self.assertEqual(self.list_devices(window, self.LAPTOP), "")
+            self.assertEqual(self.list_devices(window, self.LAPTOP, back), back["id"])
+            window.send_button.invoke()
+            self.assertEqual([request["device"] for request in self.app.asked("send")], [back["id"]])
+            window.close()
+
+    def test_another_device_with_the_same_name_is_not_taken_for_it(self):
+        twin, third = ({**self.PHONE, "id": f"00000000-0000-4000-8000-00000000001{number}"} for number in range(2))
+        window = self.open(devices=[self.PHONE, twin])
+        window.device_var.set(self.PHONE["id"])
+        self.assertEqual(self.list_devices(window, twin), "")
+        window.device_var.set(twin["id"])
+        self.assertEqual(self.list_devices(window, self.PHONE, third), "")
+        window.close()
+        window = self.open(devices=[self.PHONE, self.LAPTOP])
+        window.device_var.set(self.PHONE["id"])
+        self.assertEqual(self.list_devices(window, twin, third), "", "either could be the one")
+
+    def test_a_choice_made_while_the_first_is_away_stays(self):
+        window = self.open(devices=[self.PHONE, self.LAPTOP])
+        window.device_var.set(self.PHONE["id"])
+        self.list_devices(window, self.LAPTOP)
+        window.device_var.set(self.LAPTOP["id"])
+        self.assertEqual(self.list_devices(window, self.PHONE, self.LAPTOP), self.LAPTOP["id"])
 
     def test_the_end_of_a_transfer(self):
         window = self.open(devices=[self.PHONE], transfers=[self.transfer(direction="receive", done=5_000_000)])

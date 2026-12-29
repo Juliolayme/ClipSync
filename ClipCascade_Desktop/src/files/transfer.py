@@ -24,6 +24,7 @@ WINDOW_BYTES = 4 * 1024 * 1024  # Sent, but not yet reported as written.
 PROGRESS_BYTES = 1024 * 1024
 PROGRESS_SEC = 0.5
 LOST_GRACE_SEC = 1.5  # A lost connection can come just before the message that says why.
+GONE_GRACE_SEC = 0.5  # A server that stops can take the other device off its list just before it cuts this one off.
 RATE_WINDOW_SEC = 5
 COMPUTERS = ("windows", "mac", "linux")
 
@@ -61,6 +62,7 @@ class Transfer:
         self._condition = threading.Condition()
         self._known_there = False  # Whether the other device has heard of this transfer.
         self._tell = False
+        self._lost = None  # Why the relay ended: "connection" once this device's own is lost.
         self._rendezvous = None
         self._carrier = None
         self._rate_samples = collections.deque()
@@ -89,7 +91,12 @@ class Transfer:
     def _fail(self, error):
         """End it for an error on one of its own threads."""
         if isinstance(error, TransferError):
-            self.end(error.reason)
+            reason = error.reason
+            if reason == "gone" and self._lost is not None:
+                with self._condition:
+                    self._condition.wait_for(lambda: self.reason or self._lost != "gone", GONE_GRACE_SEC)
+                reason = self._lost
+            self.end(reason)
         elif isinstance(error, OSError):
             with self._condition:
                 self._condition.wait_for(lambda: self.reason, LOST_GRACE_SEC)
@@ -116,8 +123,10 @@ class Transfer:
                 "File transfer %s: %s, %d of %d files, %d of %d bytes, %s", self.direction, self.reason,
                 self.finished_files, len(self.files), self.done, self.total, self.way or "no connection")
             if self._tell and self._known_there:
+                # Whoever loses the relay notices by itself. A direct transfer outlives a new connection to the server.
+                device_id = self.device["id"] if self.needs_server else self.hub.current_id(self.device)
                 self._send_quietly({
-                    "op": "cancel", "transfer": self.id, "reason": CANCEL_REASONS.get(self.reason, "error")})
+                    "op": "cancel", "transfer": self.id, "reason": CANCEL_REASONS.get(self.reason, "error")}, device_id)
             self.phase = ENDED
             self.hub.transfer_ended(self)
 
@@ -140,12 +149,12 @@ class Transfer:
 
     # Talking to the other device --------------------------------------------
 
-    def _send_message(self, body):
-        self.hub.send_body(self.device["id"], body)
+    def _send_message(self, body, device_id=None):
+        self.hub.send_body(device_id or self.device["id"], body)
 
-    def _send_quietly(self, body):
+    def _send_quietly(self, body, device_id=None):
         try:
-            self._send_message(body)
+            self._send_message(body, device_id)
         except OSError:
             pass  # It notices by itself.
 
@@ -163,6 +172,10 @@ class Transfer:
         """The other device cannot be reached through the server any more."""
         carrier = self._carrier
         if self.phase == MOVING and isinstance(carrier, RelayCarrier):
+            with self._condition:
+                if self._lost != "connection":
+                    self._lost = reason
+                self._condition.notify_all()
             # The last record may have arrived just before.
             carrier.hang_up(TransferError(reason))
         else:
@@ -228,9 +241,10 @@ class Transfer:
 class Outgoing(Transfer):
     direction = "send"
 
-    def __init__(self, hub, device, transfer_id, files, paths):
+    def __init__(self, hub, device, transfer_id, files, paths, known_by_name):
         super().__init__(hub, device, transfer_id, os.urandom(32), files)
         self._paths = paths
+        self._known_by_name = known_by_name  # No other device looked like this one when it was chosen.
         self._answer = None  # The other device's "accept".
         self._sent = 0
         self._all_sent = self._all_saved = False
@@ -248,8 +262,8 @@ class Outgoing(Transfer):
             super().on_message(body)
 
     def _work(self):
+        self.device = self.hub.wait_for_device(self.device, self._known_by_name, self._wait_for)
         self._set_phase(ASKING)
-        self.hub.wait_until_online(self.device["id"], self._wait_for)
         rendezvous = self._start_rendezvous(crypto.SENDER)
         self._known_there = True
         self._send_message({

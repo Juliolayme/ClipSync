@@ -97,10 +97,25 @@ class TestTrayMenu(unittest.TestCase):
     def test_sending_files(self):
         next(entry for entry in self.rows() if entry.text == "Gửi tệp…")(self.panel.icon)
         self.files.open.assert_called_once_with()
-        self.panel.files_status = "Đang nhận tệp từ Máy Lan: 45%"
-        self.assertEqual(self.texts()[:3], ["Đồng bộ: Đã kết nối", "Đang nhận tệp từ Máy Lan: 45%", "Lịch sử sao chép…"])
+        self.panel.files_status = "Đang nhận tệp từ Máy Lan"
+        self.assertEqual(self.texts()[:3], ["Đồng bộ: Đã kết nối", "Đang nhận tệp từ Máy Lan", "Lịch sử sao chép…"])
         self.rows()[1](self.panel.icon)
         self.assertEqual(self.files.open.call_count, 2)
+
+    def test_a_transfer_changes_the_menu_only_when_it_starts_and_ends(self):
+        """On Windows a new menu closes the open one."""
+        moving = {"direction": "receive", "device": "Máy Lan", "phase": "moving", "reason": None, "total": 100}
+        seconds = [[], *([{**moving, "done": done}] for done in range(0, 100, 10)),
+                   [{**moving, "done": 100, "phase": "ended", "reason": "done"}], []]
+        self.files.service.transfers.side_effect = seconds
+        self.connection.get_stats = lambda: None
+        self.panel.previous_connection_status, self.panel.previous_stats = self.panel._connection_status(), ""
+        menus = []
+        self.panel.update_menu = lambda: menus.append(self.texts()[1])
+        self.panel._stopped = mock.Mock(is_set=mock.Mock(side_effect=[False] * len(seconds) + [True]))
+        self.panel._update_stats_thread()
+        self.assertEqual(menus, ["Đang nhận tệp từ Máy Lan", "Lịch sử sao chép…"])
+        self.files.service.snapshot.assert_not_called()  # It waits for the disk with the folder.
 
     def test_choosing_a_language(self):
         menu = next(entry for entry in self.rows() if entry.text == "Ngôn ngữ").submenu

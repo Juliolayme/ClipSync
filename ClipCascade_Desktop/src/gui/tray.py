@@ -423,7 +423,7 @@ class TaskbarPanel:
                 self.previous_stats_items = (current_stats, 0, None)
             files_status = ""
             if self.files_panel is not None:
-                files_status = present.tray_text(self.files_panel.service.snapshot()["transfers"])
+                files_status = present.tray_text(self.files_panel.service.transfers())
             if (stats_changed or connection_status != self.previous_connection_status
                     or files_status != self.files_status):
                 self.previous_connection_status = connection_status

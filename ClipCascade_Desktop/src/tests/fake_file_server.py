@@ -118,6 +118,12 @@ class FakeFileServer:
         for client in clients:
             self._cut(client)
 
+    def drop(self, name):
+        """Cut one device's connection, as when its network fails."""
+        with self._lock:
+            client = next(client for client in self._clients.values() if client.name == name)
+        self._cut(client)
+
     @staticmethod
     def _cut(client):
         try:

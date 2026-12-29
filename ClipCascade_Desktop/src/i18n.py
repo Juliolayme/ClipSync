@@ -413,8 +413,8 @@ STRINGS = {
 
         # Sending files between devices (gui/files_window.py, files/present.py)
         "tray_files": "Send files…",
-        "tray_files_sending": "Sending files to {device}: {percent}%",
-        "tray_files_receiving": "Receiving files from {device}: {percent}%",
+        "tray_files_sending": "Sending files to {device}",
+        "tray_files_receiving": "Receiving files from {device}",
         "files_title": "Send files",
         "files_to": "Send to",
         "files_connecting_title": "Connecting to the server…",
@@ -917,8 +917,8 @@ STRINGS = {
 
         # Gửi tệp giữa các thiết bị
         "tray_files": "Gửi tệp…",
-        "tray_files_sending": "Đang gửi tệp đến {device}: {percent}%",
-        "tray_files_receiving": "Đang nhận tệp từ {device}: {percent}%",
+        "tray_files_sending": "Đang gửi tệp đến {device}",
+        "tray_files_receiving": "Đang nhận tệp từ {device}",
         "files_title": "Gửi tệp",
         "files_to": "Gửi đến",
         "files_connecting_title": "Đang kết nối với máy chủ…",
