@@ -18,9 +18,10 @@ def crashes():
     server = Server(18300)
     server.start()
     server.add_user(ACCOUNT, PASSWORD)
+    time.sleep(3)
     kept = {}
     while time.monotonic() < end:
-        for delay in (0.1, 0.4, 0.6, 0.8, 1.0, 1.3, 2.0, 3.0):
+        for delay in (0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.3, 2.0):
             web = server.web(ACCOUNT, PASSWORD)
             time.sleep(delay)
             server.process.kill()
@@ -39,8 +40,9 @@ def reconnects():
     server = Server(18300)
     server.start()
     server.add_user(ACCOUNT, PASSWORD)
-    an, binh = App("an", "vi", {}, Screen()), App("binh", "en", {}, Screen())
-    networks = {app: Network(server.port) for app in (an, binh)}
+    server.add_user("minh", PASSWORD)
+    an, binh, stranger = (App(name, "vi", {}, Screen()) for name in ("an", "binh", "stranger"))
+    networks = {app: Network(server.port) for app in (an, binh, stranger)}
     for app in (an, binh):
         app.start()
         sign_in(app, PASSWORD, networks[app].url, ACCOUNT)
@@ -54,11 +56,15 @@ def reconnects():
         an.wait_ready(40)
         time.sleep(1)
         checks.arrives(binh, an, f"về {number}")
-        for step in range(6):
-            time.sleep(random.uniform(0, 4))
-            text = f"đi {number}.{step}"
-            checks.arrives(an, binh, text)
-        return "six arrived"
+        stranger.start()
+        sign_in(stranger, PASSWORD, networks[stranger].url, "minh")
+        stranger.wait_ready()
+        for step in range(4):
+            if step:
+                time.sleep(random.uniform(9.3, 11.7))  # The app asks the server after 10 quiet seconds.
+            checks.arrives(an, binh, f"đi {number}.{step}")
+        stranger.quit("logout")
+        return "four arrived"
 
     number = 0
     while time.monotonic() < end:
@@ -69,8 +75,63 @@ def reconnects():
     server.stop()
 
 
+def pairs():
+    """Many devices without a window. They ask the server all the time, and often connect again."""
+    import link_phone  # noqa: F401  Puts the smoke test's folder on the path.
+    from peer import Peer
+    from utils import watched_socket
+    watched_socket.CONNECTION_ASK_AFTER_SEC, watched_socket._TICK_SEC = 0.3, 0.02
+    server = Server(18300)
+    server.start()
+    counts, lost, lock = {"sent": 0, "connected again": 0}, [], threading.Lock()
+
+    def pair(number):
+        name = f"nguoi{number}"
+        server.add_user(name, PASSWORD)
+        one, two = Peer(server.url, name, PASSWORD), Peer(server.url, name, PASSWORD)
+        one.connect(), two.connect()
+        time.sleep(1)
+        turn = 0
+        while time.monotonic() < end:
+            turn += 1
+            again = turn % 10 == 0
+            if again:
+                if turn % 20:
+                    one.client.disconnect()
+                else:
+                    one.client.ws.sock.sock.close()  # Like a broken network.
+                one.connect()
+                time.sleep(random.uniform(0.3, 1.2))
+            else:
+                time.sleep(random.uniform(0.25, 0.4))
+            text = f"{number}.{turn}"
+            one.send(text)
+            arrived = two.wait_for(text, 10)
+            with lock:
+                counts["sent"] += 1
+                counts["connected again"] += again
+                if not arrived:
+                    plan = one.session_get("/clipbinary/recipients").json()
+                    one.send(text + " again")
+                    lost.append(f"{text} after connecting again: {again}; {plan}; the next one: {two.wait_for(text + ' again', 5)}")
+            two.forget()
+
+    threads = [threading.Thread(target=pair, args=(number,)) for number in range(16)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    server.stop()
+    report.note("pairs", counts)
+
+    def none_lost():
+        assert not lost, f"{len(lost)} lost: {lost[:10]}"
+
+    report.check("nothing lost", none_lost)
+
+
 try:
-    crashes() if what == "crashes" else reconnects()
+    pairs() if what == "pairs" else crashes() if what == "crashes" else reconnects()
 finally:
     for source in harness.started_here:
         source.kill() if isinstance(source, App) else source.stop()
