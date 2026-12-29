@@ -87,6 +87,9 @@ class TaskbarPanel:
         self.download_status = ""
         self.file_download_items = None
         self._stopped = threading.Event()
+        self._icon_lock = threading.Lock()  # Guards the two below.
+        self._icon_wanted = None
+        self._icon_changing = False
         self.previous_connection_status = None
         self.previous_stats: str = ""
         self.previous_stats_items = None
@@ -567,7 +570,7 @@ class TaskbarPanel:
         if not self._download_in_progress:
             self.download_status = ""
         self.is_file_download_enabled = True
-        self.icon.icon = self.create_clipboard_icon_with_dot()
+        self._show_icon(self.create_clipboard_icon_with_dot())
         self._waiting_files = len(files)
         self.file_download_items = (
             tn("tray_download", len(files)),
@@ -578,14 +581,49 @@ class TaskbarPanel:
 
     @on_main_thread
     def disable_files_download(self):
+        """Runs before every copy goes out and after every one that arrives, usually with nothing to do."""
         if self._stopped.is_set():
+            return
+        waiting = self.is_file_download_enabled or self.file_download_items is not None
+        if not waiting and (self._download_in_progress or not self.download_status):
             return
         if not self._download_in_progress:
             self.download_status = ""
         self.is_file_download_enabled = False
         self.file_download_items = None
-        self.icon.icon = self.create_clipboard_icon()
+        if waiting:
+            self._show_icon(self.create_clipboard_icon())
         self.update_menu()
+
+    def _show_icon(self, image):
+        """Never waits for the plain X11 icon.
+
+        python-xlib can keep a request to itself while another thread reads events. The change then
+        waits for the next event, whenever that comes, and the copy that caused it would wait too.
+        """
+        if type(self.icon).__module__ != "pystray._xorg":
+            self.icon.icon = image
+            return
+        with self._icon_lock:
+            self._icon_wanted = image
+            if self._icon_changing:
+                return
+            self._icon_changing = True
+        threading.Thread(target=self._change_x11_icon, name="X11Icon", daemon=True).start()
+
+    def _change_x11_icon(self):
+        while True:
+            with self._icon_lock:
+                image, self._icon_wanted = self._icon_wanted, None
+                if image is None or self._stopped.is_set():
+                    self._icon_changing = False
+                    return
+            change = threading.Thread(target=setattr, args=(self.icon, "icon", image), daemon=True)
+            change.start()
+            change.join(1)
+            while change.is_alive() and not self._stopped.is_set():
+                self._sync_x11_icon()  # A round trip gets it going again.
+                change.join(1)
 
     @on_main_thread
     def _set_download_status(self, message):
