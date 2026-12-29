@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
@@ -12,9 +14,36 @@ import android.service.quicksettings.TileService
  * [QuickSendActivity], which is visible while it reads and sends.
  */
 class QuickSendTileService : TileService() {
+    companion object {
+        private val main = Handler(Looper.getMainLooper())
+
+        /** The tile while the panel is open; only used on the main thread. */
+        @SuppressLint("StaticFieldLeak")
+        private var shown: QuickSendTileService? = null
+
+        /** Sync started or stopped, so a tile that is on the screen has to say so. */
+        fun refresh() {
+            main.post { shown?.show() }
+        }
+    }
+
     override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
 
     override fun onStartListening() {
+        shown = this
+        show()
+    }
+
+    override fun onStopListening() {
+        if (shown === this) shown = null
+    }
+
+    override fun onDestroy() {
+        if (shown === this) shown = null
+        super.onDestroy()
+    }
+
+    private fun show() {
         val tile = qsTile ?: return
         val running = QuickSend.isSyncRunning()
         tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE

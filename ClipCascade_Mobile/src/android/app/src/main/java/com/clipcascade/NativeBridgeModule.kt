@@ -177,7 +177,7 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
         } else {
             id
         }
-    }
+    }?.also { QuickSendTileService.refresh() }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun activateServiceRunSync(id: String): Boolean {
@@ -211,7 +211,9 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
         ServiceRunRegistry.withOwner(id) { asyncBridge.setValue(key, value) } ?: false
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun releaseServiceRunSync(id: String): Boolean = ServiceRunRegistry.release(id)
+    fun releaseServiceRunSync(id: String): Boolean = ServiceRunRegistry.release(id).also {
+        if (it) QuickSendTileService.refresh()
+    }
 
     // Keep secure input semantics, but never reveal the most recently typed character.
     @ReactMethod

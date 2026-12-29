@@ -1,7 +1,7 @@
 // Sending files as a person sees it: the real app on the stand-in phone, with
 // the native half replaced by the states it would report.
 import React from 'react';
-import {Alert, DeviceEventEmitter, NativeModules, TextInput} from 'react-native';
+import {Alert, AppState, DeviceEventEmitter, NativeModules, TextInput} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import notifee, {EventType} from '@notifee/react-native';
 import {pick} from '@react-native-documents/picker';
@@ -11,6 +11,7 @@ const phone = require('../jest/phone');
 const App = require('../App').default;
 const {STRINGS, translate} = require('../Strings');
 const {handleDownloadNotification} = require('../DownloadNotifications');
+const leaveTheApp = AppState.addEventListener.mock.calls.filter(([event]) => event === 'change').map(([, listener]) => listener);
 
 const native = NativeModules.FileSharing;
 const en = STRINGS.en;
@@ -68,6 +69,7 @@ afterEach(async () => {
   await report({support: 'unknown'});
   await act(async () => app.unmount());
   phone.runId = null;
+  AppState.currentState = undefined;
 });
 
 const openWithFiles = async (uris = Object.keys(phone.files)) => {
@@ -146,20 +148,31 @@ test('what is on its way stands above everything else on both screens', async ()
     expect(all).toContain(first);
     expect(all.indexOf(first)).toBeLessThan(all.indexOf(second));
   };
-  const old = {...COMING, id: 'old', device: 'OLD', outcome: 'done', finishedFiles: 2};
-  const coming = {...COMING, id: `top-${number}`};
-  await report({...READY, transfers: [old, coming]});
-  above('From DESKTOP-1', en['send.title']);
-  above(en['send.title'], 'From OLD');
+  AppState.currentState = 'active';
+  const first = {...COMING, id: `first-${number}`, device: 'FIRST'};
+  const second = {...COMING, id: `second-${number}`, device: 'SECOND'};
+  await report({...READY, transfers: [first, second]});
+  above('From SECOND', 'From FIRST');
+  above('From FIRST', en['send.title']);
   await press(en['share.title']);
   await shows(en['share.pickFirst']);
-  above('From DESKTOP-1', en['share.filesTitle']);
-  above(en['share.deviceTitle'], 'From OLD');
-  await press(`${en['common.cancel']}: From DESKTOP-1`);
-  expect(native.cancel).toHaveBeenCalledWith(coming.id);
-  // The end shows where the progress was.
-  await report({...READY, transfers: [old, {...coming, outcome: 'cancelled'}]});
-  above(en['share.end.cancelled'], en['share.filesTitle']);
+  above('From FIRST', en['share.filesTitle']);
+  await press(`${en['common.cancel']}: From FIRST`);
+  expect(native.cancel).toHaveBeenCalledWith(first.id);
+
+  // The end shows where the progress was, whichever ends first.
+  await report({...READY, transfers: [{...first, outcome: 'lost'}, second]});
+  above(en['share.end.lost'], en['share.filesTitle']);
+  // Later it makes room.
+  await act(async () => leaveTheApp.forEach(listener => listener('background')));
+  above(en['share.deviceTitle'], 'From FIRST');
+  above('From SECOND', en['share.filesTitle']);
+  // What ends while nobody looks has a notification instead.
+  AppState.currentState = 'background';
+  await report({...READY, transfers: [{...first, outcome: 'lost'}, {...second, outcome: 'done', finishedFiles: 2}]});
+  above(en['share.deviceTitle'], 'From SECOND');
+  await press(`${en['share.hide']}: From SECOND`);
+  above(en['share.deviceTitle'], 'From FIRST');
 });
 
 test('files from the Share menu open the screen, with the old way as a choice', async () => {

@@ -11,7 +11,7 @@ Mất khoảng 15 phút, chưa tính hai mục phải chờ. Ghi Đạt hoặc �
 | 3 | Chép mật khẩu từ trình quản lý mật khẩu thật của bạn | Không sang điện thoại, không thấy trong lịch sử | Mới đạt bằng nội dung thử, chưa thử trình quản lý thật |
 | 4 | Máy tính, khay hệ thống, **Gửi tệp…**: gửi một video lớn hơn 100 MB sang điện thoại, cùng Wi-Fi | Có tiến độ, xong thì mở được trong thư mục ClipCascade | Đạt ở 3.10.0 |
 | 5 | Điện thoại, **Gửi tệp**: gửi vài ảnh sang máy tính | Đủ ảnh, tên tệp đúng | Đạt ở 3.10.0 |
-| 6 | Đang gửi tệp lớn từ máy tính thì bấm **Hủy** trên điện thoại. Từ bản này nút Hủy nằm ngay trên đầu | Hai máy đều báo đã hủy, không còn tệp dở | |
+| 6 | Đang gửi tệp lớn từ máy tính thì bấm **Hủy** trên điện thoại. Bản này đưa nút Hủy lên đầu màn hình | Hai máy đều báo đã hủy, không còn tệp dở | |
 | 7 | Điện thoại tắt Wi-Fi, dùng 4G, gửi tệp nhỏ | Chỉ được nếu điện thoại vẫn vào được máy chủ, ví dụ qua Tailscale | |
 | 8 | Đang gửi tệp lớn, bấm chuột phải vào biểu tượng ở khay | Menu mở và bấm được bình thường | Đạt ở 3.10.0 |
 
