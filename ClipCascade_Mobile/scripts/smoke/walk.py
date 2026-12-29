@@ -177,6 +177,19 @@ def tap_node(node):
     time.sleep(0.6)
 
 
+def finger_tap(node):
+    """Before Android 12 a tap from `input` does not count as a finger, and
+    Android's file picker ignores it. The emulator's own screen makes a real one."""
+    if SDK >= 31:
+        tap_node(node)
+        return
+    x, y = map(str, node.center)
+    adb("emu", "event", "mouse", x, y, "0", "1", check=True)
+    time.sleep(0.1)
+    adb("emu", "event", "mouse", x, y, "0", "0", check=True)
+    time.sleep(0.6)
+
+
 def tap(wanted, timeout=30, kind=None):
     tap_node(wait_for(wanted, timeout=timeout, kind=kind))
 
@@ -1162,7 +1175,7 @@ class Walk:
         screen("file-picker", layout=False)
         # A tap that comes while the picker still sorts its list does nothing.
         for _ in range(3):
-            tap_node(reveal("ghi chú (3).txt"))
+            finger_tap(reveal("ghi chú (3).txt"))
             time.sleep(3)
             if any(n.package == APP for n in read_nodes()):
                 break
