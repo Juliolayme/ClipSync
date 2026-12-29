@@ -46,6 +46,7 @@ import {
 import {clearHistory} from './ClipboardHistory';
 import {fileErrorKey} from './FileErrors';
 import {deviceNameChanged, phoneModel, useFileSharing} from './FileSharing';
+import {recentTransfers} from './FileSharingRules';
 import {refreshLanguage, useT} from './I18n';
 import {RADIUS, useTheme} from './theme';
 import Icon from './components/Icon';
@@ -1105,7 +1106,7 @@ export default function App() {
           status: fileDownloadStatus,
           onSave: downloadFiles,
         }}
-        sharing={{available: canSendFiles, transfers: sharing.transfers, onOpen: () => setSendOpen(true)}}
+        sharing={{available: canSendFiles, transfers: recentTransfers(sharing.transfers), onOpen: () => setSendOpen(true)}}
         account={account}
         update={{
           available: update[0],

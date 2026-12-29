@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import com.clipcascade.AsyncStorageBridge
@@ -17,6 +18,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.Call
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -39,6 +41,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
     }
     private val engine = FileEngine(this, sharedKey())
     @Volatile private var connection: Connection? = null
+    @Volatile private var question: Call? = null
     private var retry: ScheduledFuture<*>? = null
     private var wait = FIRST_WAIT
     private var toldName = ""
@@ -77,6 +80,8 @@ internal class AndroidFileSharing(private val context: Context, private val repo
         if (connection != null) return
         try {
             val limit = askServer()
+            // It could do it a moment ago, so this is the sign-in page after the session ended.
+            if (limit == null && support == "yes") throw IOException("Signed out")
             support = if (limit == null) "no" else "yes"
             engine.changed()
             if (limit == null) connectAfter(OLD_SERVER_WAIT) else connection = Connection(limit).also { it.open() }
@@ -95,8 +100,10 @@ internal class AndroidFileSharing(private val context: Context, private val repo
         if (!line.isShutdown) retry = line.schedule(::connect, seconds, TimeUnit.SECONDS)
     }
 
+    private fun newQuestion() = client.newCall(ServerRequests.to("$server/file-sharing").build()).also { question = it }
+
     /** How much the server passes on, or null for a server that does not know about files. */
-    private fun askServer(): Long? = client.newCall(ServerRequests.to("$server/file-sharing").build()).execute().use { response ->
+    private fun askServer(): Long? = newQuestion().execute().use { response ->
         if (response.code >= 500 || response.code in listOf(401, 403, 408, 429)) throw IOException("Status ${response.code}")
         // An older server sends an error or its sign-in page.
         val answer = try {
@@ -109,6 +116,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
 
     private inner class Connection(private val relayLimit: Long) : WebSocketListener(), Signal {
         @Volatile private var socket: WebSocket? = null
+        private var openedAt = Long.MAX_VALUE
 
         fun open() {
             socket = client.newWebSocket(ServerRequests.to("$server/filesharing").build(), this)
@@ -126,7 +134,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
             socket = webSocket
             onLine {
                 if (connection === this) {
-                    wait = FIRST_WAIT
+                    openedAt = SystemClock.elapsedRealtime()
                     toldName = deviceName()
                     engine.connected(this, toldName, relayLimit)
                 }
@@ -142,6 +150,8 @@ internal class AndroidFileSharing(private val context: Context, private val repo
         private fun ended() = onLine {
             if (connection === this) {
                 forget()
+                // A server that lets the phone in and out again must not be asked all the time.
+                if (SystemClock.elapsedRealtime() - LONGEST_WAIT * 1000 > openedAt) wait = FIRST_WAIT
                 connectLater()
             }
         }
@@ -176,7 +186,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
     /** Returns when nothing is being sent or saved any more. */
     fun stop() {
         line.shutdownNow()
-        client.dispatcher.cancelAll()
+        question?.cancel()
         line.awaitTermination(3, TimeUnit.SECONDS)
         // The other device is told before the connection closes.
         engine.close()

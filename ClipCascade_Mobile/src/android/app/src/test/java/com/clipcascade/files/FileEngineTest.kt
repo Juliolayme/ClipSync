@@ -292,6 +292,18 @@ class FileEngineTest {
         assertEquals(1, here.transfers().size)
     }
 
+    @Test fun cancelledRightAfterTheStart() {
+        val here = Phone("here", key)
+        val there = Phone("there", key)
+        repeat(30) { index ->
+            here.send(there, Memory(bytes(5), "$index"))
+            Thread.sleep(index % 5L)
+            here.engine.cancel(here.transfers().last().text("id")!!)
+            // Nobody waits for something that does not come any more.
+            until("both are free", 2) { !here.busy && !there.busy }
+        }
+    }
+
     @Test fun closingEndsEverything() {
         val here = Phone("here", key)
         val there = Phone("there", key)

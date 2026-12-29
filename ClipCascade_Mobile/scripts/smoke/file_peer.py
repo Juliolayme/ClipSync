@@ -136,8 +136,9 @@ class Computer:
             pad = (mask * (length // 4 + 1))[:length]
             data = (int.from_bytes(data, "big") ^ int.from_bytes(pad, "big")).to_bytes(length, "big")
             kind = first & 15
-            if kind == 8:
-                self.phone = None
+            if kind == 8:  # a connection that only breaks off does not count as gone
+                if self.phone is connection:
+                    self.phone = None
                 return
             if kind == 9:
                 self._frame(connection, 10, data)

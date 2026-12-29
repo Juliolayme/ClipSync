@@ -21,6 +21,9 @@ const isOver = transfer => !!transfer.outcome;
 
 const isMoving = transfer => !isOver(transfer) && transfer.phase === 'moving';
 
+// The home screen has room for what is going on and the last few that ended.
+const recentTransfers = transfers => transfers.filter((transfer, index) => !isOver(transfer) || index >= transfers.length - 3);
+
 const percent = transfer =>
   transfer.total > 0 ? Math.min(100, Math.floor((transfer.moved / transfer.total) * 100)) : transfer.outcome === 'done' ? 100 : 0;
 
@@ -61,5 +64,5 @@ const transferTone = transfer =>
 const devicesState = state => (!state.connected ? 'sync' : state.devices.length ? 'ready' : 'alone');
 
 module.exports = {
-  formatBytes, isOver, isMoving, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  formatBytes, isOver, isMoving, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
 };

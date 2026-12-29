@@ -1110,7 +1110,7 @@ class Walk:
             problem(f"Receiving is switched off, but the phone answered {result}")
         self.sign_out()
         if self.computer.phone:
-            problem("The phone is still connected for files after signing out")
+            problem("Signing out did not end the connection for files properly")
 
     def clear_all_sign_out(self):
         open_tab("history")

@@ -161,6 +161,7 @@ internal abstract class Transfer(
 
     protected fun enter(next: Phase) {
         phase = next
+        outcome?.let { throw Failure(it) }
         moving()
         engine.changed()
     }
@@ -262,6 +263,8 @@ internal class Outgoing(
         if (!engine.tell(peer, Body.Offer(id, secret, files, engine.network.addresses(), meeting.port))) {
             throw Failure(Outcome.OFFLINE)
         }
+        // Cancelled at the very same moment: the word about it may have gone out before the offer.
+        outcome?.let { tellEnd(it) }
         val answer = answers.next(limits.answer) ?: throw Failure(Outcome.NO_ANSWER)
         connect(meeting, answer.addresses, answer.port)
         val direct = links.next(limits.direct)
