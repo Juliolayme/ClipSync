@@ -488,7 +488,9 @@
     event.returnValue = true; // For older browsers.
   });
   window.addEventListener("pagehide", () => {
-    session?.leave();
+    const own = session;
+    session = null; // Or the page would ask for a new code while it closes.
+    own?.leave();
     scanner.stop(byId("share-video"));
   });
   // Brought back by the "back" button with a connection that has ended.

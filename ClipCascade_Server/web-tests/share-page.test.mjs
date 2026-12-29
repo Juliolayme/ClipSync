@@ -1,0 +1,339 @@
+// Run with: node --test ClipCascade_Server/web-tests/share-page.test.mjs
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {readPage, Target} from './small-dom.mjs';
+import {settle, share, until, world} from './share-world.mjs';
+
+const resources = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ClipCascade_Backend/src/main/resources');
+const scripts = [...readFileSync(path.join(resources, 'templates/share.html'), 'utf8').matchAll(/<script src="\/assets\/js\/([\w.-]+)"/g)].map(match => match[1]);
+const MiB = 1024 * 1024;
+
+/** One browser with the Share page open. The server and the network are those of share-world.mjs. */
+function open(place, {hash = '', isSecure = true, webRtc = true, language = 'vi', detector = false, pickers = {}, more = {}} = {}) {
+  const document = readPage(path.join(resources, 'templates/share.html'), ['shareEnabled']);
+  const window = new Target();
+  const page = {document, window, errors: [], downloads: [], sockets: [], shared: [], opened: 0};
+  const location = {origin: 'https://clip.test', protocol: 'https:', host: 'clip.test', pathname: '/share', hash, reload() { page.reloads = (page.reloads ?? 0) + 1; }};
+  const media = query => ({matches: false, addEventListener() {}, media: query});
+  class Socket { constructor(url) { page.sockets.push(url); return place.server.connect(); } }
+  class Peer { constructor(options) { page.peerOptions = options; return place.network.createPeer(); } }
+  const navigator = {language, userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36', share: async data => { page.shared.push(data.url); }, ...more.navigator};
+  Object.assign(window, {
+    location, isSecureContext: isSecure, crypto: isSecure ? webcrypto : {getRandomValues() {}}, matchMedia: media, scrollTo() {}, document, navigator,
+    history: {replaceState: (_, __, address) => { location.hash = ''; page.address = address; }}, localStorage: {getItem: () => null, setItem() {}}, ...pickers,
+  });
+  if (webRtc) window.RTCPeerConnection = Peer;
+  if (detector) {
+    window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; } async detect() { return page.camera?.code ? [{rawValue: page.camera.code}] : []; } };
+    navigator.mediaDevices = {getUserMedia: async () => {
+      if (page.noCamera) throw new Error('denied');
+      page.camera = {on: true, code: null};
+      const {camera} = page;
+      return {getTracks: () => [{stop() { camera.on = false; }}]};
+    }};
+  }
+  const URL_ = class extends URL { static createObjectURL(blob) { page.downloads.push(blob); return 'blob:x'; } static revokeObjectURL() {} };
+  const globals = {
+    window, document, navigator, WebSocket: Socket, RTCPeerConnection: window.RTCPeerConnection, URL: URL_, CustomEvent: class { constructor(type) { this.type = type; } },
+    fetch: async () => ({json: async () => ({version: 1, enabled: true, stunUrl: 'stun:stun.test'})}), console: {warn: (...said) => page.errors.push(said.join(' '))},
+    module: undefined, globalThis: window, setTimeout: (run, ms) => { const timer = setTimeout(run, ms); timer.unref(); return timer; },
+  };
+  for (const name of scripts) new Function(...Object.keys(globals), readFileSync(path.join(resources, 'static/assets/js', name), 'utf8'))(...Object.values(globals));
+  document.fire('DOMContentLoaded');
+
+  const byId = id => document.getElementById(id);
+  // Not Object.assign, which would only copy what the getters say now.
+  return Object.defineProperties(page, Object.getOwnPropertyDescriptors({
+    byId, text: id => byId(id).textContent, click: id => byId(id).click(),
+    get shown() { return document.querySelectorAll('[data-share-state]').filter(part => part.isShown).map(part => part.dataset.shareState).join(); },
+    shows: (part, what = '') => until(() => page.shown === part && (!what || document.body.textContent.includes(what)), `${part} ${what}, not ${page.shown} ${page.errors}`),
+    get digits() { return page.byId('share-digits').isShown ? page.text('share-digits') : null; },
+    enter(code) { byId('tab-enter').click(); byId('share-code').value = code; byId('panel-enter').querySelector('[type=submit]').click(); },
+    write(text) { byId('share-text').value = text; byId('share-text-form').fire('submit'); },
+    choose(...files) { const input = byId('share-files'); input.files = files; input.fire('change'); },
+    get items() { return byId('share-log').children; },
+    get newest() { return page.items[0]; },
+    press: action => page.newest.querySelector(`[data-action=${action}]`).click(),
+    status: value => until(() => page.newest?.dataset.status === value, `${value}, not ${page.newest?.dataset.status}`),
+    close() { window.fire('pagehide'); },
+  }));
+}
+async function withCode(page) { await page.shows('start'); await until(() => page.digits, 'the digits'); return page.digits; }
+async function pair(place, one = {}, other = {}) {
+  const lan = open(place, one);
+  const minh = open(place, other);
+  const code = await withCode(lan);
+  await withCode(minh);
+  minh.enter(code);
+  await lan.shows('number');
+  await minh.shows('number');
+  assert.equal(lan.text('share-number'), minh.text('share-number'));
+  lan.click('number-yes');
+  await lan.shows('ready');
+  await minh.shows('ready');
+  return {lan, minh};
+}
+
+test('the page starts with a code, and two of them pair with the digits', async () => {
+  const place = world();
+  const {lan, minh} = await pair(place);
+  assert.deepEqual(lan.sockets, ['wss://clip.test/sharing']);
+  assert.deepEqual(lan.peerOptions, {iceServers: [{urls: 'stun:stun.test'}]});
+  assert.equal(lan.text('other-name'), 'Chrome, Windows');
+  assert.match(minh.text('other-way'), /Đang nối thẳng/);
+  assert.deepEqual([...lan.errors, ...minh.errors], []);
+
+  lan.write('Chào <b>bạn</b>');
+  await until(() => minh.items.length === 1, 'the text');
+  assert.equal(minh.newest.querySelector('pre').textContent, 'Chào <b>bạn</b>');
+  await until(() => lan.newest.querySelector('[data-state=seen]'), 'the answer');
+  assert.equal(lan.byId('share-text').value, '');
+  minh.write('https://người.example/đường');
+  await until(() => lan.items.length === 2, 'the link');
+  assert.match(lan.newest.querySelector('a').getAttribute('href'), /^https:\/\/xn--/);
+  assert.match(lan.newest.querySelector('a').textContent, /^Mở xn--/, 'a look-alike name shows its true form');
+});
+
+test('while asked the focus is on the heading, and nobody can press what is not theirs', async () => {
+  const place = world();
+  const lan = open(place);
+  const minh = open(place);
+  const code = await withCode(lan);
+  await withCode(minh);
+  minh.enter(code);
+  await lan.shows('number', 'Chrome, Windows muốn kết nối');
+  await minh.shows('number');
+  assert.equal(lan.document.activeElement.id, 'number-heading');
+  assert.equal(minh.byId('number-host').isShown, false);
+  assert.equal(lan.byId('number-cancel').isShown, false);
+  lan.click('number-no');
+  await minh.shows('ended', 'Người kia không đồng ý');
+  assert.notEqual(await withCode(lan), code);
+  assert.equal(lan.byId('share-notice').hidden, true);
+  minh.click('end-again');
+  await withCode(minh);
+  assert.equal(minh.byId('panel-mine').isShown, true);
+});
+
+test('a link pairs at once and is taken out of the address', async () => {
+  const place = world();
+  const lan = open(place);
+  await withCode(lan);
+  lan.click('share-link');
+  await until(() => lan.shared.length, 'the link');
+  const minh = open(place, {hash: new URL(lan.shared[0]).hash});
+  assert.equal(share.readLink(lan.shared[0]).server, 'https://clip.test');
+  await lan.shows('number');
+  assert.deepEqual([minh.window.location.hash, minh.address], ['', '/share']);
+  minh.click('number-cancel');
+  await withCode(minh);
+  await until(() => lan.text('share-notice').includes('Máy kia đã rời đi'), 'the notice');
+  await withCode(lan);
+
+  const broken = open(place, {hash: '#1,abc'});
+  await withCode(broken);
+  assert.match(broken.text('share-notice'), /Link này không đầy đủ/);
+});
+
+test('every way to fail before someone is reached leaves the person where they can try again', async () => {
+  const place = world();
+  const minh = open(place);
+  await withCode(minh);
+  minh.enter('12');
+  assert.equal(minh.text('share-code-error'), 'Gõ đủ 6 số.');
+  minh.enter('999 999');
+  await until(() => minh.text('share-notice').includes('Không có máy nào dùng mã này'), 'the sentence');
+  assert.equal(minh.byId('panel-enter').isShown, true);
+  place.server.sendsTooMany = 3;
+  minh.enter('999999');
+  await until(() => minh.text('share-notice').includes('sau 3 phút'), 'the other sentence');
+  minh.document.getElementById('tab-mine').click();
+  await withCode(minh);
+  place.server.sockets.at(-1).tell({type: 'EXPIRED'});
+  await until(() => minh.text('mine-text').includes('hết hạn'), 'the end of the code');
+  minh.click('mine-again');
+  await withCode(minh);
+  for (const [code, said] of [[1013, 'đang bận'], [1008, 'quá nhiều trang'], [1006, 'không trả lời']]) {
+    const page = open({...place, server: {connect: () => { const socket = {send() {}, close() {}}; queueMicrotask(() => socket.onclose({code})); return socket; }}});
+    await until(() => page.text('mine-text').includes(said), said);
+    assert.equal(page.byId('mine-again').isShown, true);
+  }
+});
+
+test('without https the page says so and does nothing', async () => {
+  const page = open(world(), {isSecure: false, language: 'en'});
+  await page.shows('insecure', 'Open this page with https');
+  assert.equal(page.sockets.length, 0);
+});
+
+test('files: accept, decline, stop, and only one blue button at a time', async () => {
+  const {lan, minh} = await pair(world());
+  const file = (name, size) => new File([new Uint8Array(size).fill(7)], name);
+  lan.choose(file('a.bin', 3 * MiB));
+  await minh.status('offered');
+  assert.match(minh.text('share-spoken'), /Chrome, Windows muốn gửi cho bạn a\.bin/);
+  const blue = () => minh.document.querySelectorAll('.btn-primary').filter(button => button.isShown).length;
+  assert.equal(blue(), 1);
+  assert.equal(lan.byId('share-pick').disabled, true);
+  minh.press('decline');
+  await lan.status('declined');
+  assert.equal(lan.byId('share-pick').disabled, false);
+  assert.equal(blue(), 1);
+
+  lan.choose(file('a.bin', 3 * MiB), file('rỗng.txt', 0));
+  await minh.status('offered');
+  minh.press('accept');
+  await minh.status('done');
+  await lan.status('done');
+  assert.deepEqual(minh.downloads.map(({size, type}) => [size, type]), [[3 * MiB, 'application/octet-stream'], [0, 'application/octet-stream']]);
+  assert.match(minh.newest.textContent, /mục tải xuống/);
+  assert.equal(minh.newest.querySelectorAll('.share-buttons button').length, 2);
+
+  lan.choose(Object.assign(file('b.bin', 10), {slice: () => ({arrayBuffer: () => new Promise(() => {})})}));
+  await minh.status('offered');
+  minh.press('accept');
+  await lan.status('moving');
+  assert.equal(lan.window.fire('beforeunload').defaultPrevented, true);
+  minh.press('stop');
+  await lan.status('cancelled');
+  assert.match(lan.newest.textContent, /Người kia đã dừng/);
+  assert.match(minh.newest.textContent, /Bạn đã dừng/);
+  assert.equal(lan.window.fire('beforeunload').defaultPrevented, false);
+
+  lan.choose(Object.assign(file('c.bin', 10), {slice: () => { throw new Error('changed'); }}));
+  await minh.status('offered');
+  minh.press('accept');
+  await lan.status('failed');
+  assert.match(lan.newest.textContent, /Không đọc được tệp/);
+  await minh.status('failed');
+  assert.match(minh.newest.textContent, /Máy kia gặp lỗi/);
+});
+
+test('more than the browser can keep is said before it starts', async () => {
+  const {lan, minh} = await pair(world());
+  lan.choose(Object.assign(new File([], 'phim.mkv'), {}, {slice() {}}));
+  minh.newest?.remove();
+  Object.defineProperty(File.prototype, 'size', {configurable: true, get() { return 2 * 1024 * MiB; }});
+  try {
+    await minh.status('offered');
+    minh.press('decline');
+    await lan.status('declined');
+    lan.choose(new File([], 'phim.mkv'));
+    await until(() => minh.newest.textContent.includes('tối đa 1 GB'), 'the sentence');
+    assert.equal(minh.newest.querySelector('[data-action=accept]'), null);
+  } finally {
+    delete File.prototype.size;
+  }
+});
+
+test('ending asks when something is on its way, and both sides see how it ended', async () => {
+  const {lan, minh} = await pair(world());
+  lan.choose(new File(['x'], 'a'));
+  await minh.status('offered');
+  minh.click('share-leave');
+  const buttons = () => minh.document.querySelectorAll('dialog button');
+  await until(() => buttons().length === 2, 'the question');
+  buttons()[0].click();
+  await settle();
+  assert.equal(minh.shown, 'ready');
+  minh.click('share-leave');
+  await until(() => buttons().length === 2, 'the question again');
+  buttons()[1].click();
+  await minh.shows('ended', 'Bạn đã kết thúc');
+  await lan.shows('ended', 'Máy kia đã rời đi');
+  assert.match(lan.newest.textContent, /kết thúc trước khi gửi xong/);
+  assert.ok(lan.byId('end-list').isShown);
+  lan.click('end-again');
+  await withCode(lan);
+  assert.equal(lan.items.length, 0);
+});
+
+test('closing the page tells the other side and opens nothing new', async () => {
+  for (const stage of ['start', 'ready']) {
+    const place = world();
+    const page = stage === 'ready' ? (await pair(place)).lan : open(place);
+    await until(() => page.shown === stage, stage);
+    if (stage === 'start') await withCode(page);
+    const before = page.sockets.length;
+    page.close();
+    await settle();
+    assert.equal(page.sockets.length, before, stage);
+    assert.equal(place.server.rooms.size, 0);
+  }
+});
+
+test('through the server the page says so, and how much still fits', async () => {
+  const place = world({relayLimit: 5 * MiB});
+  const {lan, minh} = await pair(place, {webRtc: false});
+  assert.match(minh.text('other-way'), /đi qua máy chủ.*Còn gửi được khoảng 5,1 MB/);
+  lan.choose(new File([new Uint8Array(6 * MiB)], 'to'));
+  assert.match(lan.text('ready-notice'), /quá lớn để đi qua máy chủ/);
+  assert.equal(lan.items.length, 0);
+  lan.choose(new File([new Uint8Array(4 * MiB)], 'vừa'));
+  assert.equal(lan.byId('ready-notice').hidden, true);
+  await minh.status('offered');
+  minh.press('accept');
+  await lan.status('done');
+  assert.match(lan.text('other-way'), /khoảng 1,\d MB/);
+
+  const poor = world({relayLimit: 0});
+  const one = open(poor, {webRtc: false});
+  const other = open(poor);
+  other.enter(await withCode(one));
+  await one.shows('number');
+  one.click('number-yes');
+  await one.shows('ended', 'Hai mạng này không cho hai máy nối với nhau');
+  await other.shows('ended', 'Hai mạng này không cho hai máy nối với nhau');
+});
+
+test('the scan tab is only there with a camera and a detector, and the camera goes off by itself', async () => {
+  const place = world();
+  const lan = open(place);
+  await withCode(lan);
+  assert.equal(lan.byId('tab-scan').hidden, true);
+  lan.click('share-link');
+  await until(() => lan.shared.length, 'the link');
+
+  const minh = open(place, {detector: true});
+  await withCode(minh);
+  minh.click('tab-scan');
+  await until(() => minh.text('scan-text').includes('Đưa camera vào mã'), 'the camera');
+  minh.document.hidden = true;
+  minh.document.fire('visibilitychange');
+  assert.equal(minh.camera.on, false, 'off while the page is hidden');
+  minh.document.hidden = false;
+  minh.document.fire('visibilitychange');
+  await until(() => minh.camera.on, 'the camera again');
+  minh.camera.code = 'https://example.com';
+  await until(() => minh.text('scan-text').includes('không phải mã'), 'the sentence');
+  minh.camera.code = lan.shared[0].replace('clip.test', 'other.test');
+  await until(() => minh.text('scan-text').includes('https://other.test'), 'the other sentence');
+  minh.camera.code = lan.shared[0];
+  await lan.shows('number');
+  assert.equal(minh.camera.on, false);
+
+  const denied = open(place, {detector: true});
+  await withCode(denied);
+  denied.noCamera = true;
+  denied.click('tab-scan');
+  await until(() => denied.text('scan-text').includes('Không mở được camera'), 'the sentence');
+});
+
+test('changing the language changes everything that is on the page', async () => {
+  const {lan, minh} = await pair(world());
+  lan.write('chào');
+  lan.choose(new File(['x'], 'a.txt'));
+  await minh.status('offered');
+  for (const page of [lan, minh]) page.window.ClipCascadeI18n.setLanguage('en');
+  assert.match(lan.text('other-way'), /Connected directly/);
+  assert.match(lan.newest.textContent, /Waiting for the other person/);
+  assert.match(minh.newest.textContent, /Do you want to receive this\?.*Decline.*Receive/);
+  minh.close();
+  await lan.shows('ended', 'The other device left');
+  lan.window.ClipCascadeI18n.setLanguage('vi');
+  assert.match(lan.text('end-heading'), /Máy kia đã rời đi/);
+});
