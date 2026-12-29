@@ -51,3 +51,4 @@ Mỗi dòng là một lựa chọn PM đã chốt thay chủ dự án, lý do v�
 | D82 | 29/12/2026 | Tệp từ thiết bị cùng tài khoản tự lưu, không hỏi, không tự mở. Có công tắc tắt nhận | Đây là máy của chính bạn. Ai dùng chung tài khoản cũng gửi được, nên tệp không bao giờ tự mở |
 | D83 | 29/12/2026 | Gửi tệp giữa hai máy tính mới mở cổng nhận, còn với điện thoại thì điện thoại mở cổng | Windows chỉ hỏi tường lửa khi thật sự cần |
 | D84 | 29/12/2026 | Chưa gửi được cả thư mục, chưa gửi tiếp khi đứt giữa chừng, trang web không có gửi tệp | Làm phần dùng nhiều nhất trước |
+| D85 | 29/12/2026 | Điện thoại tự bật lại đồng bộ sau khi cập nhật app, và khi bạn mở app sau lúc Android tự đóng app. Bạn tự bấm dừng thì vẫn dừng | Bạn thử trên máy thật thấy phải bấm Bật đồng bộ lại sau khi cập nhật |

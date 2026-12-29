@@ -132,8 +132,6 @@ class ScheduleService(context: Context, workerParams: WorkerParameters) : Corout
         // Check if the notification is already shown
         if (!isNotificationActive(notificationManager)) {
             val intent = Intent(applicationContext, MainActivity::class.java).apply {
-                action = "com.clipcascade.NOTIFICATION_ACTION"
-                putExtra("action", "foreground_service_stopped_running")
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
 

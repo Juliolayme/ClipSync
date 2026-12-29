@@ -167,19 +167,6 @@ class MainActivity : ReactActivity() {
                 Log.d(TAG, "Share buffered until JavaScript initializes", e)
             }
         }
-
-        // custom notification action
-        if ("com.clipcascade.NOTIFICATION_ACTION" == intent.action) {
-            val action = intent.getStringExtra("action")
-            if (action == "foreground_service_stopped_running") {
-                try {
-                    AsyncStorageBridge(applicationContext)
-                        .setValue("foreground_service_stopped_running", "true")
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error connecting/initializing values to AsyncStorageBridge", e)
-                }
-            }
-        }
     }
 
     private fun clearShareIntent(intent: Intent) {

@@ -112,6 +112,26 @@ test('a signed-in phone opens on the sync screen', async () => {
   await shows(STRINGS.en['sync.start']);
 });
 
+test('sync that Android ended goes on when the app is opened', async () => {
+  phone.write('server_url', 'http://192.168.1.10:8080');
+  phone.write('username', 'an');
+  phone.write('sync_requested', 'true');
+  phone.secrets = {csrf_token: 'abc', hashed_password: 'key'};
+  await start();
+  await shows(STRINGS.en['sync.stop']);
+  await act(async () => { phone.write('wsIsRunning', 'false'); phone.runId = null; });
+});
+
+test('sync that the person stopped stays off', async () => {
+  phone.write('server_url', 'http://192.168.1.10:8080');
+  phone.write('username', 'an');
+  phone.write('sync_requested', 'false');
+  phone.secrets = {csrf_token: 'abc', hashed_password: 'key'};
+  await start();
+  await shows(STRINGS.en['sync.start']);
+  expect(phone.runId).toBeNull();
+});
+
 test('a sign-in that can no longer be decrypted leads to the sign-in screen, not to a dead end', async () => {
   phone.write('server_url', 'http://192.168.1.10:8080');
   phone.write('username', 'an');

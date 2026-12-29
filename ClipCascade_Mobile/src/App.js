@@ -201,7 +201,7 @@ const DEFAULTS = {
  * downloadFiles, filesAvailableToDownload, dirPath, wsStatusMessage, p2pStatusMessage, echo, wsIsRunning,
  * wsConnected (whether the server connection is up: 'true', 'lost' or 'false'),
  * sync_requested (user intent, preserved across unexpected service failures),
- * enableWSButton, foreground_service_stopped_running, password, wsForegroundServiceTerminated,
+ * enableWSButton, password, wsForegroundServiceTerminated,
  * plain_server_accepted (the unprotected address on the internet a person agreed to)
  */
 
@@ -842,11 +842,10 @@ export default function App() {
         setDownloadDirectory((await getDownloadDirectory()) || '');
         await NativeModules.ServerTlsModule.configure(saved.server_url, saved.ssl_ca_bundle);
 
-        // set by the "sync has stopped" notification
-        const restartRequested =
-          (await getDataFromAsyncStorage('foreground_service_stopped_running')) === 'true';
-
         const alive = await isServiceAlive();
+        // Android ended the app while sync was on, for example for an update.
+        // Only the person turns sync off, so opening the app takes it up again.
+        const syncRequested = (await getDataFromAsyncStorage('sync_requested')) === 'true';
         if (alive && signInLost) await stopServiceRun(NativeBridgeModule);
         if (alive && !signInLost) {
           setRunning('true');
@@ -860,7 +859,7 @@ export default function App() {
           // Without a network nobody can tell; the saved sign-in may be fine.
           if (session === 'valid' || (session === 'unknown' && saved.csrf_token)) {
             setPhase('main');
-            if (restartRequested) changeSync(true);
+            if (syncRequested) changeSync(true);
           } else {
             await setDataInAsyncStorage('wsStatusMessage', '');
             setPhase('signIn');
@@ -881,8 +880,6 @@ export default function App() {
       } catch (error) {
         console.warn('Could not start', error);
         setPhase('failed');
-      } finally {
-        await setDataInAsyncStorage('foreground_service_stopped_running', 'false');
       }
     };
     init();

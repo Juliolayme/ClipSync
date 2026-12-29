@@ -11,11 +11,14 @@ module.exports = async data => {
       return requested ?? ((await getDataFromAsyncStorage('wsIsRunning')) || 'false');
     };
 
-    if (data && data['event'] === 'BOOT_COMPLETED') {
+    // An update interrupts sync without anybody asking for it, so it goes on
+    // afterwards. Starting with the phone stays a setting.
+    const updated = data?.event === 'APP_UPDATED';
+    if (updated || data?.event === 'BOOT_COMPLETED') {
       const relaunch_on_boot = await getDataFromAsyncStorage(
         'relaunch_on_boot',
       );
-      if (relaunch_on_boot !== null && relaunch_on_boot === 'true') {
+      if (updated || relaunch_on_boot === 'true') {
         if ((await enableForegroundService()) === 'true') {
           await setDataInAsyncStorage('wsStatusMessage', '');
           const result = await StartForegroundService();

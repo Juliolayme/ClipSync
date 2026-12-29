@@ -908,14 +908,38 @@ class Walk:
         tile("tile_stopped")
         wait_for(t("quick_send_not_running"), timeout=40)
         screen("tile-stopped", layout=False)
+        # Nobody turned sync off, so opening the app takes it up again.
         tap(t("quick_send_open_app"))
-        wait_for(t("sync.start"), timeout=60)
+        wait_for(t("sync.connected"), timeout=90)
+        print("ok: sync goes on after the app was ended")
         tap(t("tab.history"))
         reveal(self.first)
         print("ok: items are readable again after the process restarted")
         left = shell("ls", history)
         if "lost-" in left or "index" not in left:
             problem(f"Files that no item owns are still there: {left}")
+        open_tab("home")
+        tap(t("sync.stop"))
+        wait_for(t("sync.start"), timeout=60)
+
+    def sync_goes_on_after_an_update(self):
+        """The same app installed over itself, as an update does it."""
+        open_tab("home")
+        if not find(read_nodes(), t("sync.connected")):
+            tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=60)
+        shell("input", "keyevent", "3")
+        self.peer.forget()
+        installed = shell("pm", "path", APP).strip().split(":", 1)[1]
+        shell("cp", installed, "/data/local/tmp/same.apk")
+        shell("pm", "install", "-r", "/data/local/tmp/same.apk", timeout=120)
+        time.sleep(20)
+        running = shell("dumpsys", "activity", "services", APP)
+        if "app.notifee.core.ForegroundService" not in running:
+            problem("Sync did not go on by itself after an update")
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+        print("ok: sync goes on after an update")
 
     def the_tile_answers_at_once_before_the_first_connection(self):
         open_tab("home")
@@ -1206,6 +1230,7 @@ class Walk:
             receiving_while_the_screen_is_closed,
             switched_off_sending_is_named,
             nothing_readable_on_disk_or_in_the_log,
+            sync_goes_on_after_an_update,
             history_survives_a_restart_the_tile_explains_stopped_sync,
             the_tile_answers_at_once_before_the_first_connection,
             clear_all_sign_out,
@@ -1229,6 +1254,7 @@ class Walk:
             settings_in_both_themes_languages_and_with_large_text,
             an_older_server_cannot_pass_files_on,
             nothing_readable_on_disk_or_in_the_log,
+            sync_goes_on_after_an_update,
             history_survives_a_restart_the_tile_explains_stopped_sync,
             clear_all_sign_out,
             files_arrive_straight_from_a_computer,
