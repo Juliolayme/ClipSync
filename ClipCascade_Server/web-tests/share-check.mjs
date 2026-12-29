@@ -193,18 +193,27 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     },
 
     async run(account) {
+      const leave = async (page, what) => {
+        await page.call('Page.navigate', {url: 'about:blank'});
+        console.log(`    ${what}: blank`);
+        console.log(`    ${what}: answers`, await Promise.race([page.evaluate('1 + 1'), sleep(2000).then(() => 'nothing')]));
+        await page.goto('/login');
+      };
+      const before = async (page, source) => { await page.call('Page.addScriptToEvaluateOnNewDocument', {source}); await page.goto('/share'); await sleep(1000); };
       const tries = {
-        twice: async page => { await page.goto('/share'); await sleep(500); await page.goto('/share'); await sleep(500); await page.goto('/share'); },
-        downloads: async page => { await call('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: folder, browserContextId: page.context}); await page.goto('/share'); },
-        together: async page => { await page.call('Page.addScriptToEvaluateOnNewDocument', {source: `${catchShare}${noPickers}${rememberPeers}`}); await page.goto('/share'); await page.look(phone); await page.goto('/share'); },
-        without: async page => { await page.goto('/share'); await page.evaluate('window.stop()'); await sleep(500); await page.goto('/login'); await page.goto('/login'); },
+        plain: async page => { await before(page, ''); await leave(page, 'plain'); },
+        noPageHide: async page => { await before(page, `window.addEventListener('pagehide', event => event.stopImmediatePropagation(), true)`); await leave(page, 'noPageHide'); },
+        noSocket: async page => { await before(page, `window.WebSocket = class { send() {} close() {} }`); await leave(page, 'noSocket'); },
+        noStart: async page => { await before(page, `Object.defineProperty(window, 'isSecureContext', {value: false})`); await leave(page, 'noStart'); },
+        noScripts: async page => { await before(page, `Object.defineProperty(window, 'ClipCascadeUI', {get() { throw new Error('off'); }, set() {}})`); await leave(page, 'noScripts'); },
       };
       for (const [what, run] of Object.entries(tries)) {
         const began = Date.now();
         const page = await Page.open(what);
-        const got = await Promise.race([run(page).then(() => 'loaded', String), sleep(9000).then(() => 'nothing')]);
+        const got = await Promise.race([run(page).then(() => 'loaded', String), sleep(7000).then(() => 'nothing')]);
         console.log(`    try ${what}: ${got}, ${Date.now() - began} ms`);
       }
+      if (tries) return;
       const lan = await open('lan', {before: `${catchShare}${noPickers}${rememberPeers}`});
       const minh = await open('minh', {before: `${noPickers}${rememberPeers}`});
 
