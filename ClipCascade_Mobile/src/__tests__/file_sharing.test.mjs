@@ -43,6 +43,7 @@ test('a transfer says what it is doing', () => {
   assert.equal(transferTitle({...transfer, outgoing: true, device: ''}, en), 'To another device');
   assert.equal(fileNames({...transfer, files: 3}, vi), 'Phim.mp4 và 2 tệp khác');
   assert.equal(status({phase: 'waiting'}), 'Đang chờ đến lượt');
+  assert.equal(status({phase: 'away'}), 'Đang đợi thiết bị kia kết nối lại…');
   assert.equal(status({}), '12,3 MB trên 50,0 MB');
   assert.equal(status({speed: 3_210_000}), '12,3 MB trên 50,0 MB · 3,2 MB/s');
   assert.equal(percent(transfer), 24);

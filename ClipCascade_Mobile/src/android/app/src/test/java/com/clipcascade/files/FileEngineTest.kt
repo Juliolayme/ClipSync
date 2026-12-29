@@ -12,6 +12,7 @@ import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -29,7 +30,7 @@ import org.junit.Test
 /** Whole transfers between two devices in this process: over TCP on this computer and over a server in memory. */
 class FileEngineTest {
     private val key = ByteArray(32) { it.toByte() }
-    private val quick = Limits(answer = 1_500, direct = 700, listen = 1_500, proof = 300, idle = 1_500, pause = 50, tick = 50)
+    private val quick = Limits(answer = 1_500, direct = 700, listen = 1_500, proof = 300, idle = 1_500, pause = 50, tick = 50, back = 1_000, warn = 1_000)
     private val hub = Hub()
     private val phones = ArrayList<Phone>()
 
@@ -117,7 +118,7 @@ class FileEngineTest {
     }
 
     private inner class Phone(
-        name: String, key: ByteArray?, limits: Limits = quick, direct: Boolean = true, connects: Boolean = direct,
+        private val name: String, key: ByteArray?, limits: Limits = quick, direct: Boolean = true, connects: Boolean = direct,
         val receives: Boolean = true, val free: Long? = null,
     ) : FileEngine.Host {
         val saved = Collections.synchronizedMap(LinkedHashMap<String, ByteArray>())
@@ -127,10 +128,17 @@ class FileEngineTest {
         @Volatile var writing: (Int) -> Unit = {}
         val network = Network({ if (direct) listOf("127.0.0.1") else emptyList() }, { connects })
         val engine = FileEngine(this, key, limits, network)
-        val client = hub.Client(engine)
+        var client = hub.Client(engine)
+        @Volatile var problem: Failure? = null
 
         init {
             phones.add(this)
+            engine.connected(client, name, hub.limit)
+        }
+
+        /** With a new id, like after each new connection to the real server. */
+        fun comeBack() {
+            client = hub.Client(engine)
             engine.connected(client, name, hub.limit)
         }
 
@@ -138,6 +146,7 @@ class FileEngineTest {
         override fun changed(state: JsonObject) { this.state = state }
         override fun busy(on: Boolean) { busy = on }
         override fun storage() = object : Storage {
+            init { problem?.let { throw it } }
             override val folder = "folder"
             override fun freeBytes() = free
             override fun create(name: String): Part = object : Part {
@@ -368,11 +377,31 @@ class FileEngineTest {
             here.send(there, Memory(bytes(1), "a"))
             here.ends("encryption")
             assertTrue(there.transfers().isEmpty())
-            // Not told again within the minute, so this one gets no answer.
+            // Not told again at once, so this one gets no answer. Giving up sends a cancel, which counts too.
             here.send(there, Memory(bytes(1), "a"))
             here.ends("noAnswer", 1)
+            Thread.sleep(quick.warn + 200)
+            here.send(there, Memory(bytes(1), "a"))
+            here.ends("encryption", 2)
             hub.clients.toList().forEach { it.leave() }
         }
+    }
+
+    @Test fun aSecondTryAFewSecondsLaterIsAnswered() = assertEquals(3_000L, Limits().warn)
+
+    @Test fun aPlaceThatCannotBeWrittenIsNotBlamedOnTheFiles() {
+        val here = Phone("here", null)
+        val there = Phone("there", null)
+        there.problem = Failure(Outcome.NOT_SAVED)
+        here.send(there, Memory(bytes(2000), "a"))
+        here.ends("failedThere")
+        there.ends("notSaved")
+        assertFalse(hub.messages.any { it.contains("\"decline\"") })
+        there.problem = Failure(Outcome.NO_SPACE)
+        here.send(there, Memory(bytes(2000), "a"))
+        here.ends("noSpaceThere", 1)
+        there.ends("noSpace", 1)
+        assertEquals(1, hub.messages.count { it.contains("\"decline\"") && it.contains("\"space\"") })
     }
 
     @Test fun nobodyAnswers() {
@@ -392,6 +421,66 @@ class FileEngineTest {
         until("it is off the list") { here.others().isEmpty() }
         here.engine.send(id, listOf(Memory(bytes(1), "a")))
         here.ends("gone")
+    }
+
+    private fun Phone.phases() = transfers().map { it.text("phase") }
+
+    @Test fun whatWaitsFollowsADeviceWithANewId() {
+        val here = Phone("here", key)
+        val there = Phone("there", key)
+        there.writing = { Thread.sleep(20) }
+        here.send(there, Memory(bytes(3_000_000), "a"))
+        here.send(there, Memory(bytes(10), "b"))
+        until("it moves") { (there.transfers().firstOrNull()?.number("moved") ?: 0) > 0 }
+        val chosen = there.client.id
+        // The server starts again.
+        listOf(here, there).forEach { it.client.leave() }
+        listOf(here, there).forEach { it.comeBack() }
+        here.ends("done")
+        here.ends("done", 1)
+        // Chosen on the screen just before.
+        here.engine.send(chosen, listOf(Memory(bytes(10), "c")))
+        here.ends("done", 2)
+        assertEquals(listOf("a", "b", "c"), there.saved.keys.toList())
+    }
+
+    @Test fun aDeviceThatIsGoneMayComeBackWhileOthersGoFirst() {
+        val here = Phone("here", key, limits = Limits(answer = 1_500, direct = 700, pause = 50, tick = 50))
+        val there = Phone("there", key)
+        val third = Phone("third", key)
+        until("all") { here.others().size == 2 }
+        there.client.leave()
+        until("it is off the list") { here.others().size == 1 }
+        here.engine.send(there.client.id, listOf(Memory(bytes(10), "a")))
+        until("it waits") { here.phases() == listOf("away") }
+        here.engine.send(third.client.id, listOf(Memory(bytes(10), "b")))
+        here.ends("done", 1)
+        assertEquals(null, here.outcomes()[0])
+        there.comeBack()
+        here.ends("done")
+        assertEquals(listOf("a"), there.saved.keys.toList())
+        assertEquals(listOf("b"), third.saved.keys.toList())
+    }
+
+    @Test fun nothingGoesToAnotherDeviceWithTheSameName() {
+        val here = Phone("here", key)
+        val one = Phone("twin", key)
+        val other = Phone("twin", key)
+        until("all") { here.others().size == 2 }
+        val chosen = one.client.id
+        one.client.leave()
+        until("one is off the list") { here.others().size == 1 }
+        here.engine.send(chosen, listOf(Memory(bytes(1), "a")))
+        here.ends("gone")
+        // Nor the other way round, now that the first one has a new id.
+        val again = other.client.id
+        one.comeBack()
+        until("both are there") { here.others().size == 2 }
+        other.client.leave()
+        until("the other is off the list") { here.others().size == 1 }
+        here.engine.send(again, listOf(Memory(bytes(1), "b")))
+        here.ends("gone", 1)
+        assertTrue(one.saved.isEmpty() && other.saved.isEmpty())
     }
 
     @Test fun brokenOffersGetAnAnswerOnce() {
@@ -499,6 +588,75 @@ class FileEngineTest {
         until("it moves") { (far.transfers().firstOrNull()?.number("moved") ?: 0) > 0 }
         there.client.leave()
         there.ends("offline", 1)
+        far.ends("lost")
+    }
+
+    @Test fun theReasonArrivesFromADeviceWithANewId() {
+        val large = bytes(60_000_000)
+        for (key in listOf(key, null)) {
+            val here = Phone("here", key)
+            val there = Phone("there", key)
+            for ((index, first) in listOf(there, here).withIndex()) {
+                there.writing = { Thread.sleep(20) }
+                here.send(there, Memory(large, "a"))
+                until("it moves") { (there.transfers().getOrNull(index)?.number("moved") ?: 0) > 0 }
+                // First only the other device connects again, then both do.
+                val again = if (index == 0) listOf(there) else listOf(here, there)
+                again.forEach { it.client.leave() }
+                until("the list is shorter") { listOf(here, there).all { it.others().isEmpty() } }
+                again.forEach { it.comeBack() }
+                until("both know each other") { listOf(here, there).all { it.others().size == 1 } }
+                first.engine.cancel(first.transfers()[index].text("id")!!)
+                first.ends("cancelled", index)
+                (if (first === here) there else here).ends("cancelledThere", index)
+            }
+            hub.clients.toList().forEach { it.leave() }
+        }
+    }
+
+    @Test fun aStrangerCannotEndATransfer() {
+        val here = Phone("here", null)
+        val there = Phone("there", null)
+        val third = Phone("third", null)
+        there.writing = { Thread.sleep(20) }
+        here.send(there, Memory(bytes(60_000_000), "a"))
+        until("it moves") { (there.transfers().firstOrNull()?.number("moved") ?: 0) > 0 }
+        val transfer = here.transfers().single().text("id")
+        for (phone in listOf(here, there)) third.client.send(
+            """{"type":"MESSAGE","to":"${phone.client.id}","body":{"op":"cancel","transfer":"$transfer","reason":"user"}}""")
+        Thread.sleep(200)
+        assertEquals(listOf(null, null), here.outcomes() + there.outcomes())
+        here.engine.cancel(transfer!!)
+        there.ends("cancelledThere")
+    }
+
+    @Test fun aDeviceThatLeavesEndsWhatGoesThroughTheServer() {
+        val patient = Limits(answer = 1_500, direct = 700, pause = 50, tick = 50)
+        val here = Phone("here", null, patient, direct = false)
+        val there = Phone("there", null, patient, direct = false)
+        here.send(there, Memory(bytes(10), "a"))
+        there.ends("done")
+        there.client.leave()
+        here.ends("done")
+        there.comeBack()
+
+        until("it is back") { here.others().size == 1 }
+        there.writing = { Thread.sleep(20) }
+        here.send(there, Memory(bytes(60_000_000), "b"))
+        until("it moves") { (there.transfers().getOrNull(1)?.number("moved") ?: 0) > 0 }
+        there.client.leave()
+        here.ends("lost", 1)
+        there.ends("offline", 1)
+        there.comeBack()
+
+        // Before anything has arrived.
+        until("it is back again") { here.others().size == 1 }
+        val dropped = AtomicBoolean()
+        hub.changeFrame = { _, _ -> dropped.set(true); emptyList() }
+        here.send(there, Memory(bytes(10), "c"))
+        until("the first frame is dropped", condition = dropped::get)
+        here.client.leave()
+        there.ends("lost", 2)
     }
 
     @Test fun strangersOnThePortGetNothing() {
