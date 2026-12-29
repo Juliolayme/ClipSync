@@ -20,6 +20,7 @@ from Crypto.Random import get_random_bytes
 
 from core.constants import MACOS, PLATFORM, WINDOWS
 from files import crypto, saving
+from files.devices import alike, find_again, is_only_one
 from files.errors import TransferError
 from files.signaling import READY, SignalConnection, clean_name, is_canonical_uuid
 from files.transfer import ASKING, Incoming, Outgoing, parse_endpoint
@@ -28,10 +29,11 @@ from utils.binary_protocol import parse_safe_integral
 MAX_FILES = 500
 MAX_LIST_BYTES = 40_000  # Of the file list in one offer, which has to fit into 64 KiB once sealed.
 OFFLINE_GRACE_SEC = 20
+RETURN_GRACE_SEC = 15  # After a restart of the server, the other device can be a whole retry later than this one.
 STOP_TIMEOUT_SEC = 3
 MAX_KEPT = 50  # Ended transfers that stay in the list.
 PROGRESS_EVERY_SEC = 0.25
-NOTICE_EVERY_SEC = 60
+NOTICE_EVERY_SEC = 3
 KIND = {WINDOWS: "windows", MACOS: "mac"}.get(PLATFORM, "linux")
 _CANNOT_READ = {"op": "decline", "transfer": None, "reason": "encryption"}
 
@@ -111,13 +113,17 @@ class FileService:
     def device_name(self):
         return clean_name(self._config.data["device_name"]) or computer_name()
 
-    def snapshot(self):
+    def transfers(self):
+        """The newest first. Never waits for a disk, unlike snapshot(), which looks for the folder."""
         with self._lock:
             transfers = list(self._transfers)
+        return [transfer.snapshot() for transfer in reversed(transfers)]
+
+    def snapshot(self):
         return {
             "state": self.signals.state, "devices": self.signals.devices, "name": self.device_name,
             "receive": self._config.data["receive_files"], "folder": saving.receive_folder(self._config),
-            "transfers": [transfer.snapshot() for transfer in reversed(transfers)],
+            "transfers": self.transfers(),
         }
 
     def rename(self, name):
@@ -157,7 +163,8 @@ class FileService:
 
     def send(self, device_id, paths):
         """Queue files for a device. Returns None, or the key of a text under "files_end."."""
-        device = next((found for found in self.signals.devices if found["id"] == device_id), None)
+        devices = self.signals.devices
+        device = next((found for found in devices if found["id"] == device_id), None)
         if device is None:
             return "gone"
         files = []
@@ -171,7 +178,7 @@ class FileService:
         for batch in self._batches(files):
             transfer = Outgoing(
                 self, device, str(uuid.uuid4()), [(name, size) for _, name, size in batch],
-                [path for path, _, _ in batch])
+                [path for path, _, _ in batch], known_by_name=is_only_one(device, devices))
             self._add(transfer)
             self._outbox.put(transfer)
         self.changed()
@@ -196,15 +203,23 @@ class FileService:
         for transfer in iter(self._outbox.get, None):
             transfer.run()
 
-    def wait_until_online(self, device_id, wait_for):
-        """`wait_for` is the transfer's own, so that ending the transfer ends the waiting."""
+    def wait_for_device(self, device, by_name, wait_for):
+        """The device as it is listed now. `wait_for` is the transfer's own, so that ending the transfer ends this."""
         deadline = time.monotonic() + OFFLINE_GRACE_SEC
         while self.signals.state != READY:
             if time.monotonic() > deadline:
                 raise TransferError("connection")
             wait_for(lambda: self.signals.state == READY, 0.5)
-        if not any(device["id"] == device_id for device in self.signals.devices):
-            raise TransferError("gone")
+        deadline = time.monotonic() + RETURN_GRACE_SEC
+        while (found := find_again(device, self.signals.devices, by_name)) is None:
+            if time.monotonic() > deadline:
+                raise TransferError("gone" if self.signals.state == READY else "connection")
+            wait_for(lambda: find_again(device, self.signals.devices, by_name), 0.5)
+        return found
+
+    def current_id(self, device):
+        """Where to reach a device that may have connected again."""
+        return (find_again(device, self.signals.devices, by_name=True) or device)["id"]
 
     # Transfers --------------------------------------------------------------
 
@@ -233,6 +248,14 @@ class FileService:
         with self._lock:
             return next((transfer for transfer in self._transfers if transfer.id == transfer_id
                          and transfer.device["id"] == device_id and transfer.reason is None), None)
+
+    def _find_direct(self, transfer_id, device_id):
+        """A direct transfer goes on while the other device connects to the server again, with another id."""
+        device = next((found for found in self.signals.devices if found["id"] == device_id), None)
+        # With encryption on, its message could be opened, so it is one of the user's own.
+        return next(iter(self._running(
+            lambda transfer: transfer.id == transfer_id and not transfer.needs_server
+            and (self._config.data["cipher_enabled"] or device is not None and alike(device, transfer.device)))), None)
 
     # What the other devices say ---------------------------------------------
 
@@ -297,6 +320,8 @@ class FileService:
             self._on_offer(device_id, body)
         elif body.get("op") in ("accept", "decline", "relay", "cancel"):
             transfer = self._find(body.get("transfer"), device_id)
+            if transfer is None and body["op"] == "cancel":
+                transfer = self._find_direct(body.get("transfer"), device_id)
             if transfer is not None:
                 transfer.on_message(body)
 

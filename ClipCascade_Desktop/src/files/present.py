@@ -77,12 +77,14 @@ def percent(transfer):
 
 
 def tray_text(transfers):
-    """What is moving now, for the tray menu; empty when nothing is."""
+    """What is moving now, for the tray menu; empty when nothing is.
+
+    Without how far it is: the menu is built anew for another text, which closes it on Windows.
+    """
     for transfer in transfers:
         if transfer["phase"] == "moving" and transfer["reason"] is None:
             receiving = transfer["direction"] == "receive"
-            return t("tray_files_receiving" if receiving else "tray_files_sending",
-                     device=transfer["device"], percent=percent(transfer))
+            return t("tray_files_receiving" if receiving else "tray_files_sending", device=transfer["device"])
     return ""
 
 
