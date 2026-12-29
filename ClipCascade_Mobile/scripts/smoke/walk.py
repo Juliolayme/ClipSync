@@ -540,6 +540,14 @@ def tile(status):
     fail(f"The tile is not in Quick Settings with: {t(status)}")
 
 
+def services():
+    """Which services of the app Android keeps, printed as well."""
+    running = shell("dumpsys", "activity", "services", APP)
+    names = re.findall(r"ServiceRecord\{\S+ \S+ \S+?/(\S+?)[ }]", running)
+    print("services:", names, "started:", len(re.findall(r"startRequested=true", running)))
+    return running
+
+
 def stop_server():
     subprocess.run([SERVER, "stop"], check=True)
 
@@ -934,12 +942,26 @@ class Walk:
         shell("cp", installed, "/data/local/tmp/same.apk")
         shell("pm", "install", "-r", "/data/local/tmp/same.apk", timeout=120)
         time.sleep(20)
-        running = shell("dumpsys", "activity", "services", APP)
-        if "app.notifee.core.ForegroundService" not in running:
-            problem("Sync did not go on by itself after an update")
+        if SDK >= 31:
+            if "notifee.core.ForegroundService" not in services():
+                problem("Sync did not go on by itself after an update")
+        # Older versions let nobody start by himself then, so a notification offers it.
+        elif t("sync_stopped_text") not in shell("dumpsys", "notification", "--noredact"):
+            problem("Nothing says that sync stopped with the update")
         open_tab("home")
         wait_for(t("sync.connected"), timeout=90)
         print("ok: sync goes on after an update")
+        # Ended by Android a little later. Whether it comes back alone or not,
+        # it must be on once the app is open.
+        shell("input", "keyevent", "3")
+        time.sleep(30)
+        services()
+        shell("kill", "-9", shell("pidof", APP).strip())
+        time.sleep(15)
+        services()
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+        print("ok: and after Android ended the updated app")
 
     def the_tile_answers_at_once_before_the_first_connection(self):
         open_tab("home")
@@ -996,6 +1018,8 @@ class Walk:
         from peer import DirectPeer
 
         port = int(self.port) + 1
+        if not find(read_nodes(), t("login.title")):
+            self.sign_out()
         subprocess.run([SERVER, "start", "direct"], check=True)
         sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90)
         computer = DirectPeer(f"http://localhost:{port}", "admin", self.password)
@@ -1097,7 +1121,12 @@ class Walk:
         wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the file picker")
         time.sleep(2)
         screen("file-picker", layout=False)
-        tap_node(reveal("ghi chú (3).txt"))
+        # A tap that comes while the picker still sorts its list does nothing.
+        for _ in range(3):
+            tap_node(reveal("ghi chú (3).txt"))
+            time.sleep(3)
+            if any(n.package == APP for n in read_nodes()):
+                break
         wait_for(t("share.chosen.one", size="1 KB"))
         self.send_to_the_computer("ghi chú (3).txt", b"two")
 
@@ -1230,9 +1259,9 @@ class Walk:
             receiving_while_the_screen_is_closed,
             switched_off_sending_is_named,
             nothing_readable_on_disk_or_in_the_log,
-            sync_goes_on_after_an_update,
             history_survives_a_restart_the_tile_explains_stopped_sync,
             the_tile_answers_at_once_before_the_first_connection,
+            sync_goes_on_after_an_update,
             clear_all_sign_out,
         ],
         "screens": [
@@ -1254,8 +1283,8 @@ class Walk:
             settings_in_both_themes_languages_and_with_large_text,
             an_older_server_cannot_pass_files_on,
             nothing_readable_on_disk_or_in_the_log,
-            sync_goes_on_after_an_update,
             history_survives_a_restart_the_tile_explains_stopped_sync,
+            sync_goes_on_after_an_update,
             clear_all_sign_out,
             files_arrive_straight_from_a_computer,
             a_shared_file_goes_to_one_device,

@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -15,23 +17,30 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED -> startHeadlessTask(context, "BOOT_COMPLETED")
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 // With this permission Android asks a question on the screen when
-                // sync starts. Then sync goes on when the app is opened.
+                // sync starts, so somebody has to be there.
                 val asks = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_LOGS) ==
                     PackageManager.PERMISSION_GRANTED
-                if (!asks) startHeadlessTask(context, "APP_UPDATED")
+                if (asks || !startHeadlessTask(context, "APP_UPDATED")) offerToGoOn(context)
             }
         }
     }
 
-    private fun startHeadlessTask(context: Context, event: String) {
+    private fun startHeadlessTask(context: Context, event: String): Boolean {
         val headlessTaskIntent = Intent(context, HeadlessTaskService::class.java).apply {
             putExtra("event", event)
         }
-        try {
+        return try {
             context.startService(headlessTaskIntent)
+            true
         } catch (e: IllegalStateException) {
-            // Some phones do not let an app start by itself. Opening it does the same.
+            // Android 8 to 11 allow this after a start of the phone, not after an update.
             Log.w("BootReceiver", "Not allowed to start after $event", e)
+            false
         }
+    }
+
+    /** Shows "Sync has stopped" if it was on. A tap opens the app, which takes it up again. */
+    private fun offerToGoOn(context: Context) {
+        WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<ScheduleService>().build())
     }
 }
