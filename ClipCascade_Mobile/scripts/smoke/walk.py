@@ -1307,8 +1307,8 @@ class Walk:
             files_with_the_real_server_and_the_real_computer,
         ],
     }
-    PARTS["probe"] = [sign_in_and_start_sync, texts_and_an_image_arrive_from_another_device, sync_goes_on_after_an_update,
-                      files_arrive_straight_from_a_computer, a_picked_file_goes_to_one_device]
+    PARTS["probe"] = [sign_in_and_start_sync, texts_and_an_image_arrive_from_another_device,
+                      clear_all_sign_out, files_arrive_straight_from_a_computer, a_picked_file_goes_to_one_device]
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]
 
     def run(self, part):
