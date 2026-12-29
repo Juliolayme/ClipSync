@@ -135,6 +135,8 @@ sleep 10
 "$ADB" install -r "$APK"
 "$ADB" logcat -c || true
 if ! python3 -u "$SMOKE/walk.py" "$ADB" "$OUT" "${WALK[@]}"; then
+  echo "The emulator about its camera:"; grep -iE "camera|scene|poster" emulator.log | tail -20 || true
+  "$ADB" logcat -d | grep -iE "The camera |camera.*( E | F )" | tail -20 || true
   "$ADB" logcat -d | grep -E " E AndroidRuntime|ReactNativeJS|ReactNative:|TileService|CustomTile|ActivityTaskManager.*clipcascade" | tail -60 || true
   exit 1
 fi

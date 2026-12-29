@@ -430,25 +430,39 @@ def huge_png(width, height):
 
 
 def code_png(value):
-    """A QR code by the desktop app, about 1000 pixels wide."""
+    """A QR code by the desktop app in the middle of a white sheet, about 1000 pixels wide."""
     from link import qr  # Known since peer.py was imported.
 
     code = qr.encode(value.encode())
-    side = len(code) + 8
+    border = len(code) // 2
+    side = len(code) + 2 * border
     zoom = 1000 // side
     pixel = {True: b"\0\0\0", False: b"\xff\xff\xff"}
     lines = []
     for y in range(side):
-        row = code[y - 4] if 4 <= y < side - 4 else [False] * len(code)
-        lines.append((b"\0" + b"".join(pixel[bool(module)] * zoom for module in [False] * 4 + list(row) + [False] * 4)) * zoom)
+        row = code[y - border] if border <= y < side - border else [False] * len(code)
+        lines.append((b"\0" + b"".join(
+            pixel[bool(module)] * zoom for module in [False] * border + list(row) + [False] * border)) * zoom)
     return png(side * zoom, side * zoom, b"".join(lines))
 
 
-def show_to_camera(value):
-    """Hangs a code in front of the camera of the emulator, see android_smoke.sh."""
+def show_to_camera(image):
+    """Hangs a picture in front of the camera of the emulator, see android_smoke.sh."""
     picture = Path(os.environ["SCENE_PICTURE"])
-    picture.write_bytes(code_png(value))
+    picture.write_bytes(image)
     print("a new picture on the wall:", adb("emu", "virtualscene-image", "wall", str(picture)).decode(errors="replace").split())
+
+
+def brightness_around_the_middle():
+    """How bright the picture of the camera is above, below, left and right of its middle, 0 to 255."""
+    node = wait_for(t("scan.picture"))
+    (x, y), reach = node.center, min(node.size) // 6
+    spread = [reach * step // 8 for step in range(-8, 9, 2)]
+    sides = {
+        "above": [(x + across, y - reach) for across in spread], "below": [(x + across, y + reach) for across in spread],
+        "left": [(x - reach, y + down) for down in spread], "right": [(x + reach, y + down) for down in spread]}
+    found = iter(pixels([point for points in sides.values() for point in points]))
+    return {side: sum(sum(next(found)) for _ in points) // (3 * len(points)) for side, points in sides.items()}
 
 
 def camera_users():
@@ -1245,8 +1259,12 @@ class Walk:
 
     def the_camera_is_open_only_while_scanning(self):
         launch()
-        if find(read_nodes(), t("login.title")):
-            tap(t("scan.action"))
+        shell("input", "keyevent", "4")  # Closes the scanner, if it is open.
+        launch()
+        wait_for(t("login.title"))
+        # White above, black below.
+        show_to_camera(png(400, 400, b"".join(b"\0" + (b"\xff" if y < 200 else b"\0") * 1200 for y in range(400))))
+        tap_node(reveal(t("scan.action")))
         wait_for(t("scan.picture"))
         time.sleep(3)
         for shown in (t("link.scanText"), t("common.cancel")):
@@ -1264,6 +1282,13 @@ class Walk:
             wait_for(t("scan.picture"))
             wait_camera(True, f"with the phone turned ({turned})")
             screen(f"scan-vi-turned-{turned}")
+            # Only the screen turns here, not the phone, so what is above for
+            # the camera stays at the end where the phone has its top.
+            bright, dim = {"0": ("above", "below"), "1": ("left", "right"), "3": ("right", "left")}[turned]
+            seen = brightness_around_the_middle()
+            print("the picture is bright", seen)
+            if seen[bright] - seen[dim] < 60:
+                problem(f"The picture is not upright with the phone turned ({turned}): {seen}, expected {bright} to be bright")
         shell("input", "keyevent", "3")
         wait_camera(False, "after leaving the app")
         launch()
@@ -1289,7 +1314,7 @@ class Walk:
         computer = self.link
         launch()
         wait_for(t("login.title"))
-        show_to_camera("https://example.org/a-code-for-something-else")
+        show_to_camera(code_png("https://example.org/a-code-for-something-else"))
         tap_node(reveal(t("scan.action")))
         wait_for(t("link.scanForeign"), timeout=60)
         if any("example.org" in node.text + node.label for node in read_nodes()):
@@ -1298,7 +1323,7 @@ class Walk:
         wait_camera(True, "after another code")
         tap(t("common.cancel"))
         computer.new_code()
-        show_to_camera(computer.code)
+        show_to_camera(code_png(computer.code))
         tap(t("scan.action"))
         wait_for(t("link.title"), timeout=60)
         wait_camera(False, "after the code was found")
@@ -1619,6 +1644,9 @@ class Walk:
             files_with_the_real_server_and_the_real_computer,
         ],
     }
+    PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
+                                          the_scanner_asks_for_the_camera, the_camera_is_open_only_while_scanning,
+                                          a_code_is_scanned, the_phone_signs_in_with_a_code_and_syncs]
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]
 
     def run(self, part):
