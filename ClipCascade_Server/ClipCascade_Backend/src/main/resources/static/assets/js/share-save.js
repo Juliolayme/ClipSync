@@ -76,6 +76,7 @@
         output = null;
       }),
       finish: () => {},
+      keeps: true,
       async abort() {
         stopped = true;
         waiting = [];
@@ -114,7 +115,8 @@
         [files[index].blob] = pieces;
         pieces = [];
       },
-      finish: () => done(files),
+      finish: () => done(files), // Only a download has begun then. Nobody tells the page how it ends.
+      keeps: false,
       abort() {
         pieces = [];
         files.length = 0;

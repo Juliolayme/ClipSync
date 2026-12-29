@@ -27,8 +27,14 @@ CC_SIGNUP_ENABLED=false
 CC_MAX_MESSAGE_SIZE_IN_MiB=10
 # Gửi tệp khi hai máy không nối thẳng được: mức lớn nhất cho một lần gửi, tính bằng MiB.
 # 0 là tắt, -1 là không giới hạn. Một lần gửi 200 MiB tốn khoảng 400 MiB của tháng.
-# Đây là mức cho mỗi lần gửi. Máy chủ chưa có mức chung cho cả tháng.
 CC_FILE_RELAY_LIMIT_MiB=200
+# Mức cho mỗi tài khoản trong một ngày, tính bằng MiB, chung cho Gửi tệp và Chia sẻ.
+# Ở mục này và mục dưới, mỗi MiB đi qua được tính hai lần: lúc vào và lúc ra. 2048 là khoảng 1 GiB tệp mỗi ngày.
+CC_FILE_RELAY_DAILY_MiB=2048
+# Mức chung của cả máy chủ trong một tháng, tính bằng GiB. Hết mức thì tệp chỉ đi thẳng giữa hai máy cho đến
+# tháng sau. 0 là không đặt mức. Theo mình nhớ, gói Lightsail 4 GB bộ nhớ có vài TB mỗi tháng, một số vùng
+# chỉ được một nửa. 1000 chừa phần lớn cho chép và dán, cập nhật và những thứ khác trên máy.
+CC_RELAY_MONTHLY_GiB=1000
 
 # --- Tab Chia sẻ -----------------------------------------------------------
 # Bản máy chủ chưa có tab này thì bỏ qua hai dòng dưới.

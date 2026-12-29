@@ -84,6 +84,6 @@ Dùng khi muốn gửi cho máy không đăng nhập tài khoản của bạn. H
 
 1. Máy thứ nhất mở **Chia sẻ**: trên điện thoại là tab **Chia sẻ**, trên máy tính là mục **Chia sẻ với người khác…** ở khay.
 2. Máy thứ hai quét mã hoặc gõ 6 số.
-3. Xem hai máy có hiện cùng một số không, rồi bấm đồng ý.
+3. Xem hai máy có hiện cùng một số không, rồi bấm **Đồng ý** trên máy thứ nhất. Nếu gõ 6 số thì máy thứ hai cũng bấm **Có**.
 
 Máy chủ trên máy tính ở nhà chưa có HTTPS, nên lúc này chỉ thử được giữa app trên điện thoại và trình duyệt trên chính máy tính chạy máy chủ, hoặc giữa hai điện thoại có app. Khi máy chủ nằm trên Lightsail thì người kia chỉ cần trình duyệt, ở đâu cũng được.

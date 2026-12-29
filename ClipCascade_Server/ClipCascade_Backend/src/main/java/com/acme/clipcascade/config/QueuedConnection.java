@@ -1,5 +1,6 @@
 package com.acme.clipcascade.config;
 
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.concurrent.Executor;
@@ -9,8 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
-
-import com.acme.clipcascade.utils.TimeUtility;
 
 /**
  * One WebSocket connection. What goes to it waits in a bounded queue and is written on a thread of
@@ -30,7 +29,8 @@ abstract class QueuedConnection {
     private final WebSocketSession session;
     private final Executor workers;
 
-    private volatile long lastSeen = TimeUtility.getCurrentTimeInMilliseconds();
+    // Not the time of day, which jumps when somebody sets the clock.
+    private volatile long lastSeen = System.nanoTime();
 
     private final Queue<Waiting> queue = new ArrayDeque<>();
     private int waitingBytes;
@@ -57,11 +57,11 @@ abstract class QueuedConnection {
     }
 
     void seen() {
-        lastSeen = TimeUtility.getCurrentTimeInMilliseconds();
+        lastSeen = System.nanoTime();
     }
 
-    long lastSeen() {
-        return lastSeen;
+    boolean isSilentFor(int milliseconds) {
+        return System.nanoTime() - lastSeen > Duration.ofMillis(milliseconds).toNanos();
     }
 
     void send(WebSocketMessage<?> message) {

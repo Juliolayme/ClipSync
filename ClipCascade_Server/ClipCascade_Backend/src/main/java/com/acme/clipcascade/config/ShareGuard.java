@@ -2,8 +2,8 @@ package com.acme.clipcascade.config;
 
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
@@ -13,84 +13,144 @@ import java.util.function.LongSupplier;
  */
 class ShareGuard {
 
-    static final int WRONG_PER_ADDRESS = 10;
+    static final int WRONG_PER_ADDRESS = 20;
     static final int WRONG_PER_MINUTE = 300;
+    static final int JOINS_PER_MINUTE = 30;
+    static final int JOINS_PER_HOUR = 300;
 
-    private static final long ADDRESS_WINDOW = Duration.ofMinutes(10).toNanos();
+    /** What a socket takes up of its address. One that is paired and costs hardly any traffic counts a quarter. */
+    static final int FULL = 4;
+    static final int LITTLE = 1;
+
+    private static final Duration WRONG_WINDOW = Duration.ofMinutes(10);
     private static final long MINUTE = Duration.ofMinutes(1).toNanos();
     private static final int REMEMBERED_ADDRESSES = 20_000;
 
-    private static final class Wrong {
-        private final long since;
-        private int count;
+    /** Why someone has to wait, so that they are told the true reason. */
+    enum Reason {
+        /** This address joined too often, with right or wrong codes. */
+        JOINS,
+        /** This address typed too many wrong digits. A scanned code or a link still works. */
+        WRONG,
+        /** Somebody is guessing, so nobody can use digits. A scanned code or a link still works. */
+        PAUSED,
+        /** The devices of this address have said too much to each other today, see TrafficBudget. */
+        TRAFFIC;
 
-        private Wrong(long since) {
-            this.since = since;
+        String word() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    record Refusal(Reason reason, int minutes) {
+    }
+
+    /** Counts what each address does within a time that starts with the first. */
+    private final class Counter {
+        private record Count(long since, int count) {
+        }
+
+        private final long window;
+        private final int allowed;
+        // The oldest first.
+        private final Map<String, Count> counts = new LinkedHashMap<>() {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Count> eldest) {
+                return size() > REMEMBERED_ADDRESSES;
+            }
+        };
+
+        private Counter(Duration window, int allowed) {
+            this.window = window.toNanos();
+            this.allowed = allowed;
+        }
+
+        private void add(String address) {
+            long now = nanoTime.getAsLong();
+            Count count = counts.get(address);
+            if (count == null || now - count.since >= window) {
+                counts.remove(address); // So that it goes to the end.
+                counts.put(address, new Count(now, 1));
+            } else {
+                counts.put(address, new Count(count.since, count.count + 1));
+            }
+        }
+
+        /** 0 when it is not too often yet. */
+        private long wait(String address) {
+            Count count = counts.get(address);
+            return count == null || count.count < allowed ? 0 : count.since + window - nanoTime.getAsLong();
         }
     }
 
     private final LongSupplier nanoTime;
     private final Map<String, Integer> sockets = new HashMap<>();
-    // The oldest first.
-    private final Map<String, Wrong> wrongByAddress = new LinkedHashMap<>() {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Wrong> eldest) {
-            return size() > REMEMBERED_ADDRESSES;
-        }
-    };
-    private Wrong wrongEverywhere;
+    private final Counter wrong = new Counter(WRONG_WINDOW, WRONG_PER_ADDRESS);
+    private final Counter joinsPerMinute = new Counter(Duration.ofMinutes(1), JOINS_PER_MINUTE);
+    private final Counter joinsPerHour = new Counter(Duration.ofHours(1), JOINS_PER_HOUR);
+    private long wrongSince;
+    private int wrongEverywhere;
     private boolean digitsStopped;
     private long digitsStoppedSince;
 
     ShareGuard(LongSupplier nanoTime) {
         this.nanoTime = nanoTime;
-        wrongEverywhere = new Wrong(nanoTime.getAsLong());
+        wrongSince = nanoTime.getAsLong();
     }
 
-    /** False when this address has too many sockets open. Otherwise {@link #leave} must follow once. */
+    /** False when this address has too many sockets open. Otherwise it has a full one more. */
     boolean enter(String address, int allowed) {
-        int open = sockets.getOrDefault(address, 0);
-        if (open >= allowed) {
+        if (sockets.getOrDefault(address, 0) + FULL > allowed * FULL) {
             return false;
         }
-        sockets.put(address, open + 1);
+        change(address, FULL);
         return true;
     }
 
-    void leave(String address) {
-        sockets.computeIfPresent(address, (key, open) -> open > 1 ? open - 1 : null);
+    /** A socket of this address takes up more or less than before, in all what it had when it closes. */
+    void change(String address, int difference) {
+        sockets.merge(address, difference, (before, more) -> before + more > 0 ? before + more : null);
     }
 
-    /** For how many minutes this address has to wait before it may try again, 0 when it may now. */
-    int minutesToWait(String address, boolean withDigits) {
-        long now = nanoTime.getAsLong();
-        Wrong wrong = wrongByAddress.get(address);
-        if (wrong != null && now - wrong.since >= ADDRESS_WINDOW) {
-            wrongByAddress.remove(address);
-            wrong = null;
+    /** Null when this address may join now. */
+    Refusal refusal(String address, boolean withDigits) {
+        long wait = Math.max(joinsPerMinute.wait(address), joinsPerHour.wait(address));
+        if (wait > 0) {
+            return new Refusal(Reason.JOINS, minutes(wait));
         }
-        long wait = wrong != null && wrong.count >= WRONG_PER_ADDRESS ? wrong.since + ADDRESS_WINDOW - now : 0;
-        if (withDigits && digitsStopped) {
-            long left = digitsStoppedSince + MINUTE - now;
-            digitsStopped = left > 0;
-            wait = Math.max(wait, left);
+        if (!withDigits) {
+            return null;
         }
-        return wait <= 0 ? 0 : (int) ((wait + MINUTE - 1) / MINUTE);
+        wait = wrong.wait(address);
+        if (wait > 0) {
+            return new Refusal(Reason.WRONG, minutes(wait));
+        }
+        wait = digitsStoppedSince + MINUTE - nanoTime.getAsLong();
+        digitsStopped &= wait > 0;
+        return digitsStopped ? new Refusal(Reason.PAUSED, minutes(wait)) : null;
     }
 
+    private static int minutes(long wait) {
+        return (int) ((wait + MINUTE - 1) / MINUTE);
+    }
+
+    /** Someone may try to join, with a right or a wrong code. */
+    void joins(String address) {
+        joinsPerMinute.add(address);
+        joinsPerHour.add(address);
+    }
+
+    /** Wrong digits. The long ids cannot be guessed, so a link that is too old counts against nobody. */
     void wrong(String address) {
+        wrong.add(address);
         long now = nanoTime.getAsLong();
-        for (Iterator<Wrong> oldest = wrongByAddress.values().iterator(); oldest.hasNext()
-                && now - oldest.next().since >= ADDRESS_WINDOW;) {
-            oldest.remove();
+        if (now - wrongSince >= MINUTE) {
+            wrongSince = now;
+            wrongEverywhere = 0;
         }
-        wrongByAddress.computeIfAbsent(address, key -> new Wrong(now)).count++;
-
-        if (now - wrongEverywhere.since >= MINUTE) {
-            wrongEverywhere = new Wrong(now);
-        }
-        if (++wrongEverywhere.count >= WRONG_PER_MINUTE) {
-            wrongEverywhere = new Wrong(now);
+        if (++wrongEverywhere >= WRONG_PER_MINUTE) {
+            wrongSince = now;
+            wrongEverywhere = 0;
             digitsStopped = true;
             digitsStoppedSince = now;
         }

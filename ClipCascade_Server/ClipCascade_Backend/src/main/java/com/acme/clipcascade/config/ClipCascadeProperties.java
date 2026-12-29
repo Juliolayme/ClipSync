@@ -329,6 +329,22 @@ public class ClipCascadeProperties {
     @Value("${CC_SHARE_GUEST_RELAY_MiB:0}")
     private long shareGuestRelayLimitInMiB;
 
+    /*
+     * How much the server passes on for one account in a day, in MiB, for sending files
+     * and the Share page together (default: 2048). What goes through counts twice, as
+     * received and as sent. 0 turns this off, -1 removes the limit.
+     */
+    @Value("${CC_FILE_RELAY_DAILY_MiB:2048}")
+    private long fileRelayDailyLimitInMiB;
+
+    /*
+     * The same for everybody together in a calendar month, in GiB (default: 0, no
+     * limit). For servers whose provider counts the traffic. When it is used up, files
+     * only go directly until the month is over.
+     */
+    @Value("${CC_RELAY_MONTHLY_GiB:0}")
+    private long relayMonthlyLimitInGiB;
+
     // CAPTCHA difficulty: 0 (easiest) to 100 (hardest). Default: 100.
     @Value("${CC_CAPTCHA_DIFFICULTY_PERCENT:100}")
     private int captchaDifficultyPercent;
@@ -535,6 +551,15 @@ public class ClipCascadeProperties {
         return shareGuestRelayLimitInMiB < 0 ? -1 : shareGuestRelayLimitInMiB << 20;
     }
 
+    public long getFileRelayDailyLimitInBytes() {
+        return fileRelayDailyLimitInMiB < 0 ? -1 : fileRelayDailyLimitInMiB << 20;
+    }
+
+    /** 0 for no limit. */
+    public long getRelayMonthlyLimitInBytes() {
+        return relayMonthlyLimitInGiB <= 0 ? 0 : relayMonthlyLimitInGiB << 30;
+    }
+
     public String getAdminUsername() {
         return adminUsername;
     }
@@ -596,6 +621,8 @@ public class ClipCascadeProperties {
                 ",\n fileRelayLimitInBytes='" + getFileRelayLimitInBytes() + "'" +
                 ",\n shareEnabled='" + isShareEnabled() + "'" +
                 ",\n shareGuestRelayLimitInBytes='" + getShareGuestRelayLimitInBytes() + "'" +
+                ",\n fileRelayDailyLimitInBytes='" + getFileRelayDailyLimitInBytes() + "'" +
+                ",\n relayMonthlyLimitInBytes='" + getRelayMonthlyLimitInBytes() + "'" +
                 ",\n captchaDifficultyPercent='" + getCaptchaDifficultyPercent() + "'" +
                 "\n}";
     }

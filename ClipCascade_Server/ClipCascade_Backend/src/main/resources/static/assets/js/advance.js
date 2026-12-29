@@ -138,6 +138,17 @@
       const epoch = /(\d{9,})/.exec(serverTime);
       byId("server-time-output").textContent = epoch ? `${formatEpoch(Number(epoch[1]))} (${serverTime})` : serverTime;
     }
+
+    let usage = null;
+    function renderUsage() {
+      if (!usage) return;
+      const { locale } = window.ClipCascadeI18n;
+      const size = (bytes) => `${new Intl.NumberFormat(locale, { maximumFractionDigits: bytes < 1024 ** 3 * 100 ? 2 : 0 }).format(bytes / 1024 ** 3)} GB`;
+      const month = new Intl.DateTimeFormat(locale, { month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(`${usage.month}-01T00:00:00Z`));
+      const isFull = usage.limitBytes > 0 && usage.limitBytes - usage.usedBytes < 1024 ** 2;
+      byId("relay-usage-output").textContent = t(isFull ? "server.relayFull" : usage.limitBytes > 0 ? "server.relayUsed" : "server.relayNoLimit",
+        { used: size(usage.usedBytes), limit: size(usage.limitBytes), month });
+    }
     async function loadText(url, id, show) {
       try {
         show(await (await request(url)).text());
@@ -147,12 +158,13 @@
       }
     }
 
-    document.addEventListener("clipcascade:language", () => { renderSummary(); renderTime(); });
+    document.addEventListener("clipcascade:language", () => { renderSummary(); renderTime(); renderUsage(); });
     return () => {
       online.reload();
       details.reload();
       protection.reload();
       loadText("/admin/server-time", "server-time-output", (text) => { serverTime = text; renderTime(); });
+      loadText("/admin/relay-usage", "relay-usage-output", (text) => { usage = JSON.parse(text); renderUsage(); });
       loadText("/admin/websocket-stats", "websocket-stats-output", (text) => { byId("websocket-stats-output").textContent = text; });
     };
   }

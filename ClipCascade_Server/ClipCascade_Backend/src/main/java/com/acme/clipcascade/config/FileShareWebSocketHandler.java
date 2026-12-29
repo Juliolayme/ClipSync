@@ -30,7 +30,6 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 
 import com.acme.clipcascade.constants.ServerConstants;
-import com.acme.clipcascade.utils.TimeUtility;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -69,6 +68,7 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
     private final long maxGlobalConnections;
     private final long maxConnectionsPerUser;
     private final long relayLimitBytes;
+    private final TrafficBudget budget;
 
     private final Map<String, FileShareConnection> connections = new ConcurrentHashMap<>(); // By session id.
     private final Map<String, Map<UUID, FileShareConnection>> rooms = new ConcurrentHashMap<>(); // By username.
@@ -77,7 +77,8 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS,
             new SynchronousQueue<>(), workerThreads(), new ThreadPoolExecutor.DiscardPolicy());
 
-    public FileShareWebSocketHandler(ClipCascadeProperties clipCascadeProperties) {
+    public FileShareWebSocketHandler(ClipCascadeProperties clipCascadeProperties, TrafficBudget budget) {
+        this.budget = budget;
         this.maxGlobalConnections = clipCascadeProperties.getMaxWsGlobalConnections();
         this.maxConnectionsPerUser = clipCascadeProperties.getMaxWsConnectionsPerUser();
         this.relayLimitBytes = clipCascadeProperties.getFileRelayLimitInBytes();
@@ -271,21 +272,25 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
     }
 
     private boolean withinRelayLimit(FileShareConnection sender, UUID transfer, int recordBytes) {
-        if (relayLimitBytes == -1) {
-            return true;
-        }
         long before = sender.relayedBytes().getOrDefault(transfer, 0L);
         if (before == REFUSED) {
             return false;
         }
         long total = before + Math.max(0, recordBytes - RECORD_OVERHEAD_BYTES);
-        if (relayLimitBytes > 0 && total <= relayLimitBytes + FILE_FRAMING_BYTES) {
-            sender.relayedBytes().put(transfer, total);
-            return true;
+        String usedUp = "transfer";
+        if (relayLimitBytes == -1 || relayLimitBytes > 0 && total <= relayLimitBytes + FILE_FRAMING_BYTES) {
+            TrafficBudget.UsedUp budgetUsedUp = budget.relay(TrafficBudget.account(sender.username()), RELAY_HEADER_BYTES + recordBytes);
+            if (budgetUsedUp == null) {
+                if (relayLimitBytes != -1) {
+                    sender.relayedBytes().put(transfer, total);
+                }
+                return true;
+            }
+            usedUp = budgetUsedUp.word();
         }
         sender.relayedBytes().put(transfer, REFUSED);
         logger.debug("Transfer {} is over the relay limit", transfer);
-        sender.send(json(Map.of("type", "RELAY_REFUSED", "transfer", transfer, "limitBytes", relayLimitBytes)));
+        sender.send(json(Map.of("type", "RELAY_REFUSED", "transfer", transfer, "limitBytes", relayLimitBytes, "usedUp", usedUp)));
         return false;
     }
 
@@ -296,9 +301,8 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
 
     @Scheduled(fixedRate = ServerConstants.HEARTBEAT_SEND_INTERVAL_P2P)
     public void sendAndCheckHeartbeats() {
-        long now = TimeUtility.getCurrentTimeInMilliseconds();
         for (FileShareConnection connection : connections.values()) {
-            if (now - connection.lastSeen() > ServerConstants.HEARTBEAT_RECEIVE_INTERVAL_P2P) {
+            if (connection.isSilentFor(ServerConstants.HEARTBEAT_RECEIVE_INTERVAL_P2P)) {
                 connection.close(CloseStatus.GOING_AWAY);
             } else {
                 connection.send(new PingMessage());

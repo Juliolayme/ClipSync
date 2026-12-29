@@ -141,10 +141,14 @@ Mở `sudo nano /opt/clipcascade/cau-hinh.env`. Mỗi mục có ghi chú tiếng
 |---|---|---|
 | Mỗi lần chép và dán | 10 MB | Mỗi lần chép được gửi tới mọi máy của bạn, tốn lượng truyền hằng tháng |
 | Mỗi lần gửi tệp qua máy chủ | 200 MB | Chỉ dùng khi hai máy không nối thẳng được. 200 MB tốn khoảng 400 MB của tháng |
+| Mỗi tài khoản trong một ngày qua máy chủ | 2 GB, tính cả vào lẫn ra | Khoảng 1 GB tệp. Một người không dùng hết phần của mọi người |
+| Cả máy chủ trong một tháng | 1.000 GB, tính cả vào lẫn ra | Hết mức thì tệp chỉ đi thẳng giữa hai máy cho đến tháng sau |
 | Tệp của người không có tài khoản qua máy chủ | tắt | Người lạ không dùng hết lượng truyền của bạn |
 | Tự đăng ký | tắt | Chỉ bạn tạo tài khoản |
 
-Máy chủ chưa có mức chung cho cả tháng. Hãy xem lượng truyền trên trang Lightsail, nhất là khi có nhiều người dùng: vượt gói có thể bị tính thêm tiền.
+**Xem đã dùng bao nhiêu:** đăng nhập bằng `admin`, vào **Máy chủ**, mục **Chuyển giúp giữa các máy**. Mức tháng là `CC_RELAY_MONTHLY_GiB` trong cấu hình. Hãy so mức đó với gói của bạn trên trang Lightsail rồi sửa cho hợp, vì vượt gói có thể bị tính thêm tiền. Mức này chỉ tính tệp và tin nhắn đi qua máy chủ, chưa tính chép và dán, nên thỉnh thoảng vẫn nên xem lượng truyền trên trang Lightsail.
+
+Bộ cài giữ nguyên cấu hình cũ khi cập nhật. Nếu tệp cấu hình của bạn chưa có `CC_RELAY_MONTHLY_GiB` thì chưa có mức tháng, hãy tự thêm dòng `CC_RELAY_MONTHLY_GiB=1000`.
 
 ## Khi gặp trục trặc
 

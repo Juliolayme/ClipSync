@@ -87,6 +87,8 @@ def first_look(client, args):
     need(cookies and all(c.secure for c in cookies), "the session cookie is only sent over HTTPS")
     need(client.get("/max-size").json()["maxsize"] == 10 << 20, "one copy may be 10 MiB")
     need(client.get("/file-sharing").json()["relayLimitBytes"] == 200 << 20, "a file through the server may be 200 MiB")
+    usage = client.get("/admin/relay-usage").json()
+    need(usage["limitBytes"] == 1000 << 30, "all files through the server together may be 1000 GiB a month")
     fresh = requests.get(client.url + "/signup", verify=client.ca, timeout=20, allow_redirects=False)
     need(fresh.status_code in (302, 303) and "signup" not in fresh.headers["Location"], "sign-up is off")
     share = requests.get(client.url + "/share-info", verify=client.ca, timeout=20, allow_redirects=False)

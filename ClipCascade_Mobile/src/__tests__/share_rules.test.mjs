@@ -77,18 +77,42 @@ test('every way it can end has a sentence of its own', () => {
   const source = fs.readFileSync(path.join(root, 'share/share-core.js'), 'utf8');
   const [, listed] = /\/\*\* Reasons: ([^*]+)\. \*\//.exec(source);
   const reasons = listed.split(', ');
-  assert.equal(reasons.length, 14);
+  assert.equal(reasons.length, 16);
   const said = new Set();
   for (const reason of reasons) {
     for (const role of ['host', 'guest']) {
       const problem = rules.startProblem({reason, minutes: 3}, {role, other: role === 'guest' ? {name: 'x'} : null});
-      const text = problem ? both(problem.key, problem.params)[1] : ['Heading', 'Body'].map(part => both(rules.endKey(reason, part))[1]).join(' ');
+      const text = problem ? both(problem.key, problem.params)[1] : ['Heading', 'Body'].map(part => both(rules.endKey({reason}, role, part))[1]).join(' ');
       said.add(text);
     }
   }
-  assert.equal(said.size, reasons.length + 1, 'waiting alone and being connected are two ways to lose the server');
-  assert.ok(both(rules.endKey('something new', 'Heading'))[1]);
-  for (const why of ['left', 'silent', 'broken']) both(rules.noticeKey(why));
+  assert.equal(said.size, reasons.length + 2, 'waiting alone and being connected are two ways to lose the server, and each side has its own three tries');
+  assert.ok(both(rules.endKey({reason: 'something new'}, 'host', 'Heading'))[1]);
+  for (const reason of ['noRoute', 'relayUsed']) {
+    assert.match(both(rules.endKey({reason, usedUp: 'day'}, 'host', 'Body'))[1], /hôm nay/);
+    assert.match(both(rules.endKey({reason, usedUp: 'month'}, 'host', 'Body'))[1], /tháng này/);
+  }
+  for (const why of ['left', 'silent', 'broken', 'replaced']) {
+    for (const tries of [0, 1, 2]) both(rules.noticeOf(why, tries).key, rules.noticeOf(why, tries).params);
+  }
+});
+
+test('whoever has to wait hears the true reason, and never advice that is refused as well', () => {
+  const say = why => { const {key, params} = rules.startProblem({reason: 'tooMany', minutes: 3, why}, {role: 'guest', other: null}); return both(key, params)[1]; };
+  assert.equal(new Set(['wrong', 'joins', 'paused', 'traffic'].map(say)).size, 4);
+  assert.deepEqual(['wrong', 'joins', 'paused', 'traffic'].map(why => say(why).includes('quét mã')), [true, false, true, false]);
+  assert.match(say('traffic'), /ngày mai/);
+});
+
+test('the number is a question for whoever has to answer it, and only then', () => {
+  const step = (phase, asks, isTyped) => rules.numberKeys({phase, asks, isTyped}).heading.replace(/^pair\.|Heading$/g, '');
+  assert.deepEqual([step('asking', true, true), step('asking', true, false), step('asking', false, true)], ['ask', 'ask', 'awaitGuest']);
+  assert.deepEqual([step('confirming', true, true), step('confirming', false, true), step('confirming', false, false)], ['check', 'awaitHost', 'compare']);
+  for (const phase of ['asking', 'confirming']) for (const asks of [true, false]) for (const isTyped of [true, false]) {
+    const {heading, body} = rules.numberKeys({phase, asks, isTyped});
+    both(heading, {name: 'x'});
+    both(body, {name: 'x'});
+  }
 });
 
 test('every step and end of a transfer has its sentence', () => {
@@ -103,7 +127,8 @@ test('every step and end of a transfer has its sentence', () => {
     }
     for (const reason of ['interrupted', 'ended', 'changed']) said.push(say({direction, status: 'failed', by: 'me', reason}));
   }
-  for (const key of said) both(key, {folder: 'x'});
+  assert.notEqual(say({direction: 'out', status: 'done', kept: true}), say({direction: 'out', status: 'done'}), 'only what is certainly saved is called saved');
+  for (const key of [...said, 'pair.doneOut']) both(key, {folder: 'x'});
   assert.equal(new Set(said).size, 18);
   assert.equal(rules.toneOf({status: 'done'}), 'ok');
   assert.equal(rules.toneOf({status: 'failed'}), 'danger');
@@ -135,6 +160,6 @@ test('all words of the tab are used', () => {
   const sources = ['.', 'screens'].flatMap(folder => fs.readdirSync(path.join(root, folder)).filter(name => name.endsWith('.js') && name !== 'Strings.js')
     .map(name => fs.readFileSync(path.join(root, folder, name), 'utf8'))).join('\n');
   const unused = Object.keys(STRINGS.en).filter(key => /^pair\.(?!end\.)/.test(key)).map(key => key.replace(/\.(one|other)$/, ''))
-    .filter(key => !sources.includes(`'${key}'`) && !sources.includes(`"${key}"`) && !['pair.noRoom', 'pair.full', 'pair.crowded', 'pair.expired'].includes(key));
+    .filter(key => !sources.includes(`'${key}'`) && !sources.includes(`"${key}"`) && !['pair.noRoom', 'pair.full', 'pair.crowded', 'pair.expired', 'pair.away'].includes(key));
   assert.deepEqual(unused, []);
 });

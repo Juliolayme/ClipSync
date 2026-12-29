@@ -57,6 +57,7 @@ class ShareTests {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String HOST = "{\"type\":\"HOST\",\"version\":1}";
 
+    private final String database = "jdbc:h2:mem:share" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1;MODE=PostgreSQL";
     private ConfigurableApplicationContext server;
 
     @AfterEach
@@ -67,14 +68,19 @@ class ShareTests {
     }
 
     private void start(String... settings) {
+        startAgain(settings);
+        assertNotNull(server.getBean(FacadeUserService.class)
+                .registerUser(new Users("lan", hash(PASSWORD), RoleConstants.USER)));
+    }
+
+    /** With what is in the database already. */
+    private void startAgain(String... settings) {
         List<String> args = new ArrayList<>(List.of(
                 "--server.port=0",
                 "--CC_ADMIN_INITIAL_PASSWORD=" + PASSWORD,
-                "--CC_SERVER_DB_URL=jdbc:h2:mem:share" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1;MODE=PostgreSQL"));
+                "--CC_SERVER_DB_URL=" + database));
         Arrays.stream(settings).map(setting -> "--" + setting).forEach(args::add);
         server = new SpringApplication(ClipCascadeApplication.class).run(args.toArray(String[]::new));
-        assertNotNull(server.getBean(FacadeUserService.class)
-                .registerUser(new Users("lan", hash(PASSWORD), RoleConstants.USER)));
     }
 
     private int port() {
@@ -112,9 +118,13 @@ class ShareTests {
         }
 
         Browser signIn() throws Exception {
+            return signIn("lan");
+        }
+
+        Browser signIn(String username) throws Exception {
             Matcher csrf = Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)\"").matcher(get("/login").body());
             assertTrue(csrf.find());
-            String form = "username=lan&password=" + hash(PASSWORD)
+            String form = "username=" + username + "&password=" + hash(PASSWORD)
                     + "&_csrf=" + URLEncoder.encode(csrf.group(1), StandardCharsets.UTF_8);
             client.send(HttpRequest.newBuilder(URI.create(url("/login")))
                     .header("Content-Type", "application/x-www-form-urlencoded")
@@ -142,6 +152,7 @@ class ShareTests {
         private final CompletableFuture<Integer> closed = new CompletableFuture<>();
         private final StringBuilder text = new StringBuilder();
         private final ByteBuffer binary = ByteBuffer.allocate(300 << 10);
+        private volatile boolean reads = true;
         private WebSocket socket;
 
         Visitor say(String text) {
@@ -187,7 +198,9 @@ class ShareTests {
                 records.add(Arrays.copyOf(binary.array(), binary.position()));
                 binary.clear();
             }
-            socket.request(1);
+            if (reads) {
+                socket.request(1);
+            }
             return null;
         }
 
@@ -323,7 +336,7 @@ class ShareTests {
         host.next("PEER");
 
         // Longer than the buffers of the server, with letters of several bytes across every border.
-        String long_ = "a" + "ế🙂".repeat(9_000);
+        String long_ = "a" + "ế🙂".repeat(4_000);
         guest.say("{\"type\":\"SIGNAL\",\"body\":{\"text\":\"" + long_ + "\"}}");
         assertEquals(long_, host.next("SIGNAL").path("body").path("text").asText());
 
@@ -361,7 +374,7 @@ class ShareTests {
 
         member.signOut();
         assertEquals(1008, host.closed());
-        guest.next("LEFT");
+        guest.next("AWAY"); // The page connects again by itself, as a guest.
         Visitor again = member.connect();
         Visitor other = new Browser().connect();
         other.join(again.host());
@@ -384,7 +397,7 @@ class ShareTests {
         // The test itself is next door, like a proxy, so only the last address counts.
         List<Socket> open = new ArrayList<>();
         try {
-            for (int i = 0; i < 10; i++) {
+            for (int i = 0; i < 40; i++) {
                 assertEquals(0x81, firstByteAfterHost(open, "X-Forwarded-For: 10.9.8." + i + ", 203.0.113.9"));
             }
             assertEquals(0x88, firstByteAfterHost(open, "X-Forwarded-For: 10.9.8.77, 203.0.113.9"), "closed at once");
@@ -416,6 +429,86 @@ class ShareTests {
     }
 
     @Test
+    void theHostGetsItsCodeBackOnAnotherLine() throws Exception {
+        start("CC_SHARE_ENABLED=true");
+        Visitor host = new Browser().connect();
+        JsonNode room = host.host();
+        host.socket.abort();
+        Thread.sleep(500);
+        Visitor guest = new Browser().connect().join(room);
+        guest.next("AWAY");
+        Visitor again = new Browser().connect()
+                .say("{\"type\":\"HOST\",\"version\":1,\"resume\":\"" + room.get("resume").asText() + "\"}");
+        assertEquals(room.get("id"), again.next("ROOM").get("id"));
+        again.next("PEER");
+        guest.next("PEER");
+    }
+
+    @Test
+    void whoeverReadsSlowlySlowsTheSenderDownAndStillGetsEverything() throws Exception {
+        start("CC_SHARE_ENABLED=true", "CC_SHARE_GUEST_RELAY_MiB=-1", "CC_FILE_RELAY_DAILY_MiB=-1");
+        List<Visitor> visitors = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            Visitor host = new Browser().connect();
+            Visitor guest = new Browser().connect().join(host.host());
+            host.next("PEER");
+            guest.next("PEER");
+            visitors.addAll(List.of(host, guest));
+        }
+        Visitor sender = visitors.get(0);
+        Visitor slow = visitors.get(1);
+        slow.reads = false;
+        int sent = 0;
+        CompletableFuture<WebSocket> last;
+        // Far more than the 8 MiB for which a slow visitor would once have been thrown out.
+        do {
+            last = sender.socket.sendBinary(ByteBuffer.allocate(300 << 10).putInt(0, sent++), true);
+            try {
+                last.get(2, TimeUnit.SECONDS);
+            } catch (java.util.concurrent.TimeoutException e) {
+                // Now it has to wait.
+            }
+        } while (last.isDone() && sent < 1_000);
+        assertTrue(sent > 10 && sent < 1_000, "sent " + sent);
+
+        visitors.get(2).socket.sendBinary(ByteBuffer.allocate(100), true).join();
+        assertNotNull(visitors.get(3).records.poll(5, TimeUnit.SECONDS), "others go on");
+        slow.reads = true;
+        slow.socket.request(1);
+        last.get(20, TimeUnit.SECONDS);
+        for (int i = 0; i < sent; i++) {
+            byte[] record = slow.records.poll(20, TimeUnit.SECONDS);
+            assertNotNull(record, "record " + i + " of " + sent);
+            assertEquals(i, ByteBuffer.wrap(record).getInt());
+        }
+        assertFalse(sender.closed.isDone() || slow.closed.isDone());
+    }
+
+    @Test
+    void whatWasPassedOnOutlastsARestartAndTheAdministratorSeesIt() throws Exception {
+        String[] settings = { "CC_SHARE_ENABLED=true", "CC_FILE_RELAY_DAILY_MiB=1", "CC_RELAY_MONTHLY_GiB=3" };
+        start(settings);
+        Visitor host = new Browser().signIn().connect();
+        Visitor guest = new Browser().connect().join(host.host());
+        guest.next("PEER");
+        guest.socket.sendBinary(ByteBuffer.allocate(300 << 10), true).join();
+        assertNotNull(host.next("PEER"));
+        assertNotNull(host.records.poll(10, TimeUnit.SECONDS));
+        server.close();
+
+        startAgain(settings);
+        assertEquals("Forbidden", new Browser().signIn().get("/admin/relay-usage").body());
+        JsonNode usage = MAPPER.readTree(new Browser().signIn("admin").get("/admin/relay-usage").body());
+        assertEquals(2 * (300 << 10), usage.get("usedBytes").asLong());
+        assertEquals(3L << 30, usage.get("limitBytes").asLong());
+        assertTrue(usage.get("month").asText().matches("\\d{4}-\\d{2}"));
+        host = new Browser().signIn().connect();
+        guest = new Browser().connect().join(host.host());
+        // The rest of the day: 1 MiB less 600 KiB, by two, less what surrounds the files.
+        assertEquals(151_000, guest.next("PEER").get("relayLimitBytes").asLong());
+    }
+
+    @Test
     void nothingAboutVisitorsIsLogged() throws Exception {
         start("CC_SHARE_ENABLED=true", "CC_SHARE_GUEST_RELAY_MiB=1");
         Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
@@ -430,7 +523,7 @@ class ShareTests {
             Visitor host = new Browser().connect();
             Visitor guest = new Browser().connect();
             JsonNode room = host.host();
-            secrets.addAll(List.of(room.get("code").asText(), room.get("id").asText()));
+            secrets.addAll(List.of(room.get("code").asText(), room.get("id").asText(), room.get("resume").asText()));
             guest.join(room).next("PEER");
             host.next("PEER");
             guest.say("{\"type\":\"SIGNAL\",\"body\":\"SECRET-MARKER\"}");

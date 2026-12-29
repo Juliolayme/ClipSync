@@ -3,6 +3,7 @@ package com.acme.clipcascade.config;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,9 +30,10 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 
+import com.acme.clipcascade.config.ShareGuard.Reason;
+import com.acme.clipcascade.config.ShareGuard.Refusal;
 import com.acme.clipcascade.config.ShareRooms.Room;
 import com.acme.clipcascade.constants.ServerConstants;
-import com.acme.clipcascade.utils.TimeUtility;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -64,6 +66,8 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
 
     private static final long MINUTE = Duration.ofMinutes(1).toNanos();
     private static final long WITHOUT_ROOM = Duration.ofSeconds(30).toNanos();
+    // How long a guest waits for a host that is away, perhaps still in the app that passed the link on.
+    static final Duration WAIT_FOR_HOST = Duration.ofSeconds(60);
     private static final long SEND_STALL_TIMEOUT_MS = 30_000L;
 
     private static final Logger logger = LoggerFactory.getLogger(ShareWebSocketHandler.class);
@@ -71,6 +75,7 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
     // Not the server's own mapper, whose string limit follows the clipboard size setting.
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ShareLimits limits;
+    private final TrafficBudget budget;
     private final LongSupplier nanoTime;
     private final int maxSockets;
     private final long maxHeldBytes;
@@ -92,15 +97,17 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
             new SynchronousQueue<>(), workerThreads(), new ThreadPoolExecutor.DiscardPolicy());
 
     @Autowired
-    public ShareWebSocketHandler(ShareLimits limits) {
+    public ShareWebSocketHandler(ShareLimits limits, TrafficBudget budget) {
         // At most a quarter of the memory for sockets and an eighth for what waits, so that the
         // clipboard keeps working on a small server whatever visitors do here.
-        this(limits, System::nanoTime, (int) Math.min(MAX_SOCKETS, Runtime.getRuntime().maxMemory() / 4 / SOCKET_COST),
+        this(limits, budget, System::nanoTime, (int) Math.min(MAX_SOCKETS, Runtime.getRuntime().maxMemory() / 4 / SOCKET_COST),
                 Math.max(4L * QueuedConnection.MAX_WAITING_BYTES, Runtime.getRuntime().maxMemory() / 8));
     }
 
     /** For tests, with a clock and limits of their own. */
-    public ShareWebSocketHandler(ShareLimits limits, LongSupplier nanoTime, int maxSockets, long maxHeldBytes) {
+    public ShareWebSocketHandler(ShareLimits limits, TrafficBudget budget, LongSupplier nanoTime, int maxSockets,
+            long maxHeldBytes) {
+        this.budget = budget;
         this.limits = limits;
         this.nanoTime = nanoTime;
         this.maxSockets = maxSockets;
@@ -177,8 +184,13 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
     private void leave(ShareConnection connection) {
         synchronized (lock) {
             if (connections.remove(connection.sessionId(), connection)) {
-                guard.leave(connection.address());
-                leaveRoom(connection);
+                Room<ShareConnection> room = connection.room();
+                if (room != null && room.host() == connection && !room.hostSpoke()) {
+                    hostIsAway(room);
+                } else {
+                    leaveRoom(connection);
+                }
+                guard.change(connection.address(), -connection.places());
             }
         }
     }
@@ -188,13 +200,48 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
         if (room == null) {
             return;
         }
+        exit(connection);
+        if (room.host() == null) { // A guest who does not wait any longer. The code still works.
+            rooms.stopWaiting(room);
+            return;
+        }
         rooms.close(room);
-        connection.leaveRoom(nanoTime.getAsLong());
         ShareConnection other = room.other(connection);
         if (other != null) {
-            other.leaveRoom(nanoTime.getAsLong());
+            exit(other);
             other.send(json(Map.of("type", "LEFT")));
         }
+    }
+
+    private void exit(ShareConnection connection) {
+        connection.letSenderGoOn();
+        connection.leaveRoom(nanoTime.getAsLong());
+        setPlaces(connection, ShareGuard.FULL);
+    }
+
+    private void setPlaces(ShareConnection connection, int places) {
+        if (places != connection.places()) {
+            guard.change(connection.address(), places - connection.places());
+            connection.setPlaces(places);
+        }
+    }
+
+    /**
+     * The line of the host broke before it had said anything to a guest: its phone changed networks,
+     * or it shows another app now, perhaps the one that sends the link. The code goes on working.
+     */
+    private void hostIsAway(Room<ShareConnection> room) {
+        ShareConnection host = room.host();
+        exit(host);
+        rooms.hostLeaves(room, host.address());
+        if (room.guest() != null) {
+            setPlaces(room.guest(), ShareGuard.FULL);
+            tellHostIsAway(room.guest());
+        }
+    }
+
+    private void tellHostIsAway(ShareConnection guest) {
+        guest.send(json(Map.of("type", "AWAY", "seconds", WAIT_FOR_HOST.toSeconds())));
     }
 
     /* ---- Text frames ---- */
@@ -251,10 +298,15 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
             return;
         }
         synchronized (lock) {
-            if (connection.room() != null || connection.isClosed()) {
+            if (connection.room() != null || connection.isClosed() || !maySignal(connection)) {
                 return;
             }
-            Room<ShareConnection> room = rooms.open(connection);
+            Room<ShareConnection> room = frame.has("resume") ? rooms.findByResume(frame.path("resume").asText()) : null;
+            if (room != null) {
+                goOn(room, connection);
+                return;
+            }
+            room = rooms.open(connection);
             if (room == null) {
                 refused++;
                 connection.close(CloseStatus.SERVICE_OVERLOAD.withReason("Full"));
@@ -266,9 +318,38 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
         }
     }
 
+    /** The host is back on another line, with the code that people have already. */
+    private void goOn(Room<ShareConnection> room, ShareConnection connection) {
+        ShareConnection before = room.host();
+        if (before != null) { // Nobody had noticed yet that it is broken.
+            exit(before);
+            before.close(CloseStatus.GOING_AWAY.withReason("Replaced"));
+        }
+        rooms.hostReturns(room, connection);
+        connection.enter(room);
+        sendRoom(room);
+        if (room.guest() != null) {
+            introduce(room); // Once more for the guest, whose first words got lost.
+        }
+    }
+
     private void sendRoom(Room<ShareConnection> room) {
-        room.host().send(json(Map.of("type", "ROOM", "code", room.code(), "id", room.id(),
-                "expiresInSeconds", ShareRooms.EXPIRES_SECONDS)));
+        room.host().send(json(Map.of("type", "ROOM", "code", room.code(), "id", room.id(), "resume", room.resume(),
+                "expiresInSeconds", rooms.secondsLeft(room))));
+    }
+
+    /** False when the devices of this address have used up what they may say today. Then that has been said. */
+    private boolean maySignal(ShareConnection connection) {
+        if (budget.maySignal(connection.address())) {
+            return true;
+        }
+        refuse(connection, new Refusal(Reason.TRAFFIC, budget.minutesToTomorrow()));
+        return false;
+    }
+
+    private void refuse(ShareConnection connection, Refusal refusal) {
+        refused++;
+        connection.send(json(Map.of("type", "TOO_MANY", "minutes", refusal.minutes(), "reason", refusal.reason().word())));
     }
 
     private void join(ShareConnection connection, JsonNode frame) {
@@ -277,28 +358,46 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
         }
         boolean withDigits = !frame.has("id");
         synchronized (lock) {
-            if (connection.room() != null || connection.isClosed()) {
+            if (connection.room() != null || connection.isClosed() || !maySignal(connection)) {
                 return;
             }
-            int minutes = guard.minutesToWait(connection.address(), withDigits);
-            if (minutes > 0) { // Even with the right code, or guessing could go on.
-                refused++;
-                connection.send(json(Map.of("type", "TOO_MANY", "minutes", minutes)));
+            Refusal refusal = guard.refusal(connection.address(), withDigits);
+            if (refusal != null) { // Even with the right code, or guessing could go on.
+                refuse(connection, refusal);
                 return;
             }
+            guard.joins(connection.address());
             Room<ShareConnection> room = withDigits ? rooms.findByCode(frame.path("code").asText())
                     : rooms.findById(frame.path("id").asText());
             if (room == null) {
-                guard.wrong(connection.address());
+                if (withDigits) {
+                    guard.wrong(connection.address());
+                }
                 connection.send(json(Map.of("type", "NO_ROOM")));
                 return;
             }
-            paired++;
-            rooms.join(room, connection, limits.relayLimitBytes(room.host().username(), connection.username()));
+            rooms.join(room, connection);
             connection.enter(room);
-            TextMessage peer = json(Map.of("type", "PEER", "relayLimitBytes", room.relayLimitBytes()));
-            room.host().send(peer);
-            connection.send(peer);
+            if (room.host() == null) {
+                tellHostIsAway(connection);
+            } else {
+                introduce(room);
+            }
+        }
+    }
+
+    private void introduce(Room<ShareConnection> room) {
+        paired++;
+        ShareLimits.Relay relay = limits.relay(room.host(), room.guest());
+        room.allow(relay);
+        Map<String, Object> peer = new HashMap<>(Map.of("type", "PEER", "relayLimitBytes", relay.bytes()));
+        if (relay.usedUp() != null) {
+            peer.put("usedUp", relay.usedUp().word());
+        }
+        TextMessage message = json(peer);
+        for (ShareConnection one : List.of(room.host(), room.guest())) {
+            setPlaces(one, ShareGuard.LITTLE);
+            one.send(message);
         }
     }
 
@@ -309,9 +408,10 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
                 return;
             }
             ShareConnection guest = room.guest();
-            guest.leaveRoom(nanoTime.getAsLong());
+            exit(guest);
             guest.send(json(Map.of("type", "REJECTED")));
             rooms.removeGuest(room);
+            exit(connection);
             connection.enter(room);
             sendRoom(room);
         }
@@ -327,9 +427,14 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
             if (other == null) {
                 return;
             }
-            if (!connection.room().signal(signal.getPayloadLength())) {
+            if (!connection.room().signal(connection, signal.getPayloadLength())) {
                 refused++;
                 connection.close(CloseStatus.POLICY_VIOLATION.withReason("Too many messages"));
+                return;
+            }
+            if (!budget.signal(connection.address(), signal.getPayloadLength())) {
+                refuse(connection, new Refusal(Reason.TRAFFIC, budget.minutesToTomorrow()));
+                leaveRoom(connection);
                 return;
             }
             other.send(signal);
@@ -373,15 +478,35 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
             if (other == null || connection.relayRefused()) {
                 return;
             }
-            if (connection.room().relay(Math.max(frame.length, SMALLEST_RELAY_COST))) {
-                other.send(new BinaryMessage(frame));
-            } else if (connection.refuseRelay()) {
-                refused++;
-                connection.send(json(Map.of("type", "RELAY_REFUSED",
-                        "limitBytes", connection.room().relayLimitBytes())));
-            }
+            passOn(connection, other, frame);
         }
         keepMemoryFree();
+    }
+
+    private void passOn(ShareConnection connection, ShareConnection other, byte[] frame) {
+        Room<ShareConnection> room = connection.room();
+        int cost = Math.max(frame.length, SMALLEST_RELAY_COST);
+        String usedUp = "pair";
+        if (room.relay(cost)) {
+            TrafficBudget.UsedUp budgetUsedUp = budget.relay(room.relay().payer(), cost);
+            if (budgetUsedUp == null) {
+                setPlaces(connection, ShareGuard.FULL);
+                setPlaces(other, ShareGuard.FULL);
+                other.send(new BinaryMessage(frame));
+                // Less when many are slow at the same time, so that nobody has to go because of others.
+                other.slowDown(connection, heldBytes.get() > maxHeldBytes / 2 ? ShareConnection.ENOUGH_WAITING / 8
+                        : ShareConnection.ENOUGH_WAITING);
+                return;
+            }
+            usedUp = budgetUsedUp.word();
+        }
+        refused++;
+        // Both, or the other one would only hear that this one has left.
+        for (ShareConnection one : List.of(connection, other)) {
+            if (one.refuseRelay()) {
+                one.send(json(Map.of("type", "RELAY_REFUSED", "limitBytes", room.relay().bytes(), "usedUp", usedUp)));
+            }
+        }
     }
 
     /** When everybody together takes up too much, whoever takes up most has to go. */
@@ -405,9 +530,9 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
 
     @Scheduled(fixedRate = ServerConstants.HEARTBEAT_SEND_INTERVAL_P2P)
     public void sendAndCheckHeartbeats() {
-        long now = TimeUtility.getCurrentTimeInMilliseconds();
         for (ShareConnection connection : connections.values()) {
-            if (now - connection.lastSeen() > ServerConstants.HEARTBEAT_RECEIVE_INTERVAL_P2P) {
+            // While it waits for a slow receiver its answers are not read. The slow one still has to answer.
+            if (!connection.isPaused() && connection.isSilentFor(ServerConstants.HEARTBEAT_RECEIVE_INTERVAL_P2P)) {
                 connection.close(CloseStatus.GOING_AWAY);
             } else {
                 connection.send(new PingMessage());
@@ -423,8 +548,18 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler {
         long now = nanoTime.getAsLong();
         synchronized (lock) {
             for (Room<ShareConnection> room : rooms.removeExpired()) {
-                room.host().leaveRoom(now);
-                room.host().send(json(Map.of("type", "EXPIRED")));
+                if (room.host() != null) {
+                    exit(room.host());
+                    room.host().send(json(Map.of("type", "EXPIRED")));
+                } else if (room.guest() != null) {
+                    exit(room.guest());
+                    room.guest().send(json(Map.of("type", "NO_ROOM")));
+                }
+            }
+            for (Room<ShareConnection> room : rooms.waitingFor(WAIT_FOR_HOST)) {
+                ShareConnection guest = room.guest();
+                leaveRoom(guest);
+                guest.send(json(Map.of("type", "NO_ROOM", "away", true)));
             }
             for (ShareConnection connection : List.copyOf(connections.values())) {
                 if (connection.room() == null && now - connection.withoutRoomSince() >= WITHOUT_ROOM) {

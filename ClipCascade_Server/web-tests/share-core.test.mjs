@@ -72,6 +72,7 @@ for (const handshake of vectors.handshakes) {
     assert.deepEqual([lan.state.number, minh.state.number], [handshake.number, handshake.number]);
     assert.deepEqual(minh.state.other, {name: 'Máy của Lan', kind: 'android'});
     lan.session.approve();
+    minh.session.approve();
     await lan.is('ready');
     const said = place.server.seen.filter(([, frame]) => frame.type === 'SIGNAL').map(([from, {body}]) => [from, body]);
     assert.deepEqual(said.slice(0, 4), [['guest', handshake.hello], ['host', handshake.key], ['guest', handshake.reveal], ['host', {sealed: handshake.bodies[0].sealed}]]);
@@ -106,12 +107,13 @@ test('scanned or typed, both see the same number, and nothing about the network 
     assert.deepEqual(lan.state.other, {name: 'guest device', kind: 'browser'});
     await settle();
     assert.equal(place.network.peers.length, 0);
-    assert.doesNotMatch(JSON.stringify(place.server.seen), /sdp|candidate|sealed/);
+    assert.doesNotMatch(JSON.stringify(place.server.seen), /"(sdp|candidate|sealed)"/);
     lan.session.approve();
+    if (!scanned) minh.session.approve();
     await minh.is('ready');
     await lan.is('ready');
     assert.deepEqual([lan.state.way, minh.state.way], ['direct', 'direct']);
-    assert.doesNotMatch(JSON.stringify(place.server.seen), /sdp|candidate/, 'even then only sealed');
+    assert.doesNotMatch(JSON.stringify(place.server.seen), /"(sdp|candidate)"/, 'even then only sealed');
     assert.ok(place.server.seen.every(([, {type}]) => ['HOST', 'JOIN', 'SIGNAL'].includes(type)));
   }
 });
@@ -216,7 +218,7 @@ test('every way the server says no has its own reason', async () => {
   assert.equal(wrong.reason, 'noRoom');
   const often = new Person(world({sendsTooMany: 7}), 'guest', {join: {code: '000000'}});
   await often.is('ended');
-  assert.deepEqual(often.state.ending, {reason: 'tooMany', minutes: 7});
+  assert.deepEqual(often.state.ending, {reason: 'tooMany', minutes: 7, why: 'wrong'});
 
   const late = new Person(place, 'host');
   await late.is('waiting');
@@ -236,6 +238,308 @@ test('every way the server says no has its own reason', async () => {
   assert.equal(lan.reason, 'lost');
   const nowhere = new Person(place, 'host', {openSocket: () => { throw new Error('blocked'); }});
   assert.equal(nowhere.reason, 'unreachable');
+});
+
+/* ---- A server that wants to listen ---- */
+
+test('someone who typed digits has to compare too, so a server that plays the other device gets nothing', async () => {
+  const place = world();
+  const server = new Person(place, 'host'); // It knows the digits, and says yes to everything.
+  await server.is('waiting');
+  const minh = new Person(place, 'guest', {join: {code: server.state.room.code}});
+  await server.is('asking');
+  await minh.is('confirming');
+  assert.equal(minh.state.asks, true);
+  server.session.approve();
+  await place.clock.pass(60000);
+  assert.deepEqual([minh.phase, server.phase], ['confirming', 'asking']);
+  assert.throws(() => minh.session.sendText('mật khẩu'), {reason: 'notReady'});
+  assert.equal(place.network.peers.length, 0);
+  assert.equal(place.server.seen.filter(([from, {body}]) => from === 'guest' && body?.sealed).length, 0);
+  minh.session.reject();
+  assert.deepEqual([minh.phase, minh.reason], ['ended', 'unverified']);
+  assert.ok(!minh.states.includes('linking') && !minh.states.includes('ready'));
+});
+
+test('with typed digits nothing about the network is said until both have said yes, in either order', async () => {
+  for (const guestFirst of [true, false]) {
+    const place = world();
+    const {lan, minh} = await meet(place, {scanned: false});
+    await bothAsked(lan, minh);
+    assert.deepEqual([lan.state.asks, minh.state.asks], [true, true]);
+    const [first, second] = guestFirst ? [minh, lan] : [lan, minh];
+    first.session.approve();
+    await settle();
+    assert.deepEqual([lan.phase, minh.phase, first.state.asks, second.state.asks], ['asking', 'confirming', false, true]);
+    assert.equal(place.network.peers.length, 0);
+    first.session.approve(); // Twice is once.
+    second.session.approve();
+    await lan.is('ready');
+    await minh.is('ready');
+    assert.equal(lan.state.way, 'direct');
+  }
+  // The host changes its mind while the other person is still looking.
+  const {lan, minh} = await meet(world(), {scanned: false});
+  await bothAsked(lan, minh);
+  lan.session.approve();
+  await settle();
+  lan.session.reject();
+  await minh.is('ended');
+  assert.equal(minh.reason, 'rejected');
+  await lan.is('waiting');
+});
+
+test('someone who scanned is not asked', async () => {
+  const {lan, minh} = await meet(world());
+  await bothAsked(lan, minh);
+  assert.deepEqual([lan.state.asks, minh.state.asks], [true, false]);
+  minh.session.approve();
+  assert.equal(minh.phase, 'confirming');
+  lan.session.approve();
+  await minh.is('ready');
+});
+
+const breakOff = {
+  left: guest => guest.session.leave(),
+  silent: guest => guest.world.clock.pass(15000),
+  broken: guest => guest.session.signal({op: 'nonsense'}),
+  gone: guest => guest.world.server.closed(guest.world.server.sockets.at(-1), 1006),
+};
+for (const [how, stop] of Object.entries(breakOff)) {
+  test(`a host stops after three guests who break off once they know the number: ${how}`, async () => {
+    const place = world();
+    const tries = {count: 0};
+    const lan = new Person(place, 'host', {tries});
+    // Like a server that tries keys until the number suits it, and never says which ones.
+    place.server.change = (body, from) => from === 'guest' && body.op === 'reveal' ? [] : undefined;
+    const seen = [];
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await lan.is('waiting');
+      const code = lan.state.room.code;
+      const guest = new Person(place, 'guest', {join: {code}});
+      await guest.is('confirming');
+      await stop(guest);
+      await until(() => lan.phase === 'ended' || (lan.phase === 'waiting' && lan.state.room.code !== code), 'what comes next');
+      seen.push([lan.phase, lan.state.tries, lan.state.notice !== null]);
+    }
+    assert.deepEqual(seen.slice(0, 2), [['waiting', 1, true], ['waiting', 2, true]]);
+    assert.deepEqual([lan.phase, lan.reason], ['ended', 'tries']);
+    assert.ok(!lan.states.includes('asking'));
+    assert.equal(place.server.rooms.size, 0);
+    // Another visit of the same screen does not start anew. Only the person can.
+    const again = new Person(place, 'host', {tries});
+    assert.deepEqual([again.phase, again.reason], ['ended', 'tries']);
+    assert.equal(place.server.sockets.length, 4);
+  });
+}
+
+test('three hosts that break off stop a guest in the same way, a no of a person included', async () => {
+  const place = world();
+  const tries = {count: 0};
+  const ends = [];
+  for (const how of ['reject', 'leave', 'gone']) {
+    const lan = new Person(place, 'host');
+    await lan.is('waiting');
+    const minh = new Person(place, 'guest', {tries, join: {code: lan.state.room.code}});
+    await bothAsked(lan, minh);
+    if (how === 'gone') place.server.closed(place.server.sockets.at(-2), 1006);
+    else lan.session[how]();
+    await minh.is('ended');
+    ends.push(minh.reason);
+    lan.session.leave();
+  }
+  assert.deepEqual(ends, ['rejected', 'left', 'tries']);
+  assert.equal(new Person(place, 'guest', {tries, join: {code: '000000'}}).reason, 'tries');
+});
+
+test('only what could have been a try counts, and a real connection starts anew', async () => {
+  const place = world();
+  const tries = {count: 0};
+  const lan = new Person(place, 'host', {tries});
+  // Someone who leaves before the host has said anything has learned nothing.
+  await lan.is('waiting');
+  const early = place.server.connect();
+  early.onopen = () => early.send(JSON.stringify({type: 'JOIN', code: lan.state.room.code}));
+  await lan.is('greeting');
+  early.send('{"type":"LEAVE"}');
+  await until(() => lan.phase === 'waiting' && lan.state.notice === 'left', 'the new code');
+  assert.equal(tries.count, 0);
+  // The person has seen this one and said no.
+  const guest = async () => { await lan.is('waiting'); const one = new Person(place, 'guest', {join: {code: lan.state.room.code}}); await bothAsked(lan, one); return one; };
+  await guest();
+  lan.session.reject();
+  await until(() => lan.phase === 'waiting', 'the new code');
+  assert.equal(tries.count, 0);
+  (await guest()).session.leave();
+  await until(() => lan.phase === 'waiting', 'the new code');
+  assert.equal(tries.count, 1);
+  const minh = await guest();
+  lan.session.approve();
+  minh.session.approve();
+  await lan.is('ready');
+  assert.equal(tries.count, 0);
+});
+
+/* ---- The host looks at another app, or changes networks ---- */
+
+async function withoutHost(place, options) {
+  const lan = new Person(place, 'host', options);
+  await lan.is('waiting');
+  const {room} = lan.state;
+  place.server.closed(place.server.sockets.at(-1), 1006);
+  await until(() => lan.state.isOffline, 'the host to notice');
+  return {lan, room};
+}
+
+test('a code goes on working when the line of its host breaks', async () => {
+  const place = world();
+  const {lan, room} = await withoutHost(place);
+  assert.deepEqual([lan.phase, lan.state.room], ['waiting', room], 'the same code is still shown');
+  await place.clock.pass(500);
+  await until(() => !lan.state.isOffline, 'the line');
+  assert.deepEqual([lan.phase, lan.state.room, lan.state.notice], ['waiting', room, null]);
+  const minh = new Person(place, 'guest', {join: {id: room.id, secret: room.secret}});
+  await bothAsked(lan, minh);
+  assert.equal(lan.state.number, minh.state.number);
+});
+
+test('a guest who comes while the host is away hears it, and goes on by itself once the host is back', async () => {
+  const place = world();
+  const {lan, room} = await withoutHost(place);
+  const minh = new Person(place, 'guest', {join: {id: room.id, secret: room.secret}});
+  await until(() => minh.state.isAway, 'the guest to hear');
+  assert.equal(minh.phase, 'connecting');
+  const late = new Person(place, 'guest', {join: {id: room.id, secret: room.secret}});
+  await late.is('ended');
+  assert.equal(late.reason, 'noRoom');
+  lan.session.refresh();
+  await bothAsked(lan, minh);
+  assert.deepEqual([lan.state.number, minh.state.isAway], [minh.state.number, false]);
+  lan.session.approve();
+  await minh.is('ready');
+
+  // It does not come back in time. The code still works afterwards.
+  const other = await withoutHost(place);
+  const hoa = new Person(place, 'guest', {join: {code: other.room.code}});
+  await until(() => hoa.state.isAway, 'the guest to hear');
+  place.server.waitedLongEnough();
+  await hoa.is('ended');
+  assert.equal(hoa.reason, 'away');
+  other.lan.session.refresh();
+  await until(() => !other.lan.state.isOffline, 'the line');
+  const again = new Person(place, 'guest', {join: {code: other.room.code}});
+  await bothAsked(other.lan, again);
+});
+
+test('a host that slept through the first words of a guest hears them after it wakes up', async () => {
+  const place = world();
+  const lan = new Person(place, 'host');
+  await lan.is('waiting');
+  const {room} = lan.state;
+  const line = place.server.sockets[0];
+  line.tell = () => {}; // Nothing reaches it any more, and neither side knows.
+  const minh = new Person(place, 'guest', {join: {id: room.id, secret: room.secret}});
+  await minh.is('greeting');
+  await settle();
+  assert.equal(lan.phase, 'waiting');
+  lan.session.refresh();
+  await bothAsked(lan, minh);
+  assert.equal(lan.state.number, minh.state.number);
+  assert.equal(line.isOpen, false);
+});
+
+test('waking up in the middle of a handshake changes nothing, and a second line is never opened beside the first', async () => {
+  const place = world();
+  const {lan, minh} = await meet(place);
+  await lan.is('asking');
+  lan.session.refresh();
+  assert.equal(lan.phase, 'asking');
+  lan.session.approve();
+  await minh.is('ready');
+  lan.session.refresh();
+  assert.equal(place.server.sockets.length, 2);
+  const {lan: other} = await withoutHost(place);
+  other.session.refresh();
+  other.session.refresh();
+  await place.clock.pass(5000);
+  assert.equal(place.server.sockets.filter(({isOpen, room}) => isOpen && room?.host && !room.guest).length, 1);
+});
+
+test('the host keeps trying to reach the server, and says when the code has become another one or too old', async () => {
+  const place = world();
+  const {lan, room} = await withoutHost(place);
+  const connect = place.server.connect;
+  let tries = 0;
+  lan.session.options.openSocket = () => { tries++; const socket = {send() {}, close() {}}; queueMicrotask(() => socket.onclose({code: 1006})); return socket; };
+  await place.clock.pass(60000);
+  assert.ok(tries >= 5 && tries <= 10, `${tries} tries in a minute`);
+  assert.deepEqual([lan.phase, lan.state.isOffline, lan.state.room], ['waiting', true, room]);
+  place.server.rooms.clear(); // The server was started anew.
+  lan.session.options.openSocket = connect;
+  lan.session.refresh();
+  await until(() => !lan.state.isOffline, 'the line');
+  assert.equal(lan.state.notice, 'replaced');
+  assert.notEqual(lan.state.room.code, room.code);
+  assert.notDeepEqual(lan.state.room.secret, room.secret);
+
+  lan.session.options.openSocket = () => { throw new Error('no network'); };
+  place.server.closed(place.server.sockets.at(-1), 1006);
+  await place.clock.pass(606000);
+  assert.deepEqual([lan.phase, lan.reason], ['ended', 'expired']);
+
+  const older = world({isOld: true}); // A server that forgets the room with its line.
+  const hoa = new Person(older, 'host');
+  await hoa.is('waiting');
+  older.server.closed(older.server.sockets[0], 1006);
+  await hoa.is('ended');
+  assert.equal(hoa.reason, 'lost');
+});
+
+/* ---- Limits of the server ---- */
+
+test('what is used up is named, before and while something goes through the server', async () => {
+  for (const usedUp of ['day', 'month']) {
+    const place = world({relayLimit: 0, usedUp});
+    place.network.works = false;
+    const {lan, minh} = await meet(place);
+    await bothAsked(lan, minh);
+    lan.session.approve();
+    await minh.is('linking');
+    await place.clock.pass(12100);
+    await lan.is('ended');
+    await minh.is('ended');
+    for (const one of [lan, minh]) assert.deepEqual(one.state.ending, {reason: 'noRoute', usedUp});
+
+    const enough = world({relayLimit: MiB});
+    const people = await pair(enough, {host: {createPeer: () => null}});
+    Object.assign(enough.server, {relayLimit: 0, usedUp});
+    people.lan.session.sendText('x');
+    for (const one of [people.lan, people.minh]) {
+      await one.is('ended');
+      assert.deepEqual(one.state.ending, {reason: 'relayUsed', usedUp});
+    }
+  }
+  for (const reason of ['wrong', 'joins', 'paused', 'traffic']) {
+    const guest = new Person(world({sendsTooMany: 2, reason}), 'guest', {join: {code: '000000'}});
+    await guest.is('ended');
+    assert.deepEqual(guest.state.ending, {reason: 'tooMany', minutes: 2, why: reason});
+  }
+});
+
+test('the sender only hears "saved" when the other device is sure of it', async () => {
+  for (const [keeps, change, kept] of [[true, {}, true], [undefined, {}, false], [true, {kept: undefined}, false], [true, {kept: 'yes'}, false]]) {
+    const {lan, minh} = await pair(world());
+    minh.takesEverything({keeps});
+    const send = minh.session.sendRecord;
+    // Older devices say nothing about it.
+    minh.session.sendRecord = record => {
+      const message = record[0] === 1 && JSON.parse(internals.fromUtf8(record.subarray(1)));
+      send.call(minh.session, message?.op === 'saved' ? internals.jsonRecord({...message, ...change}) : record);
+    };
+    const t = lan.session.offer([file('a.txt', 'a')]);
+    await lan.transfer(t, 'done');
+    assert.equal(lan.transfers.get(t).kept, kept);
+  }
 });
 
 /* ---- Sealed messages ---- */

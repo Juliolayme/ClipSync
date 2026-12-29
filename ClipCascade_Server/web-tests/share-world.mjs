@@ -60,23 +60,35 @@ export class Server {
   };
   closed(socket, code) {
     if (!socket.isOpen) return;
-    this.leave(socket);
+    const {room} = socket;
+    if (room?.host === socket && !room.hostSpoke) { // It may come back.
+      socket.room = room.host = null;
+      room.guest?.tell({type: 'AWAY', seconds: 60});
+    } else this.leave(socket);
     socket.isOpen = false;
     queueMicrotask(() => socket.onclose?.({code}));
   }
   leave(socket) {
     const {room} = socket;
     if (!room) return;
-    const other = room.host === socket ? room.guest : room.host;
     socket.room = null;
+    if (!room.host) { room.guest = null; return; }
+    const other = room.host === socket ? room.guest : room.host;
     this.rooms.delete(room.code);
     if (other) { other.room = null; other.tell({type: 'LEFT'}); }
   }
   open(host) {
     const code = String(100000 + ++this.count);
-    host.room = {host, guest: null, code, id: Buffer.alloc(16, this.count).toString('base64url')};
+    const id = Buffer.alloc(16, this.count).toString('base64url');
+    host.room = {host, guest: null, code, id, resume: `resume ${id}`, hostSpoke: false};
     this.rooms.set(code, host.room);
-    host.tell({type: 'ROOM', code, id: host.room.id, expiresInSeconds: 600});
+    this.show(host.room);
+  }
+  show({host, code, id, resume}) { host.tell({type: 'ROOM', code, id, ...(this.isOld ? {} : {resume}), expiresInSeconds: 600}); }
+  introduce({host, guest}) { for (const one of [host, guest]) one.tell({type: 'PEER', relayLimitBytes: this.relayLimit, ...(this.usedUp ? {usedUp: this.usedUp} : {})}); }
+  /** What the real server does after a minute. */
+  waitedLongEnough() {
+    for (const {host, guest} of this.rooms.values()) if (!host && guest) { this.leave(guest); guest.tell({type: 'NO_ROOM', away: true}); }
   }
   take(socket, data) {
     const {room} = socket;
@@ -86,8 +98,11 @@ export class Server {
       if (!other || socket.refused) return;
       const cost = Math.max(data.length, 256);
       if (this.relayLimit === 0 || this.relayLimit > 0 && this.relayed + cost > this.relayLimit * 1.001 + 65536) {
-        socket.refused = true;
-        return socket.tell({type: 'RELAY_REFUSED', limitBytes: this.relayLimit});
+        for (const one of [socket, other]) {
+          if (!one.refused) one.tell({type: 'RELAY_REFUSED', limitBytes: this.relayLimit, usedUp: this.usedUp ?? 'pair'});
+          one.refused = true;
+        }
+        return;
       }
       this.relayed += cost;
       const bytes = Uint8Array.from(data).buffer;
@@ -96,21 +111,32 @@ export class Server {
     }
     const frame = JSON.parse(data);
     this.seen.push([from, frame]);
-    if (frame.type === 'HOST' && !room) return this.open(socket);
-    if (frame.type === 'JOIN' && !room) {
-      if (this.sendsTooMany) return socket.tell({type: 'TOO_MANY', minutes: this.sendsTooMany});
-      const found = [...this.rooms.values()].find(({code, id}) => frame.id ? id === frame.id : code === frame.code);
-      if (!found) return socket.tell({type: 'NO_ROOM'});
-      this.rooms.delete(found.code);
-      found.guest = socket;
-      socket.room = found;
-      for (const one of [found.host, socket]) one.tell({type: 'PEER', relayLimitBytes: this.relayLimit});
+    if (frame.type === 'HOST' && !room) {
+      const before = [...this.rooms.values()].find(({resume, hostSpoke}) => frame.resume === resume && !hostSpoke);
+      if (!before) return this.open(socket);
+      if (before.host) { before.host.room = null; before.host.close(1001); }
+      before.host = socket;
+      socket.room = before;
+      this.show(before);
+      if (before.guest) this.introduce(before);
       return;
     }
+    if (frame.type === 'JOIN' && !room) {
+      if (this.sendsTooMany) return socket.tell({type: 'TOO_MANY', minutes: this.sendsTooMany, reason: this.reason});
+      const found = [...this.rooms.values()].find(({code, id, guest}) => !guest && (frame.id ? id === frame.id : code === frame.code));
+      if (!found) return socket.tell({type: 'NO_ROOM'});
+      found.guest = socket;
+      socket.room = found;
+      if (found.host) this.introduce(found);
+      else socket.tell({type: 'AWAY', seconds: 60});
+      return;
+    }
+    if (frame.type === 'SIGNAL' && room && from === 'host') room.hostSpoke = true;
     if (frame.type === 'SIGNAL' && other) for (const one of this.change(frame.body, from) ?? [frame.body]) other.tell({type: 'SIGNAL', body: one});
     if (frame.type === 'REJECT' && other && from === 'host') {
       other.room = null;
       other.tell({type: 'REJECTED'});
+      this.rooms.delete(room.code);
       this.open(socket);
     }
     if (frame.type === 'LEAVE') this.leave(socket);
@@ -237,8 +263,8 @@ export class Person {
   }
 }
 
-export function world({relayLimit, sendsTooMany} = {}) {
-  return {server: new Server({relayLimit, sendsTooMany}), network: new Network(), clock: new Clock()};
+export function world({relayLimit, sendsTooMany, ...more} = {}) {
+  return {server: Object.assign(new Server({relayLimit, sendsTooMany}), more), network: new Network(), clock: new Clock()};
 }
 
 /** A host and a guest who scanned the code or typed the digits, up to where the host is asked. */
@@ -254,6 +280,7 @@ export async function pair(place, options) {
   await people.lan.is('asking');
   await people.minh.is('confirming');
   people.lan.session.approve();
+  people.minh.session.approve(); // Only asked with typed digits.
   await people.lan.is('ready');
   await people.minh.is('ready');
   return people;

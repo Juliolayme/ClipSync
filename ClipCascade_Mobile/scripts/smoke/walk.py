@@ -554,20 +554,30 @@ def signed_out_screens():
     wait_for(text("vi", "login.title"), timeout=30)
 
 
-def sign_in(server, password, *expected, name="admin", timeout=45, with_button=False):
-    """Fills the form with the keyboard only: Enter moves on and signs in."""
+def fill_sign_in(server, name, password):
     scroll(down=False)
     enter(text("vi", "login.server"), server)
     for value in (name, password):
         shell("input", "keyevent", "66")  # Enter
         time.sleep(0.4)
         type_over(value)
+
+
+def sign_in(server, password, *expected, name="admin", timeout=45, with_button=False):
+    """Fills the form with the keyboard only: Enter moves on and signs in."""
+    fill_sign_in(server, name, password)
     if with_button:
         check_keyboard()
         hide_keyboard()
+        nodes = read_nodes()
+        if not any(n.kind == "EditText" and n.text == "\u2022" * len(password) for n in nodes):
+            # A slow emulator gets round to the change from dark to light only now, and that draws the form anew.
+            print("note: the form was drawn anew meanwhile, filling it again")
+            fill_sign_in(server, name, password)
+            hide_keyboard()
+            nodes = read_nodes()
         # The title has the same words; the button is the lower one.
-        nodes = [n for n in read_nodes() if text("vi", "login.submit") in (n.text, n.label)]
-        tap_node(max(nodes, key=lambda n: n.box[1]))
+        tap_node(max((n for n in nodes if text("vi", "login.submit") in (n.text, n.label)), key=lambda n: n.box[1]))
     else:
         shell("input", "keyevent", "66")
     return wait_for(*expected, timeout=timeout)
@@ -1793,7 +1803,7 @@ class Walk:
         tap_node(self.share_from_the_phone(small.name))
         browser.wait(f"{self.newest('files')}.dataset.status === 'offered'")
         browser.click("#share-log [data-action=accept]")
-        reveal(t("pair.doneOut"))
+        reveal(t("pair.doneOutReceived"))  # A download, of which the page never hears the end.
         self.arrived_in_the_browser(small.name, digest)
 
     def arrived_in_the_browser(self, name, digest):
@@ -1846,7 +1856,7 @@ class Walk:
         browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 300)
         self.speed("to Chrome, directly", started)
         self.arrived_in_the_browser(large.name, digest)
-        reveal(t("pair.doneOut"))
+        reveal(t("pair.doneOutReceived"))
         shell("rm", f"{self.downloads}/{large.name}")
         large.unlink()
 
@@ -1890,9 +1900,15 @@ class Walk:
         shell("input", "keyevent", "66")
         number = partner.wait(phase="asking")["number"]
         wait_for(number)
-        wait_for(t("pair.compareHeading"))
+        wait_for(t("pair.checkHeading"))
         screen("share-comparing-vi", "light")
+        # The yes of the other side alone is not enough: anybody could be there.
         partner.do("approve")
+        partner.wait(phase="asking", asks=False)
+        time.sleep(3)
+        if not find(read_nodes(), t("pair.checkHeading")):
+            fail("The phone went on without asking")
+        tap(t("pair.yes"))
         partner.wait(phase="ready", way="relay", timeout=40)
         wait_until(lambda nodes: any(n.text.startswith(t("pair.wayRelay")[:-1]) for n in nodes), "the way through the server")
         screen("share-relay-vi", "light")
@@ -2037,6 +2053,38 @@ class Walk:
         partner.wait(phase="ended", reason="rejected")
         wait_for(t("pair.sendLink"))
 
+    def a_code_outlives_a_broken_line(self):
+        """The link is on its way in a chat while the phone loses its network."""
+        partner = self.partner
+        open_tab("share")
+        wait_for(t("pair.sendLink"))
+        link, digits = self.code_on_screen()
+        shell("input", "keyevent", "3")
+        airplane_mode(True)
+        try:
+            time.sleep(5)
+            partner.do("join", link=link)
+            try:
+                partner.wait(phase="connecting", away=True, timeout=10)
+                print("ok: the other side hears that the phone is away")
+            except RuntimeError:
+                print("note: the server has not noticed yet that the line is broken")
+            launch()
+            reveal(t("pair.reconnecting"))
+            screen("share-reconnecting-vi", "light")
+            shell("input", "keyevent", "3")
+        finally:
+            airplane_mode(False)
+        launch()
+        number = partner.wait(phase="confirming", timeout=60)["number"]
+        wait_for(number)
+        time.sleep(1)
+        tap(t("pair.refuse"))
+        partner.wait(phase="ended", reason="rejected")
+        wait_for(t("pair.sendLink"))
+        if self.code_on_screen()[1] == digits:
+            problem("The code that somebody has used is still there")
+
     def something_from_another_app_waits_for_somebody(self):
         """Without sync, straight to a person who comes later."""
         partner = self.partner
@@ -2052,6 +2100,9 @@ class Walk:
         number = partner.wait(phase="confirming")["number"]
         scroll(down=False)
         self.agree(number, "Máy thử")
+        wait_for(t("pair.awaitGuestHeading"))
+        screen("share-awaiting-vi", "light")
+        partner.do("approve")
         partner.wait(phase="ready", timeout=60)
         if partner.wait(type="text")["text"] != "Nho-xem-giup":
             problem("The text from the other app did not go")
@@ -2186,6 +2237,7 @@ class Walk:
         stopping_leaves_nothing_behind,
         codes_are_scanned_on_the_share_tab,
         somebody_comes_while_the_app_is_away,
+        a_code_outlives_a_broken_line,
         something_from_another_app_waits_for_somebody,
         the_share_tab_with_sync_on,
         no_code_in_the_log_then_sign_out,

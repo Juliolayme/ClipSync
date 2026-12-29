@@ -3,10 +3,13 @@ package com.acme.clipcascade.config;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
+import org.apache.tomcat.websocket.WsSession;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.adapter.NativeWebSocketSession;
 
 import com.acme.clipcascade.config.ShareRooms.Room;
 
@@ -16,15 +19,20 @@ import com.acme.clipcascade.config.ShareRooms.Room;
  */
 class ShareConnection extends QueuedConnection {
 
+    /** This much may wait here before whoever sends it is no longer read. The rest then waits on their side. */
+    static final int ENOUGH_WAITING = 512 << 10;
+
+    private final WsSession socket; // null in tests
     private final String address;
     private final String username;
     private final AtomicLong heldByAll;
     private final Consumer<ShareConnection> onClose;
 
-    // These three belong to whoever holds the lock of the handler.
+    // These belong to whoever holds the lock of the handler.
     private Room<ShareConnection> room;
     private long withoutRoomSince;
     private boolean relayRefused;
+    private int places = ShareGuard.FULL;
 
     // Only used by the thread that reads this connection.
     private ByteArrayOutputStream parts;
@@ -33,12 +41,18 @@ class ShareConnection extends QueuedConnection {
     private long minuteStart;
     private int framesThisMinute;
 
-    // Guarded by this. The memory of the parts.
+    private final AtomicBoolean isPaused = new AtomicBoolean();
+
+    // Guarded by this: the memory of the parts, and who waits until less is waiting here.
     private int partsHeld;
+    private ShareConnection sender;
+    private int senderGoesOnAt;
 
     ShareConnection(WebSocketSession session, String address, String username, long now, AtomicLong heldByAll,
             Executor workers, Consumer<ShareConnection> onClose) {
         super(session, workers);
+        socket = session instanceof NativeWebSocketSession nativeSession
+                && nativeSession.getNativeSession() instanceof WsSession wsSession ? wsSession : null;
         this.address = address;
         this.username = username;
         this.heldByAll = heldByAll;
@@ -94,6 +108,15 @@ class ShareConnection extends QueuedConnection {
 
     boolean relayRefused() {
         return relayRefused;
+    }
+
+    /** How much of its address this one takes up, see {@link ShareGuard#FULL}. */
+    int places() {
+        return places;
+    }
+
+    void setPlaces(int newPlaces) {
+        places = newPlaces;
     }
 
     /** Counts one more text frame. False when there were too many within a minute. */
@@ -157,12 +180,53 @@ class ShareConnection extends QueuedConnection {
     @Override
     void waitingChanged(int bytes) {
         heldByAll.addAndGet(bytes);
+        if (sender != null && waitingBytes() <= senderGoesOnAt) {
+            letSenderGoOn();
+        }
     }
 
     @Override
     synchronized boolean stop() {
         letGo();
+        letSenderGoOn();
         return super.stop();
+    }
+
+    /**
+     * When this visitor reads slowly, the one who sends has to wait as well instead of filling the
+     * memory of everybody. Only to be called while a frame of that sender is being handled.
+     */
+    synchronized void slowDown(ShareConnection from, int enough) {
+        if (sender == null && !isClosed() && waitingBytes() > enough) {
+            sender = from;
+            senderGoesOnAt = enough / 2;
+            from.pause();
+        }
+    }
+
+    synchronized void letSenderGoOn() {
+        if (sender != null) {
+            sender.goOn();
+            sender = null;
+        }
+    }
+
+    /** Nothing more is read, not even answers to a ping, and soon the network lets the other side send no more. */
+    private void pause() {
+        if (socket != null && isPaused.compareAndSet(false, true)) {
+            socket.suspend();
+        }
+    }
+
+    private void goOn() {
+        if (isPaused.compareAndSet(true, false)) {
+            seen();
+            socket.resume();
+        }
+    }
+
+    boolean isPaused() {
+        return isPaused.get();
     }
 
     /** How much memory this connection takes up now. */

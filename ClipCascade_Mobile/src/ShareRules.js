@@ -45,20 +45,43 @@ const isOver = status => !['offered', 'moving', 'finishing'].includes(status);
 const describeFiles = (files, t) => (files.length === 1 ? files[0].name : t('pair.files', {count: files.length}));
 
 // The sentence for an end before anybody was reached, or null.
-const startProblem = ({reason, minutes}, {role, other}) => {
+const startProblem = ({reason, minutes, why}, {role, other}) => {
   switch (reason) {
-    case 'noRoom': case 'full': case 'crowded': case 'unreachable': case 'expired': return {key: `pair.${reason}`};
-    case 'tooMany': return {key: 'pair.tooMany', params: {count: minutes}};
+    case 'noRoom': case 'away': case 'full': case 'crowded': case 'unreachable': case 'expired': return {key: `pair.${reason}`};
+    case 'tooMany':
+      return why === 'traffic' ? {key: 'pair.tooManyToday'}
+        : {key: {joins: 'pair.tooManyJoins', paused: 'pair.digitsPaused'}[why] ?? 'pair.tooMany', params: {count: minutes}};
     case 'lost': return role === 'host' && !other ? {key: 'pair.waitLost'} : null;
     default: return null;
   }
 };
 
-const ENDS = new Set(['self', 'left', 'rejected', 'lost', 'noRoute', 'relayUsed', 'unverified', 'broken']);
-const endKey = (reason, part) => `pair.end.${ENDS.has(reason) ? reason : 'broken'}${part}`;
+const ENDS = new Set(['self', 'left', 'rejected', 'lost', 'noRoute', 'relayUsed', 'tries', 'unverified', 'broken']);
+// part: 'Heading' or 'Body'
+const endKey = ({reason, usedUp}, role, part) => {
+  if (part === 'Body' && (usedUp === 'day' || usedUp === 'month')) return `pair.end.${usedUp}Body`;
+  if (reason === 'tries' && role === 'guest') return `pair.end.triesGuest${part}`;
+  return `pair.end.${ENDS.has(reason) ? reason : 'broken'}${part}`;
+};
 
-// Why there is a new code.
-const noticeKey = why => ({left: 'pair.noticeLeft', silent: 'pair.noticeSilent', broken: 'pair.noticeBroken'}[why]);
+// Why there is a new code. tries: how often somebody has begun and stopped before that.
+const noticeOf = (why, tries) => {
+  if (why === 'replaced') return {key: 'pair.noticeReplaced'};
+  if (tries > 0) return {key: 'pair.noticeTries', params: {count: tries}};
+  return {key: {left: 'pair.noticeLeft', silent: 'pair.noticeSilent', broken: 'pair.noticeBroken'}[why]};
+};
+
+// What is said above and below the number, see renderNumber() of the web page.
+const numberKeys = ({phase, asks, isTyped}) => {
+  const step = phase === 'asking' ? (asks ? 'ask' : 'awaitGuest') : asks ? 'check' : isTyped ? 'awaitHost' : 'compare';
+  return {
+    ask: {heading: 'pair.askHeading', body: 'pair.askBody'},
+    awaitGuest: {heading: 'pair.awaitGuestHeading', body: 'pair.awaitGuestBody'},
+    check: {heading: 'pair.checkHeading', body: 'pair.checkBody'},
+    awaitHost: {heading: 'pair.awaitHostHeading', body: 'pair.awaitHostBody'},
+    compare: {heading: 'pair.compareHeading', body: 'pair.compareBody'},
+  }[step];
+};
 
 // The sentence for something that could not be sent. Throws anything else on.
 const problemWith = error => {
@@ -73,13 +96,13 @@ const problemWith = error => {
 };
 
 // One line about files: what is going on, or how it ended.
-const outcomeKey = ({direction, status, by, reason}) => {
+const outcomeKey = ({direction, status, by, reason, kept}) => {
   const incoming = direction === 'in';
   switch (status) {
     case 'offered': return incoming ? 'pair.offerIn' : 'pair.offerOut';
     case 'moving': return null;
     case 'finishing': return incoming ? 'pair.finishingIn' : 'pair.finishingOut';
-    case 'done': return incoming ? 'pair.doneIn' : 'pair.doneOut';
+    case 'done': return incoming ? 'pair.doneIn' : kept ? 'pair.doneOut' : 'pair.doneOutReceived';
     case 'declined': return by === 'me' ? 'pair.declinedMe' : 'pair.declinedThem';
     case 'cancelled': return by === 'me' ? 'pair.stoppedMe' : 'pair.stoppedThem';
     default:
@@ -103,6 +126,6 @@ const percentOf = ({moved, total}) => (total > 0 ? Math.min(100, Math.floor((mov
 const clockText = at => [new Date(at).getHours(), new Date(at).getMinutes()].map(value => String(value).padStart(2, '0')).join(':');
 
 module.exports = {
-  MAX_ITEMS, readScanned, readShareInfo, webHost, isOver, describeFiles, startProblem, endKey, noticeKey, problemWith, outcomeKey,
+  MAX_ITEMS, readScanned, readShareInfo, webHost, isOver, describeFiles, startProblem, endKey, noticeOf, numberKeys, problemWith, outcomeKey,
   toneOf, progressText, percentOf, clockText,
 };

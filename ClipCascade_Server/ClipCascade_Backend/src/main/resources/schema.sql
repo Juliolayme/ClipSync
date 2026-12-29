@@ -24,3 +24,11 @@ CREATE TABLE IF NOT EXISTS user_info (
     last_name VARCHAR(255), -- User's last name
     notes TEXT -- Additional notes about the user
 );
+
+-- How much the server has passed on, written by TrafficBudget.class now and then
+CREATE TABLE IF NOT EXISTS relay_usage (
+    used_by VARCHAR(300) NOT NULL, -- 'account:' and the username, or 'everybody'
+    counted_in VARCHAR(10) NOT NULL, -- The day (2026-12-29) of an account, or the month (2026-12) of everybody
+    used_bytes BIGINT NOT NULL,
+    PRIMARY KEY (used_by, counted_in)
+);

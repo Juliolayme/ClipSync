@@ -26,7 +26,8 @@ TITLE, CHOOSE_TITLE = "Gửi tệp", "Chọn tệp để gửi"
 
 report = Report(f"Sending files, {'Windows' if WINDOWS else 'Linux'}")
 # Little memory on purpose: the server passes files on, it must not collect them.
-server = Server(18100, JAVA_TOOL_OPTIONS="-Xmx256m")
+# More goes through it here than one account may send in a day.
+server = Server(18100, JAVA_TOOL_OPTIONS="-Xmx256m", CC_FILE_RELAY_DAILY_MiB="-1")
 networks = {}
 source = WORK / "source"
 source.mkdir(parents=True, exist_ok=True)

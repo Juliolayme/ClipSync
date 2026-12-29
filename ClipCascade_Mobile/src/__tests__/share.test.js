@@ -87,6 +87,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => require('../ShareSession').closeSharing());
+  await act(async () => { await task()({}); }); // Android starts it a moment after it was asked to.
   await act(async () => app.unmount());
   // Nothing of a file stays in memory.
   await new Promise(resolve => setTimeout(resolve, 2100));
@@ -108,6 +109,8 @@ const connect = async () => {
   const other = await meet();
   await settle();
   await press(en['pair.agree']);
+  await shows(en['pair.awaitGuestHeading']);
+  await act(async () => { other.session.approve(); });
   await until(() => other.state.phase === 'ready', 'the connection');
   await shows(en['pair.wayRelay']);
   return other;
@@ -195,6 +198,7 @@ test('the phone calls and goes the direct way', async () => {
   await shows(say('pair.askHeading', {name: 'Chrome, Windows'}));
   await settle();
   await press(en['pair.agree']);
+  await act(async () => { other.session.approve(); });
   await shows(en['pair.wayDirect']);
   expect(wire.madeByPhone).toBe(true);
   expect(wire.heard).toEqual({candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0});
@@ -213,6 +217,12 @@ test('the phone is called and goes the direct way', async () => {
   await press(en['pair.connect']);
   await until(() => other.state.phase === 'asking', 'the question there');
   await act(async () => { other.session.approve(); });
+  await shows(en['pair.checkHeading']);
+  await settle();
+  // Until this phone has said yes as well, the other one learns nothing about its network.
+  expect(wire.madeByPhone).toBeUndefined();
+  expect(other.state.phase).toBe('asking');
+  await press(en['pair.yes']);
   await shows(en['pair.wayDirect']);
   expect(wire.madeByPhone).toBeUndefined();
   await bothWays(other);
@@ -233,6 +243,7 @@ test('files come only after a yes and are saved', async () => {
   await settle();
   await press(en['pair.accept']);
   await statusThere(other, 'done');
+  expect(other.transfers.at(-1).kept).toBe(true);
   await shows(say('pair.doneIn', {folder: en['share.downloads']}));
   expect(Object.keys(phone.saved)).toEqual(['a_b.txt', 'c.txt']);
   expect(phone.saved['a_b.txt'].equals(content)).toBe(true);
@@ -271,7 +282,7 @@ test('picked files go out, and the access to them is given back', async () => {
   await statusThere(other, 'offered');
   await shows(en['pair.offerOut']);
   await act(async () => { other.session.accept(other.transfers.at(-1).t, other.sink()); });
-  await shows(en['pair.doneOut']);
+  await shows(en['pair.doneOutReceived']); // That browser is not sure whether its download was saved.
   expect(other.saved[0].equals(Buffer.alloc(200_000, 3))).toBe(true);
   const {NativeModules} = require('react-native');
   expect(NativeModules.FileSharing.forget).toHaveBeenCalledWith(['content://docs/a.pdf']);
@@ -292,9 +303,22 @@ test('the digits of somebody else lead to them, wrong ones back to the start', a
   await press(en['pair.tabEnter']);
   await type(en['pair.enterLabel'], other.state.room.code);
   await press(en['pair.connect']);
-  await shows(en['pair.compareHeading']);
+  await shows(en['pair.checkHeading']);
   await until(() => other.state.phase === 'asking', 'the question there');
   expect(texts()).toContain(other.state.number);
+  await settle();
+  await press(en['pair.no']);
+  await shows(en['pair.end.unverifiedHeading']);
+  await press(en['pair.again']);
+  await until(() => texts().some(text => /^\d{3} \d{3}$/.test(text)), 'a new code');
+  await until(() => other.state.phase === 'waiting', 'a new code there');
+  await press(en['pair.tabEnter']);
+  await type(en['pair.enterLabel'], other.state.room.code);
+  await press(en['pair.connect']);
+  await until(() => other.state.phase === 'asking', 'the question there');
+  await settle();
+  await press(en['pair.yes']);
+  await shows(en['pair.awaitHostHeading']);
   await act(async () => { other.session.reject(); });
   await shows(en['pair.end.rejectedHeading']);
   await press(en['pair.again']);
@@ -365,6 +389,59 @@ test('a code that waits behind another app keeps the app running until somebody 
   expect(done).not.toHaveBeenCalled();
   await appState('active');
   await until(() => done.mock.calls.length, 'the end of the task');
+});
+
+test('a code keeps working when the line to the server breaks behind another app', async () => {
+  const code = await myCode();
+  await press(en['pair.sendLink']);
+  const link = core.readLink(Share.share.mock.calls[0][0].message);
+  await appState('background');
+  await act(async () => { server.sockets[0].drop(); });
+  await shows(en['pair.reconnecting']);
+  expect(texts()).toContain(`${code.slice(0, 3)} ${code.slice(3)}`);
+  const other = server.somebody('guest', {id: link.id, secret: link.secret});
+  await until(() => other.state.isAway, 'the other side to wait');
+  await appState('active');
+  await shows(say('pair.askHeading', {name: 'Chrome, Windows'}));
+  await until(() => other.state.phase === 'confirming', 'the number there');
+  expect(texts()).toContain(other.state.number);
+  expect(other.state.asks).toBe(false);
+});
+
+test('somebody whose Share page is not open is waited for', async () => {
+  await myCode();
+  const other = server.somebody('host');
+  await until(() => other.state.phase === 'waiting', 'a code there');
+  const {id, secret} = other.state.room;
+  server.lose(server.sockets.at(-1));
+  const {takeScanned} = require('../ShareSession');
+  await act(async () => { expect(takeScanned(core.makeLink(HOME, id, secret))).toBe('own'); });
+  await shows(en['pair.awayHeading']);
+  await act(async () => { server.sockets.at(-1).tell({type: 'NO_ROOM', away: true}); });
+  await shows(en['pair.away']);
+});
+
+test('after three devices that begin and stop, only a tap makes a new code', async () => {
+  for (const said of [say('pair.noticeTries', {count: 1}), say('pair.noticeTries', {count: 2}), en['pair.end.triesHeading']]) {
+    const other = await meet();
+    await act(async () => { other.session.leave(); });
+    await shows(said);
+  }
+  const before = server.sockets.length;
+  await settle();
+  expect(server.sockets).toHaveLength(before);
+  await press(en['pair.newCode']);
+  await until(() => texts().some(text => /^\d{3} \d{3}$/.test(text)), 'a new code');
+});
+
+test('when nothing more goes through the server today, the sentence says so', async () => {
+  Object.assign(server, {relayLimit: 0, usedUp: 'day'});
+  const other = await meet();
+  await settle();
+  await press(en['pair.agree']);
+  await act(async () => { other.session.approve(); });
+  await shows(en['pair.end.dayBody']);
+  expect(texts()).toContain(en['pair.end.noRouteHeading']);
 });
 
 test('when Android does not allow it, the screen says to keep the app open', async () => {

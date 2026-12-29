@@ -160,7 +160,7 @@ class WebPagesTests {
         HttpResponse<String> fragment = get("/admin/advance/fragment");
         assertEquals(200, fragment.statusCode());
         for (String id : List.of("online-users", "user-details", "bfa-snapshot", "unlock-user-form",
-                "server-time-output", "websocket-stats-output")) {
+                "relay-usage-output", "server-time-output", "websocket-stats-output")) {
             assertTrue(fragment.body().contains("id=\"" + id + "\""), id);
         }
         assertTrue(fragment.body().contains("signupEnabled="), "server settings must be shown");
