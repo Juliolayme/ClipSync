@@ -2,6 +2,7 @@ package com.clipcascade.share
 
 import android.net.Uri
 import android.util.Base64
+import android.util.Log
 import com.clipcascade.AsyncStorageBridge
 import com.clipcascade.files.AndroidStorage
 import com.clipcascade.files.Failure
@@ -14,13 +15,19 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.WritableMap
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
-/** What the Share tab needs from the phone, see ShareTools.js. Bytes cross the bridge as Base64. */
+/**
+ * What the Share tab needs from the phone, see ShareTools.js. Short messages
+ * cross the bridge as Base64, pieces of files only as numbers.
+ */
 class AndroidShareModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Share").apply { isDaemon = true } }
     private val storage = AndroidStorage(context, AsyncStorageBridge(context), "share_part")
@@ -29,6 +36,8 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
     private val ciphers = ConcurrentHashMap<Int, ShareCipher>()
     private val readers = ConcurrentHashMap<Int, ShareReader>()
     private val savers = ConcurrentHashMap<Int, ShareSaver>()
+    private val records = ShareRecords()
+    private val lines = ConcurrentHashMap<Int, Line>()
 
     override fun getName() = "ShareTools"
 
@@ -129,9 +138,10 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
         }
     }
 
+    /** Answers with the number under which the piece waits for sendPiece(). */
     @ReactMethod
     fun readFile(id: Int, offset: Double, length: Int, promise: Promise) =
-        answer(promise) { text(known(readers, id).read(offset.toLong(), length)) }
+        answer(promise) { records.hold(known(readers, id).read(offset.toLong(), length)) }
 
     @ReactMethod
     fun closeFile(id: Int) = later { readers.remove(id)?.close() }
@@ -149,8 +159,12 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
     fun startSaving(id: Int, name: String, promise: Promise) =
         answer(promise) { known(savers, id).run { start(name); folder } }
 
+    /** The data of a record that has arrived. */
     @ReactMethod
-    fun save(id: Int, data: String, promise: Promise) = answer(promise) { known(savers, id).write(bytes(data)) }
+    fun save(id: Int, record: Int, promise: Promise) = answer(promise) {
+        val bytes = records.take(record)
+        known(savers, id).write(bytes, ShareRecord.HEAD, bytes.size - ShareRecord.HEAD)
+    }
 
     @ReactMethod
     fun endSaving(id: Int, promise: Promise) = answer(promise) { known(savers, id).end() }
@@ -158,6 +172,140 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
     /** After the last file, and when it stops earlier. */
     @ReactMethod
     fun closeSaver(id: Int, promise: Promise) = answer(promise) { savers.remove(id)?.abort() }
+
+    /** Pieces and records that nobody needs any more. */
+    @ReactMethod
+    fun drop(numbers: ReadableArray) = later { for (index in 0 until numbers.size()) records.drop(numbers.getInt(index)) }
+
+    /* The ways to the server and to the other device. Their numbers come from ShareTools.js. */
+
+    private inner class Line(private val id: Int, private val isSealed: Boolean) : AndroidShareLine.Listener {
+        lateinit var way: AndroidShareLine
+        val sent = AtomicLong()
+
+        override fun say(what: String, fill: WritableMap.() -> Unit) {
+            if (!context.hasActiveReactInstance()) return
+            val event = Arguments.createMap().apply(fill).apply {
+                putInt("line", id)
+                putString("what", what)
+            }
+            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("SHARE_LINE", event)
+        }
+
+        override fun received(bytes: ByteArray) {
+            if (!lines.containsKey(id)) return
+            if (!isSealed && !ShareRecord.isData(bytes)) {
+                say("bytes") { putString("bytes", text(bytes)) }
+                return
+            }
+            val number = try { records.hold(bytes) } catch (_: IOException) { return closeLine(id) }
+            say(if (isSealed) "sealed" else "data") {
+                putInt("record", number)
+                putInt("length", bytes.size)
+                if (!isSealed) putDouble("transfer", ShareRecord.transfer(bytes).toDouble())
+            }
+        }
+    }
+
+    /** When it cannot be made, that is the same as when it breaks at once. */
+    private fun open(id: Int, isSealed: Boolean, make: (Line) -> AndroidShareLine) = later {
+        val line = Line(id, isSealed)
+        lines[id] = line
+        try {
+            line.way = make(line)
+        } catch (error: Exception) {
+            lines.remove(id)
+            Log.i("Share", "No connection (${error.javaClass.simpleName})")
+            line.say("closed") { putInt("code", 1006) }
+        }
+    }
+
+    @ReactMethod
+    fun openSocket(id: Int, url: String) = open(id, isSealed = true) { AndroidShareSocket(url, it) }
+
+    @ReactMethod
+    fun openPeer(id: Int, stunUrl: String) =
+        open(id, isSealed = false) { AndroidSharePeer(AndroidSharePeer.factory(context), stunUrl, it) }
+
+    private fun peer(id: Int) = known(lines, id).way as AndroidSharePeer
+
+    @ReactMethod
+    fun createChannel(id: Int, label: String) = later { peer(id).createChannel(label) }
+
+    @ReactMethod
+    fun createOffer(id: Int, promise: Promise) = answer(promise) { peer(id).createOffer() }
+
+    @ReactMethod
+    fun createAnswer(id: Int, promise: Promise) = answer(promise) { peer(id).createAnswer() }
+
+    @ReactMethod
+    fun setLocal(id: Int, type: String, sdp: String, promise: Promise) = answer(promise) { peer(id).setLocal(type, sdp) }
+
+    @ReactMethod
+    fun setRemote(id: Int, type: String, sdp: String, promise: Promise) = answer(promise) { peer(id).setRemote(type, sdp) }
+
+    @ReactMethod
+    fun addCandidate(id: Int, candidate: String, sdpMid: String?, line: Int, promise: Promise) =
+        answer(promise) { peer(id).addCandidate(candidate, sdpMid, line) }
+
+    @ReactMethod
+    fun sendText(id: Int, text: String) = later { (known(lines, id).way as AndroidShareSocket).send(text) }
+
+    @ReactMethod
+    fun sendBytes(id: Int, data: String) = later { known(lines, id).run { bytes(data).let { way.send(it); sent.addAndGet(it.size.toLong()) } } }
+
+    /**
+     * A record with [length] bytes of the piece that readFile() has read. Sealed
+     * with the cipher, unless that is 0. Piece 0 stands for one that was dropped
+     * while the record was on its way here; nobody looks at that record any more,
+     * but the other device counts it.
+     */
+    @ReactMethod
+    fun sendPiece(id: Int, cipher: Int, nonce: String, transfer: Double, piece: Int, start: Int, length: Int) = later {
+        val line = known(lines, id)
+        try {
+            val record = ShareRecord.data(transfer.toLong(), if (piece == 0) ByteArray(length) else records.look(piece), start, length)
+            val ready = if (cipher == 0) record else known(ciphers, cipher).seal(bytes(nonce), record)
+            line.way.send(ready)
+            line.sent.addAndGet(ready.size.toLong())
+        } catch (error: Exception) {
+            // The other device could not make sense of what follows.
+            close(id)
+        }
+    }
+
+    /** What waits here, less what was sent so far. ShareTools.js knows how much it has given. */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun getWaitingSync(id: Int): Double = lines[id]?.let { line -> (line.way.waiting() - line.sent.get()).toDouble() } ?: 0.0
+
+    /**
+     * Opens a record that has come through the server: {bytes}, or {transfer,
+     * length} for data, which then waits under the same number for save().
+     */
+    @ReactMethod
+    fun openRecord(cipher: Int, nonce: String, record: Int, promise: Promise) = answer(promise) {
+        val plain = known(ciphers, cipher).open(bytes(nonce), records.look(record))
+        Arguments.createMap().apply {
+            if (ShareRecord.isData(plain)) {
+                records.replace(record, plain)
+                putDouble("transfer", ShareRecord.transfer(plain).toDouble())
+                putInt("length", plain.size)
+            } else {
+                records.drop(record)
+                putString("bytes", text(plain))
+            }
+        }
+    }
+
+    private fun close(id: Int) {
+        lines.remove(id)?.let {
+            it.say("closed") { putInt("code", 1006) }
+            runCatching { it.way.close() }
+        }
+    }
+
+    @ReactMethod
+    fun closeLine(id: Int) = later { close(id) }
 
     /* Staying awake in the background */
 
@@ -180,6 +328,7 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
         later {
             savers.values.forEach { it.abort() }
             readers.values.forEach { it.close() }
+            lines.keys.toList().forEach(::close)
         }
         worker.shutdown()
         super.invalidate()

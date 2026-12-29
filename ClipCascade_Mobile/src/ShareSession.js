@@ -9,7 +9,7 @@ import {getDownloadDirectory} from './DownloadDirectory';
 import {forgetFiles, phoneModel} from './FileSharing';
 import {t} from './I18n';
 import {describeFiles, isOver, MAX_ITEMS, noticeKey, problemWith, readScanned, readShareInfo, startProblem} from './ShareRules';
-import {createPeer, openSaver, openSocket, phoneCrypto, sourceOf, stay} from './ShareTools';
+import {createPeer, endTransfer, openSaver, openSocket, phoneCrypto, sourceOf, startTransfer, stay} from './ShareTools';
 import core from './share/share-core';
 
 const ASK_MS = 5000;
@@ -167,10 +167,8 @@ export const takeNews = () => {
 };
 
 AppState.addEventListener('change', state => {
-  if (state === 'background') {
-    lastUse = Date.now();
-    endWhenIdle();
-  }
+  lastUse = Date.now();
+  endWhenIdle();
   keepRunning();
 });
 DeviceEventEmitter.addListener('SHARE_LEAVE', () => leaveSharing());
@@ -181,13 +179,19 @@ const setNotice = (tone, sentence) => change({notice: sentence && {tone, ...sent
 
 let turn = 0; // Goes up with everything that makes an earlier step count no more.
 
+// Leaves without showing an end. Nothing it still says counts.
+const drop = () => {
+  const before = session;
+  session = null;
+  before?.leave();
+  [...sent.keys()].forEach(release);
+  forgetKeys();
+};
+
 const begin = async (role, join = null, {server, stunUrl} = own) => {
   turn += 1;
   const mine = turn;
-  const before = session;
-  session = null; // Nothing it still says counts.
-  before?.leave();
-  forgetKeys();
+  drop();
   crypto = phoneCrypto();
   change({role, server, session: null, link: '', problem: null, other: null, ...(role === 'guest' ? {notice: null} : {})});
   const name = (await getDataFromAsyncStorage('file_device_name').catch(() => null)) || phoneModel();
@@ -217,9 +221,7 @@ export const joinElsewhere = async () => {
   const {server, join} = current.other;
   turn += 1;
   const mine = turn;
-  const before = session;
-  session = null;
-  before?.leave();
+  drop();
   change({other: null, notice: null, role: 'guest', session: {phase: 'connecting'}});
   let info = null;
   let answered = true;
@@ -258,10 +260,7 @@ export const hideSharing = () => {
 
 const reset = () => {
   turn += 1;
-  const before = session;
-  session = null;
-  before?.leave();
-  forgetKeys();
+  drop();
   change({...NOTHING, support: current.support, waiting: current.waiting, mayLeave: current.mayLeave});
   keepRunning();
 };
@@ -355,7 +354,7 @@ const release = number => {
   sent.delete(number);
   speeds.delete(number);
   if (!files) return;
-  files.sources.forEach(source => source.close());
+  endTransfer(number, files.sources);
   forgetFiles(files.chosen);
 };
 
@@ -406,6 +405,7 @@ export const sendText = text => attempt(() => {
 export const sendFiles = files => attempt(() => {
   const sources = files.map(sourceOf);
   const number = session.offer(sources);
+  startTransfer(number, sources);
   sent.set(number, {sources, chosen: files});
 });
 

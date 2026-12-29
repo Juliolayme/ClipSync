@@ -436,7 +436,11 @@ export default function ShareScreen({canScan, plain, notify, back}) {
   }, [back, scanning, other]);
   // Somebody has come in meanwhile, or the scanned code is being used.
   const busy = !!phase && !['connecting', 'waiting', 'ended'].includes(phase);
-  useEffect(() => { if (busy) setScanning(false); }, [busy]);
+  useEffect(() => {
+    if (!busy) return;
+    setScanning(false);
+    setTab('mine');
+  }, [busy]);
 
   if (scanning) {
     const onCode = text => {

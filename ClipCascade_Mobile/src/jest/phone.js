@@ -1,7 +1,7 @@
 // The Android side of the app for Jest: just enough of a phone to run the real
 // screens and the real sync service. Tests change and read this object.
 const crypto = require('crypto');
-const {NativeModules} = require('react-native');
+const {DeviceEventEmitter, NativeModules} = require('react-native');
 
 // What AsyncStorage and the native modules share: one table of JSON texts.
 const storage = new Map();
@@ -23,6 +23,12 @@ const phone = {
   runId: null,
   openedLink: null, // from another app, until the screen takes it
   camera: true,
+  saved: {}, // what the Share tab has saved: name → bytes
+  parts: 0, // files that are not finished
+  full: false, // no space left
+  held: {}, // pieces of files that are not in JavaScript: number → bytes
+  lastHeld: 0,
+  staying: null, // what the notification of the Share tab says, while it keeps the app running
 };
 
 const unreadable = () => {
@@ -143,6 +149,98 @@ NativeModules.DeviceLink = {
     if (v !== 1) throw new Error('newer');
     return JSON.stringify(account);
   }),
+};
+
+// share/AndroidShareModule.kt, made of Node's own cryptography.
+const sharing = {next: 0, all: {}, lines: {}, keep: value => { sharing.all[++sharing.next] = value; return sharing.next; }};
+const bytesOf = text => Buffer.from(text, 'base64');
+const gcm = (id, nonce) => [sharing.all[id], bytesOf(nonce)];
+const sealWith = (id, nonce, plain) => {
+  const cipher = crypto.createCipheriv('aes-256-gcm', ...gcm(id, nonce));
+  return Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+};
+const openWith = (id, nonce, sealed) => {
+  const cipher = crypto.createDecipheriv('aes-256-gcm', ...gcm(id, nonce)).setAuthTag(sealed.subarray(-16));
+  return Buffer.concat([cipher.update(sealed.subarray(0, -16)), cipher.final()]);
+};
+const hold = bytes => {
+  phone.held[++phone.lastHeld] = bytes;
+  return phone.lastHeld;
+};
+const take = number => {
+  if (!phone.held[number]) throw new Error(`${number} is gone`);
+  return phone.held[number];
+};
+NativeModules.ShareTools = {
+  randomSync: length => crypto.randomBytes(length).toString('base64'),
+  sha256: async input => crypto.createHash('sha256').update(bytesOf(input)).digest('base64'),
+  hkdf: async (input, salt, info, length) => Buffer.from(crypto.hkdfSync('sha256', bytesOf(input), bytesOf(salt), info, length)).toString('base64'),
+  newKeyPair: async () => {
+    const pair = crypto.createECDH('prime256v1');
+    return {publicKey: pair.generateKeys('base64'), id: sharing.keep(pair)};
+  },
+  agree: async (id, theirs) => sharing.all[id].computeSecret(bytesOf(theirs)).toString('base64'),
+  newCipher: async key => sharing.keep(bytesOf(key)),
+  seal: async (id, nonce, plain) => sealWith(id, nonce, bytesOf(plain)).toString('base64'),
+  open: async (id, nonce, sealed) => openWith(id, nonce, bytesOf(sealed)).toString('base64'),
+  forgetKeys: jest.fn(ids => ids.forEach(id => { delete sharing.all[id]; })),
+  openFile: async uri => sharing.keep(phone.files[uri]),
+  readFile: async (id, offset, length) => hold(Buffer.from(sharing.all[id].subarray(offset, offset + length))),
+  drop: jest.fn(numbers => numbers.forEach(number => { delete phone.held[number]; })),
+  closeFile: jest.fn(id => { delete sharing.all[id]; }),
+  openSaver: async () => sharing.keep({name: null, parts: []}),
+  startSaving: async (id, name) => {
+    if (phone.full) throw Object.assign(new Error('full'), {code: 'SPACE'});
+    sharing.all[id] = {name, parts: []};
+    phone.parts += 1;
+    return 'downloads';
+  },
+  save: async (id, record) => {
+    sharing.all[id].parts.push(take(record).subarray(5));
+    delete phone.held[record];
+  },
+
+  // The connection to the server. There is no WebRTC here.
+  openSocket: (line, url) => {
+    const socket = sharing.lines[line] = new global.WebSocket(url);
+    const say = (what, more) => DeviceEventEmitter.emit('SHARE_LINE', {line, what, ...more});
+    socket.onopen = () => say('open');
+    socket.onclose = ({code}) => say('closed', {code});
+    socket.onmessage = ({data}) => (typeof data === 'string' ? say('text', {text: data})
+      : say('sealed', {record: hold(Buffer.from(data)), length: data.byteLength}));
+  },
+  openPeer: line => { setTimeout(() => DeviceEventEmitter.emit('SHARE_LINE', {line, what: 'closed', code: 1006}), 0); },
+  createChannel: () => {},
+  createOffer: async () => { throw new Error('No WebRTC'); },
+  sendText: (line, text) => sharing.lines[line].send(text),
+  sendBytes: (line, data) => sharing.lines[line].send(Uint8Array.from(bytesOf(data))),
+  sendPiece: (line, cipher, nonce, transfer, piece, start, length) => {
+    const record = Buffer.concat([Buffer.from([2, 0, 0, 0, transfer]), piece ? take(piece).subarray(start, start + length) : Buffer.alloc(length)]);
+    sharing.lines[line].send(Uint8Array.from(sealWith(cipher, nonce, record)));
+  },
+  getWaitingSync: () => -1e15,
+  openRecord: async (cipher, nonce, record) => {
+    const plain = openWith(cipher, nonce, take(record));
+    if (plain[0] === 2) {
+      phone.held[record] = plain;
+      return {transfer: plain.readUInt32BE(1), length: plain.length};
+    }
+    delete phone.held[record];
+    return {bytes: plain.toString('base64')};
+  },
+  closeLine: jest.fn(line => { sharing.lines[line]?.close(); }),
+
+  endSaving: async id => {
+    const {name, parts} = sharing.all[id];
+    sharing.all[id].name = null;
+    phone.saved[name] = Buffer.concat(parts);
+    phone.parts -= 1;
+  },
+  closeSaver: jest.fn(async id => {
+    if (sharing.all[id]?.name) phone.parts -= 1;
+    delete sharing.all[id];
+  }),
+  stay: jest.fn(async (isRunning, title) => { phone.staying = title; }),
 };
 
 NativeModules.ClipboardListener = {
