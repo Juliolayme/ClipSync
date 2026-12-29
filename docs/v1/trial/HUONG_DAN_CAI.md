@@ -1,6 +1,8 @@
-# Cài ClipCascade bản dùng thử 3.10.0
+# Cài ClipCascade bản dùng thử 3.10.1
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử, chưa ký số, nên Windows và Android sẽ cảnh báo khi cài.
+
+**Đang dùng 3.10.0?** Chỉ cần mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật. Máy chủ và app Windows cũ vẫn dùng được.
 
 **Đang dùng 3.9.0?** Làm ba bước này là đủ, không phải đăng nhập lại:
 
@@ -64,7 +66,7 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 | Điện thoại báo không tìm thấy máy chủ | Kiểm tra hai máy cùng Wi-Fi, cửa sổ máy chủ còn mở và tường lửa đã cho phép mạng Private |
 | Đăng nhập được nhưng không nhận gì | Mục Mã hóa phải giống nhau trên mọi thiết bị, và mật khẩu phải là mật khẩu mới |
 | Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
-| Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0, đang mở app và đăng nhập cùng tài khoản |
+| Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0 trở lên, đang mở app và đăng nhập cùng tài khoản |
 | Muốn làm lại từ đầu | Đóng máy chủ rồi xóa thư mục `May chu\database`. Mọi tài khoản trên máy chủ sẽ mất |
 
 ## Cần biết

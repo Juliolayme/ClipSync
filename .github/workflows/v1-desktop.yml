@@ -2,7 +2,7 @@ name: V1 Desktop
 
 on:
   push:
-    branches: [feat/v1-app, feat/v1-desktop, feat/v1-security, feat/files]
+    branches: [feat/v1-app, feat/v1-desktop, feat/v1-security]
     paths:
       - "ClipCascade_Desktop/**"
       - ".github/workflows/v1-desktop.yml"
