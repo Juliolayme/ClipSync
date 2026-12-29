@@ -66,18 +66,19 @@ def check_first_window(executable, screenshots):
                 print("--- app log ---\n" + source.read())
 
 
-def check_history(executable):
+def check_itself(executable, what):
     with tempfile.TemporaryDirectory() as folder:
         report_path = os.path.join(folder, "report.json")
-        code = subprocess.run([executable, "--self-test-history", report_path], timeout=180).returncode
+        code = subprocess.run([executable, f"--self-test-{what}", report_path], timeout=180).returncode
         with open(report_path, encoding="utf-8") as source:
             report = json.load(source)
-    print("history self-test:", report)
+    print(f"{what} self-test:", report)
     assert code == 0 and report["ok"], report
 
 
 if __name__ == "__main__":
     path = os.path.abspath(sys.argv[1])
     check_first_window(path, sys.argv[2])
-    check_history(path)
+    check_itself(path, "history")
+    check_itself(path, "files")
     print("The packaged app works")

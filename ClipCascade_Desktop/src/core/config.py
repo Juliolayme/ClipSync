@@ -21,6 +21,7 @@ class Config:
         "send_clipboard", "receive_clipboard",
         "hide_login_success_dialog", "use_keyring",
         "language", "history_enabled", "history_hotkey",
+        "receive_files", "device_name",
     })
 
     def __init__(self, file_name=DATA_FILE_NAME):
@@ -59,6 +60,8 @@ class Config:
             "language": "auto",  # auto, en or vi
             "history_enabled": True,
             "history_hotkey": "Ctrl+Alt+H",  # Windows only; leave empty to turn it off
+            "receive_files": True,  # Files sent straight from the user's other devices
+            "device_name": "",  # What those devices call this one; empty for the computer's name
         }
         self._saved_data = self.data.copy()
         self._secret_ref = None

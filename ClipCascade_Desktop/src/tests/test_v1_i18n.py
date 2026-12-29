@@ -23,6 +23,7 @@ OTHER_FILES = [
     os.path.join("core", "application.py"), os.path.join("core", "clipboard_limit.py"),
     os.path.join("utils", "notification_manager.py"), os.path.join("utils", "login_errors.py"),
     os.path.join("history", "present.py"), os.path.join("history", "panel.py"),
+    os.path.join("files", "present.py"), os.path.join("files", "panel.py"),
 ]
 # Reviewed literals that are not interface text.
 ALLOWED = {

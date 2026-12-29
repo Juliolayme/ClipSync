@@ -260,7 +260,10 @@ STRINGS = {
             "Images from other devices are still received."
         ),
         "help_files": "Turning this off does not stop files from other devices.",
-        "help_download_folder": "Leave this blank to choose a folder each time.",
+        "help_download_folder": (
+            "Leave this blank to choose a folder each time. "
+            "Files sent with “Send files…” then go to ClipCascade inside your downloads."
+        ),
         "help_history": (
             "The history stays on this computer and is encrypted. Up to 200 items are kept for 30 days. "
             "Pinned items are not removed automatically. What you copy is also kept while sync is stopped.\n\n"
@@ -407,6 +410,113 @@ STRINGS = {
         "time_yesterday": "yesterday",
         "time_days.one": "{count} day ago",
         "time_days.other": "{count} days ago",
+
+        # Sending files between devices (gui/files_window.py, files/present.py)
+        "tray_files": "Send files…",
+        "tray_files_sending": "Sending files to {device}: {percent}%",
+        "tray_files_receiving": "Receiving files from {device}: {percent}%",
+        "files_title": "Send files",
+        "files_to": "Send to",
+        "files_connecting_title": "Connecting to the server…",
+        "files_connecting_text": "If this takes long, check the network on this computer.",
+        "files_no_devices_title": "No other device yet",
+        "files_no_devices_text": (
+            "Open the newest ClipCascade on your phone or your other computer and sign in with the same account. "
+            "It then appears here by itself."
+        ),
+        "files_needs_update_title": "The server needs an update",
+        "files_needs_update_text": (
+            "This server cannot send files between devices yet. Ask the person who runs it to update ClipCascade "
+            "there. Copying and pasting works as before."
+        ),
+        "files_sign_in_title": "Sign in again",
+        "files_sign_in_text": (
+            "The server has ended this sign-in. Choose “{menu}” in the tray menu, then open ClipCascade again."
+        ),
+        "files_choose": "Choose files…",
+        "files_choose_title": "Choose files to send",
+        "files_picker_failed": "The file window could not be opened. Try again.\n\nDetails: {error}",
+        "files_chosen.one": "{count} file, {size}",
+        "files_chosen.other": "{count} files, {size}",
+        "files_none_chosen": "No files chosen yet",
+        "files_send": "Send",
+        "files_transfers": "Sent and received",
+        "files_no_transfers": "Files you send and receive appear here.",
+        "files_clear": "Clear finished",
+        "files_open_folder": "Open folder",
+        "files_folder_failed": "The folder could not be opened. It may have been moved or deleted.",
+        "files_receive": "Receive files from your devices",
+        "files_this_device": "This device: {name}",
+        "files_rename": "Rename",
+        "files_rename_title": "Name of this device",
+        "files_rename_text": "Your other devices show this name when they send files here.",
+        "files_name_more": "{name} and {count} more",
+        "files_send_to": "To {device}",
+        "files_receive_from": "From {device}",
+        "files_state.waiting": "waiting for its turn",
+        "files_state.asking": "waiting for an answer…",
+        "files_state.connecting": "connecting…",
+        "files_state.moving": "{done} of {total}",
+        "files_rate": "{size}/s",
+        "files_left_seconds": "{count} s left",
+        "files_left_minutes": "{count} min left",
+        "files_left_hours": "{hours} h {minutes} min left",
+        "files_end.sent": "Sent to {device}",
+        "files_end.saved": "From {device}. Saved in {folder}",
+        "files_end.cancelled_here": "Cancelled",
+        "files_end.cancelled_there": "Cancelled on {device}",
+        "files_end.failed_there": "{device} had to stop. See what it says there, then send again.",
+        "files_end.connection": "The connection was lost. Check the network on both devices, then send again.",
+        "files_end.stalled": (
+            "Nothing moved for 30 seconds. Check the network and that both devices are awake, then send again."
+        ),
+        "files_end.no_answer": "{device} did not answer. Open ClipCascade there, then send again.",
+        "files_end.gone": "{device} is no longer connected. Open ClipCascade there, then send again.",
+        "files_end.unreachable": (
+            "The two devices could not reach each other. Put them on the same Wi-Fi, then send again."
+        ),
+        "files_end.unreachable_limit": (
+            "The two devices could not reach each other, and the server passes on {limit} at most. "
+            "Put them on the same Wi-Fi, then send again."
+        ),
+        "files_end.too_large": (
+            "The server passes on {limit} at most. Put both devices on the same Wi-Fi, then send again."
+        ),
+        "files_end.declined_off": "{device} does not take files. Turn on receiving files there, then send again.",
+        "files_end.declined_busy": "{device} is still receiving other files. Send again when it is done.",
+        "files_end.declined_invalid": (
+            "{device} did not take these files. Rename files with unusual names, or update ClipCascade on both "
+            "devices, then send again."
+        ),
+        "files_end.space_there": "{device} does not have enough free space. Make room there, then send again.",
+        "files_end.space_here": "This computer does not have enough free space. Make room, then send again.",
+        "files_end.folder": "The files could not be saved in {folder}. Check that this folder allows new files.",
+        "files_end.encryption": (
+            "The password or the encryption setting differs between the two devices. Sign in again on both with the "
+            "same password and the same choice in Advanced settings."
+        ),
+        "files_end.changed": "“{file}” changed while it was being sent. Send it again.",
+        "files_end.unreadable": (
+            "“{file}” could not be opened. Check that it is still there and not in use, then send again."
+        ),
+        "files_end.damaged": "The files did not arrive intact, so they were not kept. Send them again.",
+        "files_some_sent.one": "{count} file was sent before that.",
+        "files_some_sent.other": "{count} files were sent before that.",
+        "files_some_saved.one": "{count} file was saved before that.",
+        "files_some_saved.other": "{count} files were saved before that.",
+        "files_sent_title": "Files sent",
+        "files_not_sent_title": "Files not sent",
+        "files_from_to.one": "“{name}” from {device} is in {folder}",
+        "files_from_to.other": "{count} files from {device} are in {folder}",
+        "save": "Save",
+        "device_name": "Name of this device",
+        "help_device_name": (
+            "What your other devices show when they send files here. Leave this blank to use the computer's name."
+        ),
+        "help_files_receive": (
+            "For files sent with “Send files…”. They are saved by themselves in ClipCascade inside your "
+            "downloads, or in the folder you chose for received files. They never replace a file and are never opened."
+        ),
     },
     "vi": {
         # Dùng chung
@@ -654,7 +764,10 @@ STRINGS = {
             "Máy vẫn nhận ảnh từ thiết bị khác."
         ),
         "help_files": "Khi tắt, máy vẫn nhận tệp từ thiết bị khác.",
-        "help_download_folder": "Để trống nếu bạn muốn chọn thư mục mỗi lần lưu.",
+        "help_download_folder": (
+            "Để trống nếu bạn muốn chọn thư mục mỗi lần lưu. "
+            "Khi đó, tệp gửi bằng “Gửi tệp…” nằm trong ClipCascade ở thư mục tải xuống."
+        ),
         "help_history": (
             "Lịch sử chỉ nằm trên máy này và được mã hóa. App giữ tối đa 200 mục trong 30 ngày. "
             "Mục đã ghim không tự xóa. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép.\n\n"
@@ -801,6 +914,113 @@ STRINGS = {
         "time_yesterday": "hôm qua",
         "time_days.one": "{count} ngày trước",
         "time_days.other": "{count} ngày trước",
+
+        # Gửi tệp giữa các thiết bị
+        "tray_files": "Gửi tệp…",
+        "tray_files_sending": "Đang gửi tệp đến {device}: {percent}%",
+        "tray_files_receiving": "Đang nhận tệp từ {device}: {percent}%",
+        "files_title": "Gửi tệp",
+        "files_to": "Gửi đến",
+        "files_connecting_title": "Đang kết nối với máy chủ…",
+        "files_connecting_text": "Nếu chờ lâu, bạn kiểm tra mạng của máy này nhé.",
+        "files_no_devices_title": "Chưa thấy thiết bị nào khác",
+        "files_no_devices_text": (
+            "Bạn mở ClipCascade bản mới nhất trên điện thoại hoặc máy tính kia rồi đăng nhập cùng tài khoản. "
+            "Thiết bị đó sẽ tự hiện ở đây."
+        ),
+        "files_needs_update_title": "Máy chủ cần bản mới hơn",
+        "files_needs_update_text": (
+            "Máy chủ này chưa gửi được tệp giữa các thiết bị. Bạn nhờ người quản lý máy chủ cập nhật ClipCascade. "
+            "Việc chép và dán vẫn như cũ."
+        ),
+        "files_sign_in_title": "Cần đăng nhập lại",
+        "files_sign_in_text": (
+            "Máy chủ đã kết thúc phiên đăng nhập này. Bạn chọn “{menu}” trong menu ở khay rồi mở lại ClipCascade."
+        ),
+        "files_choose": "Chọn tệp…",
+        "files_choose_title": "Chọn tệp để gửi",
+        "files_picker_failed": "Không mở được cửa sổ chọn tệp. Bạn thử lại nhé.\n\nChi tiết: {error}",
+        "files_chosen.one": "{count} tệp, {size}",
+        "files_chosen.other": "{count} tệp, {size}",
+        "files_none_chosen": "Chưa chọn tệp nào",
+        "files_send": "Gửi",
+        "files_transfers": "Đã gửi và nhận",
+        "files_no_transfers": "Tệp bạn gửi và nhận sẽ hiện ở đây.",
+        "files_clear": "Xóa mục đã xong",
+        "files_open_folder": "Mở thư mục",
+        "files_folder_failed": "Không mở được thư mục. Có thể thư mục đã bị chuyển đi hoặc bị xóa.",
+        "files_receive": "Nhận tệp từ thiết bị của bạn",
+        "files_this_device": "Máy này: {name}",
+        "files_rename": "Đổi tên",
+        "files_rename_title": "Tên của máy này",
+        "files_rename_text": "Các thiết bị khác của bạn thấy tên này khi gửi tệp đến đây.",
+        "files_name_more": "{name} và {count} tệp nữa",
+        "files_send_to": "Gửi đến {device}",
+        "files_receive_from": "Nhận từ {device}",
+        "files_state.waiting": "đang chờ đến lượt",
+        "files_state.asking": "đang chờ trả lời…",
+        "files_state.connecting": "đang kết nối…",
+        "files_state.moving": "{done} / {total}",
+        "files_rate": "{size}/giây",
+        "files_left_seconds": "còn {count} giây",
+        "files_left_minutes": "còn {count} phút",
+        "files_left_hours": "còn {hours} giờ {minutes} phút",
+        "files_end.sent": "Đã gửi đến {device}",
+        "files_end.saved": "Nhận từ {device}. Đã lưu vào {folder}",
+        "files_end.cancelled_here": "Đã hủy",
+        "files_end.cancelled_there": "{device} đã hủy",
+        "files_end.failed_there": "{device} phải dừng lại. Bạn xem máy đó báo gì rồi gửi lại.",
+        "files_end.connection": "Mất kết nối giữa chừng. Bạn kiểm tra mạng của cả hai máy rồi gửi lại.",
+        "files_end.stalled": (
+            "Đã 30 giây không có gì được truyền. Bạn kiểm tra mạng và xem hai máy có đang ngủ không rồi gửi lại."
+        ),
+        "files_end.no_answer": "{device} không trả lời. Bạn mở ClipCascade trên máy đó rồi gửi lại.",
+        "files_end.gone": "{device} không còn kết nối. Bạn mở ClipCascade trên máy đó rồi gửi lại.",
+        "files_end.unreachable": (
+            "Hai máy không nối được với nhau. Bạn cho cả hai vào cùng một Wi-Fi rồi gửi lại."
+        ),
+        "files_end.unreachable_limit": (
+            "Hai máy không nối được với nhau, còn máy chủ chỉ chuyển giúp tối đa {limit}. "
+            "Bạn cho cả hai vào cùng một Wi-Fi rồi gửi lại."
+        ),
+        "files_end.too_large": (
+            "Máy chủ chỉ chuyển giúp tối đa {limit}. Bạn cho cả hai máy vào cùng một Wi-Fi rồi gửi lại."
+        ),
+        "files_end.declined_off": "{device} đang tắt nhận tệp. Bạn bật nhận tệp trên máy đó rồi gửi lại.",
+        "files_end.declined_busy": "{device} đang nhận tệp khác. Bạn đợi xong rồi gửi lại.",
+        "files_end.declined_invalid": (
+            "{device} không nhận các tệp này. Bạn đổi tên tệp có ký tự lạ, hoặc cập nhật ClipCascade trên cả hai máy, "
+            "rồi gửi lại."
+        ),
+        "files_end.space_there": "{device} không đủ chỗ trống. Bạn dọn bớt trên máy đó rồi gửi lại.",
+        "files_end.space_here": "Máy này không đủ chỗ trống. Bạn dọn bớt rồi gửi lại.",
+        "files_end.folder": "Không lưu được tệp vào {folder}. Bạn kiểm tra thư mục này có cho ghi tệp mới không.",
+        "files_end.encryption": (
+            "Hai máy khác nhau về mật khẩu hoặc mã hóa. Bạn đăng nhập lại trên cả hai với cùng mật khẩu "
+            "và cùng lựa chọn trong Cài đặt nâng cao."
+        ),
+        "files_end.changed": "“{file}” bị thay đổi trong lúc gửi. Bạn gửi lại nhé.",
+        "files_end.unreadable": (
+            "Không mở được “{file}”. Bạn kiểm tra tệp còn đó và không bị chương trình khác giữ rồi gửi lại."
+        ),
+        "files_end.damaged": "Tệp đến nơi không còn nguyên vẹn nên không được giữ lại. Bạn gửi lại nhé.",
+        "files_some_sent.one": "Trước đó đã gửi xong {count} tệp.",
+        "files_some_sent.other": "Trước đó đã gửi xong {count} tệp.",
+        "files_some_saved.one": "Trước đó đã lưu xong {count} tệp.",
+        "files_some_saved.other": "Trước đó đã lưu xong {count} tệp.",
+        "files_sent_title": "Đã gửi tệp",
+        "files_not_sent_title": "Chưa gửi được tệp",
+        "files_from_to.one": "“{name}” từ {device} nằm trong {folder}",
+        "files_from_to.other": "{count} tệp từ {device} nằm trong {folder}",
+        "save": "Lưu",
+        "device_name": "Tên của máy này",
+        "help_device_name": (
+            "Các thiết bị khác của bạn thấy tên này khi gửi tệp đến đây. Để trống thì app dùng tên của máy tính."
+        ),
+        "help_files_receive": (
+            "Dành cho tệp gửi bằng “Gửi tệp…”. Tệp tự lưu vào ClipCascade trong thư mục tải xuống, "
+            "hoặc vào thư mục bạn đã chọn để lưu tệp nhận được. Tệp không đè lên tệp cũ và không tự mở."
+        ),
     },
 }
 

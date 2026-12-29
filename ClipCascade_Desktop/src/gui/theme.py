@@ -179,6 +179,18 @@ class Theme:
                 canvas.line(points, fill=ON_ACCENT, width=self.px(2) * zoom, joint="curve")
         return self._keep(self._draw(side, side, paint))
 
+    def _radio(self, chosen, outline):
+        side = self.px(18)
+
+        def paint(canvas, zoom):
+            edge, line = side * zoom - 1, self.px(1.5) * zoom
+            canvas.ellipse((0, 0, edge, edge), fill=outline)
+            canvas.ellipse((line, line, edge - line, edge - line), fill=self.accent if chosen else self.inset)
+            if chosen:
+                inner = edge * 0.32
+                canvas.ellipse((inner, inner, edge - inner, edge - inner), fill=ON_ACCENT)
+        return self._keep(self._draw(side, side, paint))
+
     def _create_styles(self):
         self._name = "clipcascade-dark" if self.dark else "clipcascade-light"
         style = self.style = ttk.Style(self.root)
@@ -289,6 +301,19 @@ class Theme:
         ]})])
         style.configure("TCheckbutton", padding=(0, px(4)), background=self.surface)
         style.configure("Setting.TCheckbutton", wraplength=px(330), justify="left")
+
+        style.element_create(
+            "Dot.indicator", "image", self._radio(False, self.muted),
+            ("focus", "selected", self._radio(True, focus_ring)),
+            ("focus", self._radio(False, self.accent)),
+            ("selected", self._radio(True, self.accent)),
+            sticky="w", width=px(28), padding=0,
+        )
+        style.layout("TRadiobutton", [("Radiobutton.padding", {"sticky": "nsew", "children": [
+            ("Dot.indicator", {"side": "left", "sticky": ""}),
+            ("Radiobutton.label", {"side": "left", "sticky": "nsew"}),
+        ]})])
+        style.configure("TRadiobutton", padding=(0, px(6)), background=self.surface)
 
         style.layout("Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
             ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nsew"}),

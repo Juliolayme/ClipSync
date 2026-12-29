@@ -30,6 +30,8 @@ except Exception as error:  # No Tk, or no display.
 from PIL import Image, ImageDraw, ImageGrab  # noqa: E402
 
 from core.config import Config  # noqa: E402
+from files.errors import CANCELLED_THERE, DECLINED  # noqa: E402
+from files.service import computer_name  # noqa: E402
 from gui import theme as theme_module  # noqa: E402
 from gui.info import CustomDialog  # noqa: E402
 from gui.login import LoginForm  # noqa: E402
@@ -91,7 +93,7 @@ class WindowCase(unittest.TestCase):
                 continue
             left, top = widget.winfo_rootx(), widget.winfo_rooty()
             width, height = widget.winfo_width(), widget.winfo_height()
-            if isinstance(widget, (ttk.Label, ttk.Button, ttk.Checkbutton, tk.Label)):
+            if isinstance(widget, (ttk.Label, ttk.Button, ttk.Checkbutton, ttk.Radiobutton, tk.Label)):
                 text = str(widget.cget("text")) or (
                     widget.getvar(str(widget.cget("textvariable"))) if str(widget.cget("textvariable")) else "")
                 needed = (widget.winfo_reqwidth(), widget.winfo_reqheight())
@@ -332,6 +334,11 @@ class TestLoginWindow(WindowCase):
         self.assertEqual(saved()["default_file_download_location"], "")
         form.download_folder_var.set(self.folder)
         self.assertEqual(saved()["default_file_download_location"], self.folder)
+        usual = form.device_name_entry.get()
+        self.assertEqual(usual, computer_name())
+        for typed, expected in ((" Máy của Lan ", "Máy của Lan"), (usual, ""), ("", "")):
+            form.device_name_var.set(typed)
+            self.assertEqual(saved()["device_name"], expected)
         form.clipboard_limit_amount_var.set("1.5")
         form.clipboard_limit_unit_box.set("MiB")
         form._change_clipboard_limit_unit()
@@ -720,6 +727,234 @@ class TestHistoryWindow(WindowCase):
         self.assertLess(max(keys), 50)
         self.assertLess(search, 1000)
         self.assertLess(len(window.list.find_all()), 100)
+
+
+class TestFilesWindow(WindowCase):
+    PHONE = {"id": "00000000-0000-4000-8000-000000000001", "name": "Điện thoại của Lan", "kind": "android"}
+    LAPTOP = {"id": "00000000-0000-4000-8000-000000000002", "name": "LAPTOP-VAN-PHONG", "kind": "windows"}
+    LONG = {"id": "00000000-0000-4000-8000-000000000003", "name": "Máy tính để bàn ở phòng làm việc tầng hai W " * 2,
+            "kind": "linux"}
+
+    class App:
+        """The app on the other end of the pipe, with a state the test sets."""
+
+        def __init__(self):
+            self.requests, self.inbox = [], []
+            self.state = {"state": "ready", "devices": [], "name": "MÁY-BÀN-NHÀ", "receive": True,
+                          "folder": "/home/lan/Downloads/ClipCascade", "transfers": []}
+            self.answers = {"send": "", "rename": True, "receive": True, "open": True}
+
+        def send(self, request):
+            self.requests.append(request)
+            value = self.state if request["op"] == "state" else self.answers.get(request["op"])
+            self.inbox.append({"reply": request["seq"], "value": value})
+
+        def set(self, **state):
+            self.state = {**self.state, **state}
+            self.inbox.append({"event": "changed"})
+
+        def poll(self):
+            return bool(self.inbox)
+
+        def recv(self):
+            return self.inbox.pop(0)
+
+        def close(self):
+            pass
+
+        def asked(self, operation):
+            return [request for request in self.requests if request["op"] == operation]
+
+    @staticmethod
+    def transfer(number=1, **values):
+        return {
+            "id": f"transfer-{number}", "direction": "send", "device": "Điện thoại của Lan", "name": "Báo cáo quý 4.pdf",
+            "count": 1, "total": 250_000_000, "done": 0, "finished": 0, "phase": "moving", "reason": None,
+            "way": "tcp", "rate": None, "left": None, "file": "Báo cáo quý 4.pdf", "folder": None,
+            "limit": 104857600, **values}
+
+    def open(self, **state):
+        from gui.files_window import FilesWindow
+
+        self.app = self.App()
+        self.app.state.update(state)
+        root = tk.Tk()
+        window = FilesWindow(self.app, root)
+        self.addCleanup(window.close)
+        pump(root, lambda: window.state is not None)
+        return window
+
+    def make_files(self, *names):
+        paths = []
+        for name in names:
+            paths.append(os.path.join(self.folder, name))
+            with open(paths[-1], "wb") as target:
+                target.write(b"x" * 1_300_000)
+        return paths
+
+    def choose(self, window, paths):
+        with mock.patch("gui.files_window.filedialog.askopenfilenames", return_value=tuple(paths)):
+            window.choose_button.invoke()
+        pump(window.root)
+
+    def test_looks(self):
+        paths = self.make_files("Ảnh chụp ở Đà Lạt.jpg", "video.mp4", "ghi chú.txt")
+        long_name = "Biên bản họp tổng kết cuối năm của phòng kinh doanh khu vực miền Trung bản cuối cùng.docx"
+        transfers = [
+            self.transfer(1, done=112_000_000, rate=11_800_000, left=11.7),
+            self.transfer(2, name=long_name, count=12, phase="waiting", device="LAPTOP-VAN-PHONG"),
+            self.transfer(3, direction="receive", reason="done", phase="ended", finished=3, count=3,
+                          name="IMG_20261228_101500.jpg", folder="/home/lan/Downloads/ClipCascade"),
+            self.transfer(4, reason="unreachable", phase="ended"),
+            self.transfer(5, reason="done", phase="ended", finished=1),
+            self.transfer(6, reason="cancelled_here", phase="ended", finished=2, count=5),
+        ]
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            window = self.open(devices=[self.PHONE, self.LAPTOP, self.LONG], transfers=transfers)
+            window.device_var.set(self.PHONE["id"])
+            self.choose(window, paths)
+            self.inspect(window.root, f"files-{name}", window.theme)
+            window.root.geometry(f"{window.theme.px(420)}x{window.theme.px(440)}")
+            self.inspect(window.root, f"files-small-{name}", window.theme)
+            window._ask_name()
+            self.inspect(window.root, f"files-rename-{name}", window.theme)
+            window.close()
+            window = self.open(devices=[self.PHONE])
+            self.inspect(window.root, f"files-first-{name}", window.theme)
+            window.close()
+            for state in ("ready", "connecting", "needs_update", "sign_in"):
+                window = self.open(state=state)
+                self.inspect(window.root, f"files-{state}-{name}", window.theme)
+                window.close()
+
+    def test_every_end_fits(self):
+        reasons = [key.removeprefix("files_end.") for key in i18n.STRINGS["en"] if key.startswith("files_end.")]
+        self.assertLessEqual({*DECLINED.values(), *CANCELLED_THERE.values()}, set(reasons))
+        reasons = [reason for reason in reasons if reason not in ("sent", "saved", "unreachable_limit")]
+        for language in i18n.LANGUAGES:
+            i18n.set_language(language)
+            window = self.open(devices=[self.LONG])
+            for reason in reasons:
+                self.app.set(transfers=[self.transfer(
+                    reason=reason, phase="ended", finished=2, count=5, device=self.LONG["name"],
+                    folder="/a/long/folder/name" * 4, direction=direction) for direction in ("send",)])
+                pump(window.root, lambda: window.rows and window.rows["transfer-1"].transfer["reason"] == reason)
+                pump(window.root)
+                status = window.rows["transfer-1"].status
+                self.assertLessEqual(status.winfo_reqwidth(), status.winfo_width(), msg=reason)
+                self.assertLessEqual(status.winfo_reqheight(), status.winfo_height(), msg=reason)
+            window.close()
+
+    def test_choosing_and_sending(self):
+        paths = self.make_files("a.txt", "b.txt")
+        window = self.open(devices=[self.PHONE, self.LAPTOP])
+        self.assertTrue(window.send_button.instate(["disabled"]))
+        self.choose(window, paths)
+        self.assertTrue(window.send_button.instate(["disabled"]), "nobody has been chosen yet")
+        window.device_var.set(self.LAPTOP["id"])
+        window.send_button.invoke()
+        window.send_button.invoke()  # A second press sends nothing.
+        self.assertEqual(
+            [(request["device"], request["paths"]) for request in self.app.asked("send")], [(self.LAPTOP["id"], paths)])
+        pump(window.root)
+        self.assertEqual(window.choice_label.cget("text"), i18n.t("files_none_chosen"))
+        self.assertFalse(window.error_label.winfo_ismapped())
+
+    def test_files_that_cannot_be_sent_stay_chosen(self):
+        path, = self.make_files("a.txt")
+        window = self.open(devices=[self.PHONE])
+        self.choose(window, [path])
+        os.remove(path)
+        self.app.answers["send"] = "unreadable"
+        window.send_button.invoke()
+        pump(window.root, lambda: window.error_label.winfo_ismapped())
+        self.assertIn("a.txt", window.error_label.cget("text"))
+        self.assertEqual(window.paths, [path])
+
+    def test_only_with_the_keyboard(self):
+        path, = self.make_files("a.txt")
+        window = self.open(devices=[self.PHONE, self.LAPTOP], transfers=[self.transfer()])
+        root = window.root
+        pump(root, lambda: root.focus_get() is window.choose_button)
+
+        def press(key):
+            root.focus_get().event_generate(key)
+            pump(root)
+
+        with mock.patch("gui.files_window.filedialog.askopenfilenames", return_value=(path,)):
+            press("<Return>")
+        self.assertEqual(window.paths, [path])
+        press("<Shift-Tab>" if sys.platform != "linux" else "<ISO_Left_Tab>")
+        self.assertEqual(root.focus_get().device_id, self.LAPTOP["id"])
+        press("<space>")
+        for expected in (window.choose_button, window.send_button):
+            press("<Tab>")
+            self.assertIs(root.focus_get(), expected)
+        press("<Return>")
+        self.assertEqual([request["device"] for request in self.app.asked("send")], [self.LAPTOP["id"]])
+        press("<Tab>")  # The button to send is off again.
+        self.assertIs(root.focus_get(), window.rows["transfer-1"].button)
+        press("<Return>")
+        self.assertEqual([request["id"] for request in self.app.asked("cancel")], ["transfer-1"])
+        for expected in (window.receive_box, window.rename_button):
+            press("<Tab>")
+            self.assertIs(root.focus_get(), expected)
+        press("<Return>")
+        self.assertIsNotNone(window.prompt)
+        root.focus_get().event_generate("<Escape>")
+        pump(root)
+        self.assertIsNone(window.prompt)
+        self.assertIs(root.focus_get(), window.rename_button)
+
+    def test_a_device_that_comes_back_is_still_chosen(self):
+        window = self.open(devices=[self.PHONE, self.LAPTOP])
+        window.device_var.set(self.LAPTOP["id"])
+        self.app.set(devices=[self.PHONE])
+        pump(window.root, lambda: len(window.device_list.winfo_children()) == 1)
+        self.assertEqual(window.device_var.get(), self.PHONE["id"], "the only one there is")
+        window.device_var.set(self.PHONE["id"])
+        again = {**self.PHONE, "id": self.LONG["id"]}
+        self.app.set(devices=[self.LAPTOP, again])
+        pump(window.root, lambda: len(window.device_list.winfo_children()) == 2)
+        self.assertEqual(window.device_var.get(), again["id"])
+
+    def test_the_end_of_a_transfer(self):
+        window = self.open(devices=[self.PHONE], transfers=[self.transfer(direction="receive", done=5_000_000)])
+        row = window.rows["transfer-1"]
+        self.assertEqual(row.button.cget("text"), i18n.t("cancel"))
+        self.app.set(transfers=[self.transfer(2), self.transfer(
+            direction="receive", reason="done", phase="ended", finished=1, folder="/downloads")])
+        pump(window.root, lambda: len(window.rows) == 2)
+        self.assertIs(window.rows["transfer-1"], row)
+        self.assertLess(window.rows["transfer-2"].winfo_y(), row.winfo_y(), "the newest is on top")
+        self.assertEqual(row.button.cget("text"), i18n.t("files_open_folder"))
+        self.assertFalse(row.bar.winfo_ismapped())
+        row.button.invoke()
+        window.clear_button.invoke()
+        self.assertEqual([request["id"] for request in self.app.asked("open")], ["transfer-1"])
+        self.assertEqual(len(self.app.asked("clear")), 1)
+        self.app.set(transfers=[])
+        pump(window.root, lambda: not window.rows)
+        self.assertTrue(window.empty_label.winfo_ismapped())
+
+    def test_settings(self):
+        window = self.open()
+        window.receive_box.invoke()
+        self.assertEqual([request["enabled"] for request in self.app.asked("receive")], [False])
+        window.rename_button.invoke()
+        pump(window.root, lambda: isinstance(window.root.focus_get(), ttk.Entry))
+        entry = window.root.focus_get()
+        self.assertEqual(entry.get(), "MÁY-BÀN-NHÀ")
+        entry.delete(0, "end")
+        entry.insert(0, "Máy của Lan")
+        entry.event_generate("<Return>")
+        self.assertEqual([request["name"] for request in self.app.asked("rename")], ["Máy của Lan"])
+        self.assertIsNone(window.prompt)
+        self.app.answers["receive"] = False
+        window.receive_box.invoke()
+        pump(window.root, lambda: window.error_label.winfo_ismapped())
+        self.assertEqual(window.error_label.cget("text"), i18n.t("preferences_not_saved"))
 
 
 if __name__ == "__main__":
