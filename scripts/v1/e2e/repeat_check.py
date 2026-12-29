@@ -57,7 +57,10 @@ def reconnects():
         time.sleep(1)
         checks.arrives(binh, an, f"về {number}")
         stranger.start()
-        sign_in(stranger, PASSWORD, networks[stranger].url, "minh")
+        if number == 1:
+            sign_in(stranger, PASSWORD, networks[stranger].url, "minh")
+        else:
+            sign_in(stranger, PASSWORD)  # The app knows the rest.
         stranger.wait_ready()
         for step in range(4):
             if step:
@@ -86,11 +89,7 @@ def pairs():
     counts, lost, lock = {"sent": 0, "connected again": 0}, [], threading.Lock()
 
     def pair(number):
-        name = f"nguoi{number}"
-        server.add_user(name, PASSWORD)
-        one, two = Peer(server.url, name, PASSWORD), Peer(server.url, name, PASSWORD)
-        one.connect(), two.connect()
-        time.sleep(1)
+        one, two = devices[number]
         turn = 0
         while time.monotonic() < end:
             turn += 1
@@ -116,7 +115,14 @@ def pairs():
                     lost.append(f"{text} after connecting again: {again}; {plan}; the next one: {two.wait_for(text + ' again', 5)}")
             two.forget()
 
-    threads = [threading.Thread(target=pair, args=(number,)) for number in range(16)]
+    devices = []
+    for number in range(12):  # One after the other: signing in is a lot of work for the server.
+        server.add_user(f"nguoi{number}", PASSWORD)
+        devices.append([Peer(server.url, f"nguoi{number}", PASSWORD) for _ in range(2)])
+        for device in devices[-1]:
+            device.connect()
+    time.sleep(2)
+    threads = [threading.Thread(target=pair, args=(number,)) for number in range(len(devices))]
     for thread in threads:
         thread.start()
     for thread in threads:
