@@ -48,7 +48,12 @@ trust() { sudo cat $APP/caddy/data/caddy/pki/authorities/local/root.crt > "$CA";
 
 echo "$ip $NAME" | sudo tee -a /etc/hosts
 tar -C "$THU_WORK" -xzf "$archive"
-command -v shellcheck >/dev/null && { shellcheck -x -P "$here/.." "$here"/../*.sh "$here"/*.sh && pass "shellcheck" || fail "shellcheck"; }
+if command -v shellcheck >/dev/null; then
+  # Left out: "A && B || C", used on purpose where C handles either failing (SC2015), files that this
+  # user writes from a sudo command (SC2024), and an optional argument (SC2119).
+  shellcheck -x -e SC2015,SC2024,SC2119 -P "$here/.." "$here"/../*.sh "$here"/*.sh || fail "shellcheck"
+  pass "shellcheck"
+fi
 
 run_caddy() {
   title "Look only"
