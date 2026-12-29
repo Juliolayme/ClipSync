@@ -2,7 +2,7 @@ name: V1 server and web
 
 on:
   push:
-    branches: [feat/v1-app, feat/v1-web, feat/v1-security, feat/files-server, feat/link-server, feat/remote-qr]
+    branches: [feat/v1-app, feat/v1-web, feat/v1-security, feat/files-server, feat/link-server, feat/share-web, feat/remote-qr]
     paths:
       - "ClipCascade_Server/**"
       - "ClipCascade_Mobile/src/BinaryProtocol.js"
