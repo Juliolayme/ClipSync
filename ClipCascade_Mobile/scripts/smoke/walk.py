@@ -1283,7 +1283,6 @@ class Walk:
                 problem(f"Not beside the picture: {shown}")
         print("a light:", bool(find(read_nodes(), t("scan.torchOn"))))
         screen("scan-vi-light")
-        print_picture()
         dark(True)
         screen("scan-vi-dark")
         dark(False)
@@ -1658,6 +1657,7 @@ class Walk:
             files_with_the_real_server_and_the_real_computer,
         ],
     }
+    # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
                                           the_scanner_asks_for_the_camera, the_camera_is_open_only_while_scanning,
                                           a_code_is_scanned, the_phone_signs_in_with_a_code_and_syncs]

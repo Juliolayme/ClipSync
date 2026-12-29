@@ -96,7 +96,7 @@ jobs:
         # The branches for sending files try one phone only, to save time.
         include: >-
           ${{ fromJSON(contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan"]'), github.ref_name) && '[
-          {"android": "Android 14, short", "api": 34, "part": "scan"}
+          {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[
           {"android": "Android 14", "api": 34, "part": "use"},
           {"android": "Android 14, screens and problems", "api": 34, "part": "screens"},
