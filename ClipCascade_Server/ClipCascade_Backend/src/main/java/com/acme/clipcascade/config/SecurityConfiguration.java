@@ -13,6 +13,7 @@ import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.core.session.SessionRegistryImpl;
@@ -20,8 +21,11 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.SimpleUrlLogoutSuccessHandler;
+import org.springframework.security.web.header.HeaderWriterFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import com.acme.clipcascade.service.BruteForceProtectionService;
+import com.acme.clipcascade.service.DeviceLinkService;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.LiveWebSocketService;
 
@@ -72,9 +76,40 @@ public class SecurityConfiguration {
 				.build();
 	}
 
+	/** The page a scanned code opens. Its address holds a secret after the #, so nothing from elsewhere may run in it. */
+	@Bean
+	@Order(2)
+	public SecurityFilterChain linkPageFilterChain(HttpSecurity http) throws Exception {
+		return http
+				.securityMatcher("/link")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+				.headers(headers -> headers // Spring's own already forbid caching and frames.
+						.referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+						.contentSecurityPolicy(content -> content.policyDirectives("default-src 'self'; connect-src 'none'; "
+								+ "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")))
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.build();
+	}
+
+	/**
+	 * The two requests of a phone that has no session yet. They need no CSRF token, because PhoneLinkFilter
+	 * turns web pages away. Everything else under /device-links needs a sign-in, as below.
+	 */
+	@Bean
+	@Order(3)
+	public SecurityFilterChain phoneLinkFilterChain(HttpSecurity http) throws Exception {
+		return http
+				.securityMatcher("/device-links/*/claim", "/device-links/*/finish")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+				.csrf(AbstractHttpConfigurer::disable)
+				.addFilterAfter(new PhoneLinkFilter(), HeaderWriterFilter.class)
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.build();
+	}
+
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry,
-			LiveWebSocketService liveWebSockets,
+			LiveWebSocketService liveWebSockets, DeviceLinkService deviceLinks,
 			@Value("${server.servlet.session.timeout}") Duration sessionTimeout) throws Exception {
 		var logoutRedirect = new SimpleUrlLogoutSuccessHandler();
 		logoutRedirect.setDefaultTargetUrl("/login?logout");
@@ -108,6 +143,7 @@ public class SecurityConfiguration {
 						.logoutSuccessHandler((request, response, authentication) -> {
 							// Spring Security has invalidated the HTTP session by this point.
 							if (request.getAttribute(LOGOUT_LOGIN_ID) instanceof String loginId) {
+								deviceLinks.endLogin(loginId);
 								liveWebSockets.disconnectLogin(loginId);
 							}
 							logoutRedirect.onLogoutSuccess(request, response, authentication);

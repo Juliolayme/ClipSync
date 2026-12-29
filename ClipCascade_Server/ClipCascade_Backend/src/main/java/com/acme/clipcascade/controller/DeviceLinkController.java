@@ -1,0 +1,208 @@
+package com.acme.clipcascade.controller;
+
+import java.io.IOException;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.acme.clipcascade.config.FileShareWebSocketHandler;
+import com.acme.clipcascade.config.LinkSignIn;
+import com.acme.clipcascade.model.UserPrincipal;
+import com.acme.clipcascade.service.DeviceLinkService;
+import com.acme.clipcascade.service.DeviceLinkService.Claim;
+import com.acme.clipcascade.service.DeviceLinkService.Finish;
+import com.acme.clipcascade.service.DeviceLinkService.SignIn;
+import com.acme.clipcascade.service.DeviceLinkService.State;
+import com.acme.clipcascade.service.DeviceLinkService.Status;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+
+/**
+ * Lets a phone sign in with a code shown on a signed-in computer, see docs/v1/LINK.md. The phone's two
+ * requests, claim and finish, are public. SecurityConfiguration keeps web pages away from them.
+ */
+@RestController
+@RequestMapping("/device-links")
+public class DeviceLinkController {
+
+    static final int MAX_BODY_BYTES = 8 << 10;
+
+    private static final Logger logger = LoggerFactory.getLogger(DeviceLinkController.class);
+    // Not the server's own mapper, whose string limit follows the clipboard size setting.
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record LinkStatus(String state, String name, String kind, String number) {
+    }
+
+    /** Answered with its status alone. Spring's own errors would lead to the error page and could quote the body. */
+    private static final class UnusableRequest extends RuntimeException {
+        private final HttpStatus status;
+
+        private UnusableRequest(HttpStatus status) {
+            super(null, null, false, false);
+            this.status = status;
+        }
+    }
+
+    private final DeviceLinkService links;
+    private final LinkSignIn linkSignIn;
+
+    public DeviceLinkController(DeviceLinkService links, LinkSignIn linkSignIn) {
+        this.links = links;
+        this.linkSignIn = linkSignIn;
+    }
+
+    @GetMapping
+    public Map<String, Integer> version() {
+        return Map.of("version", DeviceLinkService.VERSION);
+    }
+
+    @PostMapping
+    public ResponseEntity<Map<String, Object>> create(@AuthenticationPrincipal UserPrincipal user, HttpSession login,
+            HttpServletRequest request) {
+        JsonNode body = read(request);
+        String box = body.path("box").asText();
+        if (!box.matches("[A-Za-z0-9_-]{38,}")) { // At least the nonce and the tag.
+            throw new UnusableRequest(HttpStatus.BAD_REQUEST);
+        }
+        String id = links.create(user.getUsername(), login.getId(), bytes(body, "verifier"), box);
+        return id == null ? ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build()
+                : ResponseEntity.status(HttpStatus.CREATED)
+                        .body(Map.of("id", id, "expiresInSeconds", DeviceLinkService.CLAIM_SECONDS));
+    }
+
+    @GetMapping("/{id}")
+    public LinkStatus status(@PathVariable String id, HttpSession login) {
+        Status status = links.status(id, login.getId());
+        // To the computer the phone is let in only once its session exists.
+        State state = status.state() == State.SIGNING_IN ? State.APPROVED : status.state();
+        return new LinkStatus(state.name().toLowerCase(Locale.ROOT), status.name(), status.kind(), status.number());
+    }
+
+    @PostMapping("/{id}/approve")
+    public ResponseEntity<Void> approve(@PathVariable String id, HttpSession login, HttpServletRequest request) {
+        boolean approved = links.approve(id, login.getId(), read(request).path("number").asText());
+        return ResponseEntity.status(approved ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> end(@PathVariable String id, HttpSession login) {
+        links.end(id, login.getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/claim")
+    public ResponseEntity<Map<String, Object>> claim(@PathVariable String id, HttpServletRequest request) {
+        JsonNode body = read(request);
+        String kind = body.path("kind").asText();
+        if (!FileShareWebSocketHandler.KINDS.contains(kind)) {
+            throw new UnusableRequest(HttpStatus.BAD_REQUEST);
+        }
+        String name = FileShareWebSocketHandler.cleanName(body.path("name").asText());
+        Claim claim = links.claim(id, bytes(body, "claimKey"), bytes(body, "ticket"), name.isEmpty() ? kind : name, kind);
+        return switch (claim.result()) {
+            case CLAIMED -> ResponseEntity.ok(
+                    Map.of("number", claim.number(), "expiresInSeconds", DeviceLinkService.APPROVE_SECONDS));
+            case TAKEN -> ResponseEntity.status(HttpStatus.CONFLICT).build();
+            case WRONG_KEY -> ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            case GONE -> ResponseEntity.status(HttpStatus.GONE).build();
+        };
+    }
+
+    /** Returns null when it has answered itself. */
+    @PostMapping("/{id}/finish")
+    public ResponseEntity<Map<String, String>> finish(@PathVariable String id, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        Finish finish = links.finish(id, bytes(read(request), "ticket"));
+        if (finish.state() == State.CLAIMED) {
+            return ResponseEntity.accepted().body(Map.of("state", "waiting"));
+        }
+        SignIn signIn = finish.signIn();
+        UserPrincipal user = signIn == null ? null : linkSignIn.allowedUser(signIn.username(), signIn.loginId());
+        if (user == null) {
+            if (signIn != null) {
+                links.failed(id);
+            }
+            return ResponseEntity.status(HttpStatus.GONE).build();
+        }
+        boolean done = false;
+        try {
+            linkSignIn.signIn(request, response, user);
+            byte[] answer = JSON.writeValueAsBytes(Map.of("username", signIn.username(), "box", signIn.box()));
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setContentLength(answer.length);
+            response.getOutputStream().write(answer);
+            response.flushBuffer(); // Only now is the session stored where signing out everywhere finds it.
+            done = links.done(id);
+        } finally {
+            if (!done) {
+                links.failed(id);
+                HttpSession login = request.getSession(false);
+                if (login != null) {
+                    login.invalidate();
+                }
+            }
+        }
+        return null;
+    }
+
+    @ExceptionHandler
+    public ResponseEntity<Void> unusable(UnusableRequest refused) {
+        return ResponseEntity.status(refused.status).build();
+    }
+
+    /** The phone hung up. */
+    @ExceptionHandler
+    public ResponseEntity<Void> lost(IOException ex) {
+        logger.debug("A phone went away while it was being let in");
+        return ResponseEntity.internalServerError().build();
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Void> failed(Exception ex) {
+        logger.error("A request for a device link failed", ex);
+        return ResponseEntity.internalServerError().build();
+    }
+
+    private static JsonNode read(HttpServletRequest request) {
+        try {
+            byte[] body = request.getContentLengthLong() > MAX_BODY_BYTES ? null
+                    : request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
+            if (body == null || body.length > MAX_BODY_BYTES) {
+                throw new UnusableRequest(HttpStatus.PAYLOAD_TOO_LARGE);
+            }
+            return JSON.readTree(body);
+        } catch (IOException e) {
+            throw new UnusableRequest(HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    /** Exactly 32 bytes in base64url without padding. */
+    private static byte[] bytes(JsonNode body, String field) {
+        String text = body.path(field).asText();
+        if (!text.matches("[A-Za-z0-9_-]{43}")) {
+            throw new UnusableRequest(HttpStatus.BAD_REQUEST);
+        }
+        return Base64.getUrlDecoder().decode(text);
+    }
+}

@@ -21,6 +21,7 @@ a version number. Legacy JSON transfers remain supported.
 - [Public HTTP endpoints](#public-http-endpoints)
 - [Authenticated HTTP endpoints](#authenticated-http-endpoints)
 - [Admin HTTP endpoints](#admin-http-endpoints)
+- [Signing in a phone with a code](#signing-in-a-phone-with-a-code)
 - [Clipboard WebSocket protocols](#clipboard-websocket-protocols)
 - [Sending files between two devices](#sending-files-between-two-devices)
 - [Clipboard payload encoding and encryption](#clipboard-payload-encoding-and-encryption)
@@ -96,7 +97,8 @@ must reach the whole application without an external interactive SSO challenge,
 including authenticated metadata routes and the `/` login-success redirect.
 
 `POST`, `PUT`, and `DELETE` requests require a CSRF token, including login,
-signup, and logout. For authenticated JSON requests, send the token in the header
+signup, and logout. The only exceptions are the two requests of a phone that
+[signs in with a code](#signing-in-a-phone-with-a-code). For authenticated JSON requests, send the token in the header
 named by `headerName` in `/csrf-token` (normally `X-CSRF-TOKEN`). Form requests can
 send it using `parameterName` (normally `_csrf`). Fetch a new token after signing
 in again. `/csrf-token` itself requires authentication; use the login/signup HTML
@@ -197,8 +199,9 @@ on every client because both inputs participate in key derivation.
 - Sessions are stored in the database (default), so unexpired ones survive a server
   restart; sockets always need reconnecting. With session persistence disabled, a
   restart loses them. Disabling persistence clears its stored sessions.
-- A stored session that never signs in lasts one day. `/health`, `/ping` and
-  `/assets/**` neither use nor create a session.
+- A stored session that never signs in lasts one day. `/health`, `/ping`, `/link` and
+  `/assets/**` neither use nor create a session. `claim` and `finish` under
+  `/device-links` create one only when they end in a sign-in.
 
 ### Signup sequence
 
@@ -245,7 +248,8 @@ Spring's error responses rather than these plain-text messages.
 
 ## Public HTTP endpoints
 
-These routes do not require authentication. Public mutations still require CSRF.
+These routes do not require authentication. Public mutations still require CSRF,
+except `claim` and `finish`, which require a header that web pages cannot send.
 
 | Method | Path | Input / response |
 | --- | --- | --- |
@@ -258,6 +262,8 @@ These routes do not require authentication. Public mutations still require CSRF.
 | GET | `/captcha` | PNG captcha when signup is enabled; keep its session cookies for signup. Returns an empty body when signup is disabled. |
 | GET | `/logout` | Logout confirmation HTML; does not itself perform logout. |
 | POST | `/logout` | CSRF-protected session logout; redirects to `/login?logout`. |
+| GET | `/link` | HTML page that a scanned code opens. It hands the part of its address after `#` to the app; the server never receives that part. |
+| POST | `/device-links/{id}/claim`, `/device-links/{id}/finish` | For a phone without a session. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code). |
 | GET | `/help` | Redirects to the configured project help URL. |
 | GET | `/donate` | Redirects to the donation URL when enabled, otherwise `/`. |
 
@@ -281,6 +287,10 @@ All routes here require a logged-in user, including the configuration endpoints.
 | GET | `/donation-status` | `{"enabled":true}` or `{"enabled":false}`. |
 | GET | `/server-version` | `{"version":"..."}` for the running server. |
 | GET | `/file-sharing` | `{"version":1,"relayLimitBytes":104857600}` in both modes. `relayLimitBytes` is `0` when the server passes on no files and `-1` when there is no limit. Older servers answer `404`. See [Sending files between two devices](#sending-files-between-two-devices). |
+| GET | `/device-links` | `{"version":1}`. Older servers answer `404`. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code) for this and the routes below it. |
+| POST | `/device-links` | JSON `{"verifier":"…","box":"…"}`; `201` with the id of a new link. |
+| GET, DELETE | `/device-links/{id}` | State of a link of the calling session; ends it. |
+| POST | `/device-links/{id}/approve` | JSON `{"number":"0421"}`; lets the phone in. |
 | GET | `/clipbinary/recipients` | P2S only. `{"format":"ccb1","recipients":[{"id":"<STOMP session ID>","binary":true}]}` for the authenticated username; `Cache-Control: no-store`. See [P2S capabilities](#p2s-transfer-capabilities-and-recipient-discovery). |
 | GET | `/latest-server-version` | JSON fetched from the project's version URL; fields follow that upstream document. Can return `400` if fetching/parsing fails. |
 | PUT | `/update-password` | JSON `{"newPassword":"<SHA3-512 digest>"}`. Updates the current user's password and expires their sessions. |
@@ -452,6 +462,48 @@ range are clamped. Even an empty result reports at least one page. Response exam
   "search": null
 }
 ```
+
+## Signing in a phone with a code
+
+A computer that is signed in shows a QR code, the phone scans it, both show the
+same four digits, and someone presses yes on the computer. The phone then has its
+own session. [LINK.md](../docs/v1/LINK.md) describes the code, the encrypted box
+and both apps; this section covers the HTTP part. The server stores a link in memory
+only and never sees the secret in the code, so it cannot open the box.
+
+Bodies are JSON of at most 8 KiB. Binary values are base64url without padding:
+`verifier`, `claimKey` and `ticket` are 32 bytes (43 characters), and `verifier` is
+the SHA-256 of `claimKey`. Refusals have an empty body.
+
+The computer uses its session cookie and CSRF header as for every other request:
+
+| Method | Path | Input / response |
+| --- | --- | --- |
+| POST | `/device-links` | `{"verifier":"…","box":"…"}`; `201 {"id":"<22 characters>","expiresInSeconds":120}`. Replaces the previous link of the same session. `429` when the user has 10 links or the server 1,000. |
+| GET | `/device-links/{id}` | `{"state":"waiting"}`, then `{"state":"claimed","name":"RMX3301","kind":"android","number":"0421"}`, `approved` and `done` with the same fields. `{"state":"gone"}` for links that ended, never existed or belong to another session, even one of the same user. `done` can be read for 30 seconds. |
+| POST | `/device-links/{id}/approve` | `{"number":"0421"}`; `204`, or `409` when no phone with this number is waiting. Repeating it is harmless. |
+| DELETE | `/device-links/{id}` | Always `204`. Refuses the phone and ends the link. |
+
+The phone has no session. It must send `X-ClipCascade-Link: 1` and
+`Content-Type: application/json`:
+
+| Method | Path | Input / response |
+| --- | --- | --- |
+| POST | `/device-links/{id}/claim` | `{"claimKey":"…","ticket":"…","name":"RMX3301","kind":"android"}`; `200 {"number":"0421","expiresInSeconds":60}`. The same ticket again gets the same answer. `kind` is one of `windows`, `mac`, `linux`, `android`. `409`: another phone has it. `403`: wrong `claimKey`; the fifth one ends the link. `410`: ended or unknown. |
+| POST | `/device-links/{id}/finish` | `{"ticket":"…"}`; `202 {"state":"waiting"}` until someone said yes, then once `200 {"username":"lan","box":"…"}` with the new session in `Set-Cookie`. `410`: refused, expired, already used or not this phone's link. |
+
+Both answer `400` without that header, for an unusable body, and for requests that a
+browser marks as coming from a page (`Sec-Fetch-Site`), `405` for other methods, `413`
+for larger bodies and `415` for other content types. No request to them
+redirects, and only the `200` of `finish` sets a cookie. A session the phone sends along
+with it ends and is replaced.
+
+A phone has 120 seconds to claim a link, then the person 60 seconds to say yes,
+then the phone 60 seconds to finish. A link ends at once when the session that made
+it signs out or is revoked in any way described under
+[Credential and session lifecycle](#credential-and-session-lifecycle). The session
+of a phone that is already signed in is independent of it. The block after too many
+wrong passwords does not apply here, because no password is tried.
 
 ## Clipboard WebSocket protocols
 
@@ -1411,6 +1463,7 @@ When changing the protocol, update this guide alongside these sources:
 - [HTTP routes and STOMP message handler](ClipCascade_Backend/src/main/java/com/acme/clipcascade/controller/ClipCascadeController.java)
 - [Authentication and access rules](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/SecurityConfiguration.java)
 - [Session persistence and cookies](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/SessionPersistenceConfiguration.java)
+- [Device links](ClipCascade_Backend/src/main/java/com/acme/clipcascade/controller/DeviceLinkController.java)
 - [Session revocation](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/SessionService.java)
 - [Live socket revocation](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/LiveWebSocketService.java)
 - [User validation](ClipCascade_Backend/src/main/java/com/acme/clipcascade/utils/UserValidator.java)

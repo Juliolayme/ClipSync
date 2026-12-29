@@ -215,6 +215,17 @@ async function main() {
     });
     await shoot(guest, 'logout', '/logout');
   });
+  await step('the page a scanned code opens, on a computer and on a phone', async () => {
+    const code = `#1,${'i'.repeat(22)},${'S'.repeat(43)},192.168.1.5`;
+    const shown = `[...document.querySelectorAll('[data-link-state]')].filter(part => part.offsetParent).map(part => part.dataset.linkState).join()`;
+    await shoot(guest, 'link-computer', `/link${code}`, {ready: `${shown} === 'computer'`});
+    await shoot(guest, 'link-incomplete', '/link', {ready: `${shown} === 'incomplete'`});
+    const mobile = await Page.open('mobile');
+    await mobile.call('Emulation.setUserAgentOverride', {userAgent: 'Mozilla/5.0 (Linux; Android 14; RMX3301) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36'});
+    await shoot(mobile, 'link-phone', `/link${code}`, {ready: `${shown} === 'phone'`});
+    same(await mobile.evaluate(`document.getElementById('open-app').href`), `clipcascade://link?u=${encodeURIComponent(base)}${code}`, 'link to the app');
+    same(await mobile.evaluate(`document.cookie + performance.getEntriesByType('resource').filter(({name}) => !name.startsWith(location.origin + '/assets/')).length`), '0', 'cookies and files from elsewhere');
+  });
   await step('language and theme switches work and are remembered', async () => {
     await guest.look({language: 'en', theme: 'light', width: 1280});
     await guest.goto('/login');

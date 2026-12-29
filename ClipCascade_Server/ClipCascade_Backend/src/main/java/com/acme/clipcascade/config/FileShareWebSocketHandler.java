@@ -58,7 +58,7 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
     private static final long REFUSED = -1;
 
     private static final int MAX_NAME_LENGTH = 64;
-    private static final Set<String> KINDS = Set.of("windows", "mac", "linux", "android");
+    public static final Set<String> KINDS = Set.of("windows", "mac", "linux", "android");
     private static final long HELLO_TIMEOUT_SECONDS = 10;
     private static final long SEND_STALL_TIMEOUT_MS = 30_000L;
 
@@ -206,7 +206,8 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
         });
     }
 
-    private static String cleanName(String name) {
+    /** Without control characters and not too long. Can be empty. */
+    public static String cleanName(String name) {
         String clean = name.replaceAll("\\p{Cc}", "").strip();
         return clean.codePointCount(0, clean.length()) <= MAX_NAME_LENGTH ? clean
                 : clean.substring(0, clean.offsetByCodePoints(0, MAX_NAME_LENGTH)).strip();

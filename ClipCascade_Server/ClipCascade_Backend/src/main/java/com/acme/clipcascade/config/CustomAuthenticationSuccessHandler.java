@@ -27,8 +27,12 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
 
         this.bruteForceProtectionService = bruteForceProtectionService;
         this.facadeUserService = facadeUserService;
-        // As for the server's own sessions, zero or less means no limit.
-        this.sessionSeconds = sessionTimeout.isPositive()
+        this.sessionSeconds = sessionSeconds(sessionTimeout);
+    }
+
+    /** As for the server's own sessions, zero or less means no limit. */
+    static int sessionSeconds(Duration sessionTimeout) {
+        return sessionTimeout.isPositive()
                 ? (int) Math.min(Integer.MAX_VALUE, Math.max(1, sessionTimeout.toSeconds()))
                 : -1;
     }

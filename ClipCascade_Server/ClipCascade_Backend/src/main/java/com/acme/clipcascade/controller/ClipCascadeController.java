@@ -144,6 +144,12 @@ public class ClipCascadeController {
         return "login"; // login.html
     }
 
+    /** Opened by scanning the code of a computer. The page itself reads what follows the # in its address. */
+    @GetMapping("/link")
+    public String link() {
+        return "link"; // link.html
+    }
+
     @GetMapping("/signup")
     public String signup() {
         if (clipCascadeProperties.isSignupEnabled()) {

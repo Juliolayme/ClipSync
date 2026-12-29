@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="https://www.thymeleaf.org">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="link.title">Add a phone - ClipCascade</title>
+    <!-- Language and theme are applied before the page is painted. -->
+    <script src="/assets/js/theme.js"></script>
+    <script src="/assets/js/strings.js"></script>
+    <script src="/assets/js/i18n.js"></script>
+    <link rel="stylesheet" href="/assets/css/app.css" />
+    <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
+    <link rel="manifest" href="/assets/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
+    <meta name="theme-color" content="#2866c4" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="ClipCascade" />
+  </head>
+  <body>
+    <div class="auth">
+      <div class="auth-top"><div class="controls">
+        <div data-language-switch data-i18n-attr="aria-label:controls.language" aria-label="Language"></div>
+        <button type="button" class="btn btn-icon btn-quiet" data-theme-toggle role="switch" aria-checked="false"
+          data-i18n-attr="aria-label:controls.darkMode;title:controls.darkMode" aria-label="Dark mode"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#moon" /></svg></button>
+      </div></div>
+      <main class="auth-main">
+        <div class="auth-brand">
+          <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#logo" /></svg></span>
+          <strong>ClipCascade</strong>
+          <span class="muted" data-i18n="app.tagline">Copy on one device, paste on another.</span>
+        </div>
+        <noscript>
+        <p class="notice notice-warn">This page needs JavaScript. / Trang này cần bật JavaScript.</p>
+      </noscript>
+        <!-- link.js shows one of these. The server never learns the part of the address after the #. -->
+        <div class="card" data-link-state="phone" hidden>
+          <h1 data-i18n="link.phoneHeading">Add this phone to ClipCascade</h1>
+          <p data-i18n="link.phoneBody">Go on only if you just scanned this code on your own computer. The app asks you once more.</p>
+          <a class="btn btn-primary btn-block" id="open-app" href="/" data-i18n="link.open">Open ClipCascade</a>
+          <div class="field">
+            <h2 data-i18n="link.nothingHeading">Nothing happens?</h2>
+            <ol class="steps">
+              <li data-i18n="link.stepInstall">Install the ClipCascade app for Android, or update it. Get it from the person who runs this server.</li>
+              <li data-i18n="link.stepScan">Then scan the code on the computer again. Each code works for one phone and only for 2 minutes.</li>
+            </ol>
+          </div>
+        </div>
+        <div class="card" data-link-state="computer" hidden>
+          <h1 data-i18n="link.computerHeading">Scan the code with your phone</h1>
+          <p data-i18n="link.computerBody">This page is meant for the phone you want to add. Point the phone's camera at the code on the computer and open the link that appears.</p>
+        </div>
+        <div class="card" data-link-state="incomplete" hidden>
+          <h1 data-i18n="link.incompleteHeading">This code is not complete</h1>
+          <p data-i18n="link.incompleteBody">On your computer, click the ClipCascade icon and choose “Add a phone…”. Then scan the whole code with your phone's camera.</p>
+        </div>
+      </main>
+      <footer class="footer auth-footer">
+        <div class="footer-inner">
+          <span data-i18n="footer.basedOn">Based on ClipCascade by Sathvik Rao</span>
+          <a href="https://github.com/Sathvik-Rao/ClipCascade" target="_blank" rel="noopener noreferrer" data-i18n="footer.original">Original project</a>
+          <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener noreferrer" data-i18n="footer.license">Free software, GPL-3.0</a>
+          <a href="/help" target="_blank" rel="noopener noreferrer" data-i18n="footer.help">Help (in English)</a>
+        </div>
+      </footer>
+    </div>
+    <script src="/assets/js/link.js"></script>
+  </body>
+</html>
