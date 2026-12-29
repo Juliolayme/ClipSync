@@ -68,13 +68,11 @@ test('the home screen shows everything that is going on and the last three', () 
 });
 
 test('what goes on comes first, and what just ended keeps its place', () => {
-  const ids = outcomes => {
-    const {current, earlier} = splitTransfers(outcomes.map((outcome, id) => ({id, outcome})));
-    return [current.map(item => item.id), earlier.map(item => item.id)];
-  };
-  assert.deepEqual(ids(['done', null, 'lost', null]), [[1, 3], [0, 2]]);
-  assert.deepEqual(ids(['done', 'done']), [[1], [0]]);
-  assert.deepEqual(ids([]), [[], []]);
+  const {current, earlier} = splitTransfers([
+    {id: 0, outcome: 'done'}, {id: 1, outcome: null}, {id: 2, outcome: 'lost', justEnded: true}, {id: 3, outcome: null}, {id: 4, outcome: 'done'},
+  ]);
+  assert.deepEqual(current.map(item => item.id), [1, 2, 3]);
+  assert.deepEqual(earlier.map(item => item.id), [0, 4]);
 });
 
 test('the list of devices explains why it is empty', () => {

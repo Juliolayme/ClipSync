@@ -39,6 +39,25 @@ const subscribe = listener => {
 
 export const useFileSharing = () => useSyncExternalStore(subscribe, () => current);
 
+// Those that ended while the app was open. They stay at the top of the screen
+// until the person leaves the app.
+const justEnded = new Set();
+const mark = transfers => transfers.map(transfer => ({...transfer, justEnded: justEnded.has(transfer.id)}));
+
+const update = state => {
+  const known = new Map(current.transfers.map(transfer => [transfer.id, isOver(transfer)]));
+  for (const {id, outcome} of state.transfers) {
+    if (outcome && known.get(id) !== true && AppState.currentState === 'active') justEnded.add(id);
+  }
+  change({...state, transfers: mark(state.transfers)});
+};
+
+AppState.addEventListener('change', state => {
+  if (state !== 'background' || !justEnded.size) return;
+  justEnded.clear();
+  change({transfers: mark(current.transfers)});
+});
+
 /* Notifications */
 
 const DOWNLOADS = 'downloads'; // AndroidStorage.kt
@@ -92,7 +111,7 @@ let latest = '';
 DeviceEventEmitter.addListener('FILE_SHARING', json => {
   if (json === latest) return;
   latest = json;
-  change(parse(json));
+  update(parse(json));
   for (const id of [...shown.keys()]) {
     if (!current.transfers.some(transfer => transfer.id === id)) shown.delete(id);
   }

@@ -2,12 +2,12 @@ package com.clipcascade
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
-import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import android.util.Log
 
 /**
  * Quick settings tile. It never reads the clipboard itself: a tap opens
@@ -15,20 +15,35 @@ import android.util.Log
  */
 class QuickSendTileService : TileService() {
     companion object {
-        /** Sync started or stopped, so the tile has to say so, also while the panel is open. */
-        fun refresh(context: Context) {
-            try {
-                TileService.requestListeningState(context, ComponentName(context, QuickSendTileService::class.java))
-            } catch (e: RuntimeException) {
-                // Some profiles have no tiles. The tile also asks when the panel opens.
-                Log.w("QuickSendTile", "Not refreshed", e)
-            }
+        private val main = Handler(Looper.getMainLooper())
+
+        /** The tile while the panel is open; only used on the main thread. */
+        @SuppressLint("StaticFieldLeak")
+        private var shown: QuickSendTileService? = null
+
+        /** Sync started or stopped, so a tile that is on the screen has to say so. */
+        fun refresh() {
+            main.post { shown?.show() }
         }
     }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
 
     override fun onStartListening() {
+        shown = this
+        show()
+    }
+
+    override fun onStopListening() {
+        if (shown === this) shown = null
+    }
+
+    override fun onDestroy() {
+        if (shown === this) shown = null
+        super.onDestroy()
+    }
+
+    private fun show() {
         val tile = qsTile ?: return
         val running = QuickSend.isSyncRunning()
         tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
