@@ -28,6 +28,9 @@ class WindowProcess:
     def _answer(self, request):
         raise NotImplementedError
 
+    def _window_closed(self):
+        """The window is gone, whoever closed it."""
+
     @property
     def is_open(self):
         with self._lock:
@@ -100,10 +103,13 @@ class WindowProcess:
             pass
         finally:
             with self._lock:
-                if self._process is process:
+                was_current = self._process is process
+                if was_current:
                     self._process = self._connection = None
             with self._send_lock:
                 connection.close()
+            if was_current:  # Otherwise the next window is already open.
+                self._window_closed()
             process.join(timeout=5)
 
     def close(self):

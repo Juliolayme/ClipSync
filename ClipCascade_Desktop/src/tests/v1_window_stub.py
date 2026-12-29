@@ -12,3 +12,10 @@ def run(connection, options):
             connection.send({"op": "pin", "seq": 3, "id": answer["value"]["items"][0]["id"], "pinned": True})
         elif message.get("event") == "close":
             return
+
+
+def wait_to_be_closed(connection, options):
+    """Stands in for the window with a code for a phone."""
+    connection.send({"op": "new", "seq": 1})
+    while connection.recv().get("event") != "close":
+        pass

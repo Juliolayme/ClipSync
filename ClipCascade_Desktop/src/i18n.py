@@ -517,6 +517,59 @@ STRINGS = {
             "For files sent with “Send files…”. They are saved by themselves in ClipCascade inside your "
             "downloads, or in the folder you chose for received files. They never replace a file and are never opened."
         ),
+
+        # Adding a phone with a QR code (gui/link_window.py)
+        "tray_link": "Add a phone…",
+        "link_title": "Add a phone",
+        "link_step.1": "Open the camera on your phone and point it at this code.",
+        "link_step.2": "On the page that opens, tap “Open ClipCascade”.",
+        "link_step.3": "When both show the same number, come back here and press “Let it in”.",
+        "link_same_wifi": "The phone has to be on the same Wi-Fi as this computer.",
+        "link_starting": "Making a code…",
+        "link_renewing": "Making a new code…",
+        "link_time_left": "This code works for another {time}",
+        "link_new_code": "New code",
+        "link_claimed_title": "A phone wants to sign in",
+        "link_unnamed": "Phone without a name",
+        "link_question": "Does your phone show this number?",
+        "link_what_it_gets": (
+            "A phone you let in uses your account and sees what you copy. If the numbers differ, do not let it in."
+        ),
+        "link_let_in": "Let it in",
+        "link_not_mine": "Not my phone",
+        "link_approved_title": "Signing in the phone…",
+        "link_approved_text": "Keep this window open for a few seconds.",
+        "link_done_title": "The phone is signed in",
+        "link_done_text": "{name} now uses your account. Copy on one device, then paste on the other.",
+        "link_end_title.expired": "The code has run out",
+        "link_end_text.expired": "When your phone is ready, make a new code and scan it.",
+        "link_end_title.refused": "Not let in",
+        "link_end_text.refused": (
+            "That phone did not get into your account. To add your own phone, make a new code and scan it."
+        ),
+        "link_end_title.left": "The phone is no longer waiting",
+        "link_end_text.left": (
+            "It was cancelled on the phone, or more than a minute went by. Make a new code and scan it again."
+        ),
+        "link_end_title.not_finished": "The phone did not finish",
+        "link_end_text.not_finished": (
+            "Look at the phone. If it is not signed in yet, make a new code and scan it again."
+        ),
+        "link_end_title.connection": "The server does not answer",
+        "link_end_text.connection": (
+            "Check the network on this computer, and that the server is turned on. Then try again."
+        ),
+        "link_end_title.server": "The server has a problem",
+        "link_end_text.server": "Try again in a few minutes, or tell the person who runs the server.",
+        "link_end_title.busy": "Too many codes at once",
+        "link_end_text.busy": "The server is already waiting for many phones. Wait a few minutes, then try again.",
+        "link_end_title.no_network": "This computer has no network",
+        "link_end_text.no_network": "Connect it to the Wi-Fi that your phone uses, then try again.",
+        "link_end_title.needs_update": "The server needs an update",
+        "link_end_text.needs_update": (
+            "This server cannot sign in phones with a code yet. Ask the person who runs it to update ClipCascade "
+            "there. Until then, sign in on the phone with the server address and your password."
+        ),
     },
     "vi": {
         # Dùng chung
@@ -1020,6 +1073,60 @@ STRINGS = {
         "help_files_receive": (
             "Dành cho tệp gửi bằng “Gửi tệp…”. Tệp tự lưu vào ClipCascade trong thư mục tải xuống, "
             "hoặc vào thư mục bạn đã chọn để lưu tệp nhận được. Tệp không đè lên tệp cũ và không tự mở."
+        ),
+
+        # Thêm điện thoại bằng mã QR
+        "tray_link": "Thêm điện thoại…",
+        "link_title": "Thêm điện thoại",
+        "link_step.1": "Mở camera trên điện thoại rồi quét mã này.",
+        "link_step.2": "Trên trang vừa hiện ra, bấm “Mở ClipCascade”.",
+        "link_step.3": "Khi hai máy hiện cùng một số, quay lại đây và bấm “Cho vào”.",
+        "link_same_wifi": "Điện thoại cần dùng cùng Wi-Fi với máy này.",
+        "link_starting": "Đang tạo mã…",
+        "link_renewing": "Đang tạo mã mới…",
+        "link_time_left": "Mã này còn dùng được {time}",
+        "link_new_code": "Tạo mã mới",
+        "link_claimed_title": "Có điện thoại muốn đăng nhập",
+        "link_unnamed": "Điện thoại chưa có tên",
+        "link_question": "Điện thoại của bạn có hiện số này không?",
+        "link_what_it_gets": (
+            "Điện thoại được cho vào sẽ dùng tài khoản của bạn và thấy những gì bạn sao chép. "
+            "Nếu hai số khác nhau thì đừng cho vào."
+        ),
+        "link_let_in": "Cho vào",
+        "link_not_mine": "Không phải máy của tôi",
+        "link_approved_title": "Điện thoại đang đăng nhập…",
+        "link_approved_text": "Bạn để cửa sổ này mở thêm vài giây nhé.",
+        "link_done_title": "Điện thoại đã đăng nhập xong",
+        "link_done_text": "{name} đang dùng tài khoản của bạn. Bạn sao chép ở máy này rồi dán ở máy kia.",
+        "link_end_title.expired": "Mã đã hết hạn",
+        "link_end_text.expired": "Khi có sẵn điện thoại trong tay, bạn tạo mã mới rồi quét.",
+        "link_end_title.refused": "Đã từ chối",
+        "link_end_text.refused": (
+            "Máy đó không vào được tài khoản của bạn. Để thêm điện thoại của mình, bạn tạo mã mới rồi quét."
+        ),
+        "link_end_title.left": "Điện thoại không còn chờ nữa",
+        "link_end_text.left": (
+            "Có thể trên điện thoại đã bấm hủy, hoặc đã quá 1 phút. Bạn tạo mã mới rồi quét lại nhé."
+        ),
+        "link_end_title.not_finished": "Điện thoại chưa đăng nhập xong",
+        "link_end_text.not_finished": (
+            "Bạn xem lại điện thoại. Nếu máy đó vẫn chưa đăng nhập, bạn tạo mã mới rồi quét lại."
+        ),
+        "link_end_title.connection": "Máy chủ không trả lời",
+        "link_end_text.connection": (
+            "Bạn kiểm tra mạng của máy này và xem máy chủ có đang bật không, rồi thử lại."
+        ),
+        "link_end_title.server": "Máy chủ đang gặp lỗi",
+        "link_end_text.server": "Bạn thử lại sau vài phút, hoặc báo cho người quản lý máy chủ.",
+        "link_end_title.busy": "Đang có quá nhiều mã",
+        "link_end_text.busy": "Máy chủ đang chờ nhiều điện thoại cùng lúc. Bạn đợi vài phút rồi thử lại.",
+        "link_end_title.no_network": "Máy này chưa có mạng",
+        "link_end_text.no_network": "Bạn nối máy này vào Wi-Fi mà điện thoại đang dùng, rồi thử lại.",
+        "link_end_title.needs_update": "Máy chủ cần bản mới hơn",
+        "link_end_text.needs_update": (
+            "Máy chủ này chưa cho điện thoại đăng nhập bằng mã. Bạn nhờ người quản lý cập nhật ClipCascade trên "
+            "máy chủ. Trong lúc chờ, bạn đăng nhập trên điện thoại bằng địa chỉ máy chủ và mật khẩu."
         ),
     },
 }

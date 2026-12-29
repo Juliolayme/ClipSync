@@ -15,6 +15,8 @@ from files.panel import FilesPanel
 from files.service import FileService
 from history.panel import HistoryPanel
 from history.service import HistoryService
+from link.panel import LinkPanel
+from link.service import LinkService
 from utils.global_hotkey import GlobalHotkey
 from utils.login_errors import LoginFailure, SYNC_FAILED
 from utils.notification_manager import NotificationManager
@@ -59,6 +61,8 @@ class Application:
         self.history_hotkey = None
         self.file_service = None
         self.files_panel = None
+        self.link_service = None
+        self.link_panel = None
         self.update_checker = UpdateChecker(self.get_version_update_status)
         try:
             self.log_file_path = os.path.join(
@@ -146,6 +150,18 @@ class Application:
         if self.file_service is not None:
             self.file_service.stop()
             self.files_panel.close()
+
+    def prepare_link(self):
+        """Let phones sign in with a QR code. The terminal interface has no window for it."""
+        if USE_CLI:
+            return
+        self.link_service = LinkService(self.config)
+        self.link_panel = LinkPanel(self.link_service)
+
+    def stop_link(self):
+        if self.link_service is not None:
+            self.link_service.stop()
+            self.link_panel.close()
 
     def setup_logging(self):
         LOG_FORMAT = "%(asctime)s - %(levelname)s - %(message)s"
@@ -375,7 +391,9 @@ class Application:
 
     def logoff_and_exit(self):
         try:
-            self.stop_files()  # While the session is still valid.
+            # While the session is still valid.
+            self.stop_link()
+            self.stop_files()
             self._get_ws_manager().disconnect()
             self.request_manager.logout()
             self.config.data["hashed_password"] = None
@@ -398,6 +416,7 @@ class Application:
     def _shutdown_macos(self, logoff=False):
         """Run on a worker while AppKit continues servicing native UI callbacks."""
         try:
+            self.stop_link()
             self.stop_files()
             if logoff:
                 self.logoff_and_exit()
@@ -512,6 +531,7 @@ class Application:
                 # ask to unlock its credential store.
                 self.history_service.start()
             self.start_files()
+            self.prepare_link()
             self.save_login(manual_login)
             donation_url = self.get_donation_url()
 
@@ -525,7 +545,10 @@ class Application:
                 ws_interface=self._get_ws_manager(),
                 config=self.config,
                 **({"on_shutdown_callback": self._shutdown_macos} if PLATFORM == MACOS else {}),
-                **({} if USE_CLI else {"history_panel": self.history_panel, "files_panel": self.files_panel}),
+                **({} if USE_CLI else {
+                    "history_panel": self.history_panel, "files_panel": self.files_panel,
+                    "link_panel": self.link_panel,
+                }),
             )
             if PLATFORM == WINDOWS:
                 self.history_hotkey = GlobalHotkey(
@@ -541,6 +564,7 @@ class Application:
             CustomDialog(t("unexpected_error", error=e), msg_type="error").mainloop()
         finally:
             self.update_checker.stop()
+            self.stop_link()
             self.stop_files()
             self.stop_history()
             if not (PLATFORM == MACOS and self._macos_shutdown_complete):

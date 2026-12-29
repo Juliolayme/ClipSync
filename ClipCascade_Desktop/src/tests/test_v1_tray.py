@@ -53,13 +53,13 @@ class TestTrayMenu(unittest.TestCase):
         self.config = MemoryConfig(server_url="http://localhost:8080")
         self.connection = types.SimpleNamespace(is_connected=True, disconnected=False)
         panel = self.panel = tray.TaskbarPanel.__new__(tray.TaskbarPanel)
-        self.history, self.files = mock.Mock(), mock.Mock()
+        self.history, self.files, self.link = mock.Mock(), mock.Mock(), mock.Mock()
         panel.__dict__.update(
             config=self.config, new_version_available=None, is_connected=True, is_disconnecting=False,
             disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
             file_download_items=None, download_status="", previous_stats_items=None,
             ws_interface=self.connection, history_panel=self.history, history_hotkey="",
-            files_panel=self.files, files_status="",
+            files_panel=self.files, files_status="", link_panel=self.link,
             _stopped=mock.Mock(is_set=lambda: False), icon=types.SimpleNamespace(menu=None, icon=None),
         )
 
@@ -74,8 +74,8 @@ class TestTrayMenu(unittest.TestCase):
 
     def test_order_and_default(self):
         self.assertEqual(self.texts(), [
-            "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Gửi tệp…", "Dừng đồng bộ", "Ngôn ngữ", "Trợ giúp",
-            "Đăng xuất và thoát", "Thoát"])
+            "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Gửi tệp…", "Dừng đồng bộ", "Thêm điện thoại…", "Ngôn ngữ",
+            "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
         self.panel.is_connected = False
         self.assertEqual(self.texts()[:4], ["Đồng bộ: Đã dừng", "Lịch sử sao chép…", "Gửi tệp…", "Bật đồng bộ"])
@@ -101,6 +101,13 @@ class TestTrayMenu(unittest.TestCase):
         self.assertEqual(self.texts()[:3], ["Đồng bộ: Đã kết nối", "Đang nhận tệp từ Máy Lan", "Lịch sử sao chép…"])
         self.rows()[1](self.panel.icon)
         self.assertEqual(self.files.open.call_count, 2)
+
+    def test_adding_a_phone(self):
+        next(entry for entry in self.rows() if entry.text == "Thêm điện thoại…")(self.panel.icon)
+        self.link.open.assert_called_once_with()
+        self.connection.is_connected, self.connection.sign_in_needed = False, True
+        self.assertNotIn("Thêm điện thoại…", self.texts(), "this sign-in counts no more, so it cannot let anyone in")
+        self.assertIn("Gửi tệp…", self.texts())
 
     def test_a_transfer_changes_the_menu_only_when_it_starts_and_ends(self):
         """On Windows a new menu closes the open one."""
