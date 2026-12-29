@@ -138,6 +138,11 @@ services:
       # # Default: 30
       # - CC_MAX_ATTEMPTS_PER_IP=30
 
+      # # ⚙️ Whose X-Forwarded-For header is believed when attempts are counted. Only needed with several proxies in a row or a CDN.
+      # # Addresses, ranges like 104.16.0.0/13, "private", or "none", with commas in between.
+      # # Default: one proxy on this computer, or in the private network when SERVER_FORWARD_HEADERS_STRATEGY is set
+      # - CC_TRUSTED_PROXIES=
+
       # # ⚙️ Sets the lockout timeout for failed login attempts.
       # # Default: 60
       # - CC_LOCK_TIMEOUT_SECONDS=60

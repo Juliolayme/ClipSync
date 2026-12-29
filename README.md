@@ -825,6 +825,19 @@ Limits the number of failed login attempts allowed per IP before temporarily blo
 <td>30</td>
 </tr>
 
+<!-- 12a -->
+<tr>
+<td>CC_TRUSTED_PROXIES</td>
+<td>
+Whose <code>X-Forwarded-For</code> header is believed when tries are counted by IP address. Most people leave this empty. Then one proxy counts: on the same computer always, and in the private network (for example another container) when <code>SERVER_FORWARD_HEADERS_STRATEGY</code> is set, as every server behind a proxy needs. Of its header only the last address counts, which is the one it added itself.
+<br><br>
+<strong>Set it when</strong> visitors come through several proxies in a row, or through one at a public address, such as a CDN. Name them all, with commas in between: addresses (<code>172.18.0.2</code>), ranges (<code>104.16.0.0/13</code>), or <code>private</code> for this computer and every private network. <code>none</code> believes nobody.
+<br><br>
+<strong>Note:</strong> Everything else is a visitor. With <code>private</code>, people in your home network can pretend to come from elsewhere if the proxy keeps what they wrote into the header.
+</td>
+<td></td>
+</tr>
+
 <!-- 13 -->
 <tr>
 <td>CC_LOCK_TIMEOUT_SECONDS</td>
@@ -1351,7 +1364,8 @@ When TLS ends at the proxy, configure the **ClipCascade server** with
 `SERVER_FORWARD_HEADERS_STRATEGY=framework`. Configure the **proxy** to forward the
 original scheme, hostname, and public port, and support WebSockets at `/clipsocket`
 (P2S), `/p2psignaling` (P2P), and `/filesharing` (sending files, both modes). The bundled setups do this together. Keep a backend that
-trusts forwarded headers accessible only through trusted proxies.
+trusts forwarded headers accessible only through trusted proxies. With several proxies in a row, or a CDN,
+also set `CC_TRUSTED_PROXIES`, or wrong passwords of all visitors count together.
 
 See the guide's [troubleshooting table](ClipCascade_Server/reverse-proxy/README.md#troubleshooting-reports)
 for cookies, redirects, TLS, origin checks, session loss after restart, and

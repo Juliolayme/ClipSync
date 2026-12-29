@@ -42,4 +42,4 @@ Ngày ghi: 29/12/2026, nhánh `feat/v1-app` (phần sửa làm trên `feat/v1-se
 - Dữ liệu cũ của tệp DATA có thể còn sót trên ổ đĩa hoặc trong bản sao lưu. Nếu lo người khác từng đọc tệp này, bạn đổi mật khẩu.
 - Kho mật khẩu không chặn được chương trình độc hại chạy bằng chính tài khoản của bạn trên máy.
 - Máy bị tắt đúng lúc đang lưu có thể để lại một mục thừa trong kho. Đăng nhập không bị ảnh hưởng.
-- Máy chủ tin địa chỉ IP do proxy gửi kèm. Người gọi thẳng vào máy chủ có thể giả địa chỉ để né giới hạn theo IP; khi đó chỉ còn giới hạn theo số địa chỉ khác nhau trên mỗi tên.
+- Máy chủ đếm số lần thử sai theo địa chỉ người gọi. Địa chỉ ghi trong `X-Forwarded-For` chỉ được tin khi yêu cầu đi qua proxy trên chính máy đó, hoặc trong mạng riêng khi máy chủ đã được báo là đứng sau proxy. Máy chủ chỉ lấy phần mà proxy đó tự ghi. Nhiều proxy nối nhau, hoặc proxy ở nơi khác, thì đặt `CC_TRUSTED_PROXIES`. Bằng chứng: `IpAddressResolverTests`, `SignInAddressTests`.

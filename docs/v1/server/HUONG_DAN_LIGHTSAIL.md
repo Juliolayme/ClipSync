@@ -129,7 +129,7 @@ Lệnh này tự sao lưu trước. Bản mới không chạy được thì máy
 Khi cổng 80 hoặc 443 đang bận, bộ cài dừng lại và không đổi gì. ClipCascade khi đó phải đứng sau máy chủ web đang có:
 
 1. Chạy `sudo ./cai-dat.sh --sau-proxy --ten-mien clip.ten-mien-cua-ban.com`.
-2. Thêm đoạn mà bộ cài in ra vào nginx, Caddy hoặc Traefik. Hãy giữ các dòng bỏ địa chỉ tự khai: thiếu chúng, người lạ né được phần khóa khi thử sai mật khẩu nhiều lần.
+2. Thêm đoạn mà bộ cài in ra vào nginx, Caddy hoặc Traefik. Hãy giữ đủ các dòng trong đoạn đó. Đoạn này dành cho máy chủ web nhận khách trực tiếp. Nếu phía trước còn một lớp nữa như Cloudflare thì hãy hỏi trước, vì khi đó mọi người bị tính là một địa chỉ và một người thử sai mật khẩu có thể làm người khác bị khóa theo.
 
 Sửa nhầm máy chủ web có thể làm website đang chạy bị ngừng. Chưa chắc thì dán kết quả của `kiem-tra.sh` vào chat để hỏi trước. Chưa có mẫu cho Apache.
 

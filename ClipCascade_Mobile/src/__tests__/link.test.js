@@ -67,7 +67,7 @@ const answer = (status, body) => {
 beforeEach(() => {
   requests = [];
   signedIn = false;
-  server = {at: new Set([HOME]), delay: {}, code: null, claims: [], tickets: [], lose: 0};
+  server = {at: new Set([HOME]), delay: {}, code: null, claims: [], tickets: [], lose: 0, left: 0};
   phone.storage.clear();
   phone.secrets = {};
   phone.probes = {};
@@ -100,12 +100,13 @@ beforeEach(() => {
 });
 
 const respond = (path, init) => {
-  const link = /^\/device-links\/([\w-]{22})\/(claim|finish)$/.exec(path);
+  const link = /^\/device-links\/([\w-]{22})\/(claim|finish|leave)$/.exec(path);
   if (link) {
     const {code} = server;
     expect(init.method).toBe('POST');
     expect(init.headers).toEqual({'Content-Type': 'application/json', 'X-ClipCascade-Link': '1'});
     expect(link[1]).toBe(code.id);
+    expect(init.credentials).toBe(link[2] === 'leave' ? 'omit' : 'include');
     // The server must never see the secret.
     expect(init.body).not.toContain(code.secret);
     const body = JSON.parse(init.body);
@@ -115,8 +116,9 @@ const respond = (path, init) => {
       if (server.lose-- > 0) return null;
       return server.onClaim?.() ?? answer(200, {number: '0421', expiresInSeconds: 60});
     }
-    server.tickets.push(body.ticket);
     expect(body).toEqual({ticket: server.claims[0].ticket});
+    if (link[2] === 'leave') { server.left += 1; return answer(204, ''); }
+    server.tickets.push(body.ticket);
     if (server.finish) return server.finish();
     return answer(202, {state: 'waiting'});
   }
@@ -141,6 +143,8 @@ const approve = (username = 'lan') => {
 
 afterEach(async () => {
   await act(async () => { phone.write('wsIsRunning', 'false'); app.unmount(); });
+  // An app that ends while it waits still tells the computer so.
+  await new Promise(resolve => realTimeout(resolve, 20 + (server.delay[HOME] || 0) / FAST));
 });
 
 const texts = () => app.root.findAll(node => typeof node.type === 'string')
@@ -452,6 +456,7 @@ test('prefers the main address, but takes another one when only that answers', a
   await shows('link.numberTitle');
   expect(linkRequests()[0]).toContain(`${HOME}/`);
   await act(async () => app.unmount());
+  await until(() => server.left === 1, 'the computer is told');
 
   server.at.delete(HOME);
   server.claims = [];
@@ -507,10 +512,12 @@ test('Cancel and Back work while waiting, and a yes that comes too late signs no
     await shows('link.numberTitle');
     await leave();
     await shows('login.intro');
+    await until(() => server.left === 1, 'the computer is told');
     approve();
     const before = linkRequests().length;
     await pass(5);
     expect(linkRequests()).toHaveLength(before);
+    server.left = 0;
     nothingKept();
     expect(button('login.submit').props.disabled).toBe(false);
     await act(async () => app.unmount());
@@ -537,6 +544,7 @@ test('leaving the app ends it', async () => {
   await agree();
   await shows('link.numberTitle');
   await act(async () => app.unmount());
+  await until(() => server.left === 1, 'the computer is told');
   const before = linkRequests().length;
   approve();
   await pass(5);

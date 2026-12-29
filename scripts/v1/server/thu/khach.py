@@ -20,7 +20,7 @@ sys.path.insert(0, str(REPO / "ClipCascade_Server" / "reverse-proxy"))
 import check_connection  # noqa: E402  the repository's own check of the apps' way in
 
 WORK = Path(os.environ["THU_WORK"])
-# Every header that IpResolverConstants.java or Spring reads an address from.
+# Every header that this server or another one like it has ever read an address from.
 FORGED = ["X-Forwarded-For", "Forwarded", "Proxy-Client-IP", "WL-Proxy-Client-IP", "HTTP_X_FORWARDED_FOR",
           "HTTP_X_FORWARDED", "HTTP_X_CLUSTER_CLIENT_IP", "HTTP_CLIENT_IP", "HTTP_FORWARDED_FOR",
           "HTTP_FORWARDED", "HTTP_VIA", "REMOTE_ADDR", "X-Real-IP"]
@@ -151,11 +151,16 @@ def forge(client, args):
 
 
 def control(client, args):
-    """Without a proxy in front the same trick works. If this stops being so, the forge check proves nothing."""
+    """This machine may reach port 8080 itself, as if it were the proxy. If what it says about a visitor stops
+    counting there, the forge check proves nothing. The other headers and earlier entries never count."""
     client.load("admin")
-    client.post_login(args.user, "sai mat khau", {"Proxy-Client-IP": "203.0.113.200"}, url=args.inner)
-    need("203.0.113.200" in {row["sourceIp"] for row in rows(client, args.user)},
-         "control: straight to port 8080 the server does believe a made-up address")
+    fake = {name: "203.0.113.201" for name in FORGED if name != "Forwarded"}
+    fake["X-Forwarded-For"] = "203.0.113.202, 203.0.113.200"
+    client.post_login(args.user, "sai mat khau", fake, url=args.inner)
+    found = {row["sourceIp"] for row in rows(client, args.user)}
+    print("addresses the server counted:", sorted(found))
+    need("203.0.113.200" in found, "control: straight to port 8080 the server does believe what a proxy adds")
+    need(not found & {"203.0.113.201", "203.0.113.202"}, "but nothing else")
 
 
 def alive(client, args):

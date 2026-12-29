@@ -1063,7 +1063,7 @@ class TestLinkWindow(WindowCase):
             window = self.open({"phase": "starting", "left": None})
             self.inspect(window.root, f"link-starting-{look}", window.theme)
             for name, view in (
-                ("waiting", self.waiting()), ("claimed", self.CLAIMED), ("approved", {**self.CLAIMED, "phase": "approved"}),
+                ("waiting", self.waiting()), ("cancelled", {**self.waiting(), "cancelled": True}), ("claimed", self.CLAIMED), ("approved", {**self.CLAIMED, "phase": "approved"}),
                 ("done", {**self.CLAIMED, "phase": "done"}),
                 *((f"error-{reason}", {"phase": "failed", "reason": reason, "left": None})
                   for reason in ("connection", "expired", "needs_update")),
@@ -1094,7 +1094,7 @@ class TestLinkWindow(WindowCase):
                 self.assertGreaterEqual(window._code.width(), px(280) + 8 * px(280) // 45)
                 self.assertLessEqual(window.code_place.winfo_rooty() + window.code_place.winfo_height(),
                                      root.winfo_rooty() + root.winfo_height())
-                for view in (long_name, {**long_name, "phase": "done"}, *(
+                for view in ({**self.waiting(), "cancelled": True}, long_name, {**long_name, "phase": "done"}, *(
                         {"phase": "failed", "reason": reason, "left": None} for reason in self.failures())):
                     self.app.set(view)
                     pump(root, lambda: window.view is view)
@@ -1196,6 +1196,16 @@ class TestLinkWindow(WindowCase):
         window.close()
         window = self.open({**self.CLAIMED, "name": "", "kind": ""})
         self.assertEqual(window.phone_label.cget("text"), i18n.t("link_unnamed"))
+
+    def test_the_phone_cancelled(self):
+        window = self.open(self.CLAIMED)
+        self.set(window, {"phase": "starting", "cancelled": True, "left": None})
+        self.assertEqual(self.buttons(window), [], "nothing is left to press by mistake")
+        self.assertEqual(window.scan_title.cget("text"), i18n.t("link_cancelled"))
+        self.set(window, {**self.waiting(), "cancelled": True})
+        self.assertTrue(window.code_label.winfo_viewable())
+        self.set(window, self.waiting(code=self.CODE.replace("AAEC", "BBBB")))
+        self.assertEqual(window.scan_title.cget("text"), i18n.t("link_title"))
 
     def test_the_time_left(self):
         window = self.open(self.waiting(left=61.2))

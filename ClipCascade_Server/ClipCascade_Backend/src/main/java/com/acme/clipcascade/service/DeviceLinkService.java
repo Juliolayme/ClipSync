@@ -27,18 +27,20 @@ public class DeviceLinkService {
     public static final int APPROVE_SECONDS = 60;
     public static final int FINISH_SECONDS = 60;
     public static final int DONE_SECONDS = 30;
+    public static final int LEFT_SECONDS = 30;
     public static final int MAX_LINKS_PER_USER = 10;
     public static final int MAX_LINKS = 1_000;
     public static final int MAX_WRONG_KEYS = 5;
 
-    /** SIGNING_IN is the short time in which the phone's session is made. */
+    /** SIGNING_IN is the short time in which the phone's session is made. LEFT: the phone cancelled. */
     public enum State {
-        WAITING, CLAIMED, APPROVED, SIGNING_IN, DONE, GONE
+        WAITING, CLAIMED, APPROVED, SIGNING_IN, DONE, LEFT, GONE
     }
 
     /** What the computer may know. The last three are null until a phone has claimed the link. */
     public record Status(State state, String name, String kind, String number) {
         private static final Status GONE = new Status(State.GONE, null, null, null);
+        private static final Status LEFT = new Status(State.LEFT, null, null, null);
     }
 
     public enum ClaimResult {
@@ -115,13 +117,15 @@ public class DeviceLinkService {
 
     public synchronized Status status(String id, String loginId) {
         Link link = own(id, loginId);
-        return link == null ? Status.GONE : new Status(link.state, link.name, link.kind, link.number);
+        return link == null ? Status.GONE
+                : link.state == State.LEFT ? Status.LEFT
+                : new Status(link.state, link.name, link.kind, link.number);
     }
 
     /** False when this number is not the one of the phone that is waiting. Saying yes twice changes nothing. */
     public synchronized boolean approve(String id, String loginId, String number) {
         Link link = own(id, loginId);
-        if (link == null || link.number == null || !link.number.equals(number)) {
+        if (link == null || link.state == State.LEFT || link.number == null || !link.number.equals(number)) {
             return false;
         }
         if (link.state == State.CLAIMED) {
@@ -151,6 +155,9 @@ public class DeviceLinkService {
                 links.remove(id);
             }
             return new Claim(ClaimResult.WRONG_KEY, null);
+        }
+        if (link.state == State.LEFT) {
+            return new Claim(ClaimResult.GONE, null);
         }
         if (link.state == State.WAITING) {
             link.ticket = ticket.clone();
@@ -182,10 +189,26 @@ public class DeviceLinkService {
         return new Finish(State.SIGNING_IN, signIn);
     }
 
+    /**
+     * The phone does not want to be let in any more. Ends also a sign-in that is just being made. False
+     * when it is not this phone's link, or no longer. Saying it twice changes nothing.
+     */
+    public synchronized boolean leave(String id, byte[] ticket) {
+        Link link = open(id);
+        if (link == null || link.ticket == null || link.state == State.DONE || !MessageDigest.isEqual(link.ticket, ticket)) {
+            return false;
+        }
+        if (link.state != State.LEFT) {
+            link.box = null;
+            move(link, State.LEFT, LEFT_SECONDS);
+        }
+        return true;
+    }
+
     /** False when the link ended while the session was being made. That session must then end too. */
     public synchronized boolean done(String id) {
         Link link = open(id);
-        if (link == null) {
+        if (link == null || link.state != State.SIGNING_IN) {
             return false;
         }
         move(link, State.DONE, DONE_SECONDS);
@@ -193,7 +216,10 @@ public class DeviceLinkService {
     }
 
     public synchronized void failed(String id) {
-        links.remove(id);
+        Link link = links.get(id);
+        if (link != null && link.state != State.LEFT) { // The computer still has to learn that the phone left.
+            links.remove(id);
+        }
     }
 
     public synchronized void endLogin(String loginId) {

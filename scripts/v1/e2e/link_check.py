@@ -278,20 +278,23 @@ def closing_the_window():
 
 
 def the_phone_cancels():
-    """The server is not told, so the computer waits until the minute is over. Nobody is let in after a yes."""
+    """The computer stops asking and shows a new code. The window stays open for the next check."""
     code = open_window(computer)
     phone = app_phone(code)
     phone.next("number")
-    phone.cancel()
-    assert phone.next("end")["reason"] == "cancelled"
     reach(computer, "claimed")
     started = time.monotonic()
-    reach(computer, "failed", "left", seconds=70)
-    return f"the window says so after {time.monotonic() - started:.0f} s"
+    phone.cancel()
+    assert phone.next("end")["reason"] == "cancelled"
+    assert reach(computer, "waiting", seconds=10)["cancelled"] is True, view(computer)
+    seconds = time.monotonic() - started
+    newer = code_on_screen(computer, other_than=code)
+    assert Phone(code).try_claim().status_code == 410 and Phone(newer).id != Phone(code).id
+    return f"the window says so after {seconds:.1f} s and shows a new code"
 
 
 def runs_out():
-    """Goes on where the last check ended: with the button for a new code."""
+    """Goes on where the last check ended: with a new code, or with the button for one."""
     started = time.monotonic()
     code = code_on_screen(computer) if view(computer)["phase"] == "waiting" else new_code(computer, None)
     old = Phone(code)

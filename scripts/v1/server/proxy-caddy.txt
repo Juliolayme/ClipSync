@@ -8,15 +8,5 @@ __TEN_MIEN__ {
 		header_up -X-Forwarded-Prefix
 		header_up -X-Forwarded-Port
 		header_up -X-Forwarded-Ssl
-		header_up -Proxy-Client-IP
-		header_up -WL-Proxy-Client-IP
-		header_up -HTTP_X_FORWARDED_FOR
-		header_up -HTTP_X_FORWARDED
-		header_up -HTTP_X_CLUSTER_CLIENT_IP
-		header_up -HTTP_CLIENT_IP
-		header_up -HTTP_FORWARDED_FOR
-		header_up -HTTP_FORWARDED
-		header_up -HTTP_VIA
-		header_up -REMOTE_ADDR
 	}
 }

@@ -331,6 +331,41 @@ class TestEnds(LinkCase):
         link["state"] = "gone"
         self.ends_with("left")
 
+    def test_the_phone_cancels(self):
+        self.server.finish_by_itself = False
+        for let_in in (False, True):
+            link, _ = self.claimed()
+            if let_in:
+                self.service.approve("0421")
+                wait(lambda: link["state"] == "approved", "the approval")
+            before = len(self.changes)
+            self.server.leave(link)
+            view = self.reach("waiting")
+            self.assertTrue(view["cancelled"])
+            self.assertNotIn("failed", self.changes[before:])
+            self.assertEqual(len(self.server.open_links), 1)
+            self.assertIn(self.server.open_links[0]["id"], self.codes[-1])
+            self.assertFalse(self.service.approve("0421"))
+            # The yes was for the phone before, not for whoever scans next.
+            link = self.server.claim(self.codes[-1], name="Another")
+            self.assertEqual(self.reach("claimed")["name"], "Another")
+            time.sleep(0.2)
+            self.assertEqual((self.phase, link["state"]), ("claimed", "claimed"))
+            self.assertTrue(self.service.approve("0421"))
+            wait(lambda: link["state"] == "approved", "the approval of the next one")
+
+    def test_a_phone_that_cancels_at_once(self):
+        """Between two questions to the server, so that this computer never saw it."""
+        self.service.start()
+        self.reach("waiting")
+        self.server.leave(self.server.open_links[0])
+        wait(lambda: self.phase == "waiting" and self.service.snapshot()["cancelled"], "a new code")
+        self.assertEqual(len(self.codes), 2)
+        # A code that nobody uses after that is replaced as always, and then it is no news any more.
+        self.server.open_links[0]["state"] = "gone"
+        wait(lambda: self.phase == "waiting" and not self.service.snapshot()["cancelled"], "the next code")
+        self.assertEqual(len(self.codes), 3)
+
     def test_the_phone_does_not_finish(self):
         self.server.finish_by_itself = False
         link, _ = self.claimed()

@@ -29,9 +29,15 @@ const {discoverServer} = await load('ServerDiscovery.js');
 const say = message => console.log(JSON.stringify(message));
 
 const cookies = new Map();
-const fetchWithCookies = async (url, init = {}) => {
+const underWay = new Set(); // The app does not wait for everything it says, but goes on running. This does not.
+const fetchWithCookies = (url, init) => {
+  const answer = fetchOnce(url, init);
+  underWay.add(answer);
+  return answer;
+};
+const fetchOnce = async (url, init = {}) => {
   const headers = {...init.headers};
-  if (cookies.size) headers.Cookie = [...cookies].map(pair => pair.join('=')).join('; ');
+  if (cookies.size && init.credentials !== 'omit') headers.Cookie = [...cookies].map(pair => pair.join('=')).join('; ');
   const response = await fetch(url, {...init, headers});
   for (const line of response.headers.getSetCookie()) {
     const [pair] = line.split(';');
@@ -77,5 +83,6 @@ if (!result.reason) {
   result.session = await (await fetchWithCookies(`${result.address}/validate-session`)).text();
   result.settings = await discoverServer({server_url: result.address}, fetchWithCookies);
 }
+await Promise.allSettled(underWay);
 say({event: 'end', ...result, cookies: Object.fromEntries(cookies)});
 process.exit(0);

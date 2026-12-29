@@ -105,7 +105,14 @@ class FakeLinkServer:
                 return 409, {"status": 409}, {}
             link["state"] = "done" if self.finish_by_itself else "approved"
             return 204, None, {}
-        return 200, {key: link[key] for key in ("state", "name", "kind", "number") if key in link}, {}
+        return 200, {key: link[key] for key in ("state", "name", "kind", "number", "reason") if key in link}, {}
+
+    @staticmethod
+    def leave(link):
+        """The phone cancels. Then the server keeps nothing else of it."""
+        for key in ("name", "kind", "number"):
+            link.pop(key, None)
+        link.update(state="gone", reason="left")
 
     # The phone ---------------------------------------------------------------
 

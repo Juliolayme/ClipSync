@@ -282,6 +282,38 @@ class DeviceLinkTests {
         assertFalse(link.phone.signedIn(), "signing out everywhere finds it");
     }
 
+    @Test
+    void thePhoneCanLeave() throws Exception {
+        start(true);
+        App computer = new App().signIn("lan");
+        Link link = new Link(computer);
+        Map<String, String> ticket = Map.of("ticket", link.ticket);
+        assertEquals(410, link.phone.tell(link.path + "/leave", ticket).statusCode());
+        assertEquals("waiting", link.state());
+        link.claimed();
+        assertEquals(410, link.phone.tell(link.path + "/leave", Map.of("ticket", secret())).statusCode());
+        assertEquals("claimed", link.state());
+        int before = rows("1 = 1");
+        HttpResponse<String> left = link.phone.tell(link.path + "/leave", ticket);
+        assertEquals(204, left.statusCode());
+        leavesNoSession(left);
+        assertEquals(MAPPER.readTree("{\"state\":\"gone\",\"reason\":\"left\"}"), MAPPER.readTree(computer.get(link.path).body()));
+        assertEquals("{\"state\":\"gone\"}", new App().signIn("lan").get(link.path).body());
+        assertEquals(409, computer.send("POST", link.path + "/approve", Map.of("number", link.number)).statusCode());
+        assertEquals(410, link.finish().statusCode());
+        assertEquals(204, link.phone.tell(link.path + "/leave", ticket).statusCode());
+
+        link = new Link(computer).approved();
+        assertEquals(204, link.phone.tell(link.path + "/leave", Map.of("ticket", link.ticket)).statusCode());
+        assertEquals(410, link.finish().statusCode());
+        link = new Link(computer).approved();
+        assertEquals(200, link.finish().statusCode());
+        assertEquals(410, link.phone.tell(link.path + "/leave", Map.of("ticket", link.ticket)).statusCode());
+        assertEquals("done", link.state());
+        assertTrue(link.phone.signedIn());
+        assertEquals(before + 2, rows("1 = 1"), "the browser that looked and the last phone");
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
     void theNewSessionIsNeverOneThatWasThereBefore(boolean persistent) throws Exception {
@@ -530,7 +562,7 @@ class DeviceLinkTests {
         List<HttpResponse<String>> refused = new ArrayList<>();
         String encoded = link.path.replace("/device-links/", "/%64evice-links/");
         for (String path : List.of(link.path + "/claim", encoded + "/claim", link.path + "/%63laim", link.path + "/finish",
-                link.path + "/fini%73h")) {
+                link.path + "/fini%73h", link.path + "/leave", encoded + "/l%65ave")) {
             App phone = new App();
             // What a form or a script of another site can send without asking first, and that question itself.
             for (HttpResponse<String> response : List.of(
@@ -647,7 +679,9 @@ class DeviceLinkTests {
             assertEquals(410, link.finish().statusCode());
             Link refused = new Link(link.computer).claimed();
             refused.computer.send("DELETE", refused.path, null);
-            for (Link used : List.of(link, refused)) {
+            Link left = new Link(link.computer).claimed();
+            assertEquals(204, left.phone.tell(left.path + "/leave", Map.of("ticket", left.ticket)).statusCode());
+            for (Link used : List.of(link, refused, left)) {
                 secrets.addAll(List.of(used.claimKey, used.ticket, used.verifier, used.path.substring("/device-links/".length()), BOX));
             }
             secrets.add(link.phone.session());

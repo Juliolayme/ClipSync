@@ -161,6 +161,16 @@ scheme, and public port. Never trust client-supplied forwarded headers at the ed
 If adding a CDN/tunnel in front, explicitly configure trust for that hop; the
 bundled Nginx template assumes it is the HTTPS edge.
 
+**Wrong passwords are counted by address**, so the server has to know who is a proxy.
+With the setups here there is nothing to do: it believes the last address in
+`X-Forwarded-For` when a private address passes the request on. With several proxies in a
+row, or one at a public address, also set `CC_TRUSTED_PROXIES` on the ClipCascade server,
+for example to `private` for a tunnel container in front of a proxy container, or to
+`private,104.16.0.0/13` with the ranges of your CDN, and let the inner proxy add to the
+header instead of replacing it as the bundled Nginx does. Without this all visitors count as
+one, and somebody who tries wrong passwords can lock the owner out of that account for a
+few minutes.
+
 ## Nginx Proxy Manager
 
 Use the existing-container-proxy setup above and set NPM's Proxy Host fields:
@@ -188,7 +198,9 @@ Before exposing this host, verify that the effective upstream location strips
 client-supplied `Forwarded` and `X-Forwarded-Prefix` and rebuilds
 `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, and
 `X-Forwarded-Port` from trusted connection information. The generated proxy
-configuration may append to the incoming `X-Forwarded-For`. The timeout
+configuration may append to the incoming `X-Forwarded-For`; that does no harm, because
+ClipCascade counts wrong passwords by the last entry only. Do not set
+`CC_TRUSTED_PROXIES=private` for NPM alone. The timeout
 snippet does not sanitize headers. Use the bundled Nginx setup if you cannot
 enforce this at your proxy.
 

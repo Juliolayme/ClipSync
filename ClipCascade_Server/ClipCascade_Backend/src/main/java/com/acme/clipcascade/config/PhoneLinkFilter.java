@@ -15,7 +15,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * Lets only an app call the two public addresses of a link. A page of another site cannot send the
+ * Lets only an app call the three public addresses of a link. A page of another site cannot send the
  * header without this server's consent, which it never gives. Refusals are answered right here: an
  * error page would leave a session behind.
  */

@@ -37,8 +37,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
 /**
- * Lets a phone sign in with a code shown on a signed-in computer, see docs/v1/LINK.md. The phone's two
- * requests, claim and finish, are public. SecurityConfiguration keeps web pages away from them.
+ * Lets a phone sign in with a code shown on a signed-in computer, see docs/v1/LINK.md. The phone's three
+ * requests, claim, finish and leave, are public. SecurityConfiguration keeps web pages away from them.
  */
 @RestController
 @RequestMapping("/device-links")
@@ -51,7 +51,7 @@ public class DeviceLinkController {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record LinkStatus(String state, String name, String kind, String number) {
+    public record LinkStatus(String state, String name, String kind, String number, String reason) {
     }
 
     /** Answered with its status alone. Spring's own errors would lead to the error page and could quote the body. */
@@ -94,9 +94,12 @@ public class DeviceLinkController {
     @GetMapping("/{id}")
     public LinkStatus status(@PathVariable String id, HttpSession login) {
         Status status = links.status(id, login.getId());
+        if (status.state() == State.LEFT) { // "gone" for every computer, and the reason for those that know it.
+            return new LinkStatus("gone", null, null, null, "left");
+        }
         // To the computer the phone is let in only once its session exists.
         State state = status.state() == State.SIGNING_IN ? State.APPROVED : status.state();
-        return new LinkStatus(state.name().toLowerCase(Locale.ROOT), status.name(), status.kind(), status.number());
+        return new LinkStatus(state.name().toLowerCase(Locale.ROOT), status.name(), status.kind(), status.number(), null);
     }
 
     @PostMapping("/{id}/approve")
@@ -164,6 +167,12 @@ public class DeviceLinkController {
             }
         }
         return null;
+    }
+
+    @PostMapping("/{id}/leave")
+    public ResponseEntity<Void> leave(@PathVariable String id, HttpServletRequest request) {
+        boolean left = links.leave(id, bytes(read(request), "ticket"));
+        return ResponseEntity.status(left ? HttpStatus.NO_CONTENT : HttpStatus.GONE).build();
     }
 
     @ExceptionHandler

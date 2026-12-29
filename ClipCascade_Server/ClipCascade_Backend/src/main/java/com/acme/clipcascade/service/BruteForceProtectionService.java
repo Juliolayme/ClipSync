@@ -60,16 +60,19 @@ public class BruteForceProtectionService {
 
     private final ClipCascadeProperties clipCascadeProperties;
     private final ObjectMapper objectMapper;
+    private final IpAddressResolver ipAddressResolver;
     private final Logger logger;
 
     public BruteForceProtectionService(
             @Nullable CacheManager trackerCacheManager,
             ClipCascadeProperties clipCascadeProperties,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            IpAddressResolver ipAddressResolver) {
 
         this.clipCascadeProperties = clipCascadeProperties;
 
         this.objectMapper = objectMapper;
+        this.ipAddressResolver = ipAddressResolver;
         logger = (Logger) LoggerFactory.getLogger(BruteForceProtectionService.class);
 
         userLocks = new ConcurrentHashMap<>();
@@ -88,7 +91,7 @@ public class BruteForceProtectionService {
         }
 
         // get the current(active) user ip address
-        String activeIp = IpAddressResolver.getUserIpAddress();
+        String activeIp = ipAddressResolver.limitKey();
 
         ReentrantLock lock = getUserLock(username);
         lock.lock(); // acquire the lock for specific username
@@ -105,7 +108,7 @@ public class BruteForceProtectionService {
 
     /** The same as {@link #recordAndValidateAttempt} for a name that has no account. */
     public boolean recordAndValidateUnknownName(String username) {
-        String activeIp = IpAddressResolver.getUserIpAddress();
+        String activeIp = ipAddressResolver.limitKey();
         synchronized (unknownNames) {
             UserAccessTracker details = getOrCreateUserAccessTracker(unknownNames.get(username));
             boolean allowed = recordAttempt(details, activeIp);
@@ -125,7 +128,7 @@ public class BruteForceProtectionService {
         if (details == null) {
             return 0;
         }
-        IpAttemptDetails ipDetails = details.getIpAccessDetails().get(IpAddressResolver.getUserIpAddress());
+        IpAttemptDetails ipDetails = details.getIpAccessDetails().get(ipAddressResolver.limitKey());
         long until = Math.max(details.getLockTimeout(), ipDetails == null ? 0 : ipDetails.getLockTimeout());
         return Math.max(0, until - TimeUtility.getCurrentTimeInSeconds());
     }
@@ -176,7 +179,7 @@ public class BruteForceProtectionService {
         }
 
         // get the current(active) user ip address
-        String activeIp = IpAddressResolver.getUserIpAddress();
+        String activeIp = ipAddressResolver.limitKey();
 
         ReentrantLock lock = getUserLock(username);
         lock.lock(); // acquire the lock for specific username

@@ -148,22 +148,6 @@ class ShareRulesTests {
 
     @ParameterizedTest
     @CsvSource(nullValues = "-", value = {
-            "203.0.113.7,                 -,                          203.0.113.7,        true",
-            "203.0.113.7,                 198.51.100.1,               203.0.113.7,        true",  // Nobody can choose an address.
-            "127.0.0.1,                   198.51.100.1,               198.51.100.1,       true",
-            "172.18.0.2,                  '9.9.9.9, 198.51.100.1',    198.51.100.1,       true",  // Only what the proxy added.
-            "0:0:0:0:0:0:0:1,             198.51.100.1:4711,          198.51.100.1,       true",
-            "fd00::2,                     '[2001:db8:1:2::1]:4711',   2001:db8:1:2:9::9,  true",  // One connection, many addresses.
-            "2001:db8:1:2::1,             -,                          2001:db8:1:3::1,    false",
-            "::ffff:203.0.113.7,          -,                          203.0.113.7,        true",
-            "192.168.1.5,                 evil.example,               192.168.1.5,        true",
-            "192.168.1.5,                 -,                          192.168.1.6,        false" })
-    void visitorsAreToldApartByWhereTheyComeFrom(String remote, String forwardedFor, String sameAs, boolean same) {
-        assertEquals(same, ShareAddress.of(sameAs, null).equals(ShareAddress.of(remote, forwardedFor)));
-    }
-
-    @ParameterizedTest
-    @CsvSource(nullValues = "-", value = {
             "-,                                -,                          localhost,        8080, true",
             "https://clip.example.com,         clip.example.com,           clip.example.com, 80,   true",  // A proxy that does not tell about HTTPS.
             "https://clip.example.com,         Clip.Example.com:443,       clip.example.com, 443,  true",

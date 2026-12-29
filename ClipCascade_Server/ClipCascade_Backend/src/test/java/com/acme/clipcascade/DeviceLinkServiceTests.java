@@ -145,6 +145,49 @@ class DeviceLinkServiceTests {
     }
 
     @Test
+    void aPhoneCanLeaveAndTheComputerLearnsIt() {
+        String id = create("lan", "computer");
+        assertFalse(links.leave(id, TICKET), "it is nobody's link yet");
+        String number = claim(id).number();
+        assertFalse(links.leave(id, OTHER));
+        assertEquals(State.CLAIMED, state(id));
+        assertTrue(links.leave(id, TICKET));
+        assertEquals(State.LEFT, state(id));
+        assertNull(links.status(id, "computer").number());
+        assertEquals(State.GONE, links.status(id, "laptop").state(), "nobody else learns it");
+        assertFalse(links.approve(id, "computer", number), "a yes that comes too late");
+        assertEquals(ClaimResult.GONE, claim(id).result());
+        assertEquals(State.GONE, links.finish(id, TICKET).state());
+        pass(20);
+        assertTrue(links.leave(id, TICKET), "saying it again is no error");
+        pass(10);
+        assertEquals(State.GONE, state(id));
+        assertFalse(links.leave(id, TICKET));
+
+        id = approved();
+        assertTrue(links.leave(id, TICKET), "also after a yes");
+        assertEquals(State.GONE, links.finish(id, TICKET).state());
+        assertNotNull(create("lan", "computer"));
+        assertEquals(State.GONE, state(id), "a new code takes its place");
+    }
+
+    @Test
+    void aPhoneThatLeavesWhileItIsLetInIsNotLetIn() {
+        String id = approved();
+        assertNotNull(links.finish(id, TICKET).signIn());
+        assertTrue(links.leave(id, TICKET));
+        assertFalse(links.done(id), "its session has to end");
+        links.failed(id);
+        assertEquals(State.LEFT, state(id));
+
+        id = approved();
+        links.finish(id, TICKET);
+        assertTrue(links.done(id));
+        assertFalse(links.leave(id, TICKET), "it is signed in and has to sign out");
+        assertEquals(State.DONE, state(id));
+    }
+
+    @Test
     void aNewLinkOfTheSameLoginReplacesTheOldOne() {
         String old = create("lan", "computer");
         String other = create("lan", "laptop");
