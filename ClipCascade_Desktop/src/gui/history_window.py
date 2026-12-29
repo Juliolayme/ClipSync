@@ -6,8 +6,7 @@ from tkinter import ttk
 
 from PIL import Image
 
-import i18n
-from gui.theme import Theme, enable_dpi_awareness
+from gui import child_window
 from history.present import fit_lines, item_details, item_title
 from i18n import t, tn
 
@@ -236,47 +235,24 @@ class ItemList(tk.Canvas):
                    anchor="n", width=allotted, justify="center")
 
 
-class HistoryWindow:
+class HistoryWindow(child_window.ChildWindow):
     def __init__(self, connection, root=None):
-        self.connection = connection
-        self.root = root or tk.Tk()
-        self.root.withdraw()
-        self.theme = theme = Theme.current(self.root)
-        self._sequence = 0
-        self._callbacks = {}
+        super().__init__(connection, t("history_title"), root)
         self._latest_list = None
         self._shown_query = ""
         self._waiting = []  # Keys pressed before the list for the typed search has arrived.
         self._loading = set()
-        self._timers = set()
         self._search_timer = self._status_timer = None
-        self._closing = False
         self._total = None
         self._can_clear = False
         self.enabled = self.persistent = True
-        self.prompt = None
 
-        self.root.title(t("history_title"))
-        theme.apply(self.root)
         self._build()
         self._bind_keys()
         self.refresh()
-        self._place()
+        self._place(WIDTH, HEIGHT, MIN_WIDTH, MIN_HEIGHT)
         self._poll()
         self._tick()
-
-    def _after(self, delay, action):
-        def run():
-            self._timers.discard(timer)
-            action()
-
-        timer = self.root.after(delay, run)
-        self._timers.add(timer)
-        return timer
-
-    def _cancel(self, timer):
-        self._timers.discard(timer)
-        self.root.after_cancel(timer)
 
     # Layout -----------------------------------------------------------------
 
@@ -314,35 +290,8 @@ class HistoryWindow:
         self.list.pack(fill="both", expand=True)
         self._show_search_label()
 
-    def _place(self):
-        px, root = self.theme.px, self.root
-        width = min(px(WIDTH), root.winfo_screenwidth())
-        height = min(px(HEIGHT), root.winfo_screenheight() - px(80))
-        x, y = (root.winfo_screenwidth() - width) // 2, (root.winfo_screenheight() - height) // 3
-        root.minsize(px(MIN_WIDTH), px(MIN_HEIGHT))
-        root.geometry(f"{width}x{height}+{x}+{y}")
-        self.focus()
-
-    def focus(self):
-        """Come to the front with the cursor in the search box."""
-        root = self.root
-        if sys.platform == "darwin":
-            try:
-                from AppKit import NSApplication
-                NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
-            except ImportError:
-                pass
-        root.deiconify()
-        root.attributes("-topmost", True)
-        root.lift()
-        root.focus_force()
-        self.search_entry.focus_set()
-        self.search_entry.selection_range(0, "end")
-        self._after(300, lambda: root.attributes("-topmost", False))
-
     def _bind_keys(self):
         root = self.root
-        root.protocol("WM_DELETE_WINDOW", self.close)
         command = "Command" if sys.platform == "darwin" else "Control"
         for sequence, action in {
             "<Escape>": self._on_escape,
@@ -352,8 +301,8 @@ class HistoryWindow:
             "<Down>": lambda: self._on_current_list(lambda: self.list.move_selection(1)),
             "<Prior>": lambda: self._on_current_list(lambda: self.list.move_selection(-self.list.page_rows)),
             "<Next>": lambda: self._on_current_list(lambda: self.list.move_selection(self.list.page_rows)),
-            f"<{command}-f>": self._focus_search,
-            f"<{command}-F>": self._focus_search,
+            f"<{command}-f>": self.focus_main,
+            f"<{command}-F>": self.focus_main,
         }.items():
             root.bind(sequence, lambda event, run=action: self._on_key(run))
         # The Delete key still edits the search text while the cursor is inside it.
@@ -405,43 +354,11 @@ class HistoryWindow:
         else:
             action()
 
-    def _focus_search(self):
+    def focus_main(self):
         self.search_entry.focus_set()
         self.search_entry.selection_range(0, "end")
 
-    # Talking to the app -----------------------------------------------------
-
-    def _request(self, operation, callback=None, **values):
-        self._sequence += 1
-        if callback:
-            self._callbacks[self._sequence] = callback
-        try:
-            self.connection.send({"op": operation, "seq": self._sequence, **values})
-        except (OSError, ValueError):
-            self.close()
-        return self._sequence
-
-    def _poll(self):
-        try:
-            while not self._closing and self.connection.poll():
-                self._on_message(self.connection.recv())
-        except (EOFError, OSError):  # The app has quit.
-            self.close()
-        if not self._closing:
-            self._after(15, self._poll)
-
-    def _on_message(self, message):
-        event = message.get("event")
-        if event == "changed":
-            self.refresh()
-        elif event == "focus":
-            self.focus()
-        elif event == "close":
-            self.close()
-        else:
-            callback = self._callbacks.pop(message.get("reply"), None)
-            if callback:
-                callback(message["value"])
+    # The list ---------------------------------------------------------------
 
     def refresh(self):
         query = self.search_var.get()
@@ -573,49 +490,17 @@ class HistoryWindow:
 
     def _ask(self, title, text, keep, confirm, action):
         """Ask inside the window; the safe answer has the focus."""
-        self._close_prompt()
-        theme, px = self.theme, self.theme.px
-        self.prompt = tk.Frame(self.root, background=theme.border)
-        card = ttk.Frame(self.prompt, padding=px(20))
-        card.pack(padx=1, pady=1)
-        ttk.Label(card, text=title, style="Heading.TLabel", wraplength=px(320)).pack(anchor="w")
-        ttk.Label(card, text=text, wraplength=px(320), justify="left").pack(anchor="w", pady=(px(8), px(16)))
-        buttons = ttk.Frame(card)
-        buttons.pack(anchor="e")
+        _, buttons = self._open_prompt(title, text)
         keep_button = ttk.Button(buttons, text=keep, command=self._close_prompt)
-        keep_button.pack(side="left", padx=(0, px(8)))
+        keep_button.pack(side="left", padx=(0, self.theme.px(8)))
 
         def accept():
             self._close_prompt()
             action()
 
         ttk.Button(buttons, text=confirm, style="Danger.TButton", command=accept).pack(side="left")
-        self.prompt.place(relx=0.5, rely=0.45, anchor="center")
-        self.prompt.grab_set()  # Nothing behind the question reacts to clicks.
-        keep_button.focus_set()
-
-    def _close_prompt(self):
-        if self.prompt is not None:
-            prompt, self.prompt = self.prompt, None
-            prompt.grab_release()
-            prompt.destroy()
-            self.search_entry.focus_set()
-
-    def close(self):
-        if self._closing:
-            return
-        self._closing = True
-        try:
-            self.connection.close()
-        except OSError:
-            pass
-        for timer in tuple(self._timers):
-            self._cancel(timer)
-        self.root.destroy()
+        self._show_prompt(keep_button)
 
 
 def run(connection, options):
-    enable_dpi_awareness()
-    i18n.set_language(options["language"])
-    window = HistoryWindow(connection)
-    window.root.mainloop()
+    child_window.run(HistoryWindow, connection, options)

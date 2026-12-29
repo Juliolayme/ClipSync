@@ -5,6 +5,7 @@ window's own process are the real ones.
 """
 import faulthandler
 import http.server
+import ipaddress
 import json
 import os
 import socket
@@ -31,6 +32,9 @@ except Exception as error:
 
 import i18n  # noqa: E402
 from core import application  # noqa: E402
+from fake_file_server import FakeFileServer  # noqa: E402
+from files import network, transfer  # noqa: E402
+from files.service import FileService  # noqa: E402
 from gui import info, login, tk_owner  # noqa: E402
 from utils import reconnect, secret_storage  # noqa: E402
 from utils.login_errors import LoginFailure  # noqa: E402
@@ -122,8 +126,8 @@ class TestApplication(unittest.TestCase):
 
         class Answers(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                body = {"/server-mode": b'{"mode": "P2S"}', "/max-size": b'{"maxsize": 1048576}'}[self.path]
-                self.send_response(200)
+                body = {"/server-mode": b'{"mode": "P2S"}', "/max-size": b'{"maxsize": 1048576}'}.get(self.path, b"")
+                self.send_response(200 if body else 404)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -154,6 +158,54 @@ class TestApplication(unittest.TestCase):
                 mock.patch.object(reconnect, "RECONNECT_WS_TIMER", 1):
             self.run_app(app, use)
         no_window.assert_not_called()
+
+    def test_sending_and_receiving_files(self):
+        server = FakeFileServer().start()
+        self.addCleanup(server.stop)
+        app, folder = self.new_app(**self.saved_login(server_url=server.url, device_name="Máy bàn"))
+        received = os.path.join(folder.name, "received")
+        os.mkdir(received)
+        app.config.save_preferences({"default_file_download_location": received})
+        app.request_manager.get_metadata = lambda: None
+        app.transport_manager.connect = lambda: (True, "")
+        path = os.path.join(folder.name, "Ảnh.jpg")
+        with open(path, "wb") as target:
+            target.write(b"x" * 1_000_000)
+        phone_folder = os.path.join(folder.name, "phone")
+        os.mkdir(phone_folder)
+        phone = FileService(v1_support.MemoryConfig(
+            server_url=server.url, cookie={"JSESSIONID": "saved"}, cipher_enabled=False, receive_files=True,
+            device_name="Điện thoại", default_file_download_location=phone_folder))
+        notices, asked = [], threading.Event()
+
+        def use(tray):
+            phone.start()
+            self.addCleanup(phone.stop)
+            wait(lambda: phone.signals.devices and app.file_service.signals.devices, "finding each other")
+            self.assertEqual(phone.signals.devices[0]["name"], "Máy bàn")
+            phone.send(phone.signals.devices[0]["id"], [path])
+            wait(lambda: os.listdir(received) == ["Ảnh.jpg"], "receiving a file")
+            wait(lambda: notices, "the notification")
+
+            answer = app.files_panel._answer
+            app.files_panel._answer = lambda request: (asked.set(), answer(request))[1]
+            tray._open_files()
+            self.assertTrue(asked.wait(60), "the window did not open")
+            self.window = app.files_panel._process
+            self.assertEqual(app.files_panel._answer(
+                {"op": "send", "device": app.file_service.signals.devices[0]["id"], "paths": [path]}), "")
+            wait(lambda: os.listdir(phone_folder) == ["Ảnh.jpg"], "sending a file")
+
+        with mock.patch.object(network, "_NEARBY", [ipaddress.ip_network("127.0.0.0/8")]), \
+                mock.patch.object(transfer, "own_addresses", lambda: ["127.0.0.1"]), \
+                mock.patch.object(application.NotificationManager, "notify",
+                                  lambda manager, title, message, **options: notices.append((title, message))):
+            self.run_app(app, use)
+        self.assertEqual(notices[0][0], i18n.STRINGS["vi"]["notify_download_done"])
+        self.assertIn("Điện thoại", notices[0][1])
+        self.assertEqual(len(notices), 1, "the open window says itself what it sent")
+        self.assertFalse(self.window.is_alive(), "the window outlived the app")
+        wait(lambda: not phone.signals.devices, "leaving the list of devices")
 
     def test_a_refused_saved_sign_in_opens_the_window(self):
         app, _ = self.new_app(**self.saved_login(server_url="http://127.0.0.1:9"))

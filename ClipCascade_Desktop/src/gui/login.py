@@ -16,6 +16,7 @@ from core.config import Config
 from core.clipboard_limit import (
     LIMIT_UNITS, NO_LOCAL_LIMIT, format_clipboard_limit, parse_clipboard_limit,
 )
+from files.service import computer_name, name_to_save
 from gui.info import CustomDialog
 from gui.theme import Theme, Tooltip
 from gui.tk_owner import GuiWindow
@@ -31,7 +32,7 @@ class LoginForm(GuiWindow):
     PREFERENCE_FLAGS = (
         "notification", "update_notifications", "download_notifications", "clipboard_notifications",
         "save_password", "use_keyring", "send_clipboard", "receive_clipboard",
-        "enable_image_sharing", "enable_file_sharing", "history_enabled",
+        "enable_image_sharing", "enable_file_sharing", "history_enabled", "receive_files",
     )
 
     def watch_updates(self, checker):
@@ -122,6 +123,7 @@ class LoginForm(GuiWindow):
         self.salt_var = text(data["salt"])
         self.ssl_ca_bundle_var = text(data.get("ssl_ca_bundle") or "")
         self.download_folder_var = text(data["default_file_download_location"])
+        self.device_name_var = text(data["device_name"] or computer_name())
         self.cipher_var = tk.BooleanVar(master=self, value=data["cipher_enabled"])
         self.flags = {
             field: tk.BooleanVar(master=self, value=data[field]) for field in self.PREFERENCE_FLAGS
@@ -149,6 +151,8 @@ class LoginForm(GuiWindow):
         self.hotkey_var.trace_add("write", lambda *_: self._save_preference(
             "history_hotkey", self._hotkey if self.hotkey_var.get() else ""))
         self.download_folder_var.trace_add("write", self._save_download_folder)
+        self.device_name_var.trace_add("write", lambda *_: self._save_preference(
+            "device_name", name_to_save(self.device_name_var.get())))
         self.clipboard_limit_amount_var.trace_add("write", self._save_clipboard_limit)
 
     # Layout -----------------------------------------------------------------
@@ -263,6 +267,10 @@ class LoginForm(GuiWindow):
         self.default_file_download_location_entry = self._path_setting(
             "download_folder", self.download_folder_var, "help_download_folder", directory=True)
         self._size_limit_setting()
+
+        self._group("files_title")
+        self._flag("receive_files", "files_receive", "help_files_receive")
+        self.device_name_entry = self._entry_setting("device_name", self.device_name_var, "help_device_name")
 
         self._group("group_notifications")
         self._flag("notification", "notify_connection")

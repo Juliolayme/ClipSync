@@ -12,7 +12,9 @@ import i18n
 from i18n import t, tn
 from utils.main_thread import on_main_thread
 from utils.notification_manager import NotificationManager
+from utils.open_location import open_location
 from core.config import Config
+from files import present
 from gui.info import CustomDialog
 from gui.tk_owner import get_gui_root
 from clipboard.file_utils import save_download_file
@@ -28,9 +30,6 @@ elif PLATFORM.startswith(LINUX) and Icon.__module__ in ("pystray._gtk", "pystray
     from gui.linux_tray import LinuxTrayIcon as TrayIcon
 else:
     TrayIcon = Icon
-
-if PLATFORM != WINDOWS:
-    import subprocess
 
 MACOS_SHUTDOWN_TIMEOUT = 15
 
@@ -56,6 +55,7 @@ class TaskbarPanel:
         config: Config = None,
         on_shutdown_callback: callable = None,
         history_panel=None,  # type= history.panel.HistoryPanel
+        files_panel=None,  # type= files.panel.FilesPanel
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -67,6 +67,8 @@ class TaskbarPanel:
         self.config = config
         self.on_shutdown_callback = on_shutdown_callback
         self.history_panel = history_panel
+        self.files_panel = files_panel
+        self.files_status = ""  # What is being sent or received now.
         self.history_hotkey = ""  # Shown next to the menu entry once registered.
         self._shutdown_done = threading.Event()
         self._shutdown_watchdog = None
@@ -304,6 +306,9 @@ class TaskbarPanel:
         # A waiting file is what a double-click should handle first.
         file_waiting = self.is_file_download_enabled and self.file_download_items is not None
 
+        # Add files options (top of the menu - 0 index)
+        if self.files_panel is not None:
+            menu_items.insert(0, item("files", t("tray_files"), self._open_files))
         # Add history option (top of the menu - 0 index)
         if self.history_panel is not None:
             label = t("tray_history")
@@ -325,6 +330,9 @@ class TaskbarPanel:
 
         if self.download_status:
             menu_items.insert(0, item("download_status", self.download_status, None, enabled=False))
+
+        if self.files_status:
+            menu_items.insert(0, item("files_status", self.files_status, self._open_files))
 
         # Add stats option (top of the menu - 0 index)
         status = self._connection_status()
@@ -368,6 +376,9 @@ class TaskbarPanel:
     def _open_history(self, icon=None, item=None):
         self.history_panel.open()
 
+    def _open_files(self, icon=None, item=None):
+        self.files_panel.open()
+
     def _connection_status(self):
         if self.is_disconnecting:
             return t("status_stopping")
@@ -410,8 +421,13 @@ class TaskbarPanel:
             if stats_changed:
                 self.previous_stats = current_stats
                 self.previous_stats_items = (current_stats, 0, None)
-            if stats_changed or connection_status != self.previous_connection_status:
+            files_status = ""
+            if self.files_panel is not None:
+                files_status = present.tray_text(self.files_panel.service.snapshot()["transfers"])
+            if (stats_changed or connection_status != self.previous_connection_status
+                    or files_status != self.files_status):
                 self.previous_connection_status = connection_status
+                self.files_status = files_status
                 self.update_menu()
             self._stopped.wait(1)
 
@@ -496,12 +512,7 @@ class TaskbarPanel:
             self.open_webbrowser(self.donation_url)
 
     def open_location(self, path):
-        if PLATFORM == WINDOWS:
-            os.startfile(path)
-        elif PLATFORM == MACOS:
-            subprocess.run(["open", path])
-        elif PLATFORM.startswith(LINUX):
-            subprocess.run(["xdg-open", path])
+        open_location(path)
 
     def _open_logs(self, icon, item):
         log_file_path = os.path.join(get_program_files_directory(), LOG_FILE_NAME)

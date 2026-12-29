@@ -53,12 +53,13 @@ class TestTrayMenu(unittest.TestCase):
         self.config = MemoryConfig(server_url="http://localhost:8080")
         self.connection = types.SimpleNamespace(is_connected=True, disconnected=False)
         panel = self.panel = tray.TaskbarPanel.__new__(tray.TaskbarPanel)
-        self.history = mock.Mock()
+        self.history, self.files = mock.Mock(), mock.Mock()
         panel.__dict__.update(
             config=self.config, new_version_available=None, is_connected=True, is_disconnecting=False,
             disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
             file_download_items=None, download_status="", previous_stats_items=None,
             ws_interface=self.connection, history_panel=self.history, history_hotkey="",
+            files_panel=self.files, files_status="",
             _stopped=mock.Mock(is_set=lambda: False), icon=types.SimpleNamespace(menu=None, icon=None),
         )
 
@@ -73,11 +74,11 @@ class TestTrayMenu(unittest.TestCase):
 
     def test_order_and_default(self):
         self.assertEqual(self.texts(), [
-            "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Dừng đồng bộ", "Ngôn ngữ", "Trợ giúp",
+            "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Gửi tệp…", "Dừng đồng bộ", "Ngôn ngữ", "Trợ giúp",
             "Đăng xuất và thoát", "Thoát"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
         self.panel.is_connected = False
-        self.assertEqual(self.texts()[:3], ["Đồng bộ: Đã dừng", "Lịch sử sao chép…", "Bật đồng bộ"])
+        self.assertEqual(self.texts()[:4], ["Đồng bộ: Đã dừng", "Lịch sử sao chép…", "Gửi tệp…", "Bật đồng bộ"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
 
     def test_a_waiting_file_becomes_the_default(self):
@@ -93,6 +94,14 @@ class TestTrayMenu(unittest.TestCase):
         entry(self.panel.icon)
         self.history.open.assert_called_once_with()
 
+    def test_sending_files(self):
+        next(entry for entry in self.rows() if entry.text == "Gửi tệp…")(self.panel.icon)
+        self.files.open.assert_called_once_with()
+        self.panel.files_status = "Đang nhận tệp từ Máy Lan: 45%"
+        self.assertEqual(self.texts()[:3], ["Đồng bộ: Đã kết nối", "Đang nhận tệp từ Máy Lan: 45%", "Lịch sử sao chép…"])
+        self.rows()[1](self.panel.icon)
+        self.assertEqual(self.files.open.call_count, 2)
+
     def test_choosing_a_language(self):
         menu = next(entry for entry in self.rows() if entry.text == "Ngôn ngữ").submenu
         choices = [entry for entry in menu]
@@ -100,7 +109,7 @@ class TestTrayMenu(unittest.TestCase):
         self.assertEqual([bool(entry.checked) for entry in choices], [True, False, False])
         choices[1](self.panel.icon)
         self.assertEqual(self.config.data["language"], "en")
-        self.assertEqual(self.texts()[:3], ["Sync: Connected", "Clipboard history…", "Stop sync"])
+        self.assertEqual(self.texts()[:4], ["Sync: Connected", "Clipboard history…", "Send files…", "Stop sync"])
 
     def test_status_is_not_said_twice(self):
         self.panel.previous_stats_items = ("Đã kết nối", 0, None)

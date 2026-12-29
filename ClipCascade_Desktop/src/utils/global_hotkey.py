@@ -64,11 +64,12 @@ class GlobalHotkey:
         # Windows ties the shortcut and its messages to the registering thread.
         self._thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
         self.registered = bool(user32.RegisterHotKey(None, 1, modifiers | _NO_REPEAT, key))
-        self._ready.set()
         if not self.registered:
             logging.warning(
                 "The shortcut %s is used by another program (error %d); open the history from the tray instead",
                 self.text, ctypes.get_last_error())
+        self._ready.set()
+        if not self.registered:
             return
         message = wintypes.MSG()
         try:
