@@ -2,12 +2,12 @@ import {useState} from 'react';
 import {Alert, Linking} from 'react-native';
 import notifee from '@notifee/react-native';
 import {Banner, Body, Button, Card, Choices, Heading, Screen, Small, SwitchRow, TextButton} from '../components/ui';
-import {BackgroundSettings, ClipboardSettings, NotificationSettings} from '../components/settings';
+import {BackgroundSettings, ClipboardSettings, FileSharingSettings, NotificationSettings} from '../components/settings';
 import {setLanguage, useLanguage, useT} from '../I18n';
 import {APP_VERSION} from '../AppVersion';
 
 export default function SettingsScreen({
-  settings, account, history, tile, restart, links, notify, onSignOut, onOpenGuide, advancedOpen, onAdvanced,
+  settings, account, history, sharing, tile, restart, links, notify, onSignOut, onOpenGuide, advancedOpen, onAdvanced,
 }) {
   const t = useT();
   const {override} = useLanguage();
@@ -88,6 +88,7 @@ export default function SettingsScreen({
       </Card>
 
       <ClipboardSettings settings={settings} />
+      <FileSharingSettings settings={settings} sharing={sharing} />
       <NotificationSettings settings={settings} />
 
       <TextButton

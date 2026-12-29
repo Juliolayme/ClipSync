@@ -35,6 +35,8 @@ const subscribe = listener => {
 // For code outside the screens, such as notifications.
 export const t = (key, params) => translate(current.language, key, params);
 
+export const currentLanguage = () => current.language;
+
 export const useLanguage = () => useSyncExternalStore(subscribe, () => current);
 
 export const useT = () => {

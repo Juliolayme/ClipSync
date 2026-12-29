@@ -16,6 +16,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 import zlib
@@ -991,6 +992,110 @@ class Walk:
         finally:
             computer.disconnect()
 
+    def an_older_server_cannot_pass_files_on(self):
+        response = self.peer.session_get("/file-sharing")
+        if response.ok and "json" in response.headers.get("content-type", ""):
+            print("note: this server can do it")
+            return
+        open_tab("home")
+        reveal(t("send.hintTitle"))
+        if find(read_nodes(), t("share.homeTitle")):
+            problem("Sending files is offered although the server cannot do it")
+        open_tab("settings")
+        reveal(t("settings.sharingOldServer"))
+        screen("settings-old-server", "light")
+
+    def files_go_straight_between_devices(self):
+        """With a stand-in for the part of the server that newer versions have."""
+        from file_peer import Computer
+
+        name, port = "Máy tính thử", int(self.port) + 2
+        folder = "/sdcard/Download/ClipCascade"
+        computer = Computer(port, int(self.port), self.peer.shared_key())
+        sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90)
+        tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=60)
+        reveal(t("share.title"))
+        screen("home-send-files", "light")
+
+        def listing():
+            return [line for line in shell("ls", "-a", folder).splitlines() if line not in (".", "..")]
+
+        # From the computer. Two files have the same name, and one is there already.
+        shell("mkdir", "-p", folder)
+        for number in (1, 2):
+            result = computer.send([("ảnh chụp.png", gradient_png(320, 200)), ("ghi chú.txt", b"one"), ("ghi chú.txt", b"two")])
+            if result != "saved":
+                fail(f"The phone did not take the files: {result}")
+            print("ok: saved", listing())
+        reveal(t("files.saved.other", count=3, folder=t("share.downloads")))
+        screen("home-files-received", "light")
+        expected = {"ảnh chụp.png", "ảnh chụp (1).png", "ghi chú.txt", "ghi chú (1).txt", "ghi chú (2).txt", "ghi chú (3).txt"}
+        if set(listing()) != expected:
+            problem(f"Wrong files in Downloads: {listing()}")
+        elif [adb("exec-out", f"cat '{folder}/ghi chú{ending}.txt'") for ending in ("", " (1)", " (2)", " (3)")] != [b"one", b"two"] * 2:
+            problem("The saved files have the wrong content")
+        if t("files.openFolder") not in shell("dumpsys", "notification", "--noredact"):
+            problem("No notification leads to the folder")
+        tap_node(reveal(t("share.openFolder")))
+        wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder in another app")
+        screen("downloads-folder", layout=False)
+
+        # To the computer, through the Share menu. The app may read what it saved itself.
+        rows = shell("content", "query", "--uri", "content://media/external/downloads", "--projection", "_id:_display_name")
+        number = re.search(r"_id=(\d+), _display_name=ghi chú \(1\)\.txt", rows).group(1)
+        shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "text/plain",
+              "--eu", "android.intent.extra.STREAM", f"content://media/external/downloads/{number}")
+        send_to = t("share.sendTo", device=f"{name} (Windows)")
+        wait_for(t("share.chosen.one", size="1 KB"))
+        screen("send-files-vi-light", "light")
+        dark(True)
+        screen("send-files-vi-dark", "dark")
+        dark(False)
+        taken = []
+        receiving = threading.Thread(target=lambda: taken.extend(computer.receive()), daemon=True)
+        receiving.start()
+        tap(send_to)
+        wait_for(t("share.sent.one"))
+        receiving.join(20)
+        if taken != [("ghi chú (1).txt", b"two")]:
+            problem(f"The computer got something else: {taken}")
+
+        # Through the server, slowly, and cancelled on the phone.
+        ended = []
+        film = os.urandom(1024 * 1024) * 100
+        sending = threading.Thread(target=lambda: ended.append(computer.send([("phim.mp4", film)], relay=True, pause=0.25)), daemon=True)
+        sending.start()
+        wait_for(t("share.viaServer"))
+        time.sleep(3)
+        screen("receiving-vi-light", "light")
+        font_scale(1.3)
+        screen("receiving-vi-large-text", "light")
+        font_scale(1.0)
+        tap_node(reveal(f"{t('common.cancel')}: {t('share.titleFrom', device=name)}"))
+        wait_for(t("share.end.cancelled"))
+        sending.join(20)
+        time.sleep(1)
+        if ended != ["user"] or set(listing()) != expected:
+            problem(f"After cancelling: the computer heard {ended}, in Downloads are {listing()}")
+
+        # The name for the other devices, and the switch.
+        open_tab("settings")
+        enter(t("settings.deviceName"), "Lan phone")
+        hide_keyboard()
+        tap_node(reveal(t("settings.receiveFiles")))
+        screen("settings-files", "light")
+        end = time.time() + 20
+        while computer.phone_name != "Lan phone" and time.time() < end:
+            time.sleep(0.5)
+        if computer.phone_name != "Lan phone":
+            problem(f"Other devices still see the phone as {computer.phone_name}")
+        if (result := computer.send([("a.txt", b"a")])) != "off":
+            problem(f"Receiving is switched off, but the phone answered {result}")
+        self.sign_out()
+        if computer.phone:
+            problem("The phone is still connected for files after signing out")
+
     def clear_all_sign_out(self):
         open_tab("history")
         tap(t("history.clear"))
@@ -1003,12 +1108,15 @@ class Walk:
         pictures = shell("grep", "-rlE", "JFIF|IHDR", self.folder).split()
         if pictures:
             problem(f"Pictures left after clearing the history: {pictures}")
-        tap(t("tab.settings"))
-        tap(t("signOut.action"))
+        self.sign_out()
+        self.peer.disconnect()
+
+    def sign_out(self):
+        open_tab("settings")
+        tap_node(reveal(t("signOut.action")))
         wait_for(t("signOut.title"))
         tap_dialog(t("signOut.action"))
         wait_for(t("login.title"), timeout=40)
-        self.peer.disconnect()
 
     # What each part of the walk does, in this order. The first step is needed
     # for all others.
@@ -1050,9 +1158,11 @@ class Walk:
             private_content_asked_once_never_kept,
             receiving_while_the_screen_is_closed,
             settings_in_both_themes_languages_and_with_large_text,
+            an_older_server_cannot_pass_files_on,
             nothing_readable_on_disk_or_in_the_log,
             history_survives_a_restart_the_tile_explains_stopped_sync,
             clear_all_sign_out,
+            files_go_straight_between_devices,
         ],
     }
     PARTS["short-direct"] = PARTS["short"] + [direct_mode]

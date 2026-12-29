@@ -57,6 +57,12 @@ class Peer:
     def disconnect(self):
         self.client.disconnect()
 
+    def session_get(self, path):
+        return requests.get(self.config.data["server_url"] + path, timeout=10, cookies=self.config.data["cookie"])
+
+    def shared_key(self):
+        return self.config.data["hashed_password"]
+
     def _receive(self, frame):
         if isinstance(frame.body, bytes):
             body = binary.decode_frame(frame.body)

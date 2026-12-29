@@ -40,16 +40,19 @@ import {
   RELEASE_URL, UPDATE_CHECKS_ENABLED, UPDATE_NOTIFICATION_ID,
 } from './UpdateChecker';
 import {
-  DEVICE_PREFERENCE_FIELDS, isValidClipboardLimit, saveClipboardLimit, saveDevicePreference, waitForPreferenceWrites,
+  DEVICE_PREFERENCE_FIELDS, isValidClipboardLimit, saveClipboardLimit, saveDeviceName, saveDevicePreference,
+  waitForPreferenceWrites,
 } from './DevicePreferences';
 import {clearHistory} from './ClipboardHistory';
 import {fileErrorKey} from './FileErrors';
+import {deviceNameChanged, phoneModel, useFileSharing} from './FileSharing';
 import {refreshLanguage, useT} from './I18n';
 import {RADIUS, useTheme} from './theme';
 import Icon from './components/Icon';
 import {Body, Heading} from './components/ui';
 import SignInScreen from './screens/SignInScreen';
 import HomeScreen from './screens/HomeScreen';
+import SendFilesScreen from './screens/SendFilesScreen';
 import HistoryScreen from './screens/HistoryScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import BackgroundGuideScreen from './screens/BackgroundGuideScreen';
@@ -81,6 +84,8 @@ const isCancel = error =>
  * (file) DownloadDirectory.js
  * (file) DownloadNotifications.js
  * (file) FileErrors.js
+ * (file) FileSharing.js
+ * (file) FileSharingRules.js
  * (file) FileTransfer.js
  * (file) HeadlessTask.js
  * (file) HistoryRules.js
@@ -130,10 +135,13 @@ const isCancel = error =>
  * (file) android/app/src/main/java/com/clipcascade/QuickSendActivity.kt
  * (file) android/app/src/main/java/com/clipcascade/QuickSendTileService.kt
  * (file) android/app/src/main/java/com/clipcascade/ScheduleService.kt
+ * (file) android/app/src/main/java/com/clipcascade/ServerRequests.kt
  * (file) android/app/src/main/java/com/clipcascade/ServerTls.kt
  * (file) android/app/src/main/java/com/clipcascade/ServerTlsModule.kt
  * (file) android/app/src/main/java/com/clipcascade/ServiceRunRegistry.kt
  * (file) android/app/src/main/java/com/clipcascade/ShizukuPermissionsModule.kt
+ *
+ * (folder) android/app/src/main/java/com/clipcascade/files/
  *
  * App identity and dependencies
  * (file) package.json
@@ -180,6 +188,8 @@ const DEFAULTS = {
   receive_clipboard: 'true',
   enable_image_sharing: 'true',
   enable_file_sharing: 'true',
+  receive_files: 'true',
+  file_device_name: '',
   server_mode: 'P2S',
   stun_url: '',
 };
@@ -291,6 +301,7 @@ export default function App() {
   const [loadingText, setLoadingText] = useState('start.loading');
   const [tab, setTab] = useState('home');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [notice, setNotice] = useState(null);
 
@@ -331,10 +342,14 @@ export default function App() {
         setTab('home');
         return true;
       }
+      if (sendOpen) {
+        setSendOpen(false);
+        return true;
+      }
       return false; // Android closes the screen; sync keeps running.
     });
     return () => subscription.remove();
-  }, [phase, tab, guideOpen]);
+  }, [phase, tab, guideOpen, sendOpen]);
 
   /* Updates */
   const [update, setUpdate] = useState([false, '']);
@@ -405,6 +420,7 @@ export default function App() {
   const [availableFileCount, setAvailableFileCount] = useState(0);
   const [fileDownloadStatus, setFileDownloadStatus] = useState('');
   const [isDownloadingFiles, setIsDownloadingFiles] = useState(false);
+  const [downloadDirectory, setDownloadDirectory] = useState('');
 
   const clearFiles = async () => {
     await setDataInAsyncStorage('filesAvailableToDownload', 'false');
@@ -474,6 +490,7 @@ export default function App() {
         const result = await StartForegroundService();
         if (result[0] === false) throw result[1];
       } else {
+        setSendOpen(false);
         await stopServiceRun(NativeBridgeModule);
       }
       await NativeBridgeModule.clearImageCache();
@@ -502,6 +519,37 @@ export default function App() {
     } finally {
       syncChangeInProgressRef.current = false;
       setIsChangingSync(false);
+    }
+  };
+
+  /* Sending files to one device */
+  const sharing = useFileSharing();
+  const canSendFiles = running === 'true' && sharing.support === 'yes';
+
+  // Files shared from another app wait there for a device to be chosen.
+  useEffect(() => {
+    if (!sharing.shared) return;
+    setTab('home');
+    setSendOpen(true);
+  }, [sharing.shared]);
+
+  // Up to Android 9, saving to Downloads needs a permission. The first files
+  // may arrive while nobody is there to answer, so ask as soon as it matters.
+  const needsStorage = canSendFiles && Platform.Version < 29 && data.receive_files === 'true' && !downloadDirectory;
+  useEffect(() => {
+    if (needsStorage) {
+      PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE).catch(() => {});
+    }
+  }, [needsStorage]);
+
+  const changeDeviceName = async name => {
+    if (name.trim() === data.file_device_name) return;
+    try {
+      await saveDeviceName(name);
+      setData(previous => ({...previous, file_device_name: name.trim()}));
+      deviceNameChanged();
+    } catch {
+      notify(t('settings.saveFailed'), 'danger');
     }
   };
 
@@ -739,6 +787,7 @@ export default function App() {
       setLoginFailure(null);
       setNeedsRestart(false);
       setGuideOpen(false);
+      setSendOpen(false);
       setAdvancedOpen(false);
       setPhase('signIn');
       if (!told) notify(t('signOut.offline'), 'info');
@@ -934,7 +983,6 @@ export default function App() {
   };
 
   /* Files from other devices */
-  const [downloadDirectory, setDownloadDirectory] = useState('');
   const [isChoosingFolder, setIsChoosingFolder] = useState(false);
   const folderActionInProgress = useRef(false);
 
@@ -1026,6 +1074,7 @@ export default function App() {
         settings={settings}
         account={account}
         history={{enabled: historyEnabled, set: changeHistory}}
+        sharing={{support: sharing.support, name: data.file_device_name, model: phoneModel(), onName: changeDeviceName}}
         tile={{canAsk: Platform.Version >= 33, add: addTile}}
         restart={{needed: needsRestart && running === 'true', busy: isChangingSync, run: () => changeSync(false, true)}}
         links={{help: HELP_URL, source: GITHUB_URL, server: data.server_url, donate: donateUrl}}
@@ -1036,6 +1085,8 @@ export default function App() {
         onAdvanced={setAdvancedOpen}
       />
     );
+  } else if (sendOpen && canSendFiles) {
+    content = <SendFilesScreen sharing={sharing} onBack={() => setSendOpen(false)} notify={notify} />;
   } else {
     content = (
       <HomeScreen
@@ -1054,6 +1105,7 @@ export default function App() {
           status: fileDownloadStatus,
           onSave: downloadFiles,
         }}
+        sharing={{available: canSendFiles, transfers: sharing.transfers, onOpen: () => setSendOpen(true)}}
         account={account}
         update={{
           available: update[0],
@@ -1071,7 +1123,15 @@ export default function App() {
         {content}
         <Notice notice={notice} onClose={() => setNotice(null)} />
       </View>
-      {phase === 'main' && <TabBar tab={tab} onChange={setTab} />}
+      {phase === 'main' && (
+        <TabBar
+          tab={tab}
+          onChange={name => {
+            if (name === tab) setSendOpen(false);
+            setTab(name);
+          }}
+        />
+      )}
     </View>
   );
 }

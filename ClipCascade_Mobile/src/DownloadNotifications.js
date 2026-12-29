@@ -1,6 +1,6 @@
-import {Alert, NativeModules} from 'react-native';
+import {Alert} from 'react-native';
 import notifee, {EventType} from '@notifee/react-native';
-import {downloadDirectoryLabel} from './DownloadDirectory';
+import {folderLabel, openReceivedFolder} from './FileSharing';
 import {t} from './I18n';
 
 // A tap can also be delivered as an initial notification on a cold start.
@@ -25,10 +25,10 @@ export const handleDownloadNotification = async ({type, detail}) => {
     handledDownloads.delete(handledDownloads.values().next().value);
   }
   try {
-    await NativeModules.NativeBridgeModule.openDownloadDirectory(uri);
+    await openReceivedFolder(uri);
   } catch {
     handledDownloads.delete(key);
-    Alert.alert(t('files.openFailedTitle'), `${downloadDirectoryLabel(uri)}\n\n${t('files.openFailedText')}`);
+    Alert.alert(t('files.openFailedTitle'), `${folderLabel(uri)}\n\n${t('files.openFailedText')}`);
   }
 };
 

@@ -14,6 +14,7 @@ export const DEVICE_PREFERENCE_FIELDS = new Set([
   'receive_clipboard',
   'history_enabled',
   'show_android_setup_guide',
+  'receive_files',
 ]);
 
 export const isValidClipboardLimit = value =>
@@ -55,6 +56,10 @@ export const saveClipboardLimit = (bytes, display) =>
       ['clipboard_limit_display', JSON.stringify(display)],
     ]),
   );
+
+// What other devices call this one. Empty means the phone's model.
+export const saveDeviceName = name =>
+  queuePreferenceWrite(() => AsyncStorage.setItem('file_device_name', JSON.stringify(name.trim())));
 
 export const waitForPreferenceWrites = () => pendingWrites;
 

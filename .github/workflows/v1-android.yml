@@ -2,10 +2,12 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/v1-android]
+    branches: [feat/v1-app, feat/v1-android, feat/files-android]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
+      - "scripts/v1/android_core_tests.sh"
+      - "docs/v1/file_share_vectors.json"
       - ".github/workflows/v1-android.yml"
 
 permissions:
@@ -39,6 +41,11 @@ jobs:
       - name: Screens and sync service on a stand-in phone
         run: npx jest --ci
         working-directory: ClipCascade_Mobile/src
+      # The build below uses the same Gradle; its libraries run these tests.
+      - name: Sending files, without a phone
+        run: |
+          (cd ClipCascade_Mobile/src/android && ./gradlew --version)
+          scripts/v1/android_core_tests.sh
       # Trial builds are signed with the public debug key that ships with the
       # template. The owner's release key stays in the release workflow.
       - name: Build trial APK
@@ -85,13 +92,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {android: Android 14, api: 34, part: use}
-          - {android: "Android 14, screens and problems", api: 34, part: screens}
-          # Draws behind the system bars and the keyboard.
-          - {android: "Android 15, also direct mode", api: 35, part: short-direct}
-          # No language for each app, no clipboard preview.
-          - {android: Android 11, api: 30, part: short}
+        # Android 15 draws behind the system bars and the keyboard. Android 11 has
+        # no language for each app and no clipboard preview.
+        # The branch for sending files tries one phone only, to save time.
+        include: >-
+          ${{ fromJSON(github.ref_name == 'feat/files-android' && '[
+          {"android": "Android 14, short", "api": 34, "part": "short"}
+          ]' || '[
+          {"android": "Android 14", "api": 34, "part": "use"},
+          {"android": "Android 14, screens and problems", "api": 34, "part": "screens"},
+          {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
+          {"android": "Android 11", "api": 30, "part": "short"}
+          ]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

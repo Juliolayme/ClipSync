@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {Banner, Body, Button, Card, Heading, Screen, Small, TextButton} from '../components/ui';
+import {TransferList} from '../components/transfers';
 import {directStatus, syncDetail, syncState} from '../SyncStatus';
 import {useT} from '../I18n';
 import {useTheme} from '../theme';
@@ -46,7 +47,7 @@ function DirectConnections({message}) {
   );
 }
 
-export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, files, account, update}) {
+export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, files, sharing, account, update}) {
   const t = useT();
   const theme = useTheme();
   const state = syncState(sync);
@@ -113,6 +114,14 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
             disabled={state !== 'connected'}
             onPress={onSend}
           />
+        </Card>
+      )}
+
+      {(sharing.available || sharing.transfers.length > 0) && (
+        <Card title={t('share.homeTitle')}>
+          {sharing.available && <Body muted>{t('share.homeText')}</Body>}
+          {sharing.available && <Button label={t('share.title')} onPress={sharing.onOpen} />}
+          <TransferList transfers={sharing.transfers} />
         </Card>
       )}
 
