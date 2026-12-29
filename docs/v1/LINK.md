@@ -5,7 +5,7 @@ Ngày chốt: 29/12/2026. Người quyết: Claude, theo vai trò PM. Phần dư
 ## Người dùng nhận được gì
 
 1. Trên máy tính đã đăng nhập, bấm biểu tượng ở khay, chọn **Thêm điện thoại…**. Một cửa sổ hiện mã QR, dùng được 2 phút.
-2. Quét mã bằng camera của điện thoại. Trang hiện ra có nút **Mở ClipCascade**. App hỏi có đăng nhập vào máy chủ này không.
+2. Trên điện thoại, mở ClipCascade và bấm **Quét mã**. Camera của điện thoại cũng quét được: trang hiện ra có nút **Mở ClipCascade**. App hỏi có đăng nhập vào máy chủ này không.
 3. Hai máy cùng hiện một số có 4 chữ số. Trên máy tính, xem đúng số và bấm **Cho vào**. Điện thoại đăng nhập xong và bắt đầu đồng bộ.
 
 Không phải gõ địa chỉ, tên hay mật khẩu. Ai chụp trộm mã cũng không tự vào được: phải có người bấm đồng ý trên máy tính, và mã chỉ nhận một máy.
@@ -69,7 +69,7 @@ computer it says to scan with the phone. Without a well-formed part after `#` it
 
 ## Phone
 
-Opens `clipcascade://link?u=…#1,…` and, later, a scanned `…/link#1,…`.
+Opens `clipcascade://link?u=…#1,…` from the page, or a scanned `…/link#1,…` from **Quét mã** in the app.
 
 Anybody can make such a link, and following one would send the clipboard to someone else's account. So the app always asks first, shows
 the server's address, and says to go on only after scanning a code on one's own computer. Signed in already: it says so and offers to
@@ -78,7 +78,7 @@ sign out first; nothing else changes. A malformed code says so.
 Then: the existing address rules (plain http outside the home needs a yes), the address that answers `GET /ping` first within 4 s,
 the main one preferred; claim; the number in large digits with "check that your computer shows the same number"; finish every second;
 open the box; store what a normal sign-in stores (`username`, key, address, salt, rounds, `cipher_enabled`), find the server mode,
-start sync as after a normal sign-in when the person had it on, else show the home screen. `username` in the box and in the answer must
+and start sync at once: the person has just said yes on both devices, so nothing is left to press. `username` in the box and in the answer must
 be the same. Every end has its own sentence: used by another device, expired, refused on the computer, no connection (with "same
 Wi-Fi?" for home addresses), cannot be read. Cancel works at any time. Nothing of the link is kept after the end or in Recents.
 
