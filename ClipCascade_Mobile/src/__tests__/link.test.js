@@ -319,6 +319,16 @@ describe.each(['en', 'vi'])('every end says what to do (%s)', language => {
       return null;
     };
     await ends('link.error.interrupted');
+    expect(requests.at(-1)).toBe(`POST ${HOME}/logout`);
+    expect(signedIn).toBe(false);
+  });
+  test('the server restarts behind another web server', async () => {
+    let asked = 0;
+    server.finish = () => {
+      asked += 1;
+      return answer(asked === 1 ? 202 : asked < 4 ? 502 : 410, asked === 1 ? {state: 'waiting'} : '');
+    };
+    await ends('link.error.interrupted');
   });
   test('a code of another secret, a box that does not open, and another name', async () => {
     server.onClaim = () => answer(403, '');
