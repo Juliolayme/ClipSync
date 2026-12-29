@@ -125,6 +125,16 @@ class TestAddress(unittest.TestCase):
             self.assertEqual(self.reachable(url, "10.0.0.1"), (url, []))
         self.assertEqual(self.reachable("https://example.com/clip/"), ("https://example.com/clip", []))
 
+    def test_the_code_names_the_server_the_way_phones_read_it(self):
+        # LinkCode.js of the Android app takes nothing else; it says that a part of the code is missing.
+        for url, expected in (
+                ("Http://192.168.1.50:8080", "http://192.168.1.50:8080"),
+                ("HTTPS://Clip.Example.com", "https://clip.example.com"),
+                ("https://m\u00e1y-ch\u1ee7.example/clip", "https://xn--my-ch-xqa0294c.example/clip"),
+                # A picture of the screen must not show a password.
+                ("https://lan:mat-khau@clip.example.com:8443", "https://clip.example.com:8443")):
+            self.assertEqual(self.reachable(url), (expected, []))
+
     def test_this_computer_goes_by_its_own_addresses(self):
         own = ("192.168.1.5", "fd00::7", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5", "169.254.7.7")
         for host in ("localhost", "LOCALHOST", "127.0.0.1", "127.1.2.3", "[::1]"):
