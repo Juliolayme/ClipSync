@@ -198,6 +198,7 @@ def signs_in():
     assert phone.account["encryption"] is True and len(base64.b64decode(phone.account["key"])) == 32
     assert phone.signed_in()
     reach(computer, "done")
+    signs_in.phone = phone
     clipboard = phone.clipboard()
     try:
         both_ways(computer, clipboard)
@@ -330,6 +331,7 @@ def server_restarts():
     let_in(computer)
     wait(lambda: again.finish() == 200, "a phone after the restart", 10, 0.2)
     close_window(computer)
+    assert signs_in.phone.signed_in(), "a phone that was let in before has to sign in again"
     return f"the phone says {end['reason']!r}, the computer {found['reason']!r}; a new code works"
 
 
@@ -341,6 +343,7 @@ def signing_out():
     computer.quit("logout")
     assert phone.finish() == 410, "the link outlived the sign-in"
     assert not window(computer), "the window is still there"
+    assert signs_in.phone.signed_in(), "a phone that was let in earlier went with it"
     return f"{time.monotonic() - started:.1f} s"
 
 
