@@ -320,7 +320,8 @@ class FileService:
             if transfer_id in self._used_ids:
                 return
             self._used_ids.append(transfer_id)
-            busy = self._incoming is not None
+            # One that has ended may still be cleaning up when the sender's next offer comes.
+            busy = self._incoming is not None and self._incoming.reason is None
         offer = self._parse_offer(body)
         if not self._config.data["receive_files"]:
             reason = "off"

@@ -449,6 +449,21 @@ class TestCancelling(FilesCase):
         self.assertEqual(list(self.files(two)), ["a.bin"])
         self.assertEqual(len(two.snapshot()["transfers"]), 1, "the other device never heard of the second")
 
+    def test_the_next_one_in_the_queue(self):
+        """Its offer comes right after the cancel, while the other device may still be removing a large part file."""
+        discard = saving.PartFile.discard
+        self.patch(saving.PartFile, "discard", lambda part: (time.sleep(0.5), discard(part)))
+        self.slow_disk()
+        one, two = self.pair()
+        self.send(one, two, self.write("a.bin", bytes(20 * MIB)))
+        self.send(one, two, self.write("b.bin", b"b"))
+        wait(lambda: self.last(two)["done"], "some data")
+        one.cancel(one.snapshot()["transfers"][1]["id"])
+        wait(lambda: [found["phase"] for found in one.snapshot()["transfers"]] == ["ended"] * 2, "both")
+        self.assertEqual([found["reason"] for found in one.snapshot()["transfers"]], ["done", "cancelled_here"])
+        wait(lambda: [found["phase"] for found in two.snapshot()["transfers"]] == ["ended"] * 2, "both there")
+        self.assertEqual(self.files(two), {"b.bin": b"b"})
+
     def test_while_waiting_for_an_answer(self):
         one, other = self.device("Máy một", encrypted=False), RawDevice(self.server)
         wait(lambda: one.signals.devices, "finding it")
