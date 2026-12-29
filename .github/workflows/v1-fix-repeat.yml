@@ -1,0 +1,77 @@
+name: V1 repeat (temporary)
+
+on:
+  push:
+    branches: [feat/round-fixes]
+    paths:
+      - ".github/workflows/v1-fix-repeat.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  jar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: ./mvnw -B -q -DskipTests package
+        working-directory: ClipCascade_Server/ClipCascade_Backend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-server
+          path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+          retention-days: 1
+
+  again:
+    name: ${{ matrix.what }} ${{ matrix.os }} ${{ matrix.copy }}
+    needs: jar
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [reconnects]
+        os: [ubuntu-latest]
+        copy: [1, 2, 3, 4, 5, 6]
+        include:
+          - {what: crashes, os: windows-latest, copy: 1}
+          - {what: crashes, os: ubuntu-latest, copy: 1}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      E2E_DEBUG: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ClipCascade_Desktop/src/requirements_*.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-server
+          path: e2e-server
+      - run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xclip tk fonts-dejavu-core
+            list=requirements_linux_gui.txt
+          else list=requirements_win.txt; fi
+          pip install -q -r "ClipCascade_Desktop/src/$list"
+          export CC_ADMIN_INITIAL_PASSWORD="$(openssl rand -hex 16)"
+          export E2E_JAR="$PWD/e2e-server/ClipCascade-Server-JRE_21.jar" E2E_WORK="$PWD/e2e-work"
+          if [ "$RUNNER_OS" = "Windows" ]; then E2E_JAR="$(cygpath -w "$E2E_JAR")" E2E_WORK="$(cygpath -w "$E2E_WORK")"; fi
+          # A busy machine, as the runners sometimes are.
+          if [ "${{ matrix.copy }}" -gt 3 ]; then for i in 1 2 3 4 5 6; do (while :; do :; done) & done; fi
+          python -u scripts/v1/e2e/repeat_check.py ${{ matrix.what }} 960
