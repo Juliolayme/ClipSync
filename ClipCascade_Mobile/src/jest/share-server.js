@@ -45,11 +45,33 @@ class ShareServer {
     this.show(host.room);
   }
   show({host, code, id, resume}) { host.tell({type: 'ROOM', code, id, resume, expiresInSeconds: 600}); }
-  introduce({host, guest}) { for (const one of [host, guest]) one.tell({type: 'PEER', relayLimitBytes: this.relayLimit, usedUp: this.usedUp}); }
+  introduce(room) {
+    const {host, guest} = room;
+    room.holds = host.holds && guest.holds;
+    for (const one of [host, guest]) {
+      const resume = room.holds ? (one === host ? room.resume : `guest ${room.resume}`) : undefined;
+      one.tell({type: 'PEER', relayLimitBytes: this.relayLimit, usedUp: this.usedUp, resume});
+    }
+  }
+  // Someone is with the other one again, on another line.
+  back(room, side, socket) {
+    if (room[side]) room[side].room = null;
+    room[side] = socket;
+    socket.room = room;
+    if (room.host && room.guest) for (const one of [room.host, room.guest]) one.tell({type: 'BACK', relayLimitBytes: this.relayLimit});
+    else socket.tell({type: 'AWAY', seconds: 60});
+  }
 
   // Without a goodbye the room of a host stays until it comes back.
   lose(socket) {
     const {room} = socket;
+    if (room?.holds && !room.relayed) {
+      const side = room.host === socket ? 'host' : 'guest';
+      socket.room = null;
+      room[side] = null;
+      (room.host ?? room.guest)?.tell({type: 'AWAY', seconds: 60});
+      return;
+    }
     if (room?.host !== socket || room.hostSpoke) {
       this.leave(socket);
       return;
@@ -78,10 +100,21 @@ class ShareServer {
     const {room} = socket;
     const other = room && (room.host === socket ? room.guest : room.host);
     if (typeof data !== 'string') {
+      if (room) room.relayed = true;
       other?.tell(Uint8Array.from(data).buffer);
       return;
     }
     const frame = JSON.parse(data);
+    if (frame.type === 'HOST' || frame.type === 'JOIN') {
+      socket.holds = frame.holds;
+      const side = frame.type === 'HOST' ? 'host' : 'guest';
+      const held = (frame.paired || side === 'guest') && frame.resume &&
+        this.rooms.find(({holds, resume}) => holds && frame.resume === (side === 'host' ? resume : `guest ${resume}`));
+      if (held) {
+        this.back(held, side, socket);
+        return;
+      }
+    }
     if (frame.type === 'HOST') {
       const before = this.rooms.find(({resume}) => resume === frame.resume);
       if (before) {

@@ -143,12 +143,25 @@ Mở `sudo nano /opt/clipcascade/cau-hinh.env`. Mỗi mục có ghi chú tiếng
 | Mỗi lần gửi tệp qua máy chủ | 200 MB | Chỉ dùng khi hai máy không nối thẳng được. 200 MB tốn khoảng 400 MB của tháng |
 | Mỗi tài khoản trong một ngày qua máy chủ | 2 GB, tính cả vào lẫn ra | Khoảng 1 GB tệp. Một người không dùng hết phần của mọi người |
 | Cả máy chủ trong một tháng | 1.000 GB, tính cả vào lẫn ra | Hết mức thì tệp chỉ đi thẳng giữa hai máy cho đến tháng sau |
-| Tệp của người không có tài khoản qua máy chủ | tắt | Người lạ không dùng hết lượng truyền của bạn |
+| Tệp của người không có tài khoản qua máy chủ | tắt | Người lạ không gửi tệp nhờ máy chủ của bạn được. Xem thêm phần "Người lạ và lượng truyền" ở dưới |
+| Ngày và tháng tính theo giờ | Việt Nam | Mức của ngày và tháng bắt đầu lại lúc 0 giờ ở đây |
 | Tự đăng ký | tắt | Chỉ bạn tạo tài khoản |
 
 **Xem đã dùng bao nhiêu:** đăng nhập bằng `admin`, vào **Máy chủ**, mục **Chuyển giúp giữa các máy**. Mức tháng là `CC_RELAY_MONTHLY_GiB` trong cấu hình. Hãy so mức đó với gói của bạn trên trang Lightsail rồi sửa cho hợp, vì vượt gói có thể bị tính thêm tiền. Mức này chỉ tính tệp và tin nhắn đi qua máy chủ, chưa tính chép và dán, nên thỉnh thoảng vẫn nên xem lượng truyền trên trang Lightsail.
 
-Bộ cài giữ nguyên cấu hình cũ khi cập nhật. Nếu tệp cấu hình của bạn chưa có `CC_RELAY_MONTHLY_GiB` thì chưa có mức tháng, hãy tự thêm dòng `CC_RELAY_MONTHLY_GiB=1000`.
+Bộ cài giữ nguyên cấu hình cũ khi cập nhật. Nếu tệp cấu hình của bạn chưa có `CC_RELAY_MONTHLY_GiB` thì chưa có mức tháng, hãy tự thêm dòng `CC_RELAY_MONTHLY_GiB=1000`. Chưa có `CC_TIME_ZONE` thì thêm `CC_TIME_ZONE=Asia/Ho_Chi_Minh`, không thì ngày mới bắt đầu lúc 7 giờ sáng.
+
+### Người lạ và lượng truyền
+
+Trang đăng nhập và trang Chia sẻ mở được từ mọi nơi trên Internet, nên người lạ cũng làm tốn một ít lượng truyền. Máy chủ giới hạn cho **mỗi địa chỉ mạng**:
+
+- Tải trang và hình: 64 MB, cứ 2 giờ đầy lại.
+- Ghép máy ở trang Chia sẻ: 4 MB, cứ 10 phút đầy lại. Quá 128 MB trong một ngày thì chậm đi 4 lần.
+- Mở kết nối: 120 lần một phút, và 40 kết nối cùng lúc.
+
+Các mức này chặn một người nghịch từ một mạng. Chúng **không chặn được** người cố tình tấn công bằng nhiều địa chỉ, hoặc chỉ gửi dữ liệu dồn dập tới máy mà không cần trả lời. Kiểu đó vẫn tốn lượng truyền, và mức tháng ở trên không dừng được nó.
+
+Vì vậy hãy đặt **cảnh báo** cho lượng truyền hoặc cho tiền trên trang của Amazon. Theo mình nhớ, chưa kiểm tra lại: trong Lightsail, mở máy, thẻ **Metrics**, chọn lượng truyền ra rồi thêm cảnh báo qua email. Trang thanh toán của AWS có mục **Budgets** để báo khi tiền trong tháng vượt mức bạn đặt. Có cảnh báo mà không phải bạn dùng nhiều thì tắt máy tạm thời trên trang Lightsail là ngừng tốn thêm.
 
 ## Khi gặp trục trặc
 

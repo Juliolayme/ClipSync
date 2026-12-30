@@ -219,6 +219,11 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
 
     @Override
     public void isGone(ShareLine line) {
+        ShareConnection connection = line.connection();
+        if (connection != null) { // Almost always it has said so before.
+            connection.stop();
+            leave(connection);
+        }
         synchronized (lock) {
             if (lines.remove(line)) {
                 settle(line, 0);
@@ -250,7 +255,8 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
 
     @Override
     public void inAMoment(Runnable task) {
-        CompletableFuture.delayedExecutor(TRY_AGAIN_MS, TimeUnit.MILLISECONDS, workers).execute(task);
+        // On the thread that measures the time, because it only tells Tomcat to look again.
+        CompletableFuture.delayedExecutor(TRY_AGAIN_MS, TimeUnit.MILLISECONDS, Runnable::run).execute(task);
     }
 
     @Override

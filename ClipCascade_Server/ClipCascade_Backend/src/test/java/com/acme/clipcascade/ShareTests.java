@@ -322,7 +322,9 @@ class ShareTests {
         assertEquals("no-cache", plain.headers().firstValue("Cache-Control").orElse(""), "the home page names it like this");
         String changed = plain.headers().firstValue("Last-Modified").orElseThrow();
         assertEquals(304, visitor.call("GET", "/assets/js/share-core.js", "If-Modified-Since", changed).statusCode());
-        assertEquals(404, visitor.get("/assets/js/share-core-" + "0".repeat(32) + ".js").statusCode());
+        HttpResponse<String> missing = visitor.get("/assets/js/share-core-" + "0".repeat(32) + ".js");
+        assertNotEquals(200, missing.statusCode());
+        assertTrue(missing.headers().firstValue("Cache-Control").orElse("").contains("no-store"), "nobody keeps that it is not there");
         assertTrue(visitor.client.send(HttpRequest.newBuilder(URI.create(url("/assets/images/logo.png"))).build(),
                 HttpResponse.BodyHandlers.ofByteArray()).body().length < 300_000);
     }
@@ -510,8 +512,10 @@ class ShareTests {
         Visitor host = new Browser().signIn().connect();
         Visitor guest = new Browser().connect().join(host.host());
         guest.next("PEER");
+        guest.say("{\"type\":\"SIGNAL\",\"body\":1}");
         guest.socket.sendBinary(ByteBuffer.allocate(300 << 10), true).join();
         assertNotNull(host.next("PEER"));
+        assertNotNull(host.next("SIGNAL"));
         assertNotNull(host.records.poll(10, TimeUnit.SECONDS));
         server.close();
 

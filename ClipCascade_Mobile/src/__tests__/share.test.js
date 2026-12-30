@@ -157,6 +157,29 @@ test('both see the same number, and a no brings a new code', async () => {
   await until(() => texts().some(text => /^\d{3} \d{3}$/.test(text)), 'a new code');
 });
 
+test('a line that breaks while the number is compared in another app changes nothing', async () => {
+  const other = await meet();
+  const {number} = other.state;
+  await appState('background');
+  const mine = server.sockets.find(({url}) => url !== 'other');
+  await act(async () => { mine.drop(); });
+  await until(() => other.state.isAway, 'the other side to hear');
+  await shows(en['pair.numberOffline']);
+  await appState('active');
+  await until(() => !texts().includes(en['pair.numberOffline']) && !other.state.isAway, 'both to go on');
+  expect(texts()).toContain(number);
+  const theirs = server.sockets.find(({url}) => url === 'other');
+  await act(async () => { theirs.drop(); });
+  await shows(en['pair.numberAway']);
+  await until(() => !texts().includes(en['pair.numberAway']), 'the other one to be back');
+  await settle();
+  await press(en['pair.agree']);
+  await act(async () => { other.session.approve(); });
+  await until(() => other.state.phase === 'ready', 'the connection');
+  expect(other.state.number).toBe(number);
+  expect(other.state.tries).toBe(0);
+});
+
 test('leaving the tab does not begin the count anew, only the person does', async () => {
   for (const [tries, notice] of [[1, 'one'], [2, 'other']]) {
     const other = await meet();

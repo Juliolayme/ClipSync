@@ -346,6 +346,42 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         await minh.waitFor(shows('ended'));
       });
 
+      await step('a line that breaks while the number is compared changes nothing', async () => {
+        const code = await withCode(lan);
+        await withCode(minh);
+        await typeCode(minh, code);
+        for (const page of [lan, minh]) await page.waitFor(shows('number'));
+        const number = await lan.text('#share-number');
+        const line = `!document.getElementById('number-line').hidden && document.getElementById('number-line').textContent`;
+        await lan.evaluate(`window.noNetwork = true; window.sockets.at(-1).close()`);
+        await lan.waitFor(`(${line} || '').includes('Đang nối lại')`, 'the sentence for the one without a line');
+        await minh.waitFor(`(${line} || '').includes('Máy kia tạm mất kết nối')`, 'the sentence for the other one');
+        await look(lan, 'number-offline');
+        await look(minh, 'number-away');
+        await minh.click('#guest-yes'); // It waits for the host to come back.
+        await sleep(500);
+        await lan.evaluate(`window.noNetwork = false; window.dispatchEvent(new Event('online'))`);
+        for (const page of [lan, minh]) await page.waitFor(`document.getElementById('number-line').hidden`, 'both to go on');
+        for (const page of [lan, minh]) same(await page.text('#share-number'), number, 'the number');
+        await lan.click('#number-yes');
+        await bothReady(lan, minh, 'direct');
+        await lan.click('#share-leave');
+        await minh.waitFor(shows('ended'));
+      });
+
+      await step('what was counted is still there after the page was loaded again', async () => {
+        const code = await withCode(lan);
+        await withCode(minh);
+        await typeCode(minh, code);
+        await lan.waitFor(shows('number'));
+        await minh.click('#guest-no');
+        await lan.waitFor(waitsWithCode);
+        await lan.goto('/share');
+        await lan.waitFor(waitsWithCode);
+        same(await lan.evaluate(`sessionStorage.getItem('clipcascade.share.tries')`), '1', 'tries');
+        await lan.evaluate(`sessionStorage.clear()`);
+      });
+
       await step('after three visitors who stop halfway only a press brings a new code', async () => {
         await withCode(lan);
         for (const said of ['Vừa có máy kết nối rồi dừng', 'Đã 2 lần kết nối', null]) {

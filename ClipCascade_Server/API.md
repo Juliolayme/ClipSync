@@ -286,7 +286,7 @@ except `claim` and `finish`, which require a header that web pages cannot send.
 | GET | `/link` | HTML page that a scanned code opens. It hands the part of its address after `#` to the app; the server never receives that part. |
 | POST | `/device-links/{id}/claim`, `/device-links/{id}/finish`, `/device-links/{id}/leave` | For a phone without a session. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code). |
 | GET | `/share` | HTML page on which two devices pair with a code. The part of its address after `#` holds a secret that the server never receives. Without `CC_SHARE_ENABLED` it says that this server does not offer it. |
-| GET | `/share-info` | `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; `{"version":1,"enabled":false,"stunUrl":""}` when it is switched off. Older servers redirect to `/login`. See [Sharing with someone without an account](#sharing-with-someone-without-an-account). |
+| GET | `/share-info` | `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; `{"version":1,"enabled":false,"stunUrl":""}` when it is switched off. With `refuses` and `minutes` when this address cannot connect. Older servers redirect to `/login`. See [Sharing with someone without an account](#sharing-with-someone-without-an-account). |
 | GET | `/help` | Redirects to the configured project help URL. |
 | GET | `/donate` | Redirects to the donation URL when enabled, otherwise `/`. |
 
@@ -913,7 +913,11 @@ A session cookie is recognised but not needed. The socket then ends with that lo
 `CC_ALLOWED_ORIGINS` does not widen that. Clients that are not browsers send no `Origin`. Other
 origins get `403`, and `404` answers when the feature is off.
 
-Text frames are JSON of at most 64 KiB:
+A server that has no place for one more answers the upgrade with `429`, or `503` when it is full, and `Retry-After`. A web page
+does not learn that, so `/share-info` says it for the same address right now and for 30 seconds afterwards:
+`"refuses":"crowded|often|traffic|full","minutes":1`.
+
+Text frames are JSON of at most 16 KiB:
 
 | Frame | Direction | Meaning |
 | --- | --- | --- |
@@ -926,7 +930,10 @@ Text frames are JSON of at most 64 KiB:
 | `{"type":"NO_ROOM"}` | Server → client | No such room. Wrong digits count as a wrong try |
 | `{"type":"TOO_MANY","minutes":7,"reason":"wrong"}` | Server → client | Even the right code is refused until then. `reason` is `wrong` (wrong digits) or `paused` (digits are paused for everybody), when IDs still work, or `joins` or `traffic`, when this address can do nothing |
 | `{"type":"PEER","relayLimitBytes":0}` | Server → both | Someone joined, or the host is back; the guest then begins again. How many bytes the server passes on for the two, `-1` without a limit. `"usedUp":"day"` or `"month"` when it is 0 because of a budget |
-| `{"type":"SIGNAL","body":<JSON>}` | Both | Passed on to the other side |
+| `{"type":"SIGNAL","body":<JSON>}` | Both | Passed on to the other side, with the whole number `"i"` when there is one |
+| `"holds":true` in `HOST` and `JOIN` | Client → server | This app can go on after its connection broke. When both can, each finds a secret of its own as `"resume"` in its `PEER`, and the server keeps the place of either one for 60 seconds. The other one gets `AWAY` meanwhile and `LEFT` afterwards. Not any more once a binary frame was passed on |
+| `{"type":"HOST","version":1,"holds":true,"paired":true,"resume":"…"}`, `{"type":"JOIN","version":1,"holds":true,"resume":"…"}` | Client → server | Back in that place on another connection. When it is too late, a host gets a `ROOM` and a guest gets `NO_ROOM` |
+| `{"type":"BACK","relayLimitBytes":0}` | Server → both | The two have a connection again. What was on its way may be lost, see the design |
 | `{"type":"REJECT"}` | Host → server | Sends the guest away, who gets `{"type":"REJECTED"}`; the host gets a new `ROOM` |
 | `{"type":"LEAVE"}` | Client → server | Ends the room; the other side gets `{"type":"LEFT"}`, also when a socket closes |
 | `{"type":"RELAY_REFUSED","limitBytes":N,"usedUp":"pair"}` | Server → both | Sent once when the limit of the pair, the `day` or the `month` is used up; later binary frames are dropped |
@@ -941,12 +948,16 @@ who is signed in, `CC_SHARE_GUEST_RELAY_MiB` for a guest. A frame counts as 256 
 | Wrong digits from one address | 20 in 10 minutes; IDs still work |
 | Wrong digits on the whole server | 300 a minute, then nobody can join with digits for a minute; IDs still work |
 | Joins from one address, right or wrong | 30 a minute, 300 an hour |
-| Open sockets of one address | 40, or 60 for someone signed in. One that is paired and relays nothing counts a quarter. All IPv6 addresses of one /64 count as one |
+| New connections from one address | 120 a minute, refused ones included |
+| Open sockets of one address | 40, or 60 for someone signed in. One that is paired and relays nothing counts a quarter. A closed one counts until the container has let go of it, 6 seconds at most. All IPv6 addresses of one /64 count as one |
 | Rooms | 2,000, pairs included; 40 of one address without their host |
 | Sockets | 4,500, or fewer on a small server: at most a quarter of the Java heap |
 | Text frames of one socket | 300 a minute |
 | `SIGNAL` frames of one room | 128 KiB in all, counted as received and as sent, also when guests are sent away |
-| `SIGNAL` frames of one address | 20 MiB a day, counted the same way |
+| What one connection uses for anything that is not passed on: its own frames, pings with their answers, frames for nobody | 64 KiB, and as much again every 10 minutes; 64 bytes are added for each frame |
+| All of that and the `SIGNAL` frames of one address | 4 MiB, and as much again every 10 minutes; after 128 MiB in a day every 40 minutes. Then nothing new begins for a few minutes, pairs go on |
+| Request threads that read here at one moment | 96 of 200, 8 for one address; the others are read a moment later |
+| One piece of 16 KiB to a client | 15 seconds |
 | Without a room | 30 seconds |
 | Waiting for a slow client | From 512 KiB on the server stops reading from the other side, with many slow ones from 64 KiB on. Last resort: 8 MiB, and an eighth of the heap for everybody together, then whoever takes up most is closed |
 
@@ -955,18 +966,24 @@ Behind a proxy, addresses are read as under [Where a request comes from](#where-
 | Code | When |
 | --- | --- |
 | `1001` | Nothing came from the client for 120 seconds, not even an answer to the ping sent every 40 seconds |
-| `1008` | `Too many connections`, `Too many messages`, `HOST or JOIN expected`, `Another version`, or `Session revoked` |
+| `1008` | `Too many messages`, `Too much data`, `HOST or JOIN expected`, `Another version`, or `Session revoked` |
 | `1009` | A frame was too large |
-| `1013` | `Full`: no more rooms or sockets; or `Too slow` |
+| `1013` | `Full`: no more rooms; or `Too slow` |
 
 The log gets only counts, every 10 minutes.
 
 ### How much the server passes on
 
 Two budgets count for `/filesharing` and `/sharing` together, on top of the limit for each transfer or pair:
-`CC_FILE_RELAY_DAILY_MiB` for each account and day, and `CC_RELAY_MONTHLY_GiB` for the whole server and month (UTC).
+`CC_FILE_RELAY_DAILY_MiB` for each account and day, and `CC_RELAY_MONTHLY_GiB` for the whole server and month, from midnight in `CC_TIME_ZONE`.
 Every binary frame counts twice, as received and as sent. The sums are written to the table `relay_usage` once a minute and when
-the server stops. Direct transfers need none of this and go on when a budget is used up.
+the server stops. The month also has what goes over `/sharing` without being relayed. Direct transfers need none of this and go on when a budget is used up.
+
+### Pages and files for everybody
+
+Without a sign-in one address loads 64 MiB of pages, scripts and pictures, and as much again every two hours. After that `429` with
+`Retry-After` answers. Scripts and styles that a page names with a hash are kept by browsers for good, pictures for a month,
+everything else is asked for again and answered with `304`.
 
 ## Clipboard payload encoding and encryption
 
@@ -1461,6 +1478,7 @@ Client-relevant server settings (defaults from this tree):
 | `CC_SHARE_GUEST_RELAY_MiB` | `0` | How much the server passes on for two guests of the Share page; `0` nothing, `-1` unlimited |
 | `CC_FILE_RELAY_DAILY_MiB` | `2048` | How much the server passes on for one account in a day, both modes; `0` nothing, `-1` unlimited |
 | `CC_RELAY_MONTHLY_GiB` | `0` | The same for the whole server in a month; `0` unlimited |
+| `CC_TIME_ZONE` | empty | Where these days and months begin, like `Asia/Ho_Chi_Minh`; empty is the time zone of the server |
 | `CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC` | `-1` | P2P token bucket; nonpositive disables |
 | `CC_SESSION_TIMEOUT` | `525960m` | HTTP session inactivity timeout |
 | `CC_SESSION_PERSISTENCE_ENABLED` | `true` | JDBC sessions that survive a restart, H2/PostgreSQL |

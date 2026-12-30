@@ -712,7 +712,7 @@ class DeviceLinkTests {
             assertTrue(page.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
             assertEquals("DENY", page.headers().firstValue("X-Frame-Options").orElse(""));
             assertTrue(page.headers().firstValue("Content-Security-Policy").orElse("").contains("default-src 'self'"));
-            assertTrue(page.body().contains("id=\"open-app\"") && page.body().contains("/assets/js/link.js"));
+            assertTrue(page.body().contains("id=\"open-app\"") && page.body().contains("/assets/js/link-"));
             assertFalse(page.body().toLowerCase().contains("bad credentials"));
             assertFalse(page.body().contains("_csrf"));
         }

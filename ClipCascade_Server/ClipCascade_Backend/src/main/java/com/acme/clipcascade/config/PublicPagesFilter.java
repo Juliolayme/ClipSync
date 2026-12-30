@@ -64,7 +64,8 @@ class PublicPagesFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response,
             @NonNull FilterChain chain) throws ServletException, IOException {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        // As the server understands it, or /%6cogin would be another page here.
+        String path = request.getServletPath();
         boolean isReading = HttpMethod.GET.matches(request.getMethod()) || HttpMethod.HEAD.matches(request.getMethod());
         boolean isAsset = path.startsWith("/assets/");
         // Whoever is signed in brings a cookie. What the apps ask then is not limited here.
@@ -86,9 +87,6 @@ class PublicPagesFilter extends OncePerRequestFilter {
         try {
             chain.doFilter(request, counted);
         } finally {
-            if (isAsset && counted.getStatus() >= HttpStatus.BAD_REQUEST.value() && !response.isCommitted()) {
-                response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-            }
             allowance.spend(address, REQUEST_COST + counted.bytes, 1);
         }
     }
@@ -110,6 +108,19 @@ class PublicPagesFilter extends OncePerRequestFilter {
 
         private Counting(HttpServletResponse response) {
             super(response);
+        }
+
+        /** Nobody keeps that a file is not there. */
+        @Override
+        public void sendError(int status) throws IOException {
+            setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+            super.sendError(status);
+        }
+
+        @Override
+        public void sendError(int status, String message) throws IOException {
+            setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+            super.sendError(status, message);
         }
 
         @Override

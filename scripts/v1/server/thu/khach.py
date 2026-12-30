@@ -94,9 +94,30 @@ def first_look(client, args):
     share = requests.get(client.url + "/share-info", verify=client.ca, timeout=20, allow_redirects=False)
     if share.status_code == 200:
         need(share.json().get("enabled") is True, "the Share tab is on")
+        need("refuses" not in share.json(), "this address may connect to it")
+        crowd(client)
     else:
         print("INFO: this server build has no Share tab yet, so its settings are not tested.")
     client.save("admin")
+
+
+def crowd(client):
+    """Forty connections of one address, and what the one after them gets to know through the proxy."""
+    guest = Client(argparse.Namespace(url=client.url, ca=client.ca))
+    many = [guest.socket("/sharing") for _ in range(40)]
+    try:
+        guest.socket("/sharing").close()
+        need(False, "an address has only so many connections")
+    except websocket.WebSocketBadStatusException as error:
+        need(error.status_code == 429, "an address has only so many connections")
+    why = requests.get(client.url + "/share-info", verify=client.ca, timeout=20).json()
+    need(why.get("refuses") == "crowded", "the page can find out why")
+    for one in many:
+        one.close()
+    page = requests.get(client.url + "/login", verify=client.ca, timeout=20).text
+    script = re.search(r'src="(/assets/js/ui-[0-9a-f]{32}\.js)"', page)
+    kept = requests.get(client.url + script.group(1), verify=client.ca, timeout=20).headers["Cache-Control"]
+    need("immutable" in kept, "browsers keep the scripts of the pages")
 
 
 def sockets(client, args):

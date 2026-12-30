@@ -467,7 +467,8 @@ class ShareRulesTests {
     /* ---- What everybody can load ---- */
 
     private MockHttpServletResponse load(PublicPagesFilter filter, String method, String path, String cookie, int bytes) throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path.replace("/l", "/%6c"));
+        request.setServletPath(path);
         request.setRemoteAddr("192.0.2.7");
         if (cookie != null) {
             request.addHeader("Cookie", cookie);
