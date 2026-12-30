@@ -1671,13 +1671,14 @@ class Walk:
             open_the_list()
             wait_for(t("devices.this"))
             screen("devices-vi-light", "light")
+            print_screen()
             dark(True)
             screen("devices-vi-dark", "dark")
             dark(False)
             shell("input", "keyevent", "4")
             wait_for(t("settings.title"))
 
-            computer.direct, computer.pace = True, 0.5
+            computer.direct, computer.slow_after = True, 9_000_000
             sending = self.in_background(lambda: computer.send("dở dang.bin", os.urandom(60_000_000)))
             open_tab("home")
             tap(t("tab.home"))  # Away from the screen for sending, which an earlier step left open.
@@ -1693,6 +1694,7 @@ class Walk:
             wait_for(t("sync.detail.signInExpired"), timeout=60)
             print(f"the phone says so after {time.time() - started:.1f} s")
             screen("home-signed-out", "light")
+            print_screen()
             if "dở dang" in shell("ls", self.downloads):
                 problem("Half a file stayed in Downloads")
             open_tab("history")
@@ -1719,6 +1721,7 @@ class Walk:
             tap_dialog(t("devices.signOut"))
             wait_for(t("devices.done", name=computer.name))
             screen("devices-done-vi", "light")
+            print_screen()
             if find(read_nodes(), computer.name):
                 problem("The computer is still in the list")
             try:

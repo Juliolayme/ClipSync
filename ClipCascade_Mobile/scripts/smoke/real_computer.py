@@ -20,7 +20,8 @@ from files.service import FileService
 
 class RealComputer:
     def __init__(self, server, username, password, name, adb):
-        self.adb, self.name, self.direct, self.pace = adb, name, False, 0  # Seconds between two pieces of a file.
+        self.adb, self.name, self.direct = adb, name, False
+        self.slow_after = None  # So many bytes of a file go at once, then one piece every 8 seconds.
         folder = Path(tempfile.mkdtemp())
         self.outbox, self.received = folder / "outbox", folder / "received"
         self.outbox.mkdir()
@@ -28,7 +29,7 @@ class RealComputer:
         config = self.config = Peer(server, username, password).config
         config.data.update(device_name=name, receive_files=True, default_file_download_location=str(self.received))
         self._through_adb()
-        self._in_no_hurry()
+        self._slow_down()
         self.service = FileService(config)
         self.service.start()
 
@@ -45,11 +46,13 @@ class RealComputer:
 
         network.Rendezvous.dial = dial_phone
 
-    def _in_no_hurry(self):
+    def _slow_down(self):
+        """A bar that never stands still keeps Android's tool from reading the screen."""
         read = transfer.Outgoing._read
 
         def slowly(outgoing, size):
-            time.sleep(self.pace)
+            if self.slow_after is not None and outgoing.done >= self.slow_after:
+                time.sleep(8)
             return read(outgoing, size)
 
         transfer.Outgoing._read = slowly
