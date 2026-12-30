@@ -111,6 +111,13 @@ def window(title):
     return handle if handle and win32gui.IsWindowVisible(handle) else None
 
 
+def choose_folder(handle, path):
+    """Name a folder in the system's window for choosing one, and press its button."""
+    win32gui.SendMessage(win32gui.GetDlgItem(handle, 0x480), win32con.WM_SETTEXT, 0, str(path))  # edt1
+    time.sleep(0.3)
+    win32gui.PostMessage(handle, win32con.WM_COMMAND, win32con.IDOK, 0)
+
+
 def click(handle, x=12, y=60):
     """An empty spot of the window: gives it the keyboard, as for any user."""
     left, top, _, _ = win32gui.GetWindowRect(handle)

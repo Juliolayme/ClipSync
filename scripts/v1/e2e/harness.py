@@ -250,6 +250,8 @@ class Network:
         server.settimeout(None)
         pair = (app, server)
         self._pairs.add(pair)
+        if self.closed:  # Since it was asked above.
+            self._drop(pair)
         threading.Thread(target=self._copy, args=(pair, app, server, True), daemon=True).start()
         threading.Thread(target=self._copy, args=(pair, server, app, False), daemon=True).start()
 

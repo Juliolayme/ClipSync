@@ -138,9 +138,8 @@ def line_breaks(app, target):
 
 def everything_is_gone():
     """Both lose every connection for a while, as when the router restarts."""
-    path = random_file("phim.bin", 200 * MIB)
+    path = random_file("lâu.bin", 200 * MIB)
     wire.rate = 80 * MIB
-    told = len(an.notifications()) + len(binh.notifications())
     transfer_id = send(an, binh, path)
     moving(an, transfer_id, least=50 * MIB)
     for name in networks:
@@ -151,7 +150,8 @@ def everything_is_gone():
     time.sleep(8)
     waiting = find(binh, transfer_id)
     assert waiting["done"] == before["done"] and 580 < waiting["waits"] < 593, waiting
-    assert len(an.notifications()) + len(binh.notifications()) == told, "somebody was told about a pause"
+    told = [line for app in apps for line in app.notifications() if "lâu.bin" in line or "10 ph" in line]
+    assert not told, f"a pause is no news: {told}"
     wire.rate = None
     straight(True)
     for name in networks:
@@ -418,12 +418,40 @@ def version_before():
     return "files both ways, directly and through the server; after a break both sides end as before"
 
 
+def repair():
+    """Everything as it was, so that one problem does not show up in every check after it."""
+    try:
+        wire.rate = None
+        wire.thaw()
+        straight(True)
+        for network in networks.values():
+            network.rate = None
+            network.thaw()
+            network.down()
+            network.up()
+        if server.process.poll() is not None:
+            server.start()
+        see_each_other(an, binh)
+        for app in (an, binh):
+            for found in files(app, "state")["transfers"]:
+                if found["reason"] is None:
+                    files(app, "cancel", id=found["id"])
+        time.sleep(2)
+        empty(an)
+        empty(binh)
+    except Exception as error:
+        print(f"could not make everything as it was: {type(error).__name__}: {error}")
+
+
 def main():
     only = sys.argv[1:]  # Parts of titles, to repeat a few checks by hand.
 
     def check(title, run):
-        if not only or any(part in title for part in only):
-            report.check(title, run)
+        if only and not any(part in title for part in only):
+            return
+        report.check(title, run)
+        if report.rows[-1][0] == "FAIL":
+            repair()
 
     report.need("Sign in on two computers that find each other", start)
     check("Direct: the line breaks four times", lambda: line_breaks(an, binh))

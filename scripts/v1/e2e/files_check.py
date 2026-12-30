@@ -222,7 +222,7 @@ def by_hand():
     for number in range(20):
         (folder / "Ngày 1" / f"ảnh {number}.jpg").write_bytes(os.urandom(1000))
     before = files(an, "state")["transfers"][0]["id"]
-    choose(folder, CHOOSE_FOLDER_TITLE, shift=True)
+    choose_folder(folder)
     press("Return")
     wait(lambda: files(an, "state")["transfers"][0]["id"] != before, "the folder in the list", 10)
     ends({an: "done", binh: "done"}, files(an, "state")["transfers"][0]["id"])
@@ -234,14 +234,29 @@ def by_hand():
     return "sent 3 MB, cancelled a large one with its button, sent a folder with 20 files"
 
 
-def choose(path, title=CHOOSE_TITLE, shift=False):
-    press("o", control=True, shift=shift)
-    wait(lambda: find_window(title), "the window for choosing", 20, 0.05)
+def choose(path):
+    press("o", control=True)
+    wait(lambda: find_window(CHOOSE_TITLE), "the window for choosing files", 20, 0.05)
     time.sleep(1)
     type_text(str(path))
     time.sleep(0.3)
     press("Return")
-    wait(lambda: not find_window(title), "it to close", 10)
+    wait(lambda: not find_window(CHOOSE_TITLE), "it to close", 10)
+    time.sleep(0.7)
+
+
+def choose_folder(path):
+    press("o", control=True, shift=True)
+    handle = wait(lambda: find_window(CHOOSE_FOLDER_TITLE), "the window for choosing a folder", 20, 0.05)
+    time.sleep(1)
+    if WINDOWS:
+        desktop.choose_folder(handle, path)
+    else:
+        type_text(str(path))
+        for _ in range(2):  # The first one goes to that folder, the second one takes it.
+            time.sleep(0.3)
+            press("Return")
+    wait(lambda: not find_window(CHOOSE_FOLDER_TITLE), "it to close", 10)
     time.sleep(0.7)
 
 
