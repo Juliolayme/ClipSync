@@ -180,6 +180,7 @@ class Computer:
     def _message(self, connection, message):
         if message["type"] == "HELLO":
             self.phone_id, self.phone, self.phone_name = str(uuid.uuid4()), connection, message["name"]
+            self.log.append(f"{time.strftime('%H:%M:%S')} the phone is there under a new id")
             self.phone_features, self.phone_kind = message.get("features", ""), message["kind"]
             self._frame(connection, 1, json.dumps({"type": "WELCOME", "id": self.phone_id}).encode())
             self.announce()
@@ -264,14 +265,14 @@ class Computer:
                     self._send_over(carrier, secret, session, files, index, offset, slow_after, pace)
                     return "saved"
                 except (Broken, OSError) as error:
-                    self.log.append(f"broken: {error}")
+                    self.log.append(f"{time.strftime('%H:%M:%S')} broken: {error}")
                     if "resume" not in self.phone_features:
                         raise
                     found = self._resume_sending(transfer, secret, relay)
                     if found is None:
                         return "saved"
                     carrier, session, index, offset = found
-                    self.log.append(f"goes on at {index}, {offset} by {carrier.way}")
+                    self.log.append(f"{time.strftime('%H:%M:%S')} goes on at {index}, {offset} by {carrier.way}")
         except Ended as end:
             return str(end)
 
@@ -412,12 +413,12 @@ class Computer:
                 self._receive_over(carrier, secret, session, state, offer, pace, slow_after)
                 return state["files"]
             except (Broken, OSError) as error:
-                self.log.append(f"broken: {error}")
+                self.log.append(f"{time.strftime('%H:%M:%S')} broken: {error}")
                 carrier.close()
                 if state["list"] is None:
                     state.pop("part", None)
             carrier, session = self._resume_receiving(transfer, secret, state)
-            self.log.append(f"goes on at {len(state['files'])} by {carrier.way}")
+            self.log.append(f"{time.strftime('%H:%M:%S')} goes on at {len(state['files'])} by {carrier.way}")
 
     question = None
 

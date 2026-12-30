@@ -154,6 +154,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
             socket = webSocket
             onLine {
                 if (connection === this) {
+                    Log.i(TAG, "Connected")
                     openedAt = SystemClock.elapsedRealtime()
                     toldName = deviceName()
                     engine.connected(this, toldName, relayLimit)

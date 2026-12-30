@@ -1640,7 +1640,14 @@ class Walk:
                 shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
         port = int(self.port) + 2
         self.computer = Computer(port, int(self.port), self.peer.shared_key())
-        sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90, with_button=True)
+        try:
+            sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90, with_button=True)
+        except StepFailed:
+            if not find(read_nodes(), t("login.error.credentials")):
+                raise
+            # A letter of the password got lost between the tools and an old emulator. Only its length can be seen.
+            print("note: typing the password again")
+            sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90)
         tap(t("sync.start"))
         asked = wait_for("Allow", t("sync.connected"), timeout=40)
         if asked.text == "Allow":
@@ -1674,13 +1681,15 @@ class Walk:
 
     def files_go_on(self, work, name=None, seconds=120):
         """Until the transfer is over. Says how it went on."""
+        started = time.time() - 30
         result = work.join(seconds)
-        print("over:", result if isinstance(result, (str, Exception)) else [(one, len(data)) for one, data in result])
+        print("over:", result if isinstance(result, (str, Exception)) else f"{len(result)} files, {sum(len(data) for _, data in result)} bytes")
         for line in self.computer.log:
             print("  ", line)
-        if result == "still running" or isinstance(result, Exception):
-            print("\n".join(line for line in adb("logcat", "-d", "-s", "FileSharing").decode(errors="replace").splitlines()[-20:]))
-        if not self.computer.log:
+        since = shell("date", "+%m-%d %H:%M:%S.000", "-d", f"@{int(started)}").strip()
+        for line in adb("logcat", "-d", "-s", "FileSharing", "-T", since).decode(errors="replace").splitlines()[1:]:
+            print("   phone:", line[6:])
+        if not any("broken" in line for line in self.computer.log):
             problem("Nothing broke, so nothing was tested")
         if len(set(self.computer.sessions)) != len(self.computer.sessions):
             problem("A session was used twice")
@@ -2653,9 +2662,9 @@ class Walk:
         a_break_on_the_way_through_the_server,
         cancelled_while_it_waits,
         a_folder_arrives_from_the_computer,
+        a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done,
         the_folder_goes_back_to_the_computer,
         a_folder_goes_into_the_chosen_place,
-        a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done,
     ]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,

@@ -53,7 +53,7 @@ internal class AndroidStorage(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 noted.removePrefix(FOLDERS).split('\n').forEach { runCatching { removeUnfinished(it) } }
             }
-            saved.setValue(partKey, "")
+            note("")
             return
         }
         val part = Uri.parse(noted)
@@ -66,7 +66,7 @@ internal class AndroidStorage(
                     DocumentsContract.deleteDocument(resolver, part)
             }
         }
-        saved.setValue(partKey, "")
+        note("")
     }
 
     /** Files that this app has not finished in a folder of Downloads. */
