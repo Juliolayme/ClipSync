@@ -431,6 +431,8 @@ async function main() {
     await first.checkLayout('signed-in-question');
     await first.save('signed-in-question', false);
     await first.click('dialog[role=alertdialog] .btn');
+    // A closed question leaves the page a moment later. The next click must not find its button.
+    await first.waitFor(`!document.querySelector('dialog[role=alertdialog]')`, 'the question to be gone');
     same(await lost.evaluate(linked), true, 'still there after "no"');
     await press();
     await first.click('dialog[role=alertdialog] .btn-danger-fill');
