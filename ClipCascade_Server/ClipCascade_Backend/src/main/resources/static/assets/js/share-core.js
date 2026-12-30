@@ -17,6 +17,7 @@
  *     listener: (event) => {},                 see tell()
  *   });
  *   session.start();
+ *   session.refresh();      when the page or app comes back to the front or online, refresh(true) in another network
  *
  * A file to send is {name, size, type, read(offset, length) -> Promise<Uint8Array>}, in a folder with its
  * path as well. again() is optional and called before it is read from another place, because the network

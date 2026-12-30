@@ -940,7 +940,7 @@ Text frames are JSON of at most 16 KiB:
 | `{"type":"HOST","version":1,"holds":true,"paired":true,"resume":"…"}`, `{"type":"JOIN","version":1,"holds":true,"resume":"…"}` | Client → server | Back in that place on another connection. When it is too late, a host gets a `ROOM` and a guest gets `NO_ROOM` |
 | `{"type":"BACK","relayLimitBytes":0}` | Server → both | The two have a connection again. What was on its way may be lost, see the design |
 | `{"type":"REJECT"}` | Host → server | Sends the guest away, who gets `{"type":"REJECTED"}`; the host gets a new `ROOM` |
-| `{"type":"LEAVE"}` | Client → server | Ends the room; the other side gets `{"type":"LEFT"}`, also when a socket closes |
+| `{"type":"LEAVE"}` | Client → server | Ends the room, also when the place of the other side is being kept, which then finds no room. The other side gets `{"type":"LEFT"}`, also when a socket closes whose place is not kept |
 | `{"type":"RELAY_REFUSED","limitBytes":N,"usedUp":"pair"}` | Server → both | Sent once when the limit of the pair, the `day` or the `month` is used up; later binary frames are dropped |
 
 A binary frame of at most 300 KiB goes to the other side unchanged. The limit is for one pair, both
