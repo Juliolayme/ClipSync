@@ -123,6 +123,24 @@ class ChildWindow:
         buttons.pack(side="bottom", anchor="e")
         return card, buttons
 
+    def _open_page(self, title):
+        """Like _open_prompt, but over the whole window. Returns its body and its row of buttons."""
+        self._close_prompt()
+        self._focus_before = self.root.focus_get()
+        px = self.theme.px
+        self.prompt = page = ttk.Frame(self.root, padding=px(20))
+        ttk.Label(page, text=title, style="Title.TLabel").pack(anchor="w", pady=(0, px(12)))
+        buttons = ttk.Frame(page)
+        buttons.pack(side="bottom", fill="x", pady=(px(16), 0))
+        body = ttk.Frame(page)
+        body.pack(fill="both", expand=True)
+        return body, buttons
+
+    def _show_page(self, focused):
+        self.prompt.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.prompt.grab_set()
+        focused.focus_set()
+
     def _show_prompt(self, focused):
         self.prompt.place(relx=0.5, rely=0.45, anchor="center")
         self.prompt.grab_set()  # Nothing behind the question reacts to clicks.

@@ -8,6 +8,7 @@ import time
 from core.constants import *
 
 _callback_update = None
+_ask_rule = None  # Says what the user decided about the program that owns the clipboard now.
 _clipboard_thread = None
 
 _block_image_once = False
@@ -24,6 +25,47 @@ _stopping = threading.Event()
 _wl_watch_proc = None
 
 
+def position():
+    """X11 does not number the changes of its clipboard."""
+    return None
+
+
+def read_now(x_mode):
+    """What the user wants to use from the clipboard at this moment: (kind, text), without waiting for a change.
+
+    The kind is text, image, files, private, busy or None. Only a text is read.
+    """
+    success, offered = execute_command(
+        *(("xclip", "-selection", "clipboard", "-t", "TARGETS", "-o") if x_mode else ("wl-paste", "-l")))
+    if not success:
+        return None, None
+    offered = [line.strip() for line in offered.decode("utf-8", errors="replace").splitlines() if line.strip()]
+    if PASSWORD_HINT in offered:
+        return "private", None
+    if "text/uri-list" in offered:
+        return "files", None
+    mime = next((mime for mime in TEXT_MIMES if mime in offered), None)
+    if mime is not None:
+        success, content = _read_text(mime, x_mode)
+        if not success:
+            return "busy", None
+        text = _decode_clipboard_text(content, mime)
+        if text:
+            return "text", text
+    return ("image" if any(mime.startswith("image/") for mime in offered) else None), None
+
+
+def _report(kind, content, rule):
+    """Tell the app about a copy, with what the user decided about the program it came from."""
+    if _ask_rule is None:
+        _callback_update(kind, content)
+        return
+    # Another program may have copied while this was read. The stricter of the two rules counts.
+    now = _ask_rule()
+    if now != "nothing":
+        _callback_update(kind, content, copy={"rule": rule or now, "position": None})
+
+
 def _on_clipboard_changed(
     clipboard, event=None, enable_image_monitoring=False, enable_file_monitoring=False
 ):
@@ -31,6 +73,10 @@ def _on_clipboard_changed(
 
     from gi.repository import Gdk
 
+    rule = _ask_rule() if _ask_rule else None  # First: the program may close before the content is read.
+    if rule == "nothing":
+        logging.info("Not reading what a program on the user's list has copied")
+        return
     if clipboard.wait_is_target_available(Gdk.atom_intern(PASSWORD_HINT, False)):
         logging.info("Skipping sensitive clipboard content marked by a password manager")
         return
@@ -40,7 +86,7 @@ def _on_clipboard_changed(
         uris = clipboard.wait_for_uris()
         if uris is not None and len(uris) > 0:
             if _callback_update:
-                _callback_update("files", uris)
+                _report("files", uris, rule)
             return
 
     # Text, also when it comes with a picture of itself. Blank text gives way to a picture.
@@ -48,7 +94,7 @@ def _on_clipboard_changed(
     if text is not None and len(text) > 0 and (
             text.strip() or not enable_image_monitoring or not clipboard.wait_is_image_available()):
         if _callback_update:
-            _callback_update("text", text)
+            _report("text", text, rule)
         return
 
     # Image
@@ -61,7 +107,7 @@ def _on_clipboard_changed(
             if _callback_update:
                 success, buffer = pixbuf.save_to_bufferv("png")
                 if success:
-                    _callback_update("image", bytes(buffer))
+                    _report("image", bytes(buffer), rule)
                 else:
                     logging.error("Failed to convert image(pixbuf) to buffer")
                 return
@@ -93,6 +139,12 @@ def _monitor_x_wl_clipboard(
         timeout = 3  # wl-clipboard seconds
 
     while _run_poll.is_set():
+        rule = _ask_rule() if _ask_rule else None
+        if rule == "nothing":
+            # Not read, now or at a later look. The next copy by another program is news, whatever it holds.
+            previous_clipboard, first_look = None, False
+            time.sleep(timeout)
+            continue
         if x_mode:
             success, mime_list = execute_command(
                 "xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"
@@ -129,7 +181,7 @@ def _monitor_x_wl_clipboard(
                 if len(text) > 0 and text != previous_clipboard:
                     previous_clipboard = text
                     if _callback_update and not first_look:
-                        _callback_update("text", text)
+                        _report("text", text, rule)
             else:
                 error_msg = f"Failed to retrieve text content from clipboard. {text}"
                 if error_msg != last_error:
@@ -159,7 +211,7 @@ def _monitor_x_wl_clipboard(
                     if first_look:
                         pass
                     elif _callback_update and not _block_image_once:
-                        _callback_update("image", image)
+                        _report("image", image, rule)
                     else:
                         _block_image_once = False
             else:
@@ -194,7 +246,7 @@ def _monitor_x_wl_clipboard(
                 if files != previous_clipboard:
                     previous_clipboard = files
                     if _callback_update and not first_look:
-                        _callback_update("files", files)
+                        _report("files", files, rule)
             else:
                 error_msg = f"Failed to retrieve files content from clipboard. {files}"
                 if error_msg != last_error:
@@ -217,6 +269,7 @@ def _monitor_wl_watch(enable_image_monitoring=False, enable_file_monitoring=Fals
     Returns True if watch mode ran successfully, False to fall back to polling."""
     global _block_image_once, _wl_watch_proc
 
+    existing, started = True, time.monotonic()
     last_error = None
     previous_clipboard = None
     ignore_patterns = [
@@ -250,7 +303,13 @@ def _monitor_wl_watch(enable_image_monitoring=False, enable_file_monitoring=Fals
                 break
             if not _run_poll.is_set():
                 break
+            if existing:
+                # The first line can be about what was there before the app started or the pause ended.
+                existing = False
+                if time.monotonic() - started < 1:
+                    continue
 
+            rule = None  # Wayland does not say which program copied.
             success, mime_output = execute_command("wl-paste", "-l")
             if not success:
                 error_msg = f"Failed to retrieve MIME types: {mime_output}"
@@ -275,7 +334,7 @@ def _monitor_wl_watch(enable_image_monitoring=False, enable_file_monitoring=Fals
                     if len(text) > 0 and text != previous_clipboard:
                         previous_clipboard = text
                         if _callback_update:
-                            _callback_update("text", text)
+                            _report("text", text, rule)
                 else:
                     error_msg = (
                         f"Failed to retrieve text content from clipboard. {text}"
@@ -295,7 +354,7 @@ def _monitor_wl_watch(enable_image_monitoring=False, enable_file_monitoring=Fals
                     if image != previous_clipboard:
                         previous_clipboard = image
                         if _callback_update and not _block_image_once:
-                            _callback_update("image", image)
+                            _report("image", image, rule)
                         else:
                             _block_image_once = False
                 else:
@@ -324,7 +383,7 @@ def _monitor_wl_watch(enable_image_monitoring=False, enable_file_monitoring=Fals
                     if files != previous_clipboard:
                         previous_clipboard = files
                         if _callback_update:
-                            _callback_update("files", files)
+                            _report("files", files, rule)
                 else:
                     error_msg = (
                         f"Failed to retrieve files content from clipboard. {files}"
@@ -574,7 +633,8 @@ def disable_block_image_once():
     _block_image_once = False
 
 
-def on_update(callback, enable_image_monitoring=False, enable_file_monitoring=False):
-    global _callback_update
-    _callback_update = callback
+def on_update(callback, enable_image_monitoring=False, enable_file_monitoring=False, ask_rule=None):
+    """With `ask_rule`, the callback also gets copy={"rule", "position"}."""
+    global _callback_update, _ask_rule
+    _callback_update, _ask_rule = callback, ask_rule
     _start(enable_image_monitoring, enable_file_monitoring)

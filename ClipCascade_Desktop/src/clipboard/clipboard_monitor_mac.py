@@ -136,8 +136,46 @@ def disable_block_image_once():
     _image_write_change_count = None
 
 
+def position():
+    """Not used here: only the delivery of a copy is late, never the look at it."""
+    return None
+
+
+def read_now():
+    """What the user wants to use from the clipboard at this moment: (kind, text), without waiting for a change.
+
+    The kind is text, image, files, private, busy or None. Only a text is read.
+    """
+    answers = queue.Queue()
+
+    @on_main_thread
+    def look():
+        try:
+            board = NSPasteboard.generalPasteboard()
+            types = {str(pb_type) for pb_type in board.types() or ()}
+            if _is_private(board):
+                answers.put(("private", None))
+            elif types & {"public.file-url", "NSFilenamesPboardType"}:
+                answers.put(("files", None))
+            elif text := pasteboard.Pasteboard().get_contents(type=pasteboard.String):
+                answers.put(("text", text))
+            else:
+                pictures = {"public.png", "public.tiff", "public.jpeg"}
+                answers.put(("image" if types & pictures else None, None))
+        except Exception as error:
+            logging.warning("Could not read the pasteboard (%s)", type(error).__name__)
+            answers.put(("busy", None))
+
+    look()
+    try:
+        return answers.get(timeout=5)
+    except queue.Empty:
+        return "busy", None
+
+
 @on_main_thread
-def on_update(callback, enable_image_monitoring=False, enable_file_monitoring=False):
+def on_update(callback, enable_image_monitoring=False, enable_file_monitoring=False, ask_rule=None):
+    """`ask_rule` is for the systems that name the program. macOS does not."""
     global _session
     if _session is not None:
         _session['callback'] = callback

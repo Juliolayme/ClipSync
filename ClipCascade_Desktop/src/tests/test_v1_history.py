@@ -682,7 +682,7 @@ class FakeMonitor(types.SimpleNamespace):
     def __init__(self):
         super().__init__(callback=None, running=False, blocked=False)
 
-    def on_update(self, callback, enable_image_monitoring=False, enable_file_monitoring=False):
+    def on_update(self, callback, enable_image_monitoring=False, enable_file_monitoring=False, ask_rule=None):
         self.callback, self.running = callback, True
 
     def stop(self):

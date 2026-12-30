@@ -19,7 +19,7 @@ import unicodedata
 
 from PIL import Image
 
-MAX_ITEMS = 200  # Unpinned items.
+MAX_ITEMS = 1000  # Unpinned items.
 MAX_AGE_SEC = 30 * 24 * 60 * 60
 # After a longer time without use, either the user was away or the clock is
 # wrong. It then counts as one day, so a wrong date cannot empty the history.
@@ -31,6 +31,7 @@ MAX_TEXT_BYTES = 2 * 1024 * 1024
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 64_000_000
 MAX_TOTAL_IMAGE_BYTES = 200 * 1024 * 1024  # Unpinned images together.
+MAX_TOTAL_TEXT_BYTES = 400 * 1024 * 1024  # Unpinned texts together; only reached by many very long ones.
 
 PREVIEW_CHARS = 300
 SEARCH_CHARS = 20_000  # Search covers the start of very long texts.
@@ -39,9 +40,10 @@ THUMBNAIL_SIZE = (192, 128)
 LOCAL = "local"
 REMOTE = "remote"
 
-SCHEMA_VERSION = 1
-_AAD_PREFIX = b"clipcascade-history-v1"
-_CHECK_TEXT = b"clipcascade-history"
+# What a row's sealed preview can say about it, besides how it looks. Kept there and not in a column, so
+# that the file stays readable for an older version of the app.
+HERE = "here"  # Copied here and deliberately not sent to the other devices.
+PAUSED = "paused"  # Arrived while sync was paused, and has not been used since.
 
 
 class WrongKey(Exception):
@@ -68,19 +70,20 @@ class _Sealer:
     NONCE_BYTES = 12
     TAG_BYTES = 16
 
-    def __init__(self, key):
+    def __init__(self, key, name):
+        """`name` belongs to one kind of file, so nothing sealed in one opens in the other."""
         from Crypto.Cipher import AES
 
         if len(key) != 32:
-            raise ValueError("The history key must be 32 bytes")
+            raise ValueError("The key must be 32 bytes")
         self._aes = AES
-        self._content_key = hmac.new(key, b"clipcascade-history-content", hashlib.sha256).digest()
-        self._digest_key = hmac.new(key, b"clipcascade-history-digest", hashlib.sha256).digest()
+        self._name = f"clipcascade-{name}".encode()
+        self._content_key = hmac.new(key, self._name + b"-content", hashlib.sha256).digest()
+        self._digest_key = hmac.new(key, self._name + b"-digest", hashlib.sha256).digest()
 
-    @staticmethod
-    def _aad(row_id, kind, field):
+    def _aad(self, row_id, kind, field):
         # A sealed value moved to another row, kind or column must not open.
-        return b"|".join((_AAD_PREFIX, str(row_id).encode(), kind.encode(), field.encode()))
+        return b"|".join((self._name + b"-v1", str(row_id).encode(), kind.encode(), field.encode()))
 
     def seal(self, plaintext, row_id, kind, field):
         nonce = secrets.token_bytes(self.NONCE_BYTES)
@@ -98,6 +101,90 @@ class _Sealer:
 
     def digest(self, kind, content):
         return hmac.new(self._digest_key, kind.encode() + b"\0" + content, hashlib.sha256).digest()
+
+
+class SealedFile:
+    """One small SQLite file whose rows are sealed: one connection guarded by a lock, safe from any thread.
+
+    Without a path the same file lives in memory and nothing reaches the disk.
+    """
+
+    NAME = None  # Goes into the keys, so it never changes.
+    SCHEMA_VERSION = 1
+    TABLES = ()
+
+    def __init__(self, path, key):
+        self.path = path
+        self._sealer = _Sealer(key, self.NAME)
+        self._lock = threading.RLock()
+        if path is not None:
+            self._create_private_file(path)
+        self._db = sqlite3.connect(path or ":memory:", check_same_thread=False, isolation_level=None)
+        try:
+            self._open_schema()
+            self._opened()
+        except BaseException:
+            self._db.close()
+            raise
+
+    def _opened(self):
+        """What a kind of file does each time it is opened."""
+
+    @staticmethod
+    def _create_private_file(path):
+        # SQLite copies this mode to the journal it creates next to the file.
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        os.close(descriptor)
+        if os.name == "posix":
+            os.chmod(path, 0o600)
+
+    def _open_schema(self):
+        # Overwrite deleted rows with zeros, and keep temporary data off the disk.
+        self._db.execute("PRAGMA secure_delete = ON")
+        self._db.execute("PRAGMA temp_store = MEMORY")
+        self._db.execute("PRAGMA journal_mode = DELETE")
+        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+        if version > self.SCHEMA_VERSION:
+            raise UnsupportedVersion(f"This {self.NAME} file has version {version}, newer than this app")
+        check_text = f"clipcascade-{self.NAME}".encode()
+        if version == 0:
+            with self._transaction():
+                self._db.execute("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value BLOB NOT NULL)")
+                for table in self.TABLES:
+                    self._db.execute(table)
+                # Another process may have been first; its key then has to be the same.
+                self._db.execute(
+                    "INSERT OR IGNORE INTO meta VALUES ('check', ?)",
+                    (self._sealer.seal(check_text, 0, "meta", "check"),),
+                )
+                self._db.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
+        row = self._db.execute("SELECT value FROM meta WHERE name = 'check'").fetchone()
+        try:
+            if row is None or self._sealer.open(row[0], 0, "meta", "check") != check_text:
+                raise WrongKey()
+        except ValueError as error:
+            raise WrongKey() from error
+
+    def _transaction(self):
+        store = self
+
+        class Transaction:
+            def __enter__(self):
+                store._db.execute("BEGIN IMMEDIATE")
+
+            def __exit__(self, kind, value, traceback):
+                store._db.execute("ROLLBACK" if kind else "COMMIT")
+                if kind:
+                    store._rolled_back()
+
+        return Transaction()
+
+    def _rolled_back(self):
+        """Forget what was only true inside the transaction that failed."""
+
+    def close(self):
+        with self._lock:
+            self._db.close()
 
 
 def prepare_image(content):
@@ -128,88 +215,35 @@ def prepare_image(content):
         return png, pixels, image.size, output.getvalue()
 
 
-class HistoryStore:
-    """One connection guarded by a lock; safe to call from any thread.
-
-    Without a path the same store lives in memory and nothing reaches the disk.
-    """
+class HistoryStore(SealedFile):
+    NAME = "history"
+    TABLES = (
+        "CREATE TABLE IF NOT EXISTS items ("
+        " id INTEGER PRIMARY KEY, kind TEXT NOT NULL, source TEXT NOT NULL,"
+        " digest BLOB NOT NULL UNIQUE, content BLOB NOT NULL, preview BLOB NOT NULL,"
+        " search BLOB NOT NULL, thumbnail BLOB,"
+        " used_at REAL NOT NULL, keep_from REAL NOT NULL, pinned INTEGER NOT NULL DEFAULT 0)",
+    )
 
     def __init__(self, path, key, clock=time.time):
-        self.path = path
-        self._sealer = _Sealer(key)
         self._clock = clock
-        self._lock = threading.RLock()
-        if path is not None:
-            self._create_private_file(path)
-        self._db = sqlite3.connect(path or ":memory:", check_same_thread=False, isolation_level=None)
-        try:
-            self._open_schema()
-            self._last_used = self._noted_at = None
-            self._prune()
-        except BaseException:
-            self._db.close()
-            raise
+        self._ready = None  # While a window is open: {column: {id: what the sealed value holds}}.
+        super().__init__(path, key)
 
-    @staticmethod
-    def _create_private_file(path):
-        # SQLite copies this mode to the journal it creates next to the file.
-        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-        os.close(descriptor)
-        if os.name == "posix":
-            os.chmod(path, 0o600)
+    def _opened(self):
+        self._last_used = self._noted_at = None
+        self._prune()
 
-    def _open_schema(self):
-        # Overwrite deleted rows with zeros, and keep temporary data off the disk.
-        self._db.execute("PRAGMA secure_delete = ON")
-        self._db.execute("PRAGMA temp_store = MEMORY")
-        self._db.execute("PRAGMA journal_mode = DELETE")
-        version = self._db.execute("PRAGMA user_version").fetchone()[0]
-        if version > SCHEMA_VERSION:
-            raise UnsupportedVersion(f"History file version {version} is newer than this app")
-        if version == 0:
-            with self._transaction():
-                self._db.execute("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value BLOB NOT NULL)")
-                self._db.execute(
-                    "CREATE TABLE IF NOT EXISTS items ("
-                    " id INTEGER PRIMARY KEY, kind TEXT NOT NULL, source TEXT NOT NULL,"
-                    " digest BLOB NOT NULL UNIQUE, content BLOB NOT NULL, preview BLOB NOT NULL,"
-                    " search BLOB NOT NULL, thumbnail BLOB,"
-                    " used_at REAL NOT NULL, keep_from REAL NOT NULL, pinned INTEGER NOT NULL DEFAULT 0)"
-                )
-                self._db.execute(
-                    "INSERT OR REPLACE INTO meta VALUES ('check', ?)",
-                    (self._sealer.seal(_CHECK_TEXT, 0, "meta", "check"),),
-                )
-                self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        row = self._db.execute("SELECT value FROM meta WHERE name = 'check'").fetchone()
-        try:
-            if row is None or self._sealer.open(row[0], 0, "meta", "check") != _CHECK_TEXT:
-                raise WrongKey()
-        except ValueError as error:
-            raise WrongKey() from error
-
-    def _transaction(self):
-        store = self
-
-        class Transaction:
-            def __enter__(self):
-                store._db.execute("BEGIN IMMEDIATE")
-
-            def __exit__(self, kind, value, traceback):
-                store._db.execute("ROLLBACK" if kind else "COMMIT")
-                if kind:
-                    store._last_used = store._noted_at = None  # Read them again.
-
-        return Transaction()
-
-    def close(self):
-        with self._lock:
-            self._db.close()
+    def _rolled_back(self):
+        self._last_used = self._noted_at = None  # Read them again.
 
     # Adding -----------------------------------------------------------------
 
-    def add_text(self, text, source=LOCAL):
-        """Keep a text, or move it to the top if it is already here. Returns its id, or None."""
+    def add_text(self, text, source=LOCAL, marks=()):
+        """Keep a text, or move it to the top if it is already here. Returns its id, or None.
+
+        `marks` are HERE and PAUSED.
+        """
         if not text or not text.strip():
             return None
         raw = text.encode("utf-8", errors="replace")
@@ -219,12 +253,12 @@ class HistoryStore:
         # Collapse only what can be shown: a long text can be one endless line.
         preview = " ".join(text[:PREVIEW_CHARS * 4].split())[:PREVIEW_CHARS]
         return self._add(
-            "text", source, digest_input=raw, content=raw,
+            "text", source, marks, digest_input=raw, content=raw,
             preview={"text": preview, "chars": len(text)},
             search=normalize_search(text[:SEARCH_CHARS]), thumbnail=None,
         )
 
-    def add_image(self, image, source=LOCAL):
+    def add_image(self, image, source=LOCAL, marks=()):
         """Keep an image given as file bytes or as a PIL image. Returns its id, or None."""
         prepared = prepare_image(image)
         if prepared is None:
@@ -232,25 +266,27 @@ class HistoryStore:
             return None
         png, pixels, (width, height), thumbnail = prepared
         return self._add(
-            "image", source, digest_input=pixels, content=png,
+            "image", source, marks, digest_input=pixels, content=png,
             preview={"width": width, "height": height}, search="", thumbnail=thumbnail,
         )
 
-    def _add(self, kind, source, digest_input, content, preview, search, thumbnail):
+    def _add(self, kind, source, marks, digest_input, content, preview, search, thumbnail):
         digest = self._sealer.digest(kind, digest_input)
         with self._lock:
             with self._transaction():
                 now = self._now()
-                existing = self._db.execute("SELECT id FROM items WHERE digest = ?", (digest,)).fetchone()
+                existing = self._db.execute("SELECT id, preview FROM items WHERE digest = ?", (digest,)).fetchone()
                 if existing:
                     # Keep the first source: the OS can report our own write of
                     # a received item as one more local copy.
                     row_id = existing[0]
                     self._db.execute(
                         "UPDATE items SET used_at = ?, keep_from = ? WHERE id = ?", (now, now, row_id))
+                    self._mark_again(row_id, kind, existing[1], marks)
                 else:
                     row_id = secrets.randbits(62) + 1
                     seal = self._sealer.seal
+                    preview = {**preview, **dict.fromkeys(marks, True)}
                     self._db.execute(
                         "INSERT INTO items (id, kind, source, digest, content, preview, search, thumbnail,"
                         " used_at, keep_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -263,6 +299,27 @@ class HistoryStore:
                     )
                 self._prune_rows(now)
             return row_id
+
+    def _mark_again(self, row_id, kind, preview, marks):
+        """The marks after one more copy of the same content. Call it inside a transaction."""
+        try:
+            shown = json.loads(self._sealer.open(preview, row_id, kind, "preview"))
+        except ValueError:
+            return  # Damaged, and list() leaves it out.
+        wanted = set(marks)
+        if not shown.get(HERE):
+            wanted.discard(HERE)  # Other devices got it from an earlier copy.
+        self._set_marks(row_id, kind, shown, wanted)
+
+    def _set_marks(self, row_id, kind, shown, marks):
+        if {mark for mark in (HERE, PAUSED) if shown.get(mark)} == marks:
+            return
+        shown = {name: value for name, value in shown.items() if name not in (HERE, PAUSED)}
+        shown.update(dict.fromkeys(marks, True))
+        self._db.execute("UPDATE items SET preview = ? WHERE id = ?", (
+            self._sealer.seal(json.dumps(shown, ensure_ascii=False).encode("utf-8"), row_id, kind, "preview"), row_id))
+        if self._ready is not None:
+            self._ready["preview"].pop(row_id, None)
 
     def _now(self):
         """The time, with the items corrected if the clock was changed. Call it inside a transaction.
@@ -311,17 +368,29 @@ class HistoryStore:
             " SELECT id FROM items WHERE pinned = 0 ORDER BY keep_from DESC, rowid DESC LIMIT ?)",
             (MAX_ITEMS,),
         )
-        total = 0
-        rows = self._db.execute(
-            "SELECT id, length(content) + coalesce(length(thumbnail), 0) FROM items"
-            " WHERE pinned = 0 AND kind = 'image' ORDER BY keep_from DESC"
-        ).fetchall()
-        for row_id, size in rows:
-            total += size
-            if total > MAX_TOTAL_IMAGE_BYTES:
-                self._db.execute("DELETE FROM items WHERE id = ?", (row_id,))
+        for kind, limit in (("image", MAX_TOTAL_IMAGE_BYTES), ("text", MAX_TOTAL_TEXT_BYTES)):
+            total = 0
+            rows = self._db.execute(
+                "SELECT id, length(content) + coalesce(length(thumbnail), 0) FROM items"
+                " WHERE pinned = 0 AND kind = ? ORDER BY keep_from DESC", (kind,)
+            ).fetchall()
+            for row_id, size in rows:
+                total += size
+                if total > limit:
+                    self._db.execute("DELETE FROM items WHERE id = ?", (row_id,))
 
     # Reading ----------------------------------------------------------------
+
+    def keep_ready(self, ready):
+        """Hold what the list and the search need in memory while a window shows them.
+
+        Opening a thousand rows anew for every letter typed would be felt.
+        """
+        with self._lock:
+            if not ready:
+                self._ready = None
+            elif self._ready is None:
+                self._ready = {"preview": {}, "search": {}}
 
     def list(self, query=""):
         """Pinned items first, then the newest. Every word of the query must match."""
@@ -329,26 +398,44 @@ class HistoryStore:
         with self._lock:
             self._prune()
             rows = self._db.execute(
-                "SELECT id, kind, source, preview, search, thumbnail IS NOT NULL, used_at, pinned FROM items"
+                "SELECT id, kind, source, thumbnail IS NOT NULL, used_at, pinned FROM items"
                 " ORDER BY pinned DESC, used_at DESC"
             ).fetchall()
+            kinds = {row[0]: row[1] for row in rows}
+            previews = self._opened_values("preview", kinds)
+            searches = self._opened_values("search", kinds) if words else None
         result = []
-        for row_id, kind, source, preview, search, has_thumbnail, used_at, pinned in rows:
-            try:
-                if words:
-                    haystack = self._sealer.open(search, row_id, kind, "search").decode("utf-8")
-                    if not all(word in haystack for word in words):
-                        continue
-                shown = json.loads(self._sealer.open(preview, row_id, kind, "preview"))
-            except ValueError:
+        for row_id, kind, source, has_thumbnail, used_at, pinned in rows:
+            shown = previews[row_id]
+            if shown is None or words and searches[row_id] is None:
                 # One damaged row must not hide the others.
                 logging.warning("Clipboard history: skipped an item that could not be read")
+                continue
+            if words and not all(word in searches[row_id] for word in words):
                 continue
             result.append({
                 "id": row_id, "kind": kind, "source": source, "used_at": used_at,
                 "pinned": bool(pinned), "has_thumbnail": bool(has_thumbnail), **shown,
             })
         return result
+
+    def _opened_values(self, column, kinds):
+        """{id: value} of one sealed column for these rows; None for what cannot be read."""
+        known = {} if self._ready is None else self._ready[column]
+        missing = [row_id for row_id in kinds if row_id not in known]
+        found = {row_id: known[row_id] for row_id in kinds if row_id in known}
+        for start in range(0, len(missing), 500):
+            part = missing[start:start + 500]
+            for row_id, sealed in self._db.execute(
+                    f"SELECT id, {column} FROM items WHERE id IN ({','.join('?' * len(part))})", part):
+                try:
+                    value = self._sealer.open(sealed, row_id, kinds[row_id], column)
+                    found[row_id] = json.loads(value) if column == "preview" else value.decode("utf-8")
+                except ValueError:
+                    found[row_id] = None
+        if self._ready is not None:
+            self._ready[column] = found  # Without the rows that are gone.
+        return found
 
     def _read(self, row_id, field):
         with self._lock:
@@ -368,6 +455,18 @@ class HistoryStore:
             return None
         kind, content = found
         return kind, content.decode("utf-8") if kind == "text" else content
+
+    def is_here(self, row_id):
+        """Whether it was kept on this device only."""
+        found = self._read(row_id, "preview")
+        return found is not None and bool(json.loads(found[1]).get(HERE))
+
+    def was_sent(self, row_id):
+        """It has gone to the other devices after all."""
+        with self._lock:
+            found = self._read(row_id, "preview")
+            if found is not None:
+                self._set_marks(row_id, found[0], json.loads(found[1]), set())
 
     def thumbnail(self, row_id):
         found = self._read(row_id, "thumbnail")
