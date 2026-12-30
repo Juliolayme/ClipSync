@@ -2,7 +2,7 @@
 // Two devices on the Share page that lose the network in the middle of everything, see docs/v1/SHARE.md.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {file, oldShare, pair, patientCrypto, settle, share, until, world} from './share-world.mjs';
+import {file, meet, oldShare, pair, patientCrypto, settle, share, until, world} from './share-world.mjs';
 
 const {internals} = share;
 const KiB = 1024;
@@ -460,6 +460,26 @@ test('a server that repeats, keeps back, changes or mixes what it relays gains n
     const after = minh.texts.slice(8);
     assert.deepEqual(after, ['lần hai 0', 'lần hai 1', 'lần hai 2', 'lần hai 3', 'lần hai 4'].slice(0, after.length), name);
   }
+});
+
+test('nobody can use up what the server passes on before both have said yes, or afterwards beside the way in use', async () => {
+  const frame = new Uint8Array(300 * KiB);
+  for (const scanned of [true, false]) {
+    const place = world();
+    const {lan} = await meet(place, {scanned});
+    await lan.is('asking');
+    const stranger = place.server.sockets.find(({room}) => room?.guest && room.host.role === 'host').room.guest;
+    for (let i = 0; i < 50; i++) { stranger.send(frame); await settle(); }
+    // Out with the first frame, and a new code for somebody else.
+    assert.equal(lan.phase, 'waiting');
+    assert.ok(place.server.relayed <= MiB, `${place.server.relayed}`);
+  }
+  const place = world();
+  const {lan, minh} = await connect(place);
+  assert.equal(lan.state.way, 'direct');
+  for (let i = 0; i < 200 && lan.phase === 'ready'; i++) { lineOf(place, minh).send(frame); await settle(); }
+  assert.deepEqual([lan.phase, lan.reason], ['ended', 'broken']);
+  assert.ok(place.server.relayed < 17 * MiB, `${place.server.relayed}`);
 });
 
 test('a server that says again and again that a line broke only slows them down', async () => {
