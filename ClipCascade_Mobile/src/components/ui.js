@@ -1,6 +1,8 @@
 // Building blocks shared by every screen. Heights are minimums, never fixed,
 // so larger system text makes a control taller instead of cutting it off.
+import {useEffect, useRef} from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Pressable,
   ScrollView,
@@ -11,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import Icon from './Icon';
+import {useT} from '../I18n';
 import {RADIUS, TOUCH, useTheme} from '../theme';
 
 export function Screen({children, style, view}) {
@@ -139,8 +142,9 @@ export function IconButton({icon, label, onPress, color, disabled, ...props}) {
   );
 }
 
-// A labelled text box. `trailing` sits inside the box, like show/hide.
-export function Field({label, help, error, trailing, inputRef, editable = true, ...props}) {
+// A labelled text box. `trailing` sits inside the box, like show/hide. `tall`
+// has room for several lines.
+export function Field({label, help, error, trailing, inputRef, editable = true, tall = false, ...props}) {
   const theme = useTheme();
   return (
     <View style={styles.field}>
@@ -155,13 +159,81 @@ export function Field({label, help, error, trailing, inputRef, editable = true, 
           editable={editable}
           placeholderTextColor={theme.muted}
           selectionColor={theme.link}
-          style={[styles.input, {color: theme.text}]}
+          multiline={tall}
+          style={[styles.input, tall && styles.tall, {color: theme.text}]}
           {...props}
         />
         {trailing}
       </View>
       {!!error && <Small color={theme.danger} accessibilityRole="alert" style={styles.help}>{error}</Small>}
       {!!help && <Small style={styles.help}>{help}</Small>}
+    </View>
+  );
+}
+
+// The parts of one screen, of which one is shown. tabs: [[name, label], …]
+export function Tabs({label, tab, tabs, onChange}) {
+  const theme = useTheme();
+  return (
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={styles.tabs}>
+      {tabs.map(([name, text]) => {
+        const selected = name === tab;
+        return (
+          <Pressable
+            key={name}
+            accessibilityRole="tab"
+            accessibilityState={{selected}}
+            accessibilityLabel={text}
+            onPress={() => onChange(name)}
+            android_ripple={{color: theme.hover}}
+            style={[styles.tab, {borderBottomColor: selected ? theme.link : theme.border}]}
+          >
+            <Text style={[styles.tabText, {color: selected ? theme.link : theme.muted}]}>{text}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// The heading and not a button, so that nobody agrees without having heard the question.
+export const useSpokenFirst = () => {
+  const heading = useRef(null);
+  useEffect(() => {
+    if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, 'focus');
+  }, []);
+  return heading;
+};
+
+// The top of a page that lies over another one.
+export function PageHeader({title, view, onBack}) {
+  const theme = useTheme();
+  const t = useT();
+  return (
+    <View style={styles.pageHeader}>
+      <IconButton icon="back" label={t('common.back')} color={theme.text} onPress={onBack} />
+      <Heading view={view} style={styles.pageTitle}>{title}</Heading>
+    </View>
+  );
+}
+
+export function SearchField({value, onChange, label, clearLabel}) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.inputBox, styles.search, {backgroundColor: theme.inset, borderColor: theme.border}]}>
+      <Icon name="search" color={theme.muted} size={20} />
+      <TextInput
+        accessibilityLabel={label}
+        placeholder={label}
+        placeholderTextColor={theme.muted}
+        value={value}
+        onChangeText={onChange}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="search"
+        style={[styles.input, styles.searchInput, {color: theme.text}]}
+      />
+      {value !== '' && <IconButton icon="clear" label={clearLabel} onPress={() => onChange('')} />}
     </View>
   );
 }
@@ -278,6 +350,14 @@ const styles = StyleSheet.create({
   label: {fontSize: 14, lineHeight: 22, fontWeight: '600', marginBottom: 4},
   inputBox: {flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: RADIUS, minHeight: TOUCH},
   input: {flex: 1, fontSize: 14, minHeight: TOUCH, paddingHorizontal: 12, paddingVertical: 8},
+  tall: {minHeight: 132, textAlignVertical: 'top'},
+  tabs: {flexDirection: 'row'},
+  tab: {flex: 1, minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 8, borderBottomWidth: 2},
+  tabText: {fontSize: 14, lineHeight: 22, fontWeight: '600', textAlign: 'center'},
+  pageHeader: {flexDirection: 'row', alignItems: 'center', marginLeft: -12},
+  pageTitle: {flex: 1},
+  search: {paddingLeft: 12, marginTop: 12},
+  searchInput: {paddingHorizontal: 8},
   help: {marginTop: 4},
   row: {flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 8},
   rowText: {flex: 1, marginRight: 12},

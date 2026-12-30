@@ -7,7 +7,7 @@ import android.content.Intent;
 import android.os.PersistableBundle;
 import android.widget.TextView;
 
-/** Copies the text it was started with, marked as sensitive when asked. */
+/** Copies the text it was started with, marked as sensitive when asked. With "show" it shows what was copied last instead. */
 public class ClipHelper extends Activity {
     private boolean copied;
 
@@ -27,13 +27,22 @@ public class ClipHelper extends Activity {
 
     private void copy() {
         copied = true;
+        if (getIntent().getBooleanExtra("show", false)) {
+            ClipData last = ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+            show("clipboard " + getIntent().getStringExtra("tag") + ": " + (last == null ? "" : last.getItemAt(0).coerceToText(this)));
+            return;
+        }
         ClipData clip = ClipData.newPlainText(null, getIntent().getStringExtra("text"));
         PersistableBundle extras = new PersistableBundle();
         extras.putBoolean("android.content.extra.IS_SENSITIVE", getIntent().getBooleanExtra("sensitive", false));
         clip.getDescription().setExtras(extras);
         ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(clip);
+        show("copied " + getIntent().getStringExtra("tag"));
+    }
+
+    private void show(String text) {
         TextView done = new TextView(this);
-        done.setText("copied " + getIntent().getStringExtra("tag"));
+        done.setText(text);
         done.setPadding(48, 300, 48, 48);
         setContentView(done);
     }

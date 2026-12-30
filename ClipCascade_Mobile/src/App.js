@@ -50,6 +50,7 @@ import {clearHistory} from './ClipboardHistory';
 import {fileErrorKey} from './FileErrors';
 import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
 import {recentTransfers} from './FileSharingRules';
+import {forgetArrivals, pauseSync, resumeSync, usePause} from './Pause';
 import {describeTransfer} from './ShareRules';
 import {canShareByCode, checkSharing, closeSharing, isSharing, sendToSomeone, takeNews, useShare} from './ShareSession';
 import {refreshLanguage, useT} from './I18n';
@@ -103,10 +104,12 @@ const isCancel = error =>
  * (file) HistoryRules.js
  * (file) I18n.js
  * (file) InboundFiles.js
+ * (file) LinkCleaner.js
  * (file) LinkCode.js
  * (file) LinkSession.js
  * (file) LoginErrors.js
  * (file) LoginSession.js
+ * (file) Pause.js
  * (file) RelayRecipients.js
  * (file) ServerAddress.js
  * (file) ServerDiscovery.js
@@ -115,6 +118,8 @@ const isCancel = error =>
  * (file) ShareRules.js
  * (file) ShareSession.js
  * (file) ShareTools.js
+ * (file) SnippetRules.js
+ * (file) Snippets.js
  * (file) StartForegroundService.js
  * (file) StompShutdown.js
  * (file) StompSocket.js
@@ -137,6 +142,7 @@ const isCancel = error =>
  * (file) android/app/src/main/java/com/clipcascade/ClipboardListenerModule.kt
  * (file) android/app/src/main/java/com/clipcascade/ClipboardListenerPackage.kt
  * (file) android/app/src/main/java/com/clipcascade/ClipboardObservations.kt
+ * (file) android/app/src/main/java/com/clipcascade/EncryptedFolder.kt
  * (file) android/app/src/main/java/com/clipcascade/HeadlessTaskService.kt
  * (file) android/app/src/main/java/com/clipcascade/HistoryModule.kt
  * (file) android/app/src/main/java/com/clipcascade/HistoryStore.kt
@@ -157,9 +163,11 @@ const isCancel = error =>
  * (file) android/app/src/main/java/com/clipcascade/ServerTlsModule.kt
  * (file) android/app/src/main/java/com/clipcascade/ServiceRunRegistry.kt
  * (file) android/app/src/main/java/com/clipcascade/ShizukuPermissionsModule.kt
+ * (file) android/app/src/main/java/com/clipcascade/SnippetsModule.kt
  *
  * (folder) android/app/src/main/java/com/clipcascade/files/
  * (folder) android/app/src/main/java/com/clipcascade/link/
+ * (folder) android/app/src/main/java/com/clipcascade/pause/
  * (folder) android/app/src/main/java/com/clipcascade/scan/
  * (folder) android/app/src/main/java/com/clipcascade/share/
  *
@@ -364,6 +372,7 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const scanShownRef = useRef(false);
   const shareBack = useRef(null);
+  const historyBack = useRef(null);
 
   const [data, setData] = useState(DEFAULTS);
   const [historyEnabled, setHistoryEnabled] = useState(true);
@@ -385,6 +394,10 @@ export default function App() {
       if (phase !== 'main') return false;
       if (tab === 'share' && shareBack.current) {
         shareBack.current();
+        return true;
+      }
+      if (tab === 'history' && historyBack.current) {
+        historyBack.current();
         return true;
       }
       if (tab === 'settings' && guideOpen) {
@@ -576,6 +589,16 @@ export default function App() {
     } finally {
       syncChangeInProgressRef.current = false;
       setIsChangingSync(false);
+    }
+  };
+
+  /* Pausing sync on this phone */
+  const pause = usePause();
+  const startPause = async minutes => {
+    try {
+      await pauseSync(minutes);
+    } catch {
+      notify(t('pause.notSaved'), 'warn');
     }
   };
 
@@ -1342,6 +1365,7 @@ export default function App() {
         onEnable={() => changeHistory(true)}
         notify={notify}
         resend={resendFromHistory}
+        back={historyBack}
       />
     );
   } else if (tab === 'settings') {
@@ -1389,6 +1413,17 @@ export default function App() {
       <HomeScreen
         sync={{running, connection, message: syncMessage, direct: directMessage, changing: isChangingSync}}
         onToggle={() => changeSync(running !== 'true')}
+        pause={{
+          ...pause,
+          historyOff: !historyEnabled,
+          onStart: startPause,
+          onResume: () => resumeSync().catch(() => {}),
+          onShow: () => {
+            forgetArrivals();
+            setTab('history');
+          },
+          onSeen: forgetArrivals,
+        }}
         onSignIn={() => signOut({again: true})}
         sending={isSending}
         onSend={() => sendClipboard()}

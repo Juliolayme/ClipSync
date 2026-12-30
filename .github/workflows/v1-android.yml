@@ -11,6 +11,7 @@ on:
       - "docs/v1/file_share_vectors.json"
       - "docs/v1/next3_vectors.json"
       - "docs/v1/link_vectors.json"
+      - "docs/v1/link_cleaner.json"
       - "docs/v1/share_vectors.json"
       - "docs/v1/update_vectors.json"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js"
@@ -132,8 +133,17 @@ jobs:
           {"android": "Android 14, breaks and folders", "api": 34, "part": "files"},
           {"android": "Android 10, breaks and folders", "api": 29, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"}
-          ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/g1-android", "feat/g2-devices", "feat/g2-key", "feat/g3-find"]'), github.ref_name) && '[
+          ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/g2-devices", "feat/g2-key", "feat/g3-find"]'), github.ref_name) && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
+          ]' || github.ref_name == 'feat/g1-android' && '[
+          {"android": "Android 14, short", "api": 34, "part": "short"},
+          {"android": "Android 14, pause", "api": 34, "part": "pause"},
+          {"android": "Android 11, pause", "api": 30, "part": "pause"},
+          {"android": "Android 9, pause", "api": 28, "part": "pause"},
+          {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
+          {"android": "Android 9, links and snippets", "api": 28, "part": "snippets"},
+          {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
+          {"android": "Android 9, a full history", "api": 28, "part": "full-history"}
           ]' || github.ref_name == 'feat/n3-updates' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"}
@@ -143,6 +153,9 @@ jobs:
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 9, folders on the Share tab", "api": 28, "part": "share-folders"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"},
+          {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
+          {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
+          {"android": "Android 9, pause", "api": 28, "part": "pause"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
           {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
