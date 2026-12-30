@@ -3,6 +3,7 @@ import errno
 import logging
 import signal
 import sys
+import threading
 
 
 from core.constants import *
@@ -10,17 +11,25 @@ from core.constants import *
 import i18n
 from i18n import t
 from core.config import Config
+from clipboard import clipboard_manager
 from files import present
 from files.panel import FilesPanel
 from files.service import FileService
 from history.panel import HistoryPanel
+from history.present import pause_arrived
 from history.service import HistoryService
 from link.panel import LinkPanel
 from link.service import LinkService
+from snippets.service import SnippetService
 from utils.global_hotkey import GlobalHotkey
+from utils.hold_next import HoldNext
+from utils.link_cleaner import clean, is_web_address
 from utils.login_errors import LoginFailure, SYNC_FAILED
 from utils.notification_manager import NotificationManager
 from utils.open_location import open_location
+from utils.pause import Pause
+from utils.programs import ProgramRules, supported as programs_supported
+from utils.programs_panel import ProgramsPanel
 from utils.request_manager import RequestManager
 from utils.share_page import SharePage
 from utils.transport_manager import TransportManager
@@ -60,7 +69,9 @@ class Application:
         self._macos_shutdown_complete = False
         self.history_service = None
         self.history_panel = None
-        self.history_hotkey = None
+        self.history_hotkey = self.plain_text_hotkey = None
+        self.snippets = None
+        self.programs_panel = None
         self.file_service = None
         self.files_panel = None
         self.link_service = None
@@ -97,12 +108,100 @@ class Application:
                 self.config, self.request_manager, self.stomp_manager, self.p2p_manager
             )
             self.cipher_manager = CipherManager(self.config)
+            self.pause = Pause(self.config)
+            self.hold = HoldNext(clipboard_manager.clipboard_monitor.position)
+            self.program_rules = ProgramRules(self.config)
         except Exception as e:
             CustomDialog(t("init_failed", error=e), msg_type="error").mainloop()
 
     def apply_language(self):
         # The terminal interface has no translation yet.
         i18n.set_language("en" if USE_CLI else self.config.data["language"])
+
+    def _clipboards(self):
+        """One for each transport. They share the one monitor of the clipboard."""
+        return [manager.clipboard_manager for manager in (self.stomp_manager, self.p2p_manager)]
+
+    def prepare_pause(self):
+        """What keeps copies on this device, before anything looks at the clipboard."""
+        for clipboard in self._clipboards():
+            clipboard.pause, clipboard.hold = self.pause, self.hold
+            if programs_supported():
+                clipboard.program_rules = self.program_rules
+        changes = [self.pause.count]
+
+        def follow():
+            if self.pause.count == changes[0]:
+                return  # Something arrived, no more.
+            changes[0] = self.pause.count
+            if self.pause.active:
+                for clipboard in self._clipboards():
+                    clipboard.cancel_preparation()  # Nothing more goes out by itself, however large.
+            self._look_anew()
+
+        self.pause.on_end = self._tell_pause_is_over
+        self.pause.load()
+        changes[0] = self.pause.count
+        self.pause.add_listener(follow)
+        self.program_rules.on_change = self._look_anew
+        if not USE_CLI and programs_supported():
+            self.programs_panel = ProgramsPanel(self.program_rules)
+
+    def _look_anew(self):
+        # In a thread: stopping can wait for a program that does not hand over what was copied.
+        def work():
+            for clipboard in self._clipboards():
+                clipboard.start_anew()
+
+        threading.Thread(target=work, name="ClipboardAnew", daemon=True).start()
+
+    def _tell_pause_is_over(self, arrived, lost, by_itself):
+        text = " ".join(filter(None, (
+            t("pause_over_text") if by_itself else "", pause_arrived({"arrived": arrived, "lost": lost}))))
+        if text:
+            threading.Thread(target=NotificationManager(self.config).notify, args=(t("pause_over_title"), text),
+                             kwargs={"preference": None}, daemon=True).start()
+
+    # What the tray offers for what was just copied ----------------------------------
+
+    def _clipboard(self):
+        return clipboard_manager.monitor_owner() or self._clipboards()[0]
+
+    def remove_formatting(self, by_menu=True):
+        """Runs on a thread of its own: another program may be slow to hand over what was copied."""
+        def work():
+            try:
+                found = self._clipboard().remove_formatting()
+            except Exception as error:
+                logging.error("Could not remove the formatting (%s)", type(error).__name__)
+                found = "busy"
+            if found != "text":
+                self._tell("plain_not_title", f"plain_not.{found or 'empty'}")
+            elif by_menu:  # With the shortcut, pasting shows it.
+                self._tell("plain_title", "plain_text")
+
+        threading.Thread(target=work, name="PlainText", daemon=True).start()
+
+    def clean_last_link(self):
+        def work():
+            try:
+                kind, text = self._clipboard().read_now()
+            except Exception as error:
+                logging.error("Could not read the clipboard (%s)", type(error).__name__)
+                kind, text = "busy", None
+            if kind in ("private", "busy"):
+                self._tell("plain_not_title", f"plain_not.{kind}")
+            elif kind != "text" or not is_web_address(text):
+                self._tell("link_nothing_title", "link_none")
+            elif (link := clean(text)) is None:
+                self._tell("link_nothing_title", "link_nothing")
+            else:
+                self.history_panel.open(link=link)
+
+        threading.Thread(target=work, name="CleanLink", daemon=True).start()
+
+    def _tell(self, title, text):
+        NotificationManager(self.config).notify(t(title), t(text), preference=None)
 
     def prepare_history(self):
         """Connect the history to the clipboard. The terminal interface has no history window."""
@@ -111,26 +210,34 @@ class Application:
         self.history_service = HistoryService(
             self.config, os.path.join(get_user_data_directory(), HISTORY_FILE_NAME),
             old_path=os.path.join(get_program_files_directory(), HISTORY_FILE_NAME))
-        clipboards = [manager.clipboard_manager for manager in (self.stomp_manager, self.p2p_manager)]
+        self.snippets = SnippetService(os.path.join(get_user_data_directory(), SNIPPETS_FILE_NAME))
+        clipboards = self._clipboards()
         for clipboard in clipboards:
             clipboard.history = self.history_service
 
-        def copy(kind, content):
+        def copy(kind, content, here=False):
             # Only the transport in use knows about texts it just received.
             for clipboard in clipboards:
                 clipboard.forget_received()
-            clipboards[0].copy_from_history(kind, content)
+            self._clipboard().copy_from_history(kind, content, here)
+
+        def send(kind, content):
+            return self.transport_manager.is_connected and self._clipboard().send_by_hand(kind, content)
 
         def switched():
             for clipboard in clipboards:
                 clipboard.update_history_monitor()
 
-        self.history_panel = HistoryPanel(self.history_service, copy)
+        self.history_panel = HistoryPanel(
+            self.history_service, copy, snippets=self.snippets, send=send, pause=self.pause)
         self.history_service.on_switched = switched
 
     def stop_history(self):
-        if self.history_hotkey is not None:
-            self.history_hotkey.stop()
+        for hotkey in (self.history_hotkey, self.plain_text_hotkey):
+            if hotkey is not None:
+                hotkey.stop()
+        if self.programs_panel is not None:
+            self.programs_panel.close()
         if self.history_panel is not None:
             self.history_service.begin_shutdown()
             self.history_panel.close()
@@ -298,6 +405,7 @@ class Application:
                     # The form stays open while signing in and shows its errors itself.
                     login_form = LoginForm(self.config, on_submit=self._sign_in_with_form_data)
                     login_form.watch_updates(self.update_checker, self.update_panel)
+                    login_form.offer_programs(self.programs_panel)
                     login_form.mainloop()  # wait until login form is closed
                     if login_form.cancelled:
                         # Exit outside Tk's callback: SystemExit inside a callback
@@ -509,6 +617,7 @@ class Application:
             self.ensure_single_instance()
             self.load_saved_config()
             self.update_checker.start()
+            self.prepare_pause()
             self.prepare_history()  # Connecting starts the clipboard monitor.
             manual_login = self.authenticate_and_connect()
             if self.history_service is not None:
@@ -528,11 +637,13 @@ class Application:
                 donation_url=donation_url,
                 ws_interface=self._get_ws_manager(),
                 config=self.config,
+                pause=self.pause,
                 **({"on_shutdown_callback": self._shutdown_macos} if PLATFORM == MACOS else {}),
                 **({"update_checker": self.update_checker} if USE_CLI else {
                     "history_panel": self.history_panel, "files_panel": self.files_panel,
                     "link_panel": self.link_panel, "share_page": SharePage(self.config),
-                    "update_panel": self.update_panel,
+                    "update_panel": self.update_panel, "hold": self.hold, "programs_panel": self.programs_panel,
+                    "on_plain_text": self.remove_formatting, "on_clean_link": self.clean_last_link,
                 }),
             )
             if PLATFORM == WINDOWS:
@@ -540,6 +651,12 @@ class Application:
                     self.config.data["history_hotkey"], self.history_panel.open)
                 if self.history_hotkey.start():
                     sys_tray.history_hotkey = self.history_hotkey.text
+                    sys_tray.update_menu()
+                self.plain_text_hotkey = GlobalHotkey(
+                    self.config.data["plain_text_hotkey"], lambda: self.remove_formatting(by_menu=False),
+                    what="plain-text")
+                if self.plain_text_hotkey.start():
+                    sys_tray.plain_text_hotkey = self.plain_text_hotkey.text
                     sys_tray.update_menu()
             self._get_ws_manager().set_tray_ref(sys_tray)
             sys_tray.run()
@@ -563,3 +680,4 @@ class Application:
                     self._cleanup_lock_file()
             if self.history_service is not None:
                 self.history_service.close()
+                self.snippets.close()

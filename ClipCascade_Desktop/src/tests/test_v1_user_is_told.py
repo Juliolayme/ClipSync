@@ -75,7 +75,7 @@ class TestEndedSession(unittest.TestCase):
 
     def status(self):
         tray = types.SimpleNamespace(is_disconnecting=False, is_connected=True, ws_interface=self.manager)
-        return TaskbarPanel._connection_status(tray)
+        return TaskbarPanel._status_of_connection(tray)
 
     def test_the_user_is_told_once_to_sign_in_again(self):
         """After a changed password or a restarted server no retry can succeed."""

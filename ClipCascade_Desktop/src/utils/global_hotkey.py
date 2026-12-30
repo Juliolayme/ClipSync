@@ -33,8 +33,9 @@ def parse_hotkey(text):
 class GlobalHotkey:
     """Calls back on its own thread. Does nothing when the shortcut is off or taken."""
 
-    def __init__(self, text, callback):
+    def __init__(self, text, callback, what="the history"):
         self.text = text
+        self._what = what  # For the log.
         self._callback = callback
         self._thread = None
         self._thread_id = None
@@ -48,7 +49,7 @@ class GlobalHotkey:
         try:
             modifiers, key = parse_hotkey(str(self.text))
         except ValueError as error:
-            logging.warning("The history shortcut is not usable: %s", error)
+            logging.warning("The shortcut for %s is not usable: %s", self._what, error)
             return False
         self._thread = threading.Thread(
             target=self._run, args=(modifiers, key), name="GlobalHotkey", daemon=True)
@@ -66,8 +67,8 @@ class GlobalHotkey:
         self.registered = bool(user32.RegisterHotKey(None, 1, modifiers | _NO_REPEAT, key))
         if not self.registered:
             logging.warning(
-                "The shortcut %s is used by another program (error %d); open the history from the tray instead",
-                self.text, ctypes.get_last_error())
+                "The shortcut %s for %s is used by another program (error %d); use the tray menu instead",
+                self.text, self._what, ctypes.get_last_error())
         self._ready.set()
         if not self.registered:
             return
@@ -78,7 +79,7 @@ class GlobalHotkey:
                     try:
                         self._callback()
                     except Exception:
-                        logging.exception("The history shortcut failed")
+                        logging.exception("The shortcut for %s failed", self._what)
         finally:
             user32.UnregisterHotKey(None, 1)
 

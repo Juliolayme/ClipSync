@@ -30,6 +30,9 @@ class SnippetPages:
         self.text_field.insert("1.0", text)
         self.text_field.edit_reset()
         self._leave_with_tab(self.text_field)
+        command = "Command" if self.root.tk.call("tk", "windowingsystem") == "aqua" else "Control"
+        # Here and not only in the window: the field would add a line break first.
+        self.text_field.bind(f"<{command}-Return>", lambda event: self._save_snippet() or "break")
 
         self.page_note = self._wrapped(buttons, "Error.TLabel", "")
         ttk.Button(buttons, text=t("snippet_save"), style="Accent.TButton", command=self._save_snippet).pack(
@@ -84,17 +87,10 @@ class SnippetPages:
         label.bind("<Configure>", lambda event: label.configure(wraplength=event.width))
         return label
 
-    @staticmethod
-    def _leave_with_tab(field):
+    def _leave_with_tab(self, field):
         """In a field of several lines, too, Tab goes on to the next one."""
-        def go(widget):
-            widget.focus_set()
-            return "break"
-
-        field.bind("<Tab>", lambda event: go(field.tk_focusNext()))
-        field.bind("<Shift-Tab>", lambda event: go(field.tk_focusPrev()))
-        if field.tk.call("tk", "windowingsystem") == "x11":
-            field.bind("<ISO_Left_Tab>", lambda event: go(field.tk_focusPrev()))
+        field.bind("<Tab>", lambda event: self._tab_in_prompt() or "break")
+        field.bind(self._back_tab, lambda event: self._tab_in_prompt(backwards=True) or "break")
 
     # Filling in ----------------------------------------------------------------
 

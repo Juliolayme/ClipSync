@@ -9,6 +9,7 @@ import sys
 
 from core.constants import LINUX, LINUX_USE_CLI_UI, PLATFORM, WINDOWS, XMODE
 
+MAX_RULES = 100
 HERE = "here"  # Keep it in the history of this device, do not send it.
 NOTHING = "nothing"  # Neither send nor keep it; it is not even read.
 
@@ -30,11 +31,14 @@ def _key(name):
     return name[:-4] if name.endswith(".exe") else name
 
 
+def same_program(first, second):
+    return _key(first) == _key(second)
+
+
 class ProgramRules:
     """The user's list, in the settings as [{"name", "keep"}]."""
 
     FIELD = "program_rules"
-    MAX = 100
 
     def __init__(self, config):
         self.config = config
@@ -50,7 +54,7 @@ class ProgramRules:
         if not name:
             return None
         for rule in self.list():
-            if _key(rule["name"]) == _key(name):
+            if same_program(rule["name"], name):
                 return HERE if rule["keep"] else NOTHING
         return None
 
@@ -58,9 +62,9 @@ class ProgramRules:
         """Add a program, or change what is done for it. Returns False if that could not be saved."""
         name = tidy(name)
         rules = self.list()
-        found = next((rule for rule in rules if _key(rule["name"]) == _key(name)), None)
+        found = next((rule for rule in rules if same_program(rule["name"], name)), None)
         if found is None:
-            if not name or len(rules) >= self.MAX:
+            if not name or len(rules) >= MAX_RULES:
                 return False
             rules.append({"name": name, "keep": keep})
         else:
@@ -68,7 +72,7 @@ class ProgramRules:
         return self._save(rules)
 
     def remove(self, name):
-        return self._save([rule for rule in self.list() if _key(rule["name"]) != _key(name)])
+        return self._save([rule for rule in self.list() if not same_program(rule["name"], name)])
 
     def _save(self, rules):
         if not self.config.save_preferences({self.FIELD: rules}):

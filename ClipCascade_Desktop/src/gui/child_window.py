@@ -146,6 +146,17 @@ class ChildWindow:
         self.prompt.grab_set()  # Nothing behind the question reacts to clicks.
         focused.focus_set()
 
+    def _next_in_prompt(self, widget, backwards=False):
+        """What the Tab key reaches next, without leaving the question for what is behind it."""
+        for _ in range(500):
+            widget = widget.tk_focusPrev() if backwards else widget.tk_focusNext()
+            if str(widget).startswith(str(self.prompt) + "."):
+                return widget
+        return self.root.focus_get()
+
+    def _tab_in_prompt(self, backwards=False):
+        self._next_in_prompt(self.root.focus_get() or self.prompt, backwards).focus_set()
+
     def _close_prompt(self):
         if self.prompt is not None:
             prompt, self.prompt = self.prompt, None

@@ -766,13 +766,9 @@ STRINGS = {
         "programs_empty": "No programs yet. Add one below.",
         "programs_add": "Add",
         "programs_type": "Choose a running program or type its name",
-        "programs_keep": "Not sent, kept in the history",
-        "programs_drop": "Not sent, not kept",
+        "programs_keep": "Still keep it in the history",
+        "programs_full": "The list is full. Remove a program you no longer need.",
         "programs_remove": "Remove",
-        "programs_choose": "Choose programs…",
-        "programs_setting": "Programs that are not synced",
-        "programs_count.one": "{count} program",
-        "programs_count.other": "{count} programs",
     },
     "vi": {
         # Dùng chung
@@ -1524,13 +1520,9 @@ STRINGS = {
         "programs_empty": "Chưa có chương trình nào. Bạn thêm ở dưới.",
         "programs_add": "Thêm",
         "programs_type": "Chọn chương trình đang chạy hoặc gõ tên",
-        "programs_keep": "Không gửi, vẫn lưu lịch sử",
-        "programs_drop": "Không gửi, không lưu",
+        "programs_keep": "Vẫn lưu trong lịch sử",
+        "programs_full": "Danh sách đã đầy. Bạn bỏ bớt một chương trình không còn cần.",
         "programs_remove": "Bỏ",
-        "programs_choose": "Chọn chương trình…",
-        "programs_setting": "Chương trình không đồng bộ",
-        "programs_count.one": "{count} chương trình",
-        "programs_count.other": "{count} chương trình",
     },
 }
 

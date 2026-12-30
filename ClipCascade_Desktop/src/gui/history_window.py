@@ -35,6 +35,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         self._pause_ends = None
         self._edited = None  # What the page for writing a snippet began with.
         self._page_action = self._leave_page = None
+        self._back_tab = "<ISO_Left_Tab>" if self.root.tk.call("tk", "windowingsystem") == "x11" else "<Shift-Tab>"
 
         self._build()
         self._bind_keys()
@@ -128,7 +129,6 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
             "<Next>": lambda: self._on_current_list(lambda: self.list.move_selection(self.list.page_rows)),
             f"<{command}-f>": self.focus_main,
             f"<{command}-F>": self.focus_main,
-            "<Tab>": self._other_tab,
             f"<{command}-Key-1>": lambda: self._show_tab("history"),
             f"<{command}-Key-2>": lambda: self._show_tab("snippets"),
             f"<{command}-n>": self._new_snippet,
@@ -139,7 +139,6 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
             "<Alt-Down>": lambda: self._on_current_list(lambda: self._move_selected(1)),
         }
         windowing = root.tk.call("tk", "windowingsystem")
-        on_the_list["<Shift-Tab>" if windowing != "x11" else "<ISO_Left_Tab>"] = self._other_tab
         if windowing != "aqua":
             on_the_list["<App>" if windowing == "win32" else "<Menu>"] = self._menu_for_selected
         for sequence, action in anywhere.items():
@@ -147,6 +146,9 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         for sequence, action in on_the_list.items():
             # On a page these keys belong to its fields.
             root.bind(sequence, lambda event, run=action: None if self.prompt is not None else self._on_key(run))
+        for sequence, backwards in (("<Tab>", False), (self._back_tab, True)):
+            root.bind(sequence, lambda event, back=backwards: self._on_key(
+                self._other_tab if self.prompt is None else lambda: self._tab_in_prompt(back)))
         # The Delete key still edits the search text while the cursor is inside it.
         self.search_entry.bind("<Delete>", self._on_delete_key)
         if sys.platform.startswith("linux"):
@@ -181,7 +183,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         elif isinstance(focused, ttk.Button):
             focused.invoke()
         elif isinstance(focused, ttk.Entry):
-            following = focused.tk_focusNext()
+            following = self._next_in_prompt(focused)
             if isinstance(following, ttk.Entry):
                 following.focus_set()
             elif self._edited is not None:
@@ -274,7 +276,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         """Comes with the next list after the app opened the window for something."""
         if not view or not self._may_leave_page():
             return
-        if view.get("tab", self.tab) != self.tab:
+        if view.get("tab") not in (None, self.tab):
             self._show_tab(view["tab"])
         if view.get("link"):
             # Opened only for this, so it goes away with it.
@@ -324,9 +326,14 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
 
     # The list ---------------------------------------------------------------
 
+    @staticmethod
+    def _is_snippet(item):
+        # Asked of the row itself: just after changing over, those of the other tab are still shown.
+        return "title" in item
+
     def _describe(self, item):
         theme, more = self.theme, ("more", t("item_more"), self.theme.link)
-        if self.tab == "snippets":
+        if self._is_snippet(item):
             return {
                 "title": item["title"], "text": item["text"],
                 "details": t("snippet_asks", names=", ".join(item["asks"])) if item["asks"] else "",
@@ -340,7 +347,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
     def _act_on(self, name, item, place=None):
         if name == "more":
             self._show_item_menu(item, *place)
-        elif self.tab == "snippets":
+        elif self._is_snippet(item):
             {"copy": self._use_snippet, "edit": self._edit_item, "delete": self._ask_delete_snippet}[name](item)
         else:
             {"copy": self._copy, "pin": self._pin, "delete": self._delete}[name](item)
@@ -492,7 +499,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
             self._flash(t("history_copy_failed"), self.theme.danger)
 
     def _copy(self, item):
-        if self.tab == "snippets":
+        if self._is_snippet(item):
             self._use_snippet(item)
         else:
             self._request("copy", self._copied, id=item["id"])
@@ -508,7 +515,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
 
     def _show_item_menu(self, item, x, y):
         menu = self.theme.menu(self.root)
-        for label, key, action in (self._snippet_menu if self.tab == "snippets" else self._history_menu)(item):
+        for label, key, action in (self._snippet_menu if self._is_snippet(item) else self._history_menu)(item):
             if action is None:
                 menu.add_separator()
             else:
