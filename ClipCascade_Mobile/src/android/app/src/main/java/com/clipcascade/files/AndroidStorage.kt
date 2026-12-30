@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import com.clipcascade.AsyncStorageBridge
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -218,6 +219,20 @@ internal class AndroidStorage(
         override fun removeEmptyFolders() = folders.removeEmpty()
         override fun folderOf(top: String): String = folders.of("$top/").toString()
 
+        /** Android 9 renames a file, then looks for it under its old name and says that there is none. */
+        private fun rename(file: Uri, name: String) {
+            try {
+                DocumentsContract.renameDocument(resolver, file, name) ?: throw IOException("No new name")
+            } catch (error: FileNotFoundException) {
+                val id = DocumentsContract.getDocumentId(file)
+                val renamed = DocumentsContract.buildDocumentUriUsingTree(tree, id.take(id.lastIndexOfAny(charArrayOf('/', ':')) + 1) + name)
+                val isThere = Build.VERSION.SDK_INT == Build.VERSION_CODES.P && runCatching {
+                    resolver.query(renamed, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.count == 1 }
+                }.getOrNull() == true
+                if (!isThere) throw error
+            }
+        }
+
         override fun freeBytes(): Long? {
             if (tree.authority != "com.android.externalstorage.documents") return null
             val volume = DocumentsContract.getTreeDocumentId(tree).substringBefore(':')
@@ -238,7 +253,7 @@ internal class AndroidStorage(
                         // In a folder of its own no name is taken. Android itself never puts a file over another one.
                         val name = if (inFolder) path.substringAfterLast('/')
                             else unused(path) { it.lowercase(Locale.ROOT) in names }.also { names.add(it.lowercase(Locale.ROOT)) }
-                        DocumentsContract.renameDocument(resolver, file, name) ?: throw IOException("No new name")
+                        rename(file, name)
                     },
                     delete = { delete() }, inFolder,
                 )
