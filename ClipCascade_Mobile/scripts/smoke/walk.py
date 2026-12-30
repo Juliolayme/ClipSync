@@ -3007,6 +3007,7 @@ class Walk:
         tap_node(reveal(t("settings.advanced")))
         tap_node(reveal(t("settings.boot")))
         time.sleep(2)
+        shell("cmd", "appops", "write-settings")  # Android keeps them for a while before it writes them down
         adb("reboot")
         time.sleep(15)
         adb("wait-for-device", timeout=180)
