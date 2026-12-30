@@ -86,4 +86,6 @@ Dùng khi muốn gửi cho máy không đăng nhập tài khoản của bạn. H
 2. Máy thứ hai quét mã hoặc gõ 6 số.
 3. Xem hai máy có hiện cùng một số không, rồi bấm **Đồng ý** trên máy thứ nhất. Nếu gõ 6 số thì máy thứ hai cũng bấm **Có**.
 
+Trong lúc so số bạn có thể chuyển sang app khác để nhắn cho người kia, hai máy giữ kết nối thêm tối đa một phút.
+
 Máy chủ trên máy tính ở nhà chưa có HTTPS, nên lúc này chỉ thử được giữa app trên điện thoại và trình duyệt trên chính máy tính chạy máy chủ, hoặc giữa hai điện thoại có app. Khi máy chủ nằm trên Lightsail thì người kia chỉ cần trình duyệt, ở đâu cũng được.
