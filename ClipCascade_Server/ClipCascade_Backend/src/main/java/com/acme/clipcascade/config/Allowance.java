@@ -9,7 +9,7 @@ import java.util.function.LongSupplier;
  * So much at once for everybody who is counted here, and then a little more all the time until it is
  * as much again. It can go below nothing, which only makes the wait longer. In memory only.
  */
-class Allowance {
+public class Allowance {
 
     private static final int REMEMBERED = 20_000;
 
@@ -28,14 +28,14 @@ class Allowance {
     };
 
     /** The time is the one in which nothing at all becomes the most again. */
-    Allowance(long most, Duration time, LongSupplier milliseconds) {
+    public Allowance(long most, Duration time, LongSupplier milliseconds) {
         this.most = most;
         this.perMillisecond = (double) most / time.toMillis();
         this.milliseconds = milliseconds;
     }
 
     /** What is left now. It fills up so many times slower. */
-    synchronized double left(String who, int slower) {
+    public synchronized double left(String who, int slower) {
         Level level = levels.get(who);
         if (level == null) {
             return most;
@@ -45,7 +45,7 @@ class Allowance {
     }
 
     /** Answers with what is left afterwards. */
-    synchronized double spend(String who, long amount, int slower) {
+    public synchronized double spend(String who, long amount, int slower) {
         double left = left(who, slower) - amount;
         levels.remove(who); // So that it goes to the end.
         levels.put(who, new Level(left, milliseconds.getAsLong()));

@@ -1,5 +1,6 @@
 package com.acme.clipcascade.config;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -64,9 +65,16 @@ class FileShareConnection extends QueuedConnection {
         return device;
     }
 
-    void introduce(String name, String kind, String features) {
-        device = features.isEmpty() ? Map.of("id", id.toString(), "name", name, "kind", kind)
-                : Map.of("id", id.toString(), "name", name, "kind", kind, "features", features);
+    /** features and session can be empty. session: what the device calls itself in sealed messages. */
+    void introduce(String name, String kind, String features, String session) {
+        Map<String, String> known = new HashMap<>(Map.of("id", id.toString(), "name", name, "kind", kind));
+        if (!features.isEmpty()) {
+            known.put("features", features);
+        }
+        if (!session.isEmpty()) {
+            known.put("session", session);
+        }
+        device = Map.copyOf(known);
     }
 
     Map<UUID, Long> relayedBytes() {

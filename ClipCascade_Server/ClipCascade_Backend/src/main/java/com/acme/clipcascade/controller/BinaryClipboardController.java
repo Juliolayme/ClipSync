@@ -7,9 +7,12 @@ import java.security.Principal;
 import java.util.Map;
 
 import com.acme.clipcascade.config.ClipCascadeProperties;
+import com.acme.clipcascade.service.AccountKeys;
 import com.acme.clipcascade.service.P2SDeliveryService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
@@ -20,23 +23,34 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @ConditionalOnProperty(prefix = "app.p2p", name = "enabled", havingValue = "false")
 public class BinaryClipboardController {
+    private static final Logger logger = LoggerFactory.getLogger(BinaryClipboardController.class);
     private static final int MAX_HEADER_BYTES = 65536;
     private static final int MAX_JSON_DEPTH = 64;
     private static final long MAX_SAFE_INTEGER = (1L << 53) - 1;
     // Exact CCB1 inner framing upper bound: 1B nonce_len + 32B max nonce + 16B GCM tag + 8B inner prefix + 65536B max inner header.
     private static final long MAX_ENCRYPTED_FRAMING_OVERHEAD = 1L + 32L + 16L + 8L + MAX_HEADER_BYTES;
 
+    // Packets of accounts with their own key, docs/v1/KEYS.md, section 5.
+    private static final Map<String, Integer> SEALED_KINDS = Map.of("text", 1, "image", 2, "files", 3);
+    private static final int SEALED_COUNT_AT = 34; // After version, kind, key, sender and number.
+    private static final int MAX_SEALED_RECEIVERS = 256;
+    private static final int MAX_SEALED_FILES_HEADER_BYTES = 512 << 10;
+    private static final long MAX_SEALED_OVERHEAD = 36L + 16L * MAX_SEALED_RECEIVERS + 28L + 8L + MAX_SEALED_FILES_HEADER_BYTES;
+
     private final P2SDeliveryService delivery;
     private final ObjectMapper mapper;
     private final ClipCascadeProperties properties;
+    private final AccountKeys accountKeys;
 
     public BinaryClipboardController(
             P2SDeliveryService delivery,
             ObjectMapper mapper,
-            ClipCascadeProperties properties) {
+            ClipCascadeProperties properties,
+            AccountKeys accountKeys) {
         this.delivery = delivery;
         this.mapper = mapper;
         this.properties = properties;
+        this.accountKeys = accountKeys;
     }
 
     @GetMapping("/clipbinary/recipients")
@@ -131,13 +145,33 @@ public class BinaryClipboardController {
         }
     }
 
+    /** Checks what the server can see of a packet. Answers with the least that its content can have. */
+    private static long sealedContentBytes(byte[] data, int offset, String type, long maxAllowed) {
+        ByteBuffer packet = ByteBuffer.wrap(data, offset, data.length - offset).slice();
+        if (packet.remaining() < SEALED_COUNT_AT + 2 || packet.get(0) != 2 || packet.get(1) != SEALED_KINDS.get(type)) {
+            throw new IllegalArgumentException("Invalid sealed clipboard packet");
+        }
+        int receivers = packet.getShort(SEALED_COUNT_AT) & 0xFFFF;
+        long content = packet.remaining() - (SEALED_COUNT_AT + 2L) - 16L * receivers - 12L - 16L - 8L;
+        if (receivers < 1 || receivers > MAX_SEALED_RECEIVERS || content < 0) {
+            throw new IllegalArgumentException("Invalid sealed clipboard packet");
+        }
+        // The length of the inner header is not known here, so a content that could still be within the limit passes.
+        long least = Math.max(0L, content - ("files".equals(type) ? MAX_SEALED_FILES_HEADER_BYTES : MAX_HEADER_BYTES));
+        if (maxAllowed >= 0 && least > maxAllowed) {
+            throw new IllegalArgumentException("Actual sealed payload exceeds maximum allowed size");
+        }
+        return least;
+    }
+
     @MessageMapping("/clipbinary")
     public void send(Principal principal, byte[] data, SimpMessageHeaderAccessor source) throws Exception {
         if (data == null || data.length < 8 || ByteBuffer.wrap(data).getInt() != 0x43434231)
             throw new IllegalArgumentException("Invalid binary clipboard frame");
         long maxAllowed = properties.getMaxMessageSizeInBytes();
         long maxWireFrame = maxAllowed >= 0
-                ? Math.max(properties.getOverheadMaxMessageSizeInBytes(), maxAllowed + MAX_HEADER_BYTES + 8L + MAX_ENCRYPTED_FRAMING_OVERHEAD)
+                ? Math.max(properties.getOverheadMaxMessageSizeInBytes(), maxAllowed + MAX_HEADER_BYTES + 8L
+                        + Math.max(MAX_ENCRYPTED_FRAMING_OVERHEAD, MAX_SEALED_OVERHEAD))
                 : Long.MAX_VALUE;
         if (data.length > maxWireFrame)
             throw new IllegalArgumentException("Binary frame exceeds maximum wire size");
@@ -156,6 +190,14 @@ public class BinaryClipboardController {
                 || !java.util.Set.of("text", "image", "files").contains(header.path("type").asText()))
             throw new IllegalArgumentException("Invalid binary clipboard envelope");
         boolean encrypted = header.path("encrypted").booleanValue();
+        boolean sealed = header.has("sealed");
+        if (sealed != accountKeys.isMoved(principal.getName())) {
+            // An app that does not know yet that the account has changed. It finds out when it connects again.
+            logger.debug("Dropped a clipboard frame in the form of another kind of account");
+            return;
+        }
+        if (sealed && !(encrypted && header.path("sealed").isInt() && header.path("sealed").intValue() == 2))
+            throw new IllegalArgumentException("Invalid binary clipboard envelope");
 
         var metadata = header.path("metadata");
         if (!metadata.isObject())
@@ -175,7 +217,10 @@ public class BinaryClipboardController {
         long actualPayloadBytes = data.length - (long) payloadOffset;
         long effectiveContentSize;
 
-        if (!encrypted) {
+        if (sealed) {
+            effectiveContentSize = Math.max(declaredSize,
+                    sealedContentBytes(data, payloadOffset, header.path("type").asText(), maxAllowed));
+        } else if (!encrypted) {
             if (actualPayloadBytes < 8 || ByteBuffer.wrap(data, payloadOffset, 4).getInt() != 0x43434231) {
                 throw new IllegalArgumentException("Invalid inner binary clipboard payload");
             }

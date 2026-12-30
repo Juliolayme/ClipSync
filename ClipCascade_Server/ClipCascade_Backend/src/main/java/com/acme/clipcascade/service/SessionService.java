@@ -1,7 +1,9 @@
 package com.acme.clipcascade.service;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -83,6 +85,24 @@ public class SessionService {
         }
 
         return "User '" + username + "' has been logged out of all active sessions.";
+    }
+
+    /** All logins of a user but this one, and the codes for phones that this one has open too. */
+    public void logoutOthers(String username, String keptLoginId) {
+        deviceLinks.endLogin(keptLoginId);
+        Set<String> others = new HashSet<>(loginIds(username));
+        others.remove(keptLoginId);
+        endLogins(others);
+    }
+
+    private Set<String> loginIds(String username) {
+        if (persistentSessions != null) {
+            return persistentSessions.findByPrincipalName(username).keySet();
+        }
+        return sessionRegistry.getAllPrincipals().stream()
+                .filter(principal -> principal instanceof UserDetails user && user.getUsername().equals(username))
+                .flatMap(principal -> sessionRegistry.getAllSessions(principal, false).stream())
+                .map(SessionInformation::getSessionId).collect(Collectors.toSet());
     }
 
     /**

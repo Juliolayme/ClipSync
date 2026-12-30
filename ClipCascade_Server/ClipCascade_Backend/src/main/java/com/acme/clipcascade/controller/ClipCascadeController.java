@@ -6,11 +6,13 @@ import java.util.Collections;
 import java.awt.image.BufferedImage;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import javax.imageio.ImageIO;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
@@ -30,8 +32,11 @@ import com.acme.clipcascade.config.ClipCascadeProperties;
 import com.acme.clipcascade.constants.RoleConstants;
 import com.acme.clipcascade.constants.ServerConstants;
 import com.acme.clipcascade.model.ClipboardData;
+import com.acme.clipcascade.model.Refused;
 import com.acme.clipcascade.model.UserPrincipal;
 import com.acme.clipcascade.model.Users;
+import com.acme.clipcascade.service.AccountKeyService;
+import com.acme.clipcascade.service.AccountKeys;
 import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.CaptchaService;
 import com.acme.clipcascade.service.DonationService;
@@ -44,9 +49,15 @@ import com.acme.clipcascade.service.OnlineUsersService;
 import com.acme.clipcascade.service.P2SDeliveryService;
 import com.acme.clipcascade.service.PasswordChangeRateLimiter;
 import com.acme.clipcascade.service.WebSocketStatsService;
+import com.acme.clipcascade.utils.KeyForms;
+import com.acme.clipcascade.utils.KeyForms.Settings;
 import com.acme.clipcascade.utils.ResponseEntityUtil;
 import com.acme.clipcascade.utils.TimeUtility;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.IntNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.NullNode;
 
 import jakarta.annotation.Nullable;
 import jakarta.annotation.PostConstruct;
@@ -80,6 +91,9 @@ public class ClipCascadeController {
     private final DonationService donationService;
     private final PasswordChangeRateLimiter passwordChangeRateLimiter;
     private final UpdateCheckService updateCheckService;
+    private final AccountKeys accountKeys;
+    private final AccountKeyService accountKeyService;
+    private final boolean newAccountsHaveKeys;
 
     public ClipCascadeController(
             ClipCascadeProperties clipCascadeProperties,
@@ -94,7 +108,10 @@ public class ClipCascadeController {
             OnlineUsersService onlineUsersService,
             DonationService donationService,
             PasswordChangeRateLimiter passwordChangeRateLimiter,
-            UpdateCheckService updateCheckService) {
+            UpdateCheckService updateCheckService,
+            AccountKeys accountKeys,
+            AccountKeyService accountKeyService,
+            @Value("${app.keys.new-accounts:false}") boolean newAccountsHaveKeys) {
 
         this.clipCascadeProperties = clipCascadeProperties;
         this.facadeUserService = facadeUserService;
@@ -109,6 +126,9 @@ public class ClipCascadeController {
         this.donationService = donationService;
         this.passwordChangeRateLimiter = passwordChangeRateLimiter;
         this.updateCheckService = updateCheckService;
+        this.accountKeys = accountKeys;
+        this.accountKeyService = accountKeyService;
+        this.newAccountsHaveKeys = newAccountsHaveKeys;
     }
 
     @PostConstruct
@@ -127,6 +147,8 @@ public class ClipCascadeController {
                     + "the admin password is changed via /update-password. Clipboard sync remains available.",
                     adminUser.getUsername());
         }
+
+        accountKeys.removeLeftovers();
 
         // delete inactive users except admin
         facadeUserService.deleteInactiveUsers(sessionService, Collections.singleton(adminUser));
@@ -223,9 +245,15 @@ public class ClipCascadeController {
         UserPrincipal userPrincipal = (UserPrincipal) ((UsernamePasswordAuthenticationToken) principal)
                 .getPrincipal();
 
+        // Such an account has nothing readable, and nothing in the older form.
+        if (accountKeys.isMoved(userPrincipal.getUsername())) {
+            log.debug("Dropped a message in the older form for an account with its own key");
+            return;
+        }
+
         String payload = clipboardData.getPayload();
         String type = (clipboardData.getType() == null) ? "text" : clipboardData.getType();
-        if (!java.util.Set.of("text", "image", "files").contains(type)) {
+        if (!Set.of("text", "image", "files").contains(type)) {
             throw new IllegalArgumentException("Unsupported clipboard content type");
         }
 
@@ -588,7 +616,9 @@ public class ClipCascadeController {
             HttpSession session,
             String username,
             String password,
-            String captchaInput) {
+            String captchaInput,
+            String salt,
+            String rounds) {
 
         return ResponseEntityUtil.conditionalExecuteOrError(
                 clipCascadeProperties.isSignupEnabled(),
@@ -607,7 +637,10 @@ public class ClipCascadeController {
                                         new Users(
                                                 username,
                                                 password,
-                                                RoleConstants.USER)) != null,
+                                                RoleConstants.USER),
+                                        settingsOfNewAccount(password, salt == null && rounds == null ? null
+                                                : JsonNodeFactory.instance.objectNode().put("salt", salt)
+                                                        .set("rounds", wholeNumber(rounds)))) != null,
                                 "User registered successfully",
                                 "Invalid user or password")
 
@@ -692,38 +725,78 @@ public class ClipCascadeController {
     @Transactional
     public ResponseEntity<String> registerNewUser(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @RequestBody Users user) {
+            @RequestBody JsonNode body) {
+
+        Users user = new Users(body.path("username").textValue(), body.path("password").textValue(),
+                body.path("role").asText(), body.path("enabled").asBoolean(true));
 
         return ResponseEntityUtil.conditionalExecuteOrError(
                 userPrincipal.isAdmin(),
                 () -> ResponseEntityUtil.conditionalExecuteOrError(
                         !user.getRole().equals(RoleConstants.ADMIN),
                         () -> ResponseEntityUtil.buildResponse(
-                                facadeUserService.registerUser(user) != null,
+                                facadeUserService.registerUser(user,
+                                        settingsOfNewAccount(user.getPassword(), body)) != null,
                                 "User registered successfully",
                                 "User already exists or invalid user"),
                         "Role must be user"),
                 "Forbidden");
     }
 
+    private static final Set<String> SETTINGS = Set.of("salt", "rounds");
+
+    /** Whether the page has sent a password in the form for an account with its own key, see docs/v1/KEYS.md, section 4. */
+    private static boolean hasSettings(JsonNode body) {
+        return SETTINGS.stream().anyMatch(body::hasNonNull);
+    }
+
+    /** Null for an account that starts as before. */
+    private Settings settingsOfNewAccount(String password, JsonNode body) {
+        if (body == null || !hasSettings(body)) {
+            return null;
+        }
+        if (!newAccountsHaveKeys) {
+            throw Refused.reloadPage();
+        }
+        if (!KeyForms.isProof(password)) {
+            throw Refused.badSettings();
+        }
+        return AccountKeyController.settings(body);
+    }
+
+    private static JsonNode wholeNumber(String text) {
+        return text != null && text.matches("[1-9]\\d{0,8}") ? IntNode.valueOf(Integer.parseInt(text)) : NullNode.instance;
+    }
+
+    /** Not in one transaction: with an account that has its own key, the change comes first and then the logins end. */
     @PutMapping("/update-password")
-    @Transactional
     public ResponseEntity<String> updatePassword(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @RequestBody Map<String, String> payload) {
+            HttpSession login,
+            @RequestBody JsonNode payload) {
 
         String username = userPrincipal.getUsername();
-        if (!passwordChangeRateLimiter.tryAcquire(username)) {
+        if (hasSettings(payload)) {
+            accountKeyService.changePassword(username, login,
+                    AccountKeyController.text(payload, "currentPassword", KeyForms::isProof),
+                    AccountKeyController.settings(payload),
+                    AccountKeyController.text(payload, "newPassword", KeyForms::isProof));
+            return ResponseEntity.ok("Password updated successfully");
+        }
+        accountKeyService.refuseFastForm(username);
+
+        String limitKey = PasswordChangeRateLimiter.keyOf(login);
+        if (!passwordChangeRateLimiter.tryAcquire(limitKey)) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body("Too many failed password change attempts. Please try again later.");
         }
 
-        String currentPassword = (payload == null) ? null : payload.get("currentPassword");
-        String newPassword = (payload == null) ? null : payload.get("newPassword");
+        String currentPassword = payload.path("currentPassword").textValue();
+        String newPassword = payload.path("newPassword").textValue();
 
         if (currentPassword == null || currentPassword.isEmpty()
                 || !userService.verifyPassword(username, currentPassword)) {
-            if (passwordChangeRateLimiter.isRateLimited(username)) {
+            if (passwordChangeRateLimiter.isRateLimited(limitKey)) {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                         .body("Too many failed password change attempts. Please try again later.");
             }
@@ -731,7 +804,7 @@ public class ClipCascadeController {
                     .body("Current password is incorrect");
         }
 
-        passwordChangeRateLimiter.reset(username);
+        passwordChangeRateLimiter.reset(limitKey);
 
         Users updated = facadeUserService.updatePassword(username, newPassword, sessionService);
         if (updated == null) {
@@ -743,27 +816,32 @@ public class ClipCascadeController {
     }
 
     @PutMapping("/admin/update-user-password")
-    @Transactional
     public ResponseEntity<String> updateUserPassword(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @RequestBody Map<String, String> payload) {
+            @RequestBody JsonNode payload) {
 
         if (!userPrincipal.isAdmin()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Forbidden");
         }
 
-        String targetUsername = (payload == null) ? null : payload.get("username");
+        String targetUsername = payload.path("username").textValue();
         if (targetUsername != null
                 && targetUsername.trim().equalsIgnoreCase(userPrincipal.getUsername())) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body("Admins must use /update-password to change their own password");
         }
 
+        String newPassword = payload.path("newPassword").textValue();
+        boolean updated;
+        if (hasSettings(payload)) {
+            updated = accountKeyService.setPassword(targetUsername, AccountKeyController.settings(payload),
+                    AccountKeyController.text(payload, "newPassword", KeyForms::isProof));
+        } else {
+            accountKeyService.refuseFastForm(targetUsername);
+            updated = facadeUserService.updatePassword(targetUsername, newPassword, sessionService) != null;
+        }
         return ResponseEntityUtil.buildResponse(
-                facadeUserService.updatePassword(
-                        targetUsername,
-                        (payload == null) ? null : payload.get("newPassword"),
-                        sessionService) != null,
+                updated,
                 "Password updated successfully",
                 "Invalid user or password");
     }

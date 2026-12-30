@@ -16,6 +16,7 @@ import com.acme.clipcascade.model.UserPrincipal;
 import com.acme.clipcascade.model.Users;
 import com.acme.clipcascade.repo.UserRepo;
 import com.acme.clipcascade.service.FacadeUserService;
+import com.acme.clipcascade.service.PasswordChangeRateLimiter;
 import com.acme.clipcascade.service.SignedInDevices;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -54,9 +55,9 @@ public class LinkSignIn {
                 .map(user -> new UserPrincipal(user, null)).orElse(null);
     }
 
-    /** The name and kind are what the phone says about itself. */
+    /** The name and kind are what the phone says about itself. countsAs: see PasswordChangeRateLimiter. */
     public void signIn(HttpServletRequest request, HttpServletResponse response, UserPrincipal user, String name,
-            String kind) {
+            String kind, String countsAs) {
         // Never a session that was there before, so that nobody else can know its id.
         HttpSession before = request.getSession(false);
         if (before != null) {
@@ -64,6 +65,7 @@ public class LinkSignIn {
         }
         HttpSession login = request.getSession();
         login.setMaxInactiveInterval(sessionSeconds);
+        login.setAttribute(PasswordChangeRateLimiter.COUNTS_AS, countsAs);
         user.eraseCredentials();
         sessionRegistry.registerNewSession(login.getId(), user);
         signedInDevices.signedIn(request, name, kind);

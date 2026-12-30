@@ -26,6 +26,7 @@ import org.springframework.web.socket.messaging.SessionConnectEvent;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 import com.acme.clipcascade.model.ClipboardData;
+import com.acme.clipcascade.utils.KeyForms;
 
 @Service
 @ConditionalOnProperty(prefix = "app.p2p", name = "enabled", havingValue = "false", matchIfMissing = false)
@@ -45,12 +46,16 @@ public class P2SDeliveryService {
     private static final String NO_SELF_ECHO_ATTRIBUTE = P2SDeliveryService.class.getName() + ".noSelfEcho";
     public static final String RECEIVE_LIMIT_HEADER = "x-clipcascade-receive-limit";
     private static final String RECEIVE_LIMIT_ATTRIBUTE = P2SDeliveryService.class.getName() + ".receiveLimit";
+    /** What a device calls itself on this connection, for packets that name their receivers (docs/v1/KEYS.md, section 5). */
+    public static final String SESSION_HEADER = "x-clipcascade-session";
+    private static final String SESSION_ATTRIBUTE = P2SDeliveryService.class.getName() + ".session";
     private static final long MAX_SIZE = (1L << 53) - 1;
     private static final String DESTINATION = "/queue/cliptext";
 
     private final SimpMessagingTemplate messaging;
     private final SimpUserRegistry users;
     private final Map<String, Long> receiveLimits = new ConcurrentHashMap<>();
+    private final Map<String, String> names = new ConcurrentHashMap<>();
 
     public P2SDeliveryService(SimpMessagingTemplate messaging, SimpUserRegistry users) {
         this.messaging = messaging;
@@ -65,6 +70,8 @@ public class P2SDeliveryService {
                 attributes.put(BINARY_ATTRIBUTE, "ccb1".equals(headers.getFirstNativeHeader(BINARY_HEADER)));
                 attributes.put(NO_SELF_ECHO_ATTRIBUTE,
                         "true".equals(headers.getFirstNativeHeader(NO_SELF_ECHO_HEADER)));
+                String name = headers.getFirstNativeHeader(SESSION_HEADER);
+                attributes.put(SESSION_ATTRIBUTE, KeyForms.isConnectionName(name) ? name : "");
                 attributes.remove(RECEIVE_LIMIT_ATTRIBUTE);
                 String limit = headers.getFirstNativeHeader(RECEIVE_LIMIT_HEADER);
                 if ("unlimited".equals(limit)) {
@@ -83,10 +90,13 @@ public class P2SDeliveryService {
     public synchronized void onConnect(SessionConnectEvent event) {
         var headers = SimpMessageHeaderAccessor.wrap(event.getMessage());
         Map<String, Object> attributes = headers.getSessionAttributes();
-        if (headers.getSessionId() != null && attributes != null
-                && !Boolean.TRUE.equals(attributes.get(CLOSED_ATTRIBUTE))
-                && attributes.get(RECEIVE_LIMIT_ATTRIBUTE) instanceof Long limit) {
+        if (headers.getSessionId() == null || attributes == null
+                || Boolean.TRUE.equals(attributes.get(CLOSED_ATTRIBUTE))) return;
+        if (attributes.get(RECEIVE_LIMIT_ATTRIBUTE) instanceof Long limit) {
             receiveLimits.put(headers.getSessionId(), limit);
+        }
+        if (attributes.get(SESSION_ATTRIBUTE) instanceof String name && !name.isEmpty()) {
+            names.put(headers.getSessionId(), name);
         }
     }
 
@@ -96,6 +106,7 @@ public class P2SDeliveryService {
         // The same attribute map is retained by inbound tasks queued before socket shutdown.
         if (attributes != null) attributes.put(CLOSED_ATTRIBUTE, true);
         receiveLimits.remove(event.getSessionId());
+        names.remove(event.getSessionId());
         binarySessions.remove(event.getSessionId());
         Subscriber removed = subscribers.remove(event.getSessionId());
         if (removed != null) pushRecipients(removed.username());
@@ -142,7 +153,7 @@ public class P2SDeliveryService {
         List<Map<String, Object>> peers = subscribers.entrySet().stream()
                 .filter(entry -> entry.getValue().username().equals(username))
                 .limit(257) // Oversized snapshots invalidate the cache and use legacy fallback.
-                .map(entry -> Map.<String, Object>of("id", entry.getKey(), "binary", entry.getValue().binary()))
+                .map(entry -> peer(entry.getKey(), entry.getValue().binary()))
                 .toList();
         Map<String, Object> snapshot = Map.of("_cc_control", "relay-recipients", "version", 1,
                 "epoch", updatesEpoch, "revision", ++updatesRevision, "format", "ccb1", "recipients", peers);
@@ -162,11 +173,15 @@ public class P2SDeliveryService {
         }
     }
 
+    private Map<String, Object> peer(String id, boolean binary) {
+        String name = names.get(id);
+        return name == null ? Map.of("id", id, "binary", binary) : Map.of("id", id, "binary", binary, "session", name);
+    }
+
     public Map<String, Object> recipients(String username) {
         SimpUser user = users.getUser(username);
         List<Map<String, Object>> peers = user == null ? List.of() : user.getSessions().stream()
-                .map(session -> Map.<String, Object>of("id", session.getId(),
-                        "binary", binarySessions.contains(session.getId())))
+                .map(session -> peer(session.getId(), binarySessions.contains(session.getId())))
                 .toList();
         return Map.of("format", "ccb1", "recipients", peers);
     }

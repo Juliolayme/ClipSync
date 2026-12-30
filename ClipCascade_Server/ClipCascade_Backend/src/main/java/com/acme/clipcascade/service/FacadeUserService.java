@@ -22,9 +22,12 @@ import com.acme.clipcascade.model.UserInfo;
 import com.acme.clipcascade.model.Users;
 import com.acme.clipcascade.utils.AdminBootstrapHelper;
 import com.acme.clipcascade.utils.IpAddressResolver;
+import com.acme.clipcascade.utils.KeyForms.Settings;
 import com.acme.clipcascade.utils.PagingUtility;
 import com.acme.clipcascade.utils.TimeUtility;
 import com.acme.clipcascade.utils.UserValidator;
+
+import jakarta.transaction.Transactional;
 
 @Service
 public class FacadeUserService {
@@ -98,6 +101,11 @@ public class FacadeUserService {
     }
 
     public Users registerUser(Users user) {
+        return registerUser(user, null);
+    }
+
+    /** settings: those of the password when the account starts with a key of its own, else null. */
+    public Users registerUser(Users user, Settings settings) {
         if (!UserValidator.isValid(user)
                 || userService.userExists(user.getUsername())
                 || userInfoService.userExists(user.getUsername())) {
@@ -113,7 +121,7 @@ public class FacadeUserService {
 
         userInfoService.registerNewUser(user.getUsername());
 
-        return userService.registerUser(user);
+        return settings == null ? userService.registerUser(user) : userService.registerUser(user, settings);
     }
 
     public Users updateUsername(
@@ -157,6 +165,21 @@ public class FacadeUserService {
         return userService.deleteUser(username);
     }
 
+    /** What is noted beside every new password of an account that has its own key. */
+    @Transactional
+    public void passwordWasChanged(String username, String role) {
+        userInfoService.setPasswordChangeTime(username, TimeUtility.getCurrentTimeInSeconds());
+        forgetFirstPassword(role);
+    }
+
+    private void forgetFirstPassword(String role) {
+        if (RoleConstants.ADMIN.equals(role)) {
+            AdminBootstrapHelper.deleteBootstrapPasswordFileQuietly(
+                    Path.of(clipCascadeProperties.getAdminBootstrapPasswordFile()));
+        }
+    }
+
+    @Transactional
     public Users updatePassword(String username, String newPassword, SessionService sessionService) {
         if (!UserValidator.isValidUsername(username)
                 || !UserValidator.isValidPassword(newPassword)) {
@@ -172,9 +195,8 @@ public class FacadeUserService {
         userInfoService.setPasswordChangeTime(username, TimeUtility.getCurrentTimeInSeconds());
 
         Users updated = userService.updatePassword(username, newPassword);
-        if (updated != null && RoleConstants.ADMIN.equals(updated.getRole())) {
-            AdminBootstrapHelper.deleteBootstrapPasswordFileQuietly(
-                    Path.of(clipCascadeProperties.getAdminBootstrapPasswordFile()));
+        if (updated != null) {
+            forgetFirstPassword(updated.getRole());
         }
         return updated;
     }

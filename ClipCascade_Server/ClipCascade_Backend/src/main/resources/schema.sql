@@ -32,3 +32,21 @@ CREATE TABLE IF NOT EXISTS relay_usage (
     used_bytes BIGINT NOT NULL,
     PRIMARY KEY (used_by, counted_in)
 );
+
+-- The accounts that have a key of their own, see docs/v1/KEYS.md, section 4 (Java: AccountKeys.class).
+-- Nothing in the tables above has changed, so an older server still starts with this database.
+CREATE TABLE IF NOT EXISTS account_protection (
+    username VARCHAR(255) PRIMARY KEY,
+    salt VARCHAR(22) NOT NULL, -- For the password, chosen by the device that set it
+    rounds INT NOT NULL,
+    verifier VARCHAR(255) NOT NULL, -- The row counts only while this equals users.password
+    key_id VARCHAR(11), -- Which key it is. Null until a device has made one for the present password
+    box_salt VARCHAR(29), -- For the encryption of the next one here in the database
+    wrapped_key VARCHAR(118) -- The box with the key, which only the password opens, encrypted once more
+);
+
+-- One row with a random value of this server, for the made-up answers about names that do not exist
+CREATE TABLE IF NOT EXISTS server_secret (
+    id INT PRIMARY KEY,
+    secret VARCHAR(43) NOT NULL
+);
