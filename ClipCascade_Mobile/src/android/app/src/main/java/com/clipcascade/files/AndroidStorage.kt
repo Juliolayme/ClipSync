@@ -14,6 +14,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.system.ErrnoException
 import android.system.OsConstants
+import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
@@ -94,6 +95,8 @@ internal class AndroidStorage(
     } catch (error: Exception) {
         val full = generateSequence(error as Throwable) { it.cause }.take(10)
             .any { it is ErrnoException && (it.errno == OsConstants.ENOSPC || it.errno == OsConstants.EDQUOT) }
+        // Without its text, which can hold the name of a file.
+        Log.w("FileSharing", "Not saved: ${error.javaClass.simpleName} at ${error.stackTrace.take(3).joinToString { "${it.className.substringAfterLast('.')}.${it.methodName}" }}")
         throw Failure(if (full) Outcome.NO_SPACE else Outcome.NOT_SAVED, error)
     }
 

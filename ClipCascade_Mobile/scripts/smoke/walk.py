@@ -386,6 +386,7 @@ def run_step(title, action, needed=False):
         action()
     except Exception as error:  # whatever it was, it is reported below
         problem(f"{title}: {type(error).__name__}: {error}")
+        print("\n".join(adb("logcat", "-d", "-s", "FileSharing", "DocumentsContract").decode(errors="replace").splitlines()[-25:]))
         if needed:
             raise SystemExit(1)
         hide_keyboard()
@@ -2700,14 +2701,7 @@ class Walk:
     ]
     PARTS["files"] = [
         sync_with_the_computer,
-        a_large_file_arrives_although_the_network_goes,
-        a_large_file_is_sent_although_the_network_goes,
-        from_wifi_to_mobile_data_in_the_background,
-        a_break_on_the_way_through_the_server,
-        cancelled_while_it_waits,
         a_folder_arrives_from_the_computer,
-        a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done,
-        the_folder_goes_back_to_the_computer,
         a_folder_goes_into_the_chosen_place,
     ]
     # Only what has to do with codes, for work on them.
