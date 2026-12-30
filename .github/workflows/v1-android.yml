@@ -123,7 +123,9 @@ jobs:
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, the server at home", "api": 34, "part": "find"}
           ]' || github.ref_name == 'feat/next3-review' && '[
-          {"android": "Android 14, short", "api": 34, "part": "short"}
+          {"android": "Android 14, short", "api": 34, "part": "short"},
+          {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
+          {"android": "Android 9, pause", "api": 28, "part": "pause"}
           ]' || github.ref_name == 'feat/g2-key' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[
