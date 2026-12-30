@@ -1297,6 +1297,7 @@
         const own = link || await this.openDirect(number);
         own.isDescribed = true;
         ({ peer } = own);
+        this.iceFor(number);
         await peer.setRemoteDescription({ type: this.isHost ? "answer" : "offer", sdp: String(message.sdp) });
         if (!this.isHost) {
           await peer.setLocalDescription(await peer.createAnswer());
@@ -1315,8 +1316,10 @@
         if (!this.isHost && this.can("resume")) this.sendSealed({ op: "failed", try: number, ...(this.hasDirect ? {} : { never: true }) });
       }
     }
+    /** Whatever comes first, the description or an address, begins to collect those of this try. */
+    iceFor(number) { if (number > this.ice.number) this.ice = { number, early: [], count: 0 }; }
     async onCandidate(number, candidate) {
-      if (number > this.ice.number) this.ice = { number, early: [], count: 0 };
+      this.iceFor(number);
       if (!candidate || number !== this.ice.number || ++this.ice.count > MAX_CANDIDATES) return;
       if (this.ice.early) {
         this.ice.early.push(candidate);

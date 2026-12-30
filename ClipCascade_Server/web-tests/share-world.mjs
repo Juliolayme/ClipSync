@@ -237,7 +237,9 @@ export class Network {
       async createAnswer() { return {type: 'answer', sdp: `answer ${network.peers.indexOf(peer)}${filling}`}; },
       async setLocalDescription(description) {
         this.localDescription = description;
-        queueMicrotask(() => {
+        // A browser finds them after the description is done, so they are sent after it. Others are faster.
+        (network.peers.indexOf(peer) % 5 === 4 ? queueMicrotask : setImmediate)(() => {
+          if (peer.isClosed) return;
           for (let i = 0; i < 6; i++) { // As many as a computer with IPv6 and a VPN has.
             peer.onicecandidate?.({candidate: {toJSON: () => ({candidate: `candidate of ${network.peers.indexOf(peer)}`.padEnd(150, ' x'), sdpMid: '0', sdpMLineIndex: 0, usernameFragment: 'abcd'})}});
           }
