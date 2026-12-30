@@ -11,7 +11,7 @@ EVERYWHERE = (
 SITES = {
     "youtube.com": ("si", "feature", "pp"),
     "youtu.be": ("si", "feature"),
-    "instagram.com": ("igsh", "img_index_src"),
+    "instagram.com": ("igsh",),
     "open.spotify.com": ("si",),
     "tiktok.com": ("_t", "_r", "is_from_webapp", "sender_device", "web_id"),
     "x.com": ("s", "t"),
@@ -22,6 +22,6 @@ SITES = {
 }
 # A link with one of these may be signed, or be somebody's key: it stays exactly as it is.
 LEAVE_ALONE = (
-    "sig", "signature", "sign", "token", "access_token", "auth", "key", "code", "state", "hmac", "expires",
-    "policy", "x-amz-*", "x-goog-*", "se", "sv",
+    "sig", "signature", "sign", "token", "access_token", "auth", "key", "code", "state", "hash", "hmac",
+    "checksum", "jwt", "id_token", "oauth_*", "vnp_*", "expires", "policy", "x-amz-*", "x-goog-*", "se", "sv",
 )
