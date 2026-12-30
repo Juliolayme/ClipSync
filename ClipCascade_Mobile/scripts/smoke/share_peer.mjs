@@ -22,6 +22,7 @@ let session = null;
 let accepts = true;
 let pause = 0; // Milliseconds after each piece, so that the screen of the phone can be read meanwhile.
 const statuses = new Map();
+const tenths = new Map(); // number of a transfer → how many tenths of it have moved
 
 function sink() {
   let hash;
@@ -47,6 +48,9 @@ function listen(event) {
       link: room && share.makeLink(server, room.id, room.secret)});
   } else if (event.type === 'transfer') {
     const {t, direction, status, by, reason, files, list, moved, total, finished, isPaused: paused} = event.transfer;
+    const tenth = Math.floor((moved / Math.max(1, total)) * 10);
+    if (status === 'moving' && !paused && tenth !== tenths.get(t)) say({type: 'progress', t, tenth});
+    tenths.set(t, tenth);
     const now = `${status} ${paused}`;
     if (statuses.get(t) === now) return;
     const isNew = !statuses.has(t);
@@ -60,6 +64,7 @@ function listen(event) {
 function begin(role, join) {
   session?.leave();
   statuses.clear();
+  tenths.clear();
   const own = new share.Session({
     role, join, device: {name: 'Máy thử', kind: 'browser'}, crypto: share.webCrypto(webcrypto), createPeer: () => null,
     openSocket: () => new WebSocket(`${server.replace(/^http/, 'ws')}/sharing`),

@@ -90,7 +90,7 @@ class Node:
 def read_nodes():
     # An old file must never pass for the current screen.
     for _ in range(6):
-        raw = adb("exec-out", "f=/sdcard/ui.xml; rm -f $f; uiautomator dump $f >/dev/null 2>&1; cat $f")
+        raw = adb("exec-out", "f=/sdcard/ui.xml; rm -f $f; uiautomator dump $f >/sdcard/ui.txt 2>&1; cat $f")
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
@@ -112,6 +112,8 @@ def read_nodes():
             time.sleep(1)
             continue
         return nodes
+    print("uiautomator:", shell("cat", "/sdcard/ui.txt").strip())
+    print_screen()
     raise RuntimeError("The screen could not be read")
 
 
@@ -269,6 +271,15 @@ def pixels(points):
     width, height = struct.unpack("<II", raw[:8])
     header = len(raw) - width * height * 4
     return [tuple(raw[header + (y * width + x) * 4:][:3]) for x, y in ((x % width, y % height) for x, y in points)]
+
+
+def print_screen():
+    """A small picture of the screen in the log, for what no text tells."""
+    raw = adb("exec-out", "screencap")
+    width, height = struct.unpack("<II", raw[:8])
+    header = len(raw) - width * height * 4
+    rows = b"".join(b"\0" + b"".join(raw[header + (y * width + x) * 4:][:3] for x in range(0, width - 3, 4)) for y in range(0, height - 3, 4))
+    print("SCREEN data:image/png;base64," + base64.b64encode(png(len(range(0, width - 3, 4)), len(range(0, height - 3, 4)), rows)).decode())
 
 
 def system_areas():
@@ -1873,8 +1884,9 @@ class Walk:
             airplane_mode(False)
         return time.time()
 
-    def moves(self):
-        wait_until(lambda nodes: any(" trên " in n.text for n in nodes), "the progress")
+    def moves_in_the_browser(self):
+        """The screen of the phone cannot be read while its numbers change all the time."""
+        self.browser.wait(f"{self.newest('files')}.querySelector('progress')?.value > 20e6", 60)
 
     def files_go_on_after_airplane_mode(self):
         """A direct connection, which breaks in the middle and is made again, or replaced by the server."""
@@ -1886,7 +1898,7 @@ class Walk:
         wait_for(t("pair.offerIn"))
         time.sleep(1)
         tap(t("pair.accept"))
-        self.moves()
+        self.moves_in_the_browser()
         back = self.drop_the_network("share-waits-for-network-vi")
         browser.wait(f"!({waits})", 60)
         print(f"RESUME from Chrome: goes on {time.time() - back:.1f} s after the network is back, {browser.text('other-way')}")
@@ -1896,7 +1908,7 @@ class Walk:
         tap_node(self.share_from_the_phone(large.name))
         browser.wait(f"{self.newest('files')}.dataset.status === 'offered'")
         browser.click("#share-log [data-action=accept]")
-        self.moves()
+        self.moves_in_the_browser()
         back = self.drop_the_network("share-waits-while-sending-vi")
         browser.wait(f"!({waits})", 60)
         print(f"RESUME to Chrome: goes on {time.time() - back:.1f} s after the network is back, {browser.text('other-way')}")
@@ -1950,14 +1962,14 @@ class Walk:
 
     def a_folder_goes_both_ways_and_the_network_drops(self):
         partner = self.partner
-        wanted = self.make_folder(150, 400_000)
+        wanted = self.make_folder(150, 800_000)
         open_tab("share")
         partner.do("sendFolder", folder=str(self.files / self.FOLDER))
         wait_for(t("pair.offerIn"))
         screen("share-folder-offer-vi", "light")
         time.sleep(1)
         tap(t("pair.accept"))
-        self.moves()
+        partner.wait(type="progress", tenth=2, timeout=60)
         back = self.drop_the_network("share-folder-waits-vi")
         partner.wait(type="transfer", status="moving", paused=True)
         partner.wait(type="transfer", status="moving", paused=False, timeout=60)
@@ -1971,9 +1983,11 @@ class Walk:
         offered = partner.wait(type="transfer", direction="in", status="offered", timeout=60)
         if offered["list"]["count"] != len(wanted) or offered["list"]["name"] != self.FOLDER:
             problem(f"The phone offers another folder: {offered['list']}")
-        self.moves()
-        back = self.drop_the_network("share-folder-sending-waits-vi")
         arrived, was_paused = {}, False
+        while (event := partner.next())["type"] != "progress" or event["tenth"] < 2:
+            if event["type"] == "saved":
+                arrived[event["path"]] = event["sha256"]
+        back = self.drop_the_network("share-folder-sending-waits-vi")
         while (event := partner.next(timeout=120)).get("status") != "done":
             if event["type"] == "saved":
                 arrived[event["path"]] = event["sha256"]
@@ -1987,13 +2001,13 @@ class Walk:
         reveal(t("pair.doneOutReceived"))
 
         # The same name once more, and stopped in the middle: what is finished stays, in a folder of its own.
-        partner.do("pause", ms=300)
+        partner.do("pause", ms=2500)
         partner.do("sendFolder", folder=str(self.files / self.FOLDER))
         wait_for(t("pair.offerIn"))
         time.sleep(1)
         tap(t("pair.accept"))
-        self.moves()
-        time.sleep(5)
+        partner.wait(type="progress", tenth=0, timeout=60)
+        time.sleep(12)
         tap(f"{t('pair.stop')}: {self.FOLDER}")
         partner.wait(type="transfer", status="cancelled", timeout=20)
         partner.do("pause", ms=0)
@@ -2017,7 +2031,9 @@ class Walk:
         tap(t("pair.accept"))
         browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 60)
         self.check_folder(self.saved_folder(self.FOLDER), wanted, "received from Chrome")
-        self.pick_folder("Download", "ClipCascade", self.FOLDER)
+        # From a place that has nothing to do with the app.
+        shell("mv", f"{self.downloads}/{self.FOLDER}", "/sdcard/Documents/")
+        self.pick_folder("Documents", self.FOLDER)
         browser.wait(f"{self.newest('files')}.dataset.status === 'offered'", 60)
         browser.click("#share-log [data-action=accept]")
         browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 60)
@@ -2030,7 +2046,7 @@ class Walk:
             found = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()}
         self.check_folder(found, wanted, "the zip file of Chrome")
         file.unlink()
-        shell("rm", "-r", f"{self.downloads}/{self.FOLDER}")
+        shell("rm", "-r", f"/sdcard/Documents/{self.FOLDER}")
         shutil.rmtree(self.files / self.FOLDER)
 
     def news_in_the_background_and_the_end(self):
