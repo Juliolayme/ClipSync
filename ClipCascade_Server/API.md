@@ -936,10 +936,11 @@ Text frames are JSON of at most 16 KiB:
 | `{"type":"PEER","relayLimitBytes":0}` | Server → both | Someone joined, or the host is back; the guest then begins again. How many bytes the server passes on for the two, `-1` without a limit. `"usedUp":"day"` or `"month"` when it is 0 because of a budget |
 | `{"type":"SIGNAL","body":<JSON>}` | Both | Passed on to the other side, with the whole number `"i"` when there is one |
 | `"holds":true` in `HOST` and `JOIN` | Client → server | This app can go on after its connection broke. When both can, each finds a secret of its own as `"resume"` in its `PEER`, and the server keeps the place of either one for 60 seconds. The other one gets `AWAY` meanwhile and `LEFT` afterwards. Not any more once a binary frame was passed on |
+| `"stays":true` beside `"holds"` | Client → server | This app can also go on after the two were connected. When both can, `PEER` has `"seconds":120`: the place is kept for 2 minutes, also after binary frames were passed on. `BACK` then has `"relayedBytes"`, what counts already for the limit, and `"signalsLeft"`, the bytes left for `SIGNAL`; `LEFT` has `"away":true` when only the time was over |
 | `{"type":"HOST","version":1,"holds":true,"paired":true,"resume":"…"}`, `{"type":"JOIN","version":1,"holds":true,"resume":"…"}` | Client → server | Back in that place on another connection. When it is too late, a host gets a `ROOM` and a guest gets `NO_ROOM` |
 | `{"type":"BACK","relayLimitBytes":0}` | Server → both | The two have a connection again. What was on its way may be lost, see the design |
 | `{"type":"REJECT"}` | Host → server | Sends the guest away, who gets `{"type":"REJECTED"}`; the host gets a new `ROOM` |
-| `{"type":"LEAVE"}` | Client → server | Ends the room; the other side gets `{"type":"LEFT"}`, also when a socket closes |
+| `{"type":"LEAVE"}` | Client → server | Ends the room, also when the place of the other side is being kept, which then finds no room. The other side gets `{"type":"LEFT"}`, also when a socket closes whose place is not kept |
 | `{"type":"RELAY_REFUSED","limitBytes":N,"usedUp":"pair"}` | Server → both | Sent once when the limit of the pair, the `day` or the `month` is used up; later binary frames are dropped |
 
 A binary frame of at most 300 KiB goes to the other side unchanged. The limit is for one pair, both
@@ -954,10 +955,10 @@ who is signed in, `CC_SHARE_GUEST_RELAY_MiB` for a guest. A frame counts as 256 
 | Joins from one address, right or wrong | 30 a minute, 300 an hour |
 | New connections from one address | 120 a minute, refused ones included |
 | Open sockets of one address | 40, or 60 for someone signed in. One that is paired and relays nothing counts a quarter. A closed one counts until the container has let go of it, 6 seconds at most. All IPv6 addresses of one /64 count as one |
-| Rooms | 2,000, pairs included; 40 of one address without their host |
+| Rooms | 2,000, pairs included; 40 of one address in which somebody is away |
 | Sockets | 4,500, or fewer on a small server: at most a quarter of the Java heap |
 | Text frames of one socket | 300 a minute |
-| `SIGNAL` frames of one room | 128 KiB in all, counted as received and as sent, also when guests are sent away |
+| `SIGNAL` frames of one room | 128 KiB in all, counted as received and as sent, also when guests are sent away. With `"stays"` on both sides as much again within 5 minutes, while the address has something left |
 | What one connection uses for anything that is not passed on: its own frames, pings with their answers, frames for nobody | 64 KiB, and as much again every 10 minutes; 64 bytes are added for each frame |
 | All of that and the `SIGNAL` frames of one address | 4 MiB, and as much again every 10 minutes; after 128 MiB in a day every 40 minutes. Then nothing new begins for a few minutes, pairs go on |
 | Request threads that read here at one moment | 96 of 200, 8 for one address; the others are read a moment later |

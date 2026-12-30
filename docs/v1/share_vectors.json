@@ -27,14 +27,22 @@
     "commit": "U5q-1nBeTts6NY4eDsjHMgwD3a5naRpbdEEJUBKC2dg",
     "scanned": true,
     "name": "Chrome, Windows",
-    "kind": "browser"
+    "kind": "browser",
+    "can": [
+     "resume",
+     "folders"
+    ]
    },
    "key": {
     "op": "key",
     "pub": "BDnBieITqmQ7byY_9x6ORDjvpXdRqmA7xNtW_-tSGHXaq5HYmeOUZ5h3EL74uoIuRnyXo6w5-Z7sUf-Iox2viOc",
     "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
     "name": "Máy của Lan",
-    "kind": "android"
+    "kind": "android",
+    "can": [
+     "resume",
+     "folders"
+    ]
    },
    "reveal": {
     "op": "reveal",
@@ -49,7 +57,9 @@
     "signal host": "wrbDYiFt0Z6Hz7v5RZIUWJX6hMoL8QcFqjG6fxE-Kgk",
     "signal guest": "X6URg33Iwcx0D90ov2x3RvtibY2_vt_36xSAs1q_8QE",
     "relay host": "ZIdaxZqmNC0ZBHFZoTLVK0nACFpndnHUTAPA6vJsHsw",
-    "relay guest": "ZCPbFYn5TyHb31aAkTKKJCRSEDS9qSMDJkP95WymE0Q"
+    "relay guest": "ZCPbFYn5TyHb31aAkTKKJCRSEDS9qSMDJkP95WymE0Q",
+    "relay host 2": "QMLsJqQnlCSHGse9S3ajGNBZs4SUp9C1ABJWyyoHpD4",
+    "relay guest 2": "7lMDzbNQrd7sS5EQpyAv-zguUCTCoEMMP7s8Y_GxVVg"
    },
    "bodies": [
     {
@@ -80,27 +90,45 @@
    "records": [
     {
      "from": "host",
+     "turn": 1,
      "count": 0,
      "record": "AXsib3AiOiJ0ZXh0IiwiaWQiOjEsInRleHQiOiJDaMOgbyBi4bqhbiJ9",
      "frame": "oT7Czty7gkL5v6Uvs1AetK1TDJew5s5nCgXzjd2i1qamhucuaO1wCFaz6N6p7exf9zbi9py1Lpd2nQ"
     },
     {
      "from": "host",
+     "turn": 1,
      "count": 1,
      "record": "AgAAAAIAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr_AwcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3-Dh4uPk5ebn6Onq6-zt7u_w8fLz9PX29_j5-vv8_f7_",
      "frame": "iucoKI7x8j5xXkQqtfQDG2URY8CHYpGiD-8JFLfL-xatWWLbQ0tYIxb95va6UWdX9gvYdkTN--eeIH5IatuMzbCxtpIakg6usuxmzGP3cFzNm3rz7uSDXh9cS579qeI_TtLF9gLkRHy9P7Ozpr02bNaGf9-0T1PAbEA-JSOH9ZGyc9PY8-Su5aUf9g0hVPmsFf5fUQ_-merqGgagp0LbtNBLqE2st6liiN51aRjHq6Ntx2tI44mT0jTnfVH7nYO7v6jZusn460bfn18RXv1xTys8--h34nwlu5OTpEVv-mIKzfnWP2vpLJVphhIxHErpUFN9mx2ovGerKu7G759at41Xb1mTC5wWHQrpSPC9-diCf8pAuQ"
     },
     {
      "from": "guest",
+     "turn": 1,
      "count": 0,
      "record": "AXsib3AiOiJzZWVuIiwiaWQiOjF9",
      "frame": "EvjNJKz2IekIsEkPOkAofc3DSBHg2TQ4P5ITA0mkDlw8OLzacg"
     },
     {
      "from": "guest",
+     "turn": 1,
      "count": 4294967301,
      "record": "AXsib3AiOiJieWUifQ",
      "frame": "jNcwv29d0PlrydDlGsmuUkVNq-ie5YeC5D8snf0"
+    },
+    {
+     "from": "guest",
+     "turn": 2,
+     "count": 0,
+     "record": "AXsib3AiOiJyZXN1bWUiLCJ0IjoyLCJpbmRleCI6MCwib2Zmc2V0IjoyNTZ9",
+     "frame": "aOLAxeY0P6yBxSPI3V5Tq2NPfmIUpv0M1IsuGTF4XPFcoKOKhKVzqNg6H2YqotxpGBCJtpRx9aFErzaW8Q"
+    },
+    {
+     "from": "host",
+     "turn": 2,
+     "count": 0,
+     "record": "AXsib3AiOiJmaWxlIiwidCI6MiwiaW5kZXgiOjAsIm9mZnNldCI6MjU2fQ",
+     "frame": "5BtNpqCJG-jT2-nEB085P_PqT0vaw0fJIIAzbc6xH8LqT5TKqmDcZFt-wEh-WY8TlvDpAybYodCvVc4"
     }
    ]
   },
@@ -111,14 +139,22 @@
     "commit": "U5q-1nBeTts6NY4eDsjHMgwD3a5naRpbdEEJUBKC2dg",
     "scanned": false,
     "name": "Chrome, Windows",
-    "kind": "browser"
+    "kind": "browser",
+    "can": [
+     "resume",
+     "folders"
+    ]
    },
    "key": {
     "op": "key",
     "pub": "BDnBieITqmQ7byY_9x6ORDjvpXdRqmA7xNtW_-tSGHXaq5HYmeOUZ5h3EL74uoIuRnyXo6w5-Z7sUf-Iox2viOc",
     "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
     "name": "Máy của Lan",
-    "kind": "android"
+    "kind": "android",
+    "can": [
+     "resume",
+     "folders"
+    ]
    },
    "reveal": {
     "op": "reveal",
@@ -133,7 +169,9 @@
     "signal host": "bXvjOwfnv1geiHvofs9WGNcT79e3PKXqSWz_P3hqO24",
     "signal guest": "6TeqiERNpHQ4zvxx8E8NtOtkEstlmdg4Gl2ULwvON10",
     "relay host": "LwFccdPSarfq3bizqxLd3X_IU1OOuCExZi1WhArh8cA",
-    "relay guest": "yMxjavnWVZH8ehQjLgcXFeXKvKtzi68LJPBgmNt8tzo"
+    "relay guest": "yMxjavnWVZH8ehQjLgcXFeXKvKtzi68LJPBgmNt8tzo",
+    "relay host 2": "ImINsCLTdvXDiuCsXNISU7p5Zz5J-v96AwGizi9inS0",
+    "relay guest 2": "ZTMdWoc7ieeAXtNrxCMJwV_6gG54aq0qVqynRlByP9k"
    },
    "bodies": [
     {
@@ -164,27 +202,45 @@
    "records": [
     {
      "from": "host",
+     "turn": 1,
      "count": 0,
      "record": "AXsib3AiOiJ0ZXh0IiwiaWQiOjEsInRleHQiOiJDaMOgbyBi4bqhbiJ9",
      "frame": "Qsqf31Uj79RrPbQx8lubKJJKGWjR3lITeZ3Q6Vv1aMDni9z_70ruE_VoRoXQbRr3f9uL2vI093rmlQ"
     },
     {
      "from": "host",
+     "turn": 1,
      "count": 1,
      "record": "AgAAAAIAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr_AwcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3-Dh4uPk5ebn6Onq6-zt7u_w8fLz9PX29_j5-vv8_f7_",
      "frame": "66pQKhK5hmGrnVIuOmpfJOV98DUKk6Yan1wcLx7s3ZB5fM_Bnx3mlW3qCBi5qZ3XYOq9jOjE8j5RhYZORos1VZelxwtK08J2f5-YFEWdxyBov0fweeuhuWOSIsqoLHF3iOLzDWpAziNClbwClHdUD1ZQ6jBpVzWXAKgh9IlIGcgBsWVieV-ppk3IzbD_ssMnxLFw7Lm0o9O5z1jHnVsuWnGNatBuaW4t42Y4E8f3BQ-UFT75_27UF4cybrmVNginToTlmoSjPkFD-dAK3dZGR3PZ1cERf_RPL3VGp9rwyOl_fE-elyfyvOEfRGt9PjUWaE4kGABDU7U4TwSoetoPyflNGBqwU8f8jG6_Br0g2eph9rANWw"
     },
     {
      "from": "guest",
+     "turn": 1,
      "count": 0,
      "record": "AXsib3AiOiJzZWVuIiwiaWQiOjF9",
      "frame": "c9nbTd9dXvocjxpWzz-JWsN3hGilBfMTFz8iIYLU9Xh7RUKtKA"
     },
     {
      "from": "guest",
+     "turn": 1,
      "count": 4294967301,
      "record": "AXsib3AiOiJieWUifQ",
      "frame": "KMt02Rsh_JBl5wTPyWMXGj6Nm2RJwYepxj6rTEQ"
+    },
+    {
+     "from": "guest",
+     "turn": 2,
+     "count": 0,
+     "record": "AXsib3AiOiJyZXN1bWUiLCJ0IjoyLCJpbmRleCI6MCwib2Zmc2V0IjoyNTZ9",
+     "frame": "Alxq5RhijAVCnawjuRj7b_L3cnXGPzQN2JRGPVQtwRGHkk1BwD9pPxrDOC7ZC9J2kHiPiQxqfLO33waH7Q"
+    },
+    {
+     "from": "host",
+     "turn": 2,
+     "count": 0,
+     "record": "AXsib3AiOiJmaWxlIiwidCI6MiwiaW5kZXgiOjAsIm9mZnNldCI6MjU2fQ",
+     "frame": "dh_mn5T4ffG9DqoHJO23tCM36svvgZcxBpYPC08HycK-Bct3_--N0PxEphELzJe9oR2BDjm8ERZ0QiM"
     }
    ]
   }

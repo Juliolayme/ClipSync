@@ -43,6 +43,17 @@ const webHost = text => {
 const isOver = status => !['offered', 'moving', 'finishing'].includes(status);
 
 const describeFiles = (files, t) => (files.length === 1 ? files[0].name : t('pair.files', {count: files.length}));
+const describeTransfer = ({files, list}, t) => (list ? list.name : describeFiles(files, t));
+
+// A received folder of its own lies in another one, see ShareFiles.kt: {parent, name}. For all
+// others the name is null.
+const splitFolder = folder => {
+  const isDownloads = !!folder?.startsWith('downloads/');
+  const end = isDownloads ? folder.indexOf('/') : folder?.indexOf('/document/') ?? -1;
+  if (end < 0) return {parent: folder, name: null};
+  const place = folder.slice(end).replace('/document/', '');
+  return {parent: folder.slice(0, end), name: (isDownloads ? place : decodeURIComponent(place)).split(/[/:]/).pop()};
+};
 
 // The sentence for an end before anybody was reached, or null.
 const startProblem = ({reason, minutes, why}, {role, other}) => {
@@ -91,13 +102,16 @@ const numberKeys = ({phase, asks, isTyped}) => {
 // While one of the two has no line and the other one waits for it, or null.
 const lineKey = ({isOffline, isAway}) => (isOffline ? 'pair.numberOffline' : isAway ? 'pair.numberAway' : null);
 
-// The sentence for something that could not be sent. Throws anything else on.
-const problemWith = error => {
+// The sentence for something that could not be sent to `name`. Throws anything else on.
+const problemWith = (error, name) => {
   if (!(error instanceof core.ShareProblem)) throw error;
   switch (error.reason) {
     case 'tooManyFiles': return {key: 'pair.tooManyFiles', params: {max: core.MAX_FILES}};
     case 'busy': return {key: 'pair.busy'};
     case 'overLimit': return {key: 'pair.overLimit', size: error.detail.left};
+    case 'noFolders': return {key: 'pair.noFolders', params: {name}};
+    case 'folderTooLarge': return {key: 'pair.folderTooLarge', params: {max: core.MAX_FOLDER_FILES}};
+    case 'badPaths': return {key: 'pair.badPaths'};
     case 'tooLong': return {key: 'pair.textTooLong', params: {max: core.MAX_TEXT}};
     default: return {key: 'pair.failed'};
   }
@@ -117,6 +131,7 @@ const outcomeKey = ({direction, status, by, reason, kept}) => {
   }
   if (reason === 'interrupted') return 'pair.failedInterrupted';
   if (reason === 'ended') return 'pair.failedEnded';
+  if (reason === 'overLimit') return 'pair.failedTooLarge';
   if (reason === 'changed') return 'pair.failedChanged';
   if (reason === 'space') return by === 'me' ? 'pair.failedSpaceMe' : 'pair.failedSpaceThem';
   return by === 'them' ? 'pair.failedThem' : incoming ? 'pair.failedSaveMe' : 'pair.failed';
@@ -124,16 +139,20 @@ const outcomeKey = ({direction, status, by, reason, kept}) => {
 
 const toneOf = ({status}) => (status === 'done' ? 'ok' : status === 'failed' ? 'danger' : 'muted');
 
-const progressText = ({transfer: {moved, total}, speed}, t, language) => {
-  const text = t('pair.progress', {moved: formatBytes(moved, language), total: formatBytes(total, language)});
-  return speed > 0 ? `${text} · ${formatBytes(speed, language)}/s` : text;
-};
+const progressText = ({transfer: {moved, total, list, finished}, speed}, t, language) => [
+  list && t('pair.folderCount', {count: list.count, finished}),
+  t('pair.progress', {moved: formatBytes(moved, language), total: formatBytes(total, language)}),
+  speed > 0 && `${formatBytes(speed, language)}/s`,
+].filter(Boolean).join(' · ');
+
+// Why nothing moves right now, or null.
+const pauseKey = ({isPaused, isTooLarge}) => (isPaused ? (isTooLarge ? 'pair.waitsForDirect' : 'pair.waitsForNetwork') : null);
 
 const percentOf = ({moved, total}) => (total > 0 ? Math.min(100, Math.floor((moved / total) * 100)) : 0);
 
 const clockText = at => [new Date(at).getHours(), new Date(at).getMinutes()].map(value => String(value).padStart(2, '0')).join(':');
 
 module.exports = {
-  MAX_ITEMS, readScanned, readShareInfo, webHost, isOver, describeFiles, startProblem, endKey, noticeOf, numberKeys, lineKey, problemWith, outcomeKey,
-  toneOf, progressText, percentOf, clockText,
+  MAX_ITEMS, readScanned, readShareInfo, webHost, isOver, describeFiles, describeTransfer, splitFolder, startProblem, endKey, noticeOf, numberKeys, lineKey, problemWith, outcomeKey,
+  toneOf, progressText, pauseKey, percentOf, clockText,
 };

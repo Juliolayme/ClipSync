@@ -3,7 +3,7 @@
  *
  *   node share_browser.mjs <download folder>
  *
- * Reads one JSON command a line, {goto} or {run} or {wait} or {files}, and answers with one line, see share_partner.py.
+ * Reads one JSON command a line, {goto} or {run} or {wait} or {files} or {folder}, and answers with one line, see share_partner.py.
  */
 import {spawn} from 'node:child_process';
 import {mkdtempSync} from 'node:fs';
@@ -67,8 +67,9 @@ const commands = {
     }
     throw new Error(`Not within ${seconds} s: ${wait}\n${await run('location.pathname + "\\n" + document.body.innerText.slice(0, 1500)')}`);
   },
-  async files({files}) {
-    const {result} = await call('Runtime.evaluate', {expression: `document.getElementById('share-files')`}, sessionId);
+  folder: ({folder}) => commands.files({files: [folder], input: 'share-folder'}),
+  async files({files, input = 'share-files'}) {
+    const {result} = await call('Runtime.evaluate', {expression: `document.getElementById('${input}')`}, sessionId);
     await call('DOM.setFileInputFiles', {objectId: result.objectId, files}, sessionId);
     return true;
   },

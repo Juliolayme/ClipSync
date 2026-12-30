@@ -135,23 +135,24 @@ test('every step and end of a transfer has its sentence', () => {
       for (const status of ['declined', 'cancelled']) said.push(say({direction, status, by}));
       for (const reason of ['error', 'space']) said.push(say({direction, status: 'failed', by, reason}));
     }
-    for (const reason of ['interrupted', 'ended', 'changed']) said.push(say({direction, status: 'failed', by: 'me', reason}));
+    for (const reason of ['interrupted', 'ended', 'changed', 'overLimit']) said.push(say({direction, status: 'failed', by: 'me', reason}));
   }
   assert.notEqual(say({direction: 'out', status: 'done', kept: true}), say({direction: 'out', status: 'done'}), 'only what is certainly saved is called saved');
   for (const key of [...said, 'pair.doneOut']) both(key, {folder: 'x'});
-  assert.equal(new Set(said).size, 18);
+  assert.equal(new Set(said).size, 19);
   assert.equal(rules.toneOf({status: 'done'}), 'ok');
   assert.equal(rules.toneOf({status: 'failed'}), 'danger');
   assert.equal(rules.toneOf({status: 'cancelled'}), 'muted');
 });
 
 test('what cannot be sent is explained, and other errors are not hidden', () => {
-  const keys = ['tooManyFiles', 'busy', 'overLimit', 'tooLong', 'notReady', 'empty'].map(reason => {
-    const {key, params} = rules.problemWith(new core.ShareProblem(reason, {left: 5}));
+  const keys = ['tooManyFiles', 'busy', 'overLimit', 'tooLong', 'noFolders', 'folderTooLarge', 'badPaths', 'notReady', 'empty'].map(reason => {
+    const {key, params} = rules.problemWith(new core.ShareProblem(reason, {left: 5}), 'Lan');
     both(key, {...params, left: '5 KB'});
     return key;
   });
-  assert.equal(new Set(keys).size, 5);
+  assert.equal(new Set(keys).size, 8);
+  assert.match(translate('vi', 'pair.noFolders', {name: 'Lan'}), /^Lan đang dùng bản cũ/);
   assert.throws(() => rules.problemWith(new TypeError('a mistake')), TypeError);
 });
 
@@ -164,6 +165,20 @@ test('progress in words and numbers', () => {
   assert.match(rules.clockText(new Date(2026, 0, 2, 7, 5).getTime()), /^07:05$/);
   assert.equal(rules.describeFiles([{name: 'a.txt'}], t), 'a.txt');
   assert.equal(rules.describeFiles([{}, {}], t), '2 tệp');
+  const folder = {...transfer, list: {name: 'Ảnh', count: 500}, finished: 123, files: []};
+  assert.equal(rules.progressText({transfer: folder, speed: 0}, t, 'vi'), '123 / 500 tệp · 25,0 MB trên 100 MB');
+  assert.equal(rules.describeTransfer(folder, t), 'Ảnh');
+  assert.equal(rules.pauseKey(folder), null);
+  assert.deepEqual([true, false].map(isTooLarge => both(rules.pauseKey({isPaused: true, isTooLarge}))[1].includes('quá lớn')), [true, false]);
+});
+
+test('a received folder is shown by its name, and opened where it lies', () => {
+  assert.deepEqual(rules.splitFolder('downloads'), {parent: 'downloads', name: null});
+  assert.deepEqual(rules.splitFolder(null), {parent: null, name: null});
+  assert.deepEqual(rules.splitFolder('downloads/Ảnh (1)'), {parent: 'downloads', name: 'Ảnh (1)'});
+  const tree = 'content://com.android.externalstorage.documents/tree/primary%3AMusic';
+  assert.deepEqual(rules.splitFolder(tree), {parent: tree, name: null});
+  assert.deepEqual(rules.splitFolder(`${tree}/document/primary%3AMusic%2FM%E1%BB%9Bi`), {parent: tree, name: 'Mới'});
 });
 
 test('all words of the tab are used', () => {

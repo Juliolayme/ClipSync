@@ -1236,4 +1236,141 @@ class ShareWebSocketHandlerTests {
         held.host.next("LEFT");
         guestReturns(held.guestResume).next("NO_ROOM");
     }
+
+    /* ---- Two that go on after they are connected ---- */
+
+    private Held stayingPair(String username) throws Exception {
+        Visitor host = new Visitor("a", username);
+        Visitor guest = new Visitor("b");
+        JsonNode room = host.say("{\"type\":\"HOST\",\"version\":1,\"holds\":true,\"stays\":true}").next("ROOM");
+        guest.say("{\"type\":\"JOIN\",\"version\":1,\"holds\":true,\"stays\":true,\"id\":\"" + room.get("id").asText() + "\"}");
+        JsonNode forHost = host.next("PEER");
+        JsonNode forGuest = guest.next("PEER");
+        assertEquals(120, forHost.get("seconds").asInt());
+        assertEquals(120, forGuest.get("seconds").asInt());
+        host.signal("1");
+        guest.next("SIGNAL");
+        return new Held(host, guest, room, forHost.get("resume").asText(), forGuest.get("resume").asText());
+    }
+
+    private Visitor staysAndReturns(boolean isHost, String resume, String username) throws Exception {
+        return new Visitor(isHost ? "a" : "b", username).say("{\"type\":\"" + (isHost ? "HOST" : "JOIN")
+                + "\",\"version\":1,\"holds\":true,\"stays\":true,\"paired\":true,\"resume\":\"" + resume + "\"}");
+    }
+
+    @Test
+    void inTheMiddleOfAFileAPlaceIsKeptForTwoMinutesWhenBothCanGoOn() throws Exception {
+        start(-1, -1);
+        Held held = stayingPair(null);
+        held.host.relay(1_000);
+        assertNotNull(held.guest.records.poll(10, TimeUnit.SECONDS));
+        held.guest.hangUp();
+        assertEquals(120, held.host.next("AWAY").get("seconds").asInt());
+        pass(119);
+        Visitor guest = staysAndReturns(false, held.guestResume, null);
+        assertEquals(1_000, guest.next("BACK").get("relayedBytes").asLong());
+        assertEquals(1_000, held.host.next("BACK").get("relayedBytes").asLong());
+        guest.relay(500);
+        assertNotNull(held.host.records.poll(10, TimeUnit.SECONDS));
+
+        // Both at once, and the host first.
+        guest.hangUp();
+        held.host.hangUp();
+        Visitor host = staysAndReturns(true, held.hostResume, null);
+        host.next("AWAY");
+        guest = staysAndReturns(false, held.guestResume, null);
+        guest.next("BACK");
+        host.next("BACK");
+        host.hangUp();
+        guest.next("AWAY");
+        pass(120);
+        guest.next("LEFT");
+        assertNotEquals(held.room.get("id"), staysAndReturns(true, held.hostResume, null).next("ROOM").get("id"));
+    }
+
+    @Test
+    void oneThatCannotGoOnInTheMiddleOfAFileIsTreatedAsBefore() throws Exception {
+        start(-1, -1);
+        Visitor host = new Visitor("a");
+        Visitor guest = new Visitor("b");
+        JsonNode room = host.say("{\"type\":\"HOST\",\"version\":1,\"holds\":true,\"stays\":true}").next("ROOM");
+        guest.say("{\"type\":\"JOIN\",\"version\":1,\"holds\":true,\"id\":\"" + room.get("id").asText() + "\"}");
+        assertFalse(host.next("PEER").has("seconds"));
+        assertFalse(guest.next("PEER").has("seconds"));
+        host.relay(10);
+        assertNotNull(guest.records.poll(10, TimeUnit.SECONDS));
+        guest.hangUp();
+        host.next("LEFT");
+    }
+
+    @Test
+    void whatIsOnItsWayToALineThatBrokeCostsTheRelayAndNotTheConnection() throws Exception {
+        start(0, 20 << 20, 1_000, PLENTY, 100 << 20, 0);
+        Held held = stayingPair("lan");
+        held.host.relay(300 << 10);
+        assertNotNull(held.guest.records.poll(10, TimeUnit.SECONDS));
+        held.guest.hangUp();
+        for (int i = 0; i < 20; i++) {
+            held.host.relay(200 << 10);
+        }
+        handler.settleAll();
+        held.host.isOpen();
+        assertTrue(budget.maySay("a"));
+        held.host.next("AWAY");
+        long before = (300 + 20 * 200) << 10;
+        assertEquals((100 << 20) / 2 - before, budget.relayLeft(TrafficBudget.account("lan")).bytes());
+        Visitor guest = staysAndReturns(false, held.guestResume, null);
+        assertEquals(before, guest.next("BACK").get("relayedBytes").asLong());
+        held.host.next("BACK");
+
+        // Nobody gets more by leaving again and again, and whoever sends on to nobody pays and then has to go.
+        guest.hangUp();
+        held.host.next("AWAY");
+        for (int i = 0; i < 100; i++) {
+            held.host.relay(300 << 10);
+        }
+        held.host.closedWith(1008);
+        assertTrue((100 << 20) / 2 - budget.relayLeft(TrafficBudget.account("lan")).bytes() <= ShareLimits.withFrames(20 << 20));
+        guestReturns(held.guestResume).next("NO_ROOM");
+    }
+
+    @Test
+    void comingBackBringsNoNewLimits() throws Exception {
+        start(0, 10 << 20, 1_000, PLENTY, 14 << 20, 0);
+        Held held = stayingPair("lan");
+        Visitor guest = held.guest;
+        long passedOn = 0;
+        boolean isRefused = false;
+        for (int i = 0; i < 30 && !isRefused; i++) {
+            held.host.relay(300 << 10);
+            isRefused = guest.records.poll(200, TimeUnit.MILLISECONDS) == null;
+            passedOn += isRefused ? 0 : 300 << 10;
+            if (!isRefused) {
+                guest.hangUp();
+                held.host.next("AWAY");
+                guest = staysAndReturns(false, held.guestResume, null);
+                long limit = held.host.next("BACK").get("relayLimitBytes").asLong();
+                assertTrue(limit <= 10 << 20 && limit <= 7 << 20, "half of the day, because everything counts twice");
+                guest.next("BACK");
+            }
+        }
+        assertTrue(isRefused);
+        assertTrue(passedOn > 6 << 20 && passedOn <= 7 << 20, passedOn + " bytes");
+        held.host.next("RELAY_REFUSED");
+
+        // The words they need for it are counted on as well.
+        held = stayingPair(null);
+        String body = "\"" + "x".repeat(5_200) + "\"";
+        for (int i = 0; i < 12; i++) {
+            held.host.signal(body);
+            held.guest.next("SIGNAL");
+            held.guest.hangUp();
+            held.host.next("AWAY");
+            held = new Held(held.host, staysAndReturns(false, held.guestResume, null), held.room, held.hostResume, held.guestResume);
+            held.guest.next("BACK");
+            held.host.next("BACK");
+        }
+        held.host.signal(body).closedWith(1008);
+        held.guest.next("LEFT");
+    }
 }

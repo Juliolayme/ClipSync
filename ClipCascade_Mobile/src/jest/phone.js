@@ -203,12 +203,20 @@ NativeModules.ShareTools = {
   readFile: async (id, offset, length) => hold(Buffer.from(sharing.all[id].subarray(offset, offset + length))),
   drop: jest.fn(numbers => numbers.forEach(number => { delete phone.held[number]; })),
   closeFile: jest.fn(id => { delete sharing.all[id]; }),
+  // phone.folders: address → {name, leftOut, files: {path: bytes}}
+  listFolder: jest.fn(async (address, limit) => {
+    const {name, leftOut = 0, files} = phone.folders[address];
+    return {name, leftOut, files: Object.entries(files).slice(0, limit + 1).flatMap(([path, bytes]) => {
+      phone.files[`${address}/${path}`] = bytes;
+      return [`${address}/${path}`, path, bytes.length];
+    })};
+  }),
   openSaver: async () => sharing.keep({name: null, parts: []}),
-  startSaving: async (id, name) => {
+  startSaving: async (id, name) => { // or a path
     if (phone.full) throw Object.assign(new Error('full'), {code: 'SPACE'});
     sharing.all[id] = {name, parts: []};
     phone.parts += 1;
-    return 'downloads';
+    return name.includes('/') ? `downloads/${name.split('/')[0]} (1)` : 'downloads';
   },
   save: async (id, record) => {
     sharing.all[id].parts.push(take(record).subarray(5));
@@ -230,21 +238,17 @@ NativeModules.ShareTools = {
       setTimeout(() => phone.say(line, 'closed', {code: 1006}), 0);
       return;
     }
-    phone.wire.line = line;
-    sharing.lines[line] = {send: bytes => phone.wire.nativeSend(bytes), close: () => phone.wire.channel.onclose?.()};
+    sharing.lines[line] = phone.wire.join(line);
   },
-  createChannel: () => { if (phone.wire) phone.wire.madeByPhone = true; },
+  createChannel: line => { sharing.lines[line]?.madeHere(); },
   createOffer: async line => {
     if (!phone.wire) throw new Error('No WebRTC');
     phone.say(line, 'candidate', {candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0});
     return 'an offer';
   },
   createAnswer: async () => 'an answer',
-  setLocal: async (line, type, sdp) => {
-    if (type === 'answer') setTimeout(() => phone.wire.open(), 0);
-    return sdp;
-  },
-  setRemote: async (line, type) => { if (type === 'answer') setTimeout(() => phone.wire.open(), 0); },
+  setLocal: async (line, type, sdp) => sdp,
+  setRemote: async (line, type) => { if (type === 'answer') setTimeout(sharing.lines[line].open, 0); },
   addCandidate: async () => {},
   sendText: (line, text) => sharing.lines[line].send(text),
   sendBytes: (line, data) => sharing.lines[line].send(Uint8Array.from(bytesOf(data))),

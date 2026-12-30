@@ -7,7 +7,8 @@ Ngày chốt: 30/12/2026. Người quyết: Claude, theo vai trò PM, dựa trê
 1. Máy thứ nhất mở **Chia sẻ**: hiện mã QR và 6 chữ số. Có thêm **Quét**, **Nhập mã** và **Gửi link**.
 2. Máy thứ hai quét mã, gõ 6 số hoặc mở link. Không cần tài khoản, chỉ cần trình duyệt.
 3. Hai máy hiện cùng một số có 4 chữ số. Máy thứ nhất bấm **Đồng ý**. Nếu máy thứ hai gõ 6 số thay vì quét, máy đó cũng phải trả lời **Có** cho câu "Máy kia có hiện số này không?".
-4. Hai bên gửi tệp, link và tin nhắn ngắn cho nhau. Người nhận bấm **Nhận** rồi tệp mới về. Đóng trang là hết, máy chủ không giữ gì.
+4. Hai bên gửi tệp, cả thư mục, link và tin nhắn ngắn cho nhau. Người nhận bấm **Nhận** rồi tệp mới về. Đóng trang là hết, máy chủ không giữ gì.
+5. Đang gửi mà mất mạng hoặc đổi từ Wi-Fi sang 4G, hai máy hiện "Đang chờ mạng, sẽ tự gửi tiếp" và gửi tiếp từ chỗ dừng. Quá 2 phút không có mạng lại thì kết thúc.
 
 Gửi link xong, người gửi cứ sang app khác. Mã vẫn dùng được trong 10 phút, và trang tự nối lại khi quay về. Người mở link lúc đó được báo là máy kia đang không mở trang, và được đợi tối đa 1 phút.
 
@@ -23,7 +24,8 @@ Cần máy chủ có HTTPS, vì trình duyệt chỉ cho mã hóa và mở camer
 | 2 | Tab Chia sẻ trong app Android | Nhận từ menu Chia sẻ, lưu thẳng vào máy |
 | 3 | Mục **Chia sẻ với người khác…** ở khay trên máy tính | Mở trang `/share` trong trình duyệt. Trình duyệt truyền tệp nhanh hơn thư viện nối thẳng của app Windows |
 | Sau | Link có hạn, máy chủ giữ tệp đã mã hóa | Cho người nhận không có mặt cùng lúc. Tốn ổ đĩa, cần giới hạn theo tài khoản |
-| Sau | Gửi khi máy kia đang tắt, gửi tiếp khi đứt, gửi cả thư mục, nhiều người cùng lúc | |
+| 4 | Gửi tiếp khi đứt mạng, gửi cả thư mục | [NEXT3.md](NEXT3.md), mục 4. Cả hai máy cần bản 3.12.0 |
+| Sau | Gửi khi máy kia đang tắt, nhiều người cùng lúc | |
 
 ## Settings
 
@@ -69,7 +71,19 @@ network below it goes, because such a line can stay silent for minutes.
 Then both get `{"type":"BACK","relayLimitBytes":n}`, and each one says `{"op":"got","count":n}` in a `SIGNAL`: so many messages of the other have come. The other sends the rest again, the same bytes
 with the same `i`. Nothing is made anew: the same keys, the same number, no second exchange. `got` works once for each `BACK`, a message that came already is left aside, and a gap at any
 other time ends the session. After 60 s the one who waited gets `LEFT`. Times in which the other device has to answer stand still meanwhile. Once a file goes through the server
-nobody comes back: then `LEFT` comes at once, as with 3.11.0 on one of the two sides.
+nobody comes back: then `LEFT` comes at once. All of this is so when only one of the two knows the next part, and with 3.11.0 on one of the two sides.
+
+**When the line breaks after they are connected**, the server keeps the place as well. Both apps have to know what to do then, so `HOST` and `JOIN` also say `"stays":true`. When both do:
+
+- `PEER` has `"seconds":120`. The place of either one is kept for 2 minutes from its break, while they pair and afterwards, also after frames were relayed. The secret `resume` stays the same.
+- `BACK` has `"relayedBytes":n`, what the server has counted for this pair so far, and `"signalsLeft":n`, what is left of the budget for signals. `relayLimitBytes` is what the pair may use altogether, new by the budget of the day.
+  `relayedBytes` never begins anew, however often they come back.
+- A page that is closed says `LEAVE` before anything else, so the other side hears it at once. An app or browser that is killed cannot, and then the other side waits for these 2 minutes.
+- `LEFT` has `"away":true` when nobody ended it and only the time was over.
+- The 128 KiB for `SIGNAL` fill up again within 5 minutes, but only while the address of the sender has something left of its own budget. Time in which it has nothing left is lost. `REJECT` does not begin anew.
+- Frames that were on their way to somebody who is gone are paid by the relay: they count for the pair and for the day of the account, not for the line of the sender, who cannot know yet.
+
+A held place is one room object with one socket and no waiting data. At most 40 rooms of one address have somebody away; the oldest one goes. What is held counts for the 2,000 rooms.
 
 Codes are random and unused at that moment. Someone who guesses one only gets to ask; the host sees the request and the number.
 
@@ -99,7 +113,7 @@ Nothing but counts goes to the log: no codes, ids, addresses, names or bodies.
 
 | | Limit | When it is used up |
 |---|---|---|
-| `SIGNAL` of a room | 128 KiB, so 64 KiB of messages; `REJECT` does not begin anew | the sender is closed |
+| `SIGNAL` of a room | 128 KiB, so 64 KiB of messages; `REJECT` does not begin anew. With `stays` as much again within 5 minutes, while the address has something left | the sender is closed |
 | A socket, for all that is not passed on: its own frames, pings and Tomcat's answers, frames for nobody. 64 bytes on top for each frame | 64 KiB, as much again every 10 minutes | closed, `Too much data`, and nothing more is read |
 | An address, for the same and its `SIGNAL` | 4 MiB, as much again every 10 minutes; after 128 MiB in a day every 40 minutes | `TOO_MANY`, `traffic`, for minutes. Pairs and codes that are there go on. Below −1 MiB no new sockets either |
 | Relay of an account | `CC_FILE_RELAY_DAILY_MiB` a day; the account whose limit the pair uses pays | `RELAY_REFUSED`, `day` |
@@ -167,6 +181,28 @@ sealed SDP, so the channel ends at the right device. Not open within 12 s, or lo
 each `AES-256-GCM(HKDF(K, salt = T, info = "relay host"|"relay guest"), nonce = 4 zero bytes | 8-byte counter)`. Otherwise the page says that the two networks do not allow it.
 The page always shows which way is in use.
 
+### When a way breaks
+
+`hello` and `key` say `"can":["resume","folders"]`. Nobody vouches for these words: a server that strikes them out only gets the behaviour of 3.11.0. What follows needs `resume` on both sides. What opens a way is said in sealed `SIGNAL`s, so
+the server can keep two devices apart but not join them to somebody else. There is no new number and no new root key. The keys and the counter for signals go on over all breaks.
+
+- **The host decides which way is next.** The guest only says what it has lost: `{"op":"again","try":k,"turn":e}`, with the number of its last direct way and relay turn.
+- **A direct way is always a new peer connection**, not an ICE restart: the DTLS keys are new, and nothing of the old channel can arrive late. Its number is `"try":k` in `sdp` and `ice` (left out for the first), and words about another number are
+  ignored. A guest that cannot make one says `{"op":"failed","try":k}`, with `"never":true` where there is no WebRTC. Up to 8 s for each.
+- **A relay that begins again is a new turn:** `{"op":"relay","turn":e}` by the host, the same back from the guest. The keys are `HKDF(K, salt = T, info = "relay host 2")` and so on with the number of the turn; the first turn keeps the names without a number.
+  The counter begins at 0 with each new key, so no pair of key and counter comes twice. Both go up only with a sealed word that has never come before. Until the word of the other side for this turn has come, binary frames are dropped.
+- **Which one:** direct first, otherwise the server. After a break of the line to the server while it carried the files, the server at once. While a file goes through the server the host looks for a direct way after 5 s, 60 s and 5 minutes, and both change to it.
+  Tries without a result wait longer each time (2, 5, 10, 20, 30 s) and stop while less than 32 KiB of the signals are left.
+- **A line that is dead without a word:** a relay that is silent for 20 s with files on their way (60 s without) sends the record `{"op":"here","ask":true}`, which the other side answers with `{"op":"here"}`; without an answer for 10 s there is another line. The same after 15 s in which neither side finds a way. A direct way that is `disconnected` is given up after 4 s.
+- **On the new way** each side first says again what may have got lost: texts without `seen` (the same `id`, so none comes twice), an offer without an answer, its own `decline`, `cancel` or `saved`. The receiver of a running transfer says
+  `{"op":"resume","t":2,"index":i,"offset":n}`: this is written. `i` = number of files when all are there, -1 when the list of a folder is not. The sender goes on with `{"op":"file","t":2,"index":i,"offset":n}` (`offset` left out when 0). A place before
+  what was confirmed or beyond what was sent ends the session as broken. So does a second `resume` on one way.
+- **What is left is too large for the server:** the sender says `{"op":"hold","t":2}`. Both wait up to 2 minutes for a direct way and say so, then the transfer ends with a sentence of its own. When the limit is used up while the server carries the files, the
+  session ends as before (`relayUsed`).
+- After 2 minutes without any way the session ends as `lost`.
+
+Each break can cost up to 4 MiB of the relay, what was on its way.
+
 ## Messages on the channel, the same on both ways
 
 One record per message: byte 1 + JSON (UTF-8, at most 60 KiB), or byte 2 + 4-byte transfer number + 1 to 61,440 bytes of data. The host uses even transfer numbers, the guest odd ones.
@@ -176,9 +212,13 @@ One record per message: byte 1 + JSON (UTF-8, at most 60 KiB), or byte 2 + 4-byt
 - `{"op":"got","t":2,"bytes":n}` at least every 1 MiB; the sender keeps at most 8 MiB on the way. `{"op":"saved","t":2,"kept":true}` from the receiver: only now "sent". `kept` is true when the
   receiver knows that the files are saved: written to the disk by the page, or in the app. Then the sender says "Đã đến và lưu trên máy kia". Without `kept`, or with false, the browser over there has only begun a download, or it is an
   older version: "Máy kia đã nhận đủ".
-- `{"op":"cancel","t":2,"reason":"user|error|space"}`
+- `{"op":"cancel","t":2,"reason":"user|error|space|overLimit"}`
 - `{"op":"text","id":1,"text":"…"}` 1 to 10,000 characters, answered with `{"op":"seen","id":1}`
 - `{"op":"bye"}`
+
+**A folder** needs `folders` on both sides. Its offer has no `files` but `"list":{"count":3,"bytes":4567,"name":"Ảnh Đà Lạt","folders":1}`, 1 to 5,000 files. After `accept`, before the first file, the entries follow:
+`{"op":"list","t":2,"part":0,"files":[["Ảnh Đà Lạt/Ngày 1/a.jpg",1234],…]}`, each record at most 60 KiB, until `count` have come. Then the files as always. The rules for paths are those of [NEXT3.md](NEXT3.md), section 3, in `arePaths()`, checked against
+`next3_vectors.json`: a list that breaks one, or whose sum is not `bytes`, ends the transfer before a file is made. Both sides make names fit (`cleanPaths()`): each part by the rules for file names, two that become the same get a number. The app checks each path once more in Kotlin before it writes.
 
 One transfer in each direction at a time. Nothing is taken without a tap. Names are cleaned before use. A text that is an http(s) address gets a button to open it in a new tab and shows the
 address in full; nothing opens by itself. Text is put on the page as text, never as HTML.
@@ -194,6 +234,10 @@ out of sight it takes a new line in any case, because the old one can be dead wi
 
 Saving in the browser: with `showSaveFilePicker` straight to disk; elsewhere in memory, up to 1 GB on a computer and 300 MB on a phone, checked before **Nhận**, with a hint to use the app for more.
 
+**Folders:** the button **Chọn thư mục…** or dropping, also several folders and files together. `.DS_Store`, `Thumbs.db` and `desktop.ini` stay behind, and what cannot be read is counted and said. A folder that comes is made with `showDirectoryPicker` where the browser
+has it, under a free name, and files that were finished before a stop stay. Elsewhere it becomes one zip file, made by `share-zip.js` in the page (stored, CRC-32, names in UTF-8) within the limits
+for memory. It has no ZIP64, so nothing above 4 GB would be taken either, and that is said before **Nhận** as well. A zip is only there when all of it has come. The page says before **Nhận** which of the two it will be.
+
 The protocol lives in one file without any page code, `share-core.js`, which the Android app uses unchanged. Test vectors: `docs/v1/share_vectors.json`.
 
 ## The Android app
@@ -208,6 +252,9 @@ A fourth tab **Chia sẻ**, only when `/share-info` of the server says `enabled`
   service keeps the app running, of the type `remoteMessaging` like the one for sync. It ends with the connection, when the app is swiped away, or after 30 minutes behind other apps without use. When Android refuses it, the
   screen says to keep the app open.
 - Received files go where all received files go (docs/v1/FILE_SHARE.md, "Saving"). Files of a transfer that were finished before it stopped stay.
+- A folder that comes gets a folder of its own there, with a free name (`Ảnh (1)`). One to send is picked with Android's own picker (`ACTION_OPEN_DOCUMENT_TREE`) and listed with one question for each folder in it. No new permission.
+- Android tells when the phone is in another network (`AndroidShareNetwork.kt`), and then the line to the server is made anew at once. A file that changed while the network was away is noticed by its size, its time and its place on the disk, and the transfer ends as changed.
+  Files from apps that only give a stream cannot be checked this way.
 - A scanned code of another server is named and asked about before anything is sent there. A code for signing in says where it belongs.
 - **Share** in other apps asks where to: a device of the person, all of them through the clipboard, or **Người khác, bằng mã**. This also counts for texts and pictures, and works while sync is stopped.
   The menu for selected text still sends at once. Without the Share tab nothing changes.

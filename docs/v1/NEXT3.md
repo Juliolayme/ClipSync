@@ -85,9 +85,18 @@ Needs `folders`. A selection with at least one folder is one transfer: folders a
 ## 4. Share (`/sharing`)
 
 - **The session stays when a line breaks.** With `resume` on both sides, a connected pair survives up to 2 minutes without a line: the server holds the place as it does while pairing (`holds`, `resume`, `AWAY`, `BACK`, `got`), now also after
-  the pairing and when files have gone through the server. A new direct connection is made with an ICE restart or a new peer connection, through the sealed `SIGNAL`s. No new number, no new keys for signals; a relay that begins again needs fresh keys, never a counter used twice.
+  the pairing and when files have gone through the server. A new direct connection is always a new peer connection (not an ICE restart, so that nothing of an old channel can come late), through the sealed `SIGNAL`s. No new number, no new keys for signals; a relay that begins again
+  needs fresh keys, never a counter used twice.
 - **A transfer goes on from what the receiver has confirmed**, whichever way comes back, also when it changes from direct to the server or back. The receiver says for each transfer that runs `{"op":"resume","t":2,"index":i,"offset":n}`; the sender goes on from there. Texts are neither lost nor doubled.
 - The screen says "Đang chờ mạng, sẽ tự gửi tiếp" and keeps **Dừng** and **Kết thúc**. After 2 minutes the session ends as today.
+- **Added while building**, because the lines above left it open. [SHARE.md](SHARE.md), "When a way breaks", has the details:
+  - The server has to know that both apps can do this, or a 3.11.0 on one side would wait for nothing: `"stays":true` in `HOST` and `JOIN`, then `"seconds":120` in `PEER`. The same 2 minutes then count while they pair.
+  - 128 KiB of signals for a room are used up after about 7 direct ways, so with `stays` they fill up again within 5 minutes, out of the budget of the address. The apps look at what is left (`signalsLeft` in `BACK`) before they try again.
+  - The limit for the relay counts over all breaks (`relayedBytes` in `BACK`). Frames on their way to somebody who has just gone are paid by the relay, not by the sender's line, or a break would get the sender expelled.
+  - One side has to decide: the host. New words, all sealed: `again`, `failed`, `here`, `relay` with a `turn`, and on the channel `hold`.
+  - A direct transfer whose rest is too large for the server waits up to 2 minutes for a direct way, then ends with a sentence of its own. When the limit is used up on the way, the session ends as today.
+  - Files that are offered and texts that are written while there is no way go as soon as there is one. A person who picks files on a phone looks at another app meanwhile, and the line is made anew when they come back.
+  - Two steps for paths: what breaks the rules of section 3 (`..`, two that are the same) ends the transfer and is never repaired. What only one device could not save (`a:b`, `CON`) is made to fit by the rules for file names, on both sides, and gets a number when two become the same.
 - **Folders:** the offer has `"list":{"count","bytes","name","folders"}` and no `files`; after `accept` the entries follow in `{"op":"list","t":2,"part":0,"files":[["path",size],…]}`, each at most 60 KiB, N 1 to 5,000. The same rules for paths as above, in one shared function with shared test cases.
 - Browser: picking with `webkitdirectory` and by dropping folders. Saving: `showDirectoryPicker` where there is one; elsewhere one zip file (stored, not compressed, made in the page without a library, names in UTF-8), up to the limits for memory of today. The page says which before **Nhận**.
 - App: saved as in Send files.

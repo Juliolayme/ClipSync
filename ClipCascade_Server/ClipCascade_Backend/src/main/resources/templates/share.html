@@ -121,7 +121,9 @@
               <div class="share-drop" id="share-drop">
                 <input type="file" id="share-files" multiple hidden />
                 <button type="button" class="btn btn-block" id="share-pick"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#plus" /></svg><span data-i18n="share.pick">Choose files to send</span></button>
-                <p class="hint" data-i18n="share.dropHint">You can also drop files here.</p>
+                <input type="file" id="share-folder" webkitdirectory hidden />
+                <button type="button" class="btn btn-block" id="share-pick-folder"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#plus" /></svg><span data-i18n="share.pickFolder">Choose a folder…</span></button>
+                <p class="hint" data-i18n="share.dropHint">You can also drop files and folders here.</p>
               </div>
               <div class="notice" id="ready-notice" role="alert" hidden></div>
             </div>
@@ -159,6 +161,7 @@
       <script src="/assets/js/ui.js" th:src="@{/assets/js/ui.js}"></script>
       <script src="/assets/js/qr.js" th:src="@{/assets/js/qr.js}"></script>
       <script src="/assets/js/share-core.js" th:src="@{/assets/js/share-core.js}"></script>
+      <script src="/assets/js/share-zip.js" th:src="@{/assets/js/share-zip.js}"></script>
       <script src="/assets/js/share-save.js" th:src="@{/assets/js/share-save.js}"></script>
       <script src="/assets/js/share-scan.js" th:src="@{/assets/js/share-scan.js}"></script>
       <script src="/assets/js/share-log.js" th:src="@{/assets/js/share-log.js}"></script>

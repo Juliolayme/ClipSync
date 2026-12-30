@@ -6,7 +6,7 @@
   const share = window.ClipCascadeShare;
   const save = window.ClipCascadeShareSave;
   const scanner = window.ClipCascadeShareScan;
-  const { createShareLog, formatSize, describeFiles } = window.ClipCascadeShareLog;
+  const { createShareLog, formatSize, describe } = window.ClipCascadeShareLog;
   const byId = (id) => document.getElementById(id);
   const svgNamespace = "http://www.w3.org/2000/svg";
   const server = window.location.origin + window.location.pathname.replace(/\/share\/?$/, "");
@@ -49,7 +49,7 @@
   const log = createShareLog({
     list: byId("share-log"), empty: byId("list-empty"),
     actions: { accept, decline: (number) => session.decline(number), cancel: (number) => session.cancel(number),
-      fits: ({ files, total }) => save.fits(files, total), largest: save.memoryLimit },
+      fits: save.fits, folderAs: save.folderAs, largest: save.memoryLimit },
   });
 
   /* ---- Start ---- */
@@ -128,13 +128,19 @@
     }
   }
 
-  function onState({ phase, notice: why, ending, tries: count, isAway }) {
+  let wasBroken = false;
+  function onState({ phase, notice: why, ending, tries: count, isAway, isBroken }) {
+    if (isBroken !== wasBroken) {
+      wasBroken = isBroken;
+      if (isBroken) say(t("share.waitsForNetwork"));
+      else if (phase === "ready") say(t("share.goesOn"));
+    }
     if (phase === "waiting" && why) {
       const key = { left: "share.noticeLeft", silent: "share.noticeSilent", broken: "share.noticeBroken", replaced: "share.noticeReplaced", late: "share.noticeLate" }[why];
       const isOwn = why === "replaced" || why === "late"; // Nothing the other device did.
       notice = { tone: "info", text: () => (count > 0 && !isOwn ? tn("share.noticeTries", count) : t(key)) };
     }
-    if (isAway) say(phase === "connecting" || phase === "greeting" ? `${t("share.awayHeading")}. ${t("share.awayBody")}` : t("share.numberAway"));
+    if (isAway && phase !== "ready") say(phase === "connecting" || phase === "greeting" ? `${t("share.awayHeading")}. ${t("share.awayBody")}` : t("share.numberAway"));
     if (phase === "ended") {
       if (ending.error) console.warn("The connection was stopped:", ending.error);
       const failure = startProblem(ending);
@@ -171,10 +177,10 @@
   }
 
   function onTransfer(transfer) {
-    const { direction, status, files } = transfer;
+    const { direction, status } = transfer;
     log.showTransfer({ ...transfer, session });
     if (direction === "in" && status === "offered") {
-      say(t("share.saidOffer", { name: otherName(), what: describeFiles(files) }));
+      say(t("share.saidOffer", { name: otherName(), what: describe(transfer) }));
     }
     if (status !== "moving") renderReady();
   }
@@ -357,11 +363,12 @@
   /* ---- Connected ---- */
   function renderReady() {
     if (session.state.phase !== "ready") return;
-    const { way, relayLeft } = session.state;
+    const { way, relayLeft, isBroken } = session.state;
     text("other-name", otherName());
-    text("other-way", way === "direct" ? t("share.wayDirect") : relayLeft === null ? t("share.wayRelay") : t("share.wayRelayLeft", { left: formatSize(relayLeft) }));
+    text("other-way", isBroken ? t("share.waitsForNetwork") : way === "direct" ? t("share.wayDirect") : relayLeft === null ? t("share.wayRelay") : t("share.wayRelayLeft", { left: formatSize(relayLeft) }));
     const { sending, receiving } = session;
-    byId("share-pick").disabled = sending !== null && ["offered", "moving", "finishing"].includes(sending.status);
+    const isBusy = counting || (sending !== null && ["offered", "moving", "finishing"].includes(sending.status));
+    for (const id of ["share-pick", "share-pick-folder"]) byId(id).disabled = isBusy;
     // One blue button at a time: whoever is asked something should answer that first.
     byId("share-text-send").classList.toggle("btn-primary", receiving?.status !== "offered");
     if (readyNotice) showNotice(byId("ready-notice"), readyNotice(), "warn");
@@ -377,6 +384,9 @@
     if (!(error instanceof share.ShareProblem)) throw error;
     switch (error.reason) {
       case "tooManyFiles": return () => t("share.tooManyFiles", { max: share.MAX_FILES });
+      case "folderTooLarge": return () => t("share.folderTooLarge", { max: share.MAX_FOLDER_FILES });
+      case "badPaths": return () => t("share.badPaths");
+      case "noFolders": return () => t("share.noFolders", { name: otherName() });
       case "busy": return () => t("share.busy");
       case "overLimit": return () => t("share.overLimit", { left: formatSize(error.detail.left) });
       case "tooLong": return () => t("share.textTooLong", { max: share.MAX_TEXT });
@@ -413,13 +423,49 @@
     }
   }
 
+  /* ---- Whole folders ---- */
+  let counting = false;
+  /** found: a promise of {files: [{file, path}], folders, name, unreadable}, see share-save.js. */
+  async function sendFolders(find) {
+    const own = session;
+    if (!own.state.takesFolders) {
+      warn(() => t("share.noFolders", { name: otherName() }));
+      return;
+    }
+    counting = true;
+    let shown = 0;
+    const count = (number) => {
+      if (number - shown < 50 && number !== 1) return;
+      shown = number;
+      warn(() => tn("share.counting", number));
+    };
+    warn(() => t("share.countingFirst"));
+    try {
+      const { files, folders, name, unreadable } = await find(count);
+      if (session !== own) return;
+      counting = false;
+      if (!files.length) {
+        warn(() => (unreadable ? tn("share.folderUnreadable", unreadable) : t("share.folderEmpty")));
+        return;
+      }
+      own.offer(files.map(({ file, path }) => save.sourceOf(file, path)), { name, folders });
+      warn(unreadable ? () => tn("share.folderUnreadable", unreadable) : null);
+    } catch (error) {
+      counting = false;
+      if (session === own) warn(problemWith(error));
+    } finally {
+      counting = false;
+      renderReady();
+    }
+  }
+
   async function accept(number, button) {
     const own = session;
     const transfer = { ...own.receiving, session: own };
     button.disabled = true;
     let sink = null;
     try {
-      sink = await save.open(transfer.files, transfer.total, (files) => {
+      sink = await save.open(transfer, (files) => {
         if (!files) return;
         log.keep(transfer, files, save.memoryLimit);
         for (const { blob, name } of files) downloadBlob(blob, name);
@@ -430,6 +476,7 @@
     }
     button.disabled = false;
     // While the person was choosing a place the other side may have changed its mind.
+    if (sink?.keepsPart) log.keepsPart(transfer);
     if (sink && !own.accept(number, sink)) sink.abort();
   }
 
@@ -450,9 +497,11 @@
       event.preventDefault();
       area.classList.remove("is-over");
       if (shownPart !== "ready") return;
-      const isFolder = [...event.dataTransfer.items].some((item) => item.webkitGetAsEntry?.()?.isDirectory);
-      if (isFolder) warn(() => t("share.dropFolder"));
-      else sendFiles([...event.dataTransfer.files]);
+      // Both only exist until this function is done.
+      const entries = [...event.dataTransfer.items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
+      const files = [...event.dataTransfer.files];
+      if (entries.some(({ isDirectory }) => isDirectory)) sendFolders((count) => save.readDropped(entries, share.MAX_FOLDER_FILES, count));
+      else sendFiles(files);
     });
   }
 
@@ -523,6 +572,17 @@
     sendFiles([...target.files]);
     target.value = ""; // So that the same file can be chosen again.
   });
+  // Not every phone can choose a folder in the browser.
+  byId("share-pick-folder").hidden = !("webkitdirectory" in byId("share-folder"));
+  byId("share-pick-folder").addEventListener("click", () => {
+    if (session.state.takesFolders) byId("share-folder").click();
+    else warn(() => t("share.noFolders", { name: otherName() }));
+  });
+  byId("share-folder").addEventListener("change", ({ target }) => {
+    const files = [...target.files];
+    target.value = "";
+    sendFolders(async () => save.readChosen(files)); // Also without files: an empty folder looks like that.
+  });
   watchDrops();
 
   document.addEventListener("clipcascade:language", () => {
@@ -534,7 +594,7 @@
   // Someone who passes the link on in another app comes back to a page whose line may be gone.
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) hiddenSince = Date.now();
-    else if (session?.state.isOffline || Date.now() - hiddenSince >= SLEPT_MS) session?.refresh();
+    else if (session?.state.isOffline || session?.state.isBroken || Date.now() - hiddenSince >= SLEPT_MS) session?.refresh();
   });
   window.addEventListener("online", () => session?.refresh());
   document.addEventListener("visibilitychange", () => {
@@ -558,7 +618,7 @@
   window.addEventListener("pagehide", () => {
     const own = session;
     session = null; // Or the page would ask for a new code while it closes.
-    own?.leave();
+    own?.leave(true);
     scanner.stop(byId("share-video"));
   });
   // Brought back by the "back" button with a connection that has ended.

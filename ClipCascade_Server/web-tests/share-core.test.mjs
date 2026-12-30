@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {webcrypto} from 'node:crypto';
 import test from 'node:test';
-import {Clock, file, meet, pair, Person, settle, share, until, world} from './share-world.mjs';
+import {Clock, file, meet, oldShare, pair, Person, settle, share, until, world} from './share-world.mjs';
 
 const {internals} = share;
 const MiB = 1024 * 1024;
@@ -40,6 +40,7 @@ for (const handshake of vectors.handshakes) {
     for (const way of ['signal', 'relay']) {
       for (const side of ['host', 'guest']) assert.equal(internals.toBase64Url(keys[way][side]), handshake.keys[`${way} ${side}`]);
     }
+    for (const side of ['host', 'guest']) assert.equal(internals.toBase64Url(await keys.relayAgain(side, 2)), handshake.keys[`relay ${side} 2`]);
     for (const side of ['host', 'guest']) {
       const cipher = await crypto.cipher(keys.signal[side]);
       const bodies = handshake.bodies.filter(({from}) => from === side);
@@ -51,10 +52,10 @@ for (const handshake of vectors.handshakes) {
         assert.deepEqual(await out.seal(message), {sealed});
         assert.deepEqual(await into.open({sealed}), {...message, n});
       }
-      for (const {from, count, record, frame} of handshake.records) {
+      for (const {from, turn, count, record, frame} of handshake.records) {
         if (from !== side) continue;
         for (const [method, given, expected] of [['seal', record, frame], ['open', frame, record]]) {
-          const records = new internals.RelayRecords(await crypto.cipher(keys.relay[side]));
+          const records = new internals.RelayRecords(await crypto.cipher(turn > 1 ? await keys.relayAgain(side, turn) : keys.relay[side]));
           records.count = count;
           assert.equal(internals.toBase64Url(await records[method](bytes(given))), expected);
         }
@@ -602,13 +603,13 @@ test('while one is away the other hears it, and what it says waits', async () =>
   assert.deepEqual([lan.state.isAway, minh.state.isOffline], [false, false]);
 });
 
-test('whoever does not come back within a minute has broken off, and each side says whose line it was', async () => {
+test('whoever does not come back within two minutes has broken off, and each side says whose line it was', async () => {
   const place = world();
   const {lan, minh} = await meetWithRoles(place);
   await bothAsked(lan, minh);
   minh.session.options.openSocket = () => { throw new Error('asleep'); };
   loseLine(place, minh);
-  await place.clock.pass(59000);
+  await place.clock.pass(119000);
   assert.deepEqual([lan.phase, minh.phase, lan.state.tries, minh.state.tries], ['asking', 'confirming', 0, 0]);
   await place.clock.pass(1100);
   assert.deepEqual(minh.state.ending, {reason: 'lost', own: true});
@@ -622,7 +623,7 @@ test('whoever does not come back within a minute has broken off, and each side s
   await bothAsked(others.lan, others.minh);
   others.lan.session.options.openSocket = () => { throw new Error('asleep'); };
   loseLine(silent, others.lan);
-  await silent.clock.pass(71000);
+  await silent.clock.pass(131000);
   await others.minh.is('ended');
   assert.deepEqual([others.minh.reason, others.minh.state.tries], ['left', 1]);
 });
@@ -946,51 +947,58 @@ test('a device without WebRTC uses the server at once, or when the other one has
   assert.equal(lan.state.way, 'relay');
 });
 
-test('a direct way that is lost for 8 seconds gives way to the server, and texts are not lost', async () => {
-  const place = world();
-  const {lan, minh} = await pair(place);
-  minh.takesEverything();
-  place.network.lose();
-  await place.clock.pass(7000);
-  place.network.recover();
-  await place.clock.pass(5000);
-  assert.equal(lan.state.way, 'direct', 'back in time');
+/** With an app over there that cannot go on, everything is as it was in version 3.11.0. */
+const older = {core: oldShare};
 
-  let sent = 0;
-  const t = lan.session.offer([file('lớn.bin', 30 * MiB, {read: async (offset, length) => { sent++; return new Uint8Array(length); }})]);
-  await until(() => minh.transfers.get(t)?.moved > MiB, 'the first part');
-  place.network.lose();
-  lan.session.sendText('một');
-  lan.session.sendText('hai');
-  await place.clock.pass(8100);
-  await until(() => lan.state.way === 'relay' && minh.state.way === 'relay', 'the server');
-  await until(() => lan.seen.length === 2, 'both texts to be seen');
-  assert.deepEqual(minh.texts, ['một', 'hai']);
-  for (const one of [lan, minh]) assert.deepEqual([one.transfers.get(t).status, one.transfers.get(t).reason], ['failed', 'interrupted']);
-  assert.equal(minh.aborted, 1);
-  assert.ok(sent < 30);
-  const next = lan.session.offer([file('nhỏ.txt', 'lại')]);
-  await lan.transfer(next, 'done');
-  assert.equal(minh.saved[0].name, 'nhỏ.txt');
+test('with an older app a direct way that is lost for 8 seconds gives way to the server, and texts are not lost', async () => {
+  for (const versions of [{guest: older}, {host: older}]) {
+    const place = world();
+    const {lan, minh} = await pair(place, versions);
+    minh.takesEverything();
+    place.network.lose();
+    await place.clock.pass(7000);
+    place.network.recover();
+    await place.clock.pass(5000);
+    assert.equal(lan.state.way, 'direct', 'back in time');
+
+    let sent = 0;
+    const t = lan.session.offer([file('lớn.bin', 30 * MiB, {read: async (offset, length) => { sent++; return new Uint8Array(length); }})]);
+    await until(() => minh.transfers.get(t)?.moved > MiB, 'the first part');
+    place.network.lose();
+    lan.session.sendText('một');
+    lan.session.sendText('hai');
+    await place.clock.pass(8100);
+    await until(() => lan.state.way === 'relay' && minh.state.way === 'relay', 'the server');
+    await until(() => lan.seen.length === 2, 'both texts to be seen');
+    assert.deepEqual(minh.texts, ['một', 'hai']);
+    for (const one of [lan, minh]) assert.deepEqual([one.transfers.get(t).status, one.transfers.get(t).reason], ['failed', 'interrupted']);
+    assert.equal(minh.aborted, 1);
+    assert.ok(sent < 30);
+    const next = lan.session.offer([file('nhỏ.txt', 'lại')]);
+    await lan.transfer(next, 'done');
+    assert.equal(minh.saved[0].name, 'nhỏ.txt');
+  }
 });
 
 test('texts that arrived but were not answered in time are not shown twice', async () => {
-  const place = world();
-  const {lan, minh} = await pair(place);
-  const answer = minh.session.sendRecord;
-  minh.session.sendRecord = () => {};
-  lan.session.sendText('một lần');
-  await until(() => minh.texts.length === 1, 'the text');
-  minh.session.sendRecord = answer;
-  place.network.lose('failed');
-  await place.clock.pass(2000);
-  await until(() => lan.seen.length === 1, 'the answer');
-  assert.deepEqual(minh.texts, ['một lần']);
+  for (const guest of [older, {}]) {
+    const place = world();
+    const {lan, minh} = await pair(place, {guest});
+    const answer = minh.session.sendRecord;
+    minh.session.sendRecord = () => {};
+    lan.session.sendText('một lần');
+    await until(() => minh.texts.length === 1, 'the text');
+    minh.session.sendRecord = answer;
+    place.network.lose('failed');
+    for (let i = 0; i < 60 && !lan.seen.length; i++) await place.clock.pass(250);
+    assert.equal(lan.seen.length, 1);
+    assert.deepEqual(minh.texts, ['một lần']);
+  }
 });
 
-test('without a relay a lost connection is the end, and unanswered texts are named', async () => {
+test('without a relay and with an older app a lost connection is the end, and unanswered texts are named', async () => {
   const place = world({relayLimit: 0});
-  const {lan, minh} = await pair(place);
+  const {lan, minh} = await pair(place, {guest: older});
   place.network.lose();
   const id = lan.session.sendText('mất');
   await place.clock.pass(8100);
@@ -1022,15 +1030,24 @@ test('someone who closes the page is said to have left, on both ways', async () 
     assert.equal(lan.reason, 'left');
   }
   // The page is gone without a word: only the server and the network notice.
-  const place = world();
-  const {lan} = await pair(place);
-  place.server.closed(place.server.sockets[1], 1006);
-  await settle();
-  assert.equal(lan.phase, 'ready', 'perhaps only its line to the server broke');
-  place.network.lose();
-  await place.clock.pass(1600);
-  await lan.is('ended');
-  assert.equal(lan.reason, 'left');
+  for (const guest of [older, {}]) {
+    const place = world();
+    const {lan, minh} = await pair(place, {guest});
+    minh.session.options.openSocket = () => { throw new Error('gone'); };
+    place.server.closed(place.server.sockets[1], 1006);
+    await settle();
+    assert.equal(lan.phase, 'ready', 'perhaps only its line to the server broke');
+    place.network.lose();
+    if (guest === older) await place.clock.pass(1600);
+    else {
+      await place.clock.pass(119000);
+      assert.deepEqual([lan.phase, lan.state.isBroken], ['ready', true], 'it may come back for two minutes');
+      place.server.waitedLongEnough();
+      await place.clock.pass(5000);
+    }
+    await lan.is('ended');
+    assert.equal(lan.reason, guest === older ? 'left' : 'lost');
+  }
 });
 
 /* ---- Relay records ---- */

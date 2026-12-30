@@ -44,6 +44,12 @@ class Partner(_Program):
     def do(self, command, **values):
         self.tell(do=command, **values)
 
+    def next(self, timeout=30):
+        event = self.lines.get(timeout=timeout)
+        if event["type"] == "problem":
+            raise RuntimeError(f"The other device: {event['message']}")
+        return event
+
     def wait(self, timeout=30, **wanted):
         """The next event with these values. Those before it are gone afterwards."""
         end = time.time() + timeout
@@ -87,6 +93,10 @@ class Browser(_Program):
 
     def choose(self, *files):
         self.tell(files=list(map(str, files)))
+        return self._answer(60)
+
+    def choose_folder(self, folder):
+        self.tell(folder=str(folder))
         return self._answer(60)
 
     def shows(self, part, seconds=30):

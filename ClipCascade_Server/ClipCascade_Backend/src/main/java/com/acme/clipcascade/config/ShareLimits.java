@@ -35,14 +35,17 @@ public class ShareLimits {
         this.budget = budget;
     }
 
-    /** Two people get the larger one of what each could get alone. */
-    Relay relay(ShareConnection one, ShareConnection other) {
-        Relay first = relay(one);
-        Relay second = relay(other);
+    /**
+     * Two people get the larger one of what each could get alone. What they had before their lines broke
+     * counts: the limit is for all of it, but the budget has it already.
+     */
+    Relay relay(ShareConnection one, ShareConnection other, long before) {
+        Relay first = relay(one, before);
+        Relay second = relay(other, before);
         return first.isMoreThan(second) ? first : second;
     }
 
-    private Relay relay(ShareConnection visitor) {
+    private Relay relay(ShareConnection visitor, long before) {
         boolean isGuest = visitor.username() == null;
         long limit = isGuest ? clipCascadeProperties.getShareGuestRelayLimitInBytes()
                 : clipCascadeProperties.getFileRelayLimitInBytes();
@@ -53,7 +56,7 @@ public class ShareLimits {
         }
         long fits = withoutFrames(left.bytes());
         return fits == 0 ? new Relay(0, payer, left.usedUp())
-                : new Relay(limit < 0 ? fits : Math.min(limit, fits), payer, null);
+                : new Relay(limit < 0 ? before + fits : Math.min(limit, before + fits), payer, null);
     }
 
     /** A limit for files, with what surrounds them on the way. */

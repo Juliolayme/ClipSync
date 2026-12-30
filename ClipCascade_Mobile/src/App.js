@@ -50,7 +50,7 @@ import {clearHistory} from './ClipboardHistory';
 import {fileErrorKey} from './FileErrors';
 import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
 import {recentTransfers} from './FileSharingRules';
-import {describeFiles} from './ShareRules';
+import {describeTransfer} from './ShareRules';
 import {canShareByCode, checkSharing, closeSharing, isSharing, sendToSomeone, takeNews, useShare} from './ShareSession';
 import {refreshLanguage, useT} from './I18n';
 import {RADIUS, useTheme} from './theme';
@@ -611,7 +611,7 @@ export default function App() {
     if (latestItem.mine || tab === 'share') return;
     const {transfer, text} = latestItem;
     notify(transfer
-      ? t('pair.saidOffer', {name: share.session?.other?.name || t('pair.someone'), what: describeFiles(transfer.files, t)})
+      ? t('pair.saidOffer', {name: share.session?.other?.name || t('pair.someone'), what: describeTransfer(transfer, t)})
       : t('pair.saidText', {text: text.slice(0, 100)}));
   }, [latestItem, tab, share.session, notify, t]);
 

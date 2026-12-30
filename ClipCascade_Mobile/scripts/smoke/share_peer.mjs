@@ -7,7 +7,7 @@
  * Reads one JSON command a line and writes one JSON event a line, see share_partner.py.
  */
 import {createHash, webcrypto} from 'node:crypto';
-import {open, stat} from 'node:fs/promises';
+import {open, readdir, stat} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -22,18 +22,20 @@ let session = null;
 let accepts = true;
 let pause = 0; // Milliseconds after each piece, so that the screen of the phone can be read meanwhile.
 const statuses = new Map();
+const tenths = new Map(); // number of a transfer → how many tenths of it have moved
 
 function sink() {
   let hash;
   let size;
+  let place;
   return {
-    start: () => { hash = createHash('sha256'); size = 0; },
+    start: (index, {path: inFolder, name}) => { hash = createHash('sha256'); size = 0; place = inFolder ?? name; },
     write: async bytes => {
       hash.update(bytes);
       size += bytes.length;
       if (pause) await sleep(pause);
     },
-    end: () => { say({type: 'saved', size, sha256: hash.digest('hex')}); },
+    end: () => { say({type: 'saved', path: place, size, sha256: hash.digest('hex')}); },
     finish: () => {},
     abort: () => say({type: 'aborted'}),
   };
@@ -41,14 +43,22 @@ function sink() {
 
 function listen(event) {
   if (event.type === 'state') {
-    const {phase, number, asks, isAway: away, way, room, other, ending} = event.state;
-    say({type: 'state', phase, number, asks, away, way, other, code: room?.code, reason: ending?.reason, problem: ending?.error?.message,
+    const {phase, number, asks, isAway: away, isBroken: broken, way, room, other, ending} = event.state;
+    say({type: 'state', phase, number, asks, away, broken, way, other, code: room?.code, reason: ending?.reason, problem: ending?.error?.message,
       link: room && share.makeLink(server, room.id, room.secret)});
   } else if (event.type === 'transfer') {
-    const {t, direction, status, by, reason, files, moved, total} = event.transfer;
-    if (statuses.get(t) === status) return;
-    statuses.set(t, status);
-    say({type: 'transfer', t, direction, status, by, reason, files, moved, total});
+    const {t, direction, status, by, reason, files, list, moved, total, finished, isPaused: paused} = event.transfer;
+    const tenth = Math.floor((moved / Math.max(1, total)) * 10);
+    if (status === 'moving' && !paused && tenth !== tenths.get(t)) {
+      tenths.set(t, tenth);
+      say({type: 'progress', t, tenth});
+    }
+    const now = `${status} ${paused}`;
+    if (statuses.get(t) === now) return;
+    const isNew = !statuses.has(t);
+    statuses.set(t, now);
+    say({type: 'transfer', t, direction, status, by, reason, files: files.length > 5 ? files.length : files, list, moved, total, finished, paused});
+    if (!isNew) return;
     if (direction === 'in' && status === 'offered' && accepts) queueMicrotask(() => session.accept(t, sink()));
   } else say(event);
 }
@@ -56,6 +66,7 @@ function listen(event) {
 function begin(role, join) {
   session?.leave();
   statuses.clear();
+  tenths.clear();
   const own = new share.Session({
     role, join, device: {name: 'Máy thử', kind: 'browser'}, crypto: share.webCrypto(webcrypto), createPeer: () => null,
     openSocket: () => new WebSocket(`${server.replace(/^http/, 'ws')}/sharing`),
@@ -82,6 +93,13 @@ async function source(file) {
   };
 }
 
+// Every file in a folder, with its path from there.
+async function sources(folder) {
+  const names = (await readdir(folder, {recursive: true, withFileTypes: true})).filter(entry => entry.isFile())
+    .map(entry => path.join(entry.parentPath ?? entry.path, entry.name)).sort();
+  return Promise.all(names.map(async file => ({...await source(file), path: path.relative(path.dirname(folder), file)})));
+}
+
 const commands = {
   host: () => begin('host'),
   join: ({link, code}) => begin('guest', link ? share.readLink(link) : {code}),
@@ -89,7 +107,9 @@ const commands = {
   reject: () => session.reject(),
   text: ({text}) => session.sendText(text),
   send: async ({files}) => session.offer(await Promise.all(files.map(source))),
+  sendFolder: async ({folder}) => session.offer(await sources(folder), {name: path.basename(folder), folders: 1}),
   cancel: ({t}) => session.cancel(t),
+  accept: ({t}) => session.accept(t, sink()),
   accepts: ({on}) => { accepts = on; },
   pause: ({ms}) => { pause = ms; },
   leave: () => session.leave(),

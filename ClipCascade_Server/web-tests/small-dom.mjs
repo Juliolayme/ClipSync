@@ -104,7 +104,7 @@ class Element extends Target {
 for (const [name, attribute] of [['id', 'id'], ['className', 'class'], ['href', 'href'], ['type', 'type']]) {
   Object.defineProperty(Element.prototype, name, {get() { return this.getAttribute(attribute) ?? ''; }, set(value) { this.setAttribute(attribute, value); }});
 }
-for (const name of ['hidden', 'disabled']) {
+for (const name of ['hidden', 'disabled', 'webkitdirectory']) {
   Object.defineProperty(Element.prototype, name, {get() { return this.attributes.has(name); }, set(on) { if (on) this.setAttribute(name, ''); else this.removeAttribute(name); }});
 }
 

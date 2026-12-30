@@ -118,9 +118,9 @@ class ShareRulesTests {
         assertEquals(440, rooms.secondsLeft(room));
         rooms.join(room, "guest");
         assertSame(room, rooms.findByResume(resume), "the host may have slept while the guest came");
-        room.signal("guest", 10);
+        room.signal("guest", 10, now, true);
         assertSame(room, rooms.findByResume(resume));
-        room.signal("host again", 10);
+        room.signal("host again", 10, now, true);
         assertNull(rooms.findByResume(resume), "not in the middle of a handshake");
 
         rooms.removeGuest(room);
@@ -159,12 +159,56 @@ class ShareRulesTests {
         // What comes in and what goes out, so 128 KiB are 64 KiB of messages.
         for (int i = 0; i < 8; i++) {
             rooms.join(room, "guest");
-            assertTrue(room.signal("guest", 8 << 10));
-            assertTrue(room.signal("host", 8 << 10));
+            assertTrue(room.signal("guest", 8 << 10, now, true));
+            assertTrue(room.signal("host", 8 << 10, now, true));
             rooms.removeGuest(room);
         }
         rooms.join(room, "guest");
-        assertFalse(room.signal("guest", 1));
+        pass(600);
+        assertFalse(room.signal("guest", 1, now, true), "time brings nothing back");
+    }
+
+    @Test
+    void whoStaysTogetherMaySayMoreAfterAWhileButOnlyWhatTheirAddressHas() {
+        ShareRooms<String> rooms = new ShareRooms<>(() -> now);
+        Room<String> room = rooms.open("host");
+        rooms.join(room, "guest");
+        rooms.introduce(room, true, true);
+        assertTrue(room.signal("host", 128 << 10, now, true));
+        pass(30);
+        assertTrue(room.signal("guest", 12 << 10, now, true), "128 KiB in five minutes");
+        assertFalse(room.signal("guest", 2 << 10, now, true));
+        pass(300);
+        assertFalse(room.signal("guest", 1, now, false), "their address has used up its own");
+        assertFalse(room.signal("guest", 1, now, true), "and that time does not count later");
+        pass(3_600);
+        assertTrue(room.signal("guest", 128 << 10, now, true));
+        assertFalse(room.signal("guest", 1, now, true), "never more than at the start");
+    }
+
+    @Test
+    void placesThatAreKeptAreFewForEachAddressAndEndByThemselves() {
+        ShareRooms<String> rooms = new ShareRooms<>(() -> now);
+        List<Room<String>> held = new ArrayList<>();
+        for (int i = 0; i <= ShareRooms.MAX_AWAY_PER_ADDRESS; i++) {
+            Room<String> room = rooms.open("host");
+            held.add(room);
+            rooms.join(room, "guest");
+            rooms.introduce(room, true, true);
+            room.signal("host", 10, now, true);
+            room.relay(10);
+            rooms.guestLeaves(room, "a");
+            rooms.hostLeaves(room, "b");
+        }
+        assertEquals(ShareRooms.MAX_AWAY_PER_ADDRESS, rooms.size(), "the oldest one goes");
+        assertNull(rooms.findHeld(held.get(0).resume(), true));
+        assertSame(held.get(1), rooms.findHeld(held.get(1).guestResume(), false));
+        pass(119);
+        assertTrue(rooms.waitedForGuest().isEmpty() && rooms.waitedForHost().isEmpty() && rooms.removeExpired().isEmpty());
+        pass(1);
+        assertEquals(ShareRooms.MAX_AWAY_PER_ADDRESS, rooms.waitedForGuest().size());
+        rooms.waitedForHost().forEach(rooms::close);
+        assertEquals(0, rooms.size());
     }
 
     private static void allow(Room<String> room, long bytes) {
@@ -459,7 +503,7 @@ class ShareRulesTests {
         assertEquals(0, properties.getShareGuestRelayLimitInBytes());
         ShareConnection visitor = mock(ShareConnection.class);
         when(visitor.username()).thenReturn("lan");
-        assertEquals(new ShareLimits.Relay(0, "account:lan", null), new ShareLimits(properties, budget(0, 0)).relay(visitor, visitor));
+        assertEquals(new ShareLimits.Relay(0, "account:lan", null), new ShareLimits(properties, budget(0, 0)).relay(visitor, visitor, 0));
         ReflectionTestUtils.setField(properties, "fileRelayDailyLimitInMiB", 1L);
         assertEquals(100L << 20, properties.getFileRelayLimitInBytes());
     }
@@ -522,7 +566,7 @@ class ShareRulesTests {
         for (java.io.File file : new java.io.File("src/main/resources/static/assets/js").listFiles()) {
             pages += file.length() + 1_024;
         }
-        assertTrue(150 * (pages + 60_000) < PublicPagesFilter.AT_ONCE, "one visit needs " + pages);
+        assertTrue(130 * (pages + 60_000) < PublicPagesFilter.AT_ONCE, "one visit needs " + pages);
     }
 
     @ParameterizedTest

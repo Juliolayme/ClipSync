@@ -22,6 +22,11 @@ class ShareRooms<M> {
     static final int EXPIRES_SECONDS = 600;
     // Several times what two devices need to find each other. Without it, strangers could send anything this way.
     static final int MAX_SIGNAL_BYTES = 128 << 10;
+    // As much again for two that stay together, because each new way between them takes about 15 KiB of it.
+    private static final double SIGNALS_AGAIN_NANOS = Duration.ofMinutes(5).toNanos();
+    // How long the place of someone whose line has broken is kept.
+    static final Duration HOLD = Duration.ofSeconds(60);
+    static final Duration HOLD_LONGER = Duration.ofSeconds(120);
     // Rooms whose host is away cost no socket, so they need a limit of their own.
     static final int MAX_AWAY_PER_ADDRESS = 40;
 
@@ -37,9 +42,11 @@ class ShareRooms<M> {
         private long hostLeftAt;
         private boolean hostSpoke;
         private boolean holds;
+        private boolean stays;
         private boolean isIntroduced;
         private boolean hasRelayed;
         private String awayFrom;
+        private String guestAwayFrom;
         private String code;
         private String id;
         private String resume;
@@ -47,10 +54,12 @@ class ShareRooms<M> {
         private long deadline;
         private ShareLimits.Relay relay = ShareLimits.Relay.NONE;
         private long relayedBytes;
-        private int signalBytes;
+        private double signalsLeft = MAX_SIGNAL_BYTES;
+        private long signalsSince;
 
-        private Room(M host) {
+        private Room(M host, long now) {
             this.host = host;
+            this.signalsSince = now;
         }
 
         String code() {
@@ -85,10 +94,19 @@ class ShareRooms<M> {
 
         /**
          * Whether the two are kept together while one of them has no line. Both apps have to know how to go
-         * on after that. Once files go through here nobody comes back, so the other one is told at once.
+         * on after that. With an app that cannot do so once files go through here, the other one is told at once.
          */
         boolean holds() {
-            return holds && isIntroduced && !hasRelayed;
+            return holds && isIntroduced && (stays || !hasRelayed);
+        }
+
+        /** Whether both apps can also go on in the middle of a file. Then they get more time. */
+        boolean stays() {
+            return stays;
+        }
+
+        Duration holdTime() {
+            return stays ? HOLD_LONGER : HOLD;
         }
 
         boolean isIntroduced() {
@@ -118,14 +136,34 @@ class ShareRooms<M> {
             relay = allowed;
         }
 
+        /** How much this pair has passed on, also over the lines they had before. */
+        long relayedBytes() {
+            return relayedBytes;
+        }
+
+        /** Whether what one of them says goes nowhere for a while, although files were just going through. */
+        boolean isInterrupted() {
+            return !isPaired() && hasRelayed && holds();
+        }
+
         /**
          * Counts a message for the other side, with what came in and what goes out. False when the two have
          * used up what they get. It goes on counting for the next guest, or a host could go on without end.
+         * mayGetMore: whether the address of the sender has something left, or nothing is added.
          */
-        boolean signal(M sender, int traffic) {
+        boolean signal(M sender, int traffic, long now, boolean mayGetMore) {
             hostSpoke |= sender == host;
-            signalBytes += traffic;
-            return signalBytes <= MAX_SIGNAL_BYTES;
+            if (stays && mayGetMore) {
+                signalsLeft = Math.min(MAX_SIGNAL_BYTES, signalsLeft + (now - signalsSince) / SIGNALS_AGAIN_NANOS * MAX_SIGNAL_BYTES);
+            }
+            signalsSince = now;
+            signalsLeft -= traffic;
+            return signalsLeft >= 0;
+        }
+
+        /** How much the two may say right now before they have to wait. */
+        int signalsLeft() {
+            return (int) Math.max(0, signalsLeft);
         }
 
         /** Counts what is about to be passed on. False when that would be more than allowed. */
@@ -162,7 +200,7 @@ class ShareRooms<M> {
         if (rooms.size() >= MAX_ROOMS) {
             return null;
         }
-        Room<M> room = new Room<>(host);
+        Room<M> room = new Room<>(host, nanoTime.getAsLong());
         rooms.add(room);
         giveCode(room);
         return room;
@@ -172,7 +210,7 @@ class ShareRooms<M> {
     void removeGuest(Room<M> room) {
         forget(room);
         room.guest = null;
-        room.hostSpoke = room.holds = room.isIntroduced = room.hasRelayed = false;
+        room.hostSpoke = room.holds = room.stays = room.isIntroduced = room.hasRelayed = false;
         room.relayedBytes = 0;
         giveCode(room);
     }
@@ -216,14 +254,15 @@ class ShareRooms<M> {
     /** The guest did not want to wait for the host any longer. The code still works for the next try. */
     void stopWaiting(Room<M> room) {
         room.guest = null;
-        room.holds = room.isIntroduced = false;
+        room.holds = room.stays = room.isIntroduced = false;
         forgetGuest(room);
     }
 
     /** The two know of each other now. When both can come back, their places are kept. */
-    void introduce(Room<M> room, boolean holds) {
+    void introduce(Room<M> room, boolean holds, boolean stays) {
         room.isIntroduced = true;
         room.holds = holds;
+        room.stays = holds && stays;
         if (holds && room.guestResume == null) {
             room.guestResume = secret();
             byGuestResume.put(room.guestResume, room);
@@ -239,15 +278,23 @@ class ShareRooms<M> {
         room.host = null;
         room.awayFrom = address;
         room.guestSince = room.hostLeftAt = nanoTime.getAsLong();
-        List<Room<M>> away = rooms.stream().filter(one -> one.host == null && address.equals(one.awayFrom)).toList();
-        if (away.size() > MAX_AWAY_PER_ADDRESS) {
-            away.stream().filter(one -> one.guest == null).findFirst().ifPresent(this::close);
-        }
+        makeRoom(address);
     }
 
-    void guestLeaves(Room<M> room) {
+    void guestLeaves(Room<M> room, String address) {
         room.guest = null;
+        room.guestAwayFrom = address;
         room.guestLeftAt = nanoTime.getAsLong();
+        makeRoom(address);
+    }
+
+    /** Nobody is told when a room goes in which nobody is. */
+    private void makeRoom(String address) {
+        List<Room<M>> away = rooms.stream().filter(one -> one.host == null && address.equals(one.awayFrom)
+                || one.waitsForGuest() && address.equals(one.guestAwayFrom)).toList();
+        if (away.size() > MAX_AWAY_PER_ADDRESS) {
+            away.stream().filter(one -> one.host == null && one.guest == null).findFirst().ifPresent(this::close);
+        }
     }
 
     /** The room in which the host waits for somebody, or null. */
@@ -259,7 +306,7 @@ class ShareRooms<M> {
     /** The room in which this one, a host or a guest, was with somebody, or null. */
     Room<M> findHeld(String resume, boolean isHost) {
         Room<M> room = (isHost ? byResume : byGuestResume).get(resume);
-        return room == null || !(isHost ? room.holds() : room.guestResume != null && !room.hasRelayed) ? null : room;
+        return room == null || !(isHost ? room.holds() : room.guestResume != null && (room.stays || !room.hasRelayed)) ? null : room;
     }
 
     void hostReturns(Room<M> room, M host) {
@@ -275,19 +322,20 @@ class ShareRooms<M> {
 
     void guestReturns(Room<M> room, M guest) {
         room.guest = guest;
+        room.guestAwayFrom = null;
         room.guestSince = nanoTime.getAsLong();
     }
 
-    /** The rooms whose guest has been away for this long. */
-    List<Room<M>> waitingForGuest(Duration time) {
+    /** The rooms whose guest has been away for as long as its place is kept. */
+    List<Room<M>> waitedForGuest() {
         long now = nanoTime.getAsLong();
-        return rooms.stream().filter(room -> room.waitsForGuest() && now - room.guestLeftAt >= time.toNanos()).toList();
+        return rooms.stream().filter(room -> room.waitsForGuest() && now - room.guestLeftAt >= room.holdTime().toNanos()).toList();
     }
 
-    /** The rooms whose host has been away for this long after it had begun with a guest. */
-    List<Room<M>> waitingForHost(Duration time) {
+    /** The same for a host that had begun with a guest. */
+    List<Room<M>> waitedForHost() {
         long now = nanoTime.getAsLong();
-        return rooms.stream().filter(room -> room.host == null && room.hostSpoke && now - room.hostLeftAt >= time.toNanos()).toList();
+        return rooms.stream().filter(room -> room.host == null && room.hostSpoke && now - room.hostLeftAt >= room.holdTime().toNanos()).toList();
     }
 
     /** The guests who have waited this long for a host that is away. */
@@ -320,7 +368,7 @@ class ShareRooms<M> {
     /** Closes the rooms in which nobody met in time, and returns them. */
     List<Room<M>> removeExpired() {
         List<Room<M>> expired = new ArrayList<>(rooms);
-        // Those who are kept together have a minute of their own.
+        // Those who are kept together have a time of their own.
         expired.removeIf(room -> room.isPaired() || room.waitsForGuest() || room.host == null && room.hostSpoke || !isExpired(room));
         expired.forEach(this::close);
         return expired;
