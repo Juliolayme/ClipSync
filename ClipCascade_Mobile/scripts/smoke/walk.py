@@ -3314,18 +3314,25 @@ class Walk:
         wait_gone("Hen gap")
 
     def diagnose(self):
-        print("DIAG recipients:", self.peer.session_get("/clipbinary/recipients").text)
-        print("DIAG log:"); print("\n".join(adb("logcat", "-d").decode(errors="replace").splitlines()[-150:]))
-        self.peer.send("DIAG after"); time.sleep(5)
-        print("DIAG added after:", len(self.times("add an item")))
         as_root()
-        pid = shell("pidof", APP).strip()
-        shell("kill", "-3", pid); time.sleep(4)
+        shell("kill", "-3", shell("pidof", "system_server").strip()); time.sleep(6)
         traces = shell("sh", "-c", "cat $(ls -t /data/anr/* | head -1)")
         for block in traces.split("\n\n"):
-            if re.match(r'\s*"(main|mqt|Clip|Snip|pool|Stomp|OkHttp|Binder|Thread)', block):
-                print("DIAG", "\n".join(block.splitlines()[:22]))
-        print("DIAG server:", "\n".join(open(OUT / "server.log", errors="replace").read().splitlines()[-40:]))
+            if "lipboard" in block:
+                print("DIAG", "\n".join(block.splitlines()[:34]))
+
+    def which_size_stops(self):
+        for size in (20_000, 50_000, 100_000, 200_000):
+            for body in ("Dài " + "ấm " * (size // 3), f"DIAG sau {size}"):
+                before = len(self.times("add an item"))
+                self.peer.send(body)
+                limit = time.time() + 20
+                while len(self.times("add an item")) == before and time.time() < limit:
+                    time.sleep(0.3)
+                got = len(self.times("add an item")) > before
+                print("DIAG size", size, "letters sent", len(body), "arrived", got)
+                if not got:
+                    return self.diagnose()
 
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
@@ -3336,6 +3343,8 @@ class Walk:
         shell("logcat", "-G", "16M")
         open_tab("home")
         wait_for(t("sync.connected"), timeout=90)
+        self.which_size_stops()
+        fail("TEMPORARY stop")
         words = "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà rồi về nhà sớm nhé ".split()
         started = time.time()
         for number in range(505):

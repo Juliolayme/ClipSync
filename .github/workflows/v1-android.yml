@@ -131,7 +131,8 @@ jobs:
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || github.ref_name == 'feat/g1-android' && '[
           {"android": "Android 9, a full history", "api": 28, "part": "full-history"},
-          {"android": "Android 11, a full history", "api": 30, "part": "full-history"}
+          {"android": "Android 11, a full history", "api": 30, "part": "full-history"},
+          {"android": "Android 14, pause", "api": 34, "part": "pause"}
           ]' || github.ref_name == 'feat/n3-updates' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"}
