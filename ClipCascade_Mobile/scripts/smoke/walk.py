@@ -1646,6 +1646,90 @@ class Walk:
         wait_for(t("share.sent.one"))
         screen(f"sent-to-the-real-computer-{way}", "light")
 
+    def signed_out_on_another_device(self):
+        """At the real server: while the phone syncs and takes a file. Then the phone signs the computer out."""
+        from link.client import LinkError
+        from real_computer import RealComputer
+        from utils.signed_in import SignedInClient
+
+        computer = RealComputer(f"http://localhost:{self.port}", "admin", self.password, "Máy tính thật", ADB)
+        account = SignedInClient(computer.config)
+
+        def sign_the_phone_out():
+            phones = [device for device in account.devices() if device["kind"] == "android" and device["connected"]]
+            if len(phones) != 1 or not phones[0]["name"]:
+                fail(f"The computer sees {phones}")
+            account.sign_out(phones[0]["id"])
+
+        def open_the_list():
+            open_tab("settings")
+            tap_node(reveal(t("devices.open")))
+            wait_for(computer.name)
+
+        try:
+            computer.phone()
+            open_the_list()
+            wait_for(t("devices.this"))
+            screen("devices-vi-light", "light")
+            dark(True)
+            screen("devices-vi-dark", "dark")
+            dark(False)
+            shell("input", "keyevent", "4")
+            wait_for(t("settings.title"))
+
+            computer.direct, computer.pace = True, 0.05
+            sending = self.in_background(lambda: computer.send("dở dang.bin", os.urandom(60_000_000)))
+            open_tab("home")
+            wait_for(f"{t('common.cancel')}: {t('share.titleFrom', device=computer.name)}")
+            time.sleep(2)
+            started = time.time()
+            sign_the_phone_out()
+            ended = sending.join(30)
+            print(f"the computer after {time.time() - started:.1f} s:", ended)
+            if not isinstance(ended, dict) or (ended["reason"], ended["way"]) != ("signed_out_there", "tcp"):
+                problem("The computer went on sending to a phone that is signed out")
+            wait_for(t("share.end.signedOut"), timeout=15)
+            wait_for(t("sync.detail.signInExpired"), timeout=60)
+            print(f"the phone says so after {time.time() - started:.1f} s")
+            screen("home-signed-out", "light")
+            if "dở dang" in shell("ls", self.downloads):
+                problem("Half a file stayed in Downloads")
+            open_tab("history")
+            wait_for("Từ máy tính thật")  # From an earlier step.
+            open_tab("home")
+            tap(t("sync.signInAgain"))
+            wait_for(t("login.title"), timeout=40)
+            sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90)
+
+            # The same while the app is closed: it says so when it is opened, and does not come back by itself.
+            shell("am", "force-stop", APP)
+            for device in account.devices():
+                if device["kind"] == "android":
+                    account.sign_out(device["id"])
+            launch()
+            wait_for(t("login.error.signedOut"), timeout=60)
+            screen("login-signed-out", "light")
+            sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90)
+
+            open_the_list()
+            tap_node(reveal(t("devices.signOutNamed", name=computer.name)))
+            wait_for(t("devices.ask", name=computer.name))
+            screen("devices-question-vi", layout=False)
+            tap_dialog(t("devices.signOut"))
+            wait_for(t("devices.done", name=computer.name))
+            screen("devices-done-vi", "light")
+            if find(read_nodes(), computer.name):
+                problem("The computer is still in the list")
+            try:
+                problem(f"The computer still sees {account.devices()}")
+            except LinkError as error:
+                if error.reason != "sign_in":
+                    problem(f"The computer thinks that it is about {error.reason}")
+            shell("input", "keyevent", "4")
+            wait_for(t("settings.title"))
+        finally:
+            computer.stop()
+
     # What goes on after a break, and folders. The computer on the other side is file_peer.py.
 
     def sync_with_the_computer(self):
@@ -2981,6 +3065,7 @@ class Walk:
             a_transfer_through_the_server_can_be_cancelled,
             name_and_switch_for_files_then_sign_out,
             files_with_the_real_server_and_the_real_computer,
+            signed_out_on_another_device,
         ],
     }
     PARTS["share"] = [

@@ -45,7 +45,7 @@ STRINGS = {
         "sign_in": "Sign in",
         "exit": "Quit",
         "login_signed_out": (
-            "This computer was signed out, on another device or because the password changed. Your clipboard "
+            "This computer was signed out, perhaps on another device or because the password changed. Your clipboard "
             "history is still here. Sign in to go on syncing."
         ),
         "sign_in_success": (
@@ -370,7 +370,7 @@ STRINGS = {
         "notify_connection_lost": "Connection lost",
         "notify_connection_lost_message": "Check your network. ClipCascade keeps trying to reconnect.",
         "notify_sign_in_needed": "This computer is signed out",
-        "notify_sign_in_needed_message": "You signed this computer out on another device, or changed the password. Your history is "
+        "notify_sign_in_needed_message": "Perhaps you did it on another device, or changed the password. Your history is "
                                          "still here. Choose “{menu}” in the tray menu.",
         "notify_unreadable": "Could not read what another device sent",
         "notify_encryption_differs": (
@@ -727,7 +727,7 @@ STRINGS = {
         "sign_in": "Đăng nhập",
         "exit": "Thoát",
         "login_signed_out": (
-            "Máy này đã bị đăng xuất từ thiết bị khác, hoặc mật khẩu vừa đổi. Lịch sử sao chép vẫn còn. "
+            "Máy này đã bị đăng xuất, có thể từ thiết bị khác hoặc vì mật khẩu vừa đổi. Lịch sử sao chép vẫn còn. "
             "Bạn đăng nhập lại để đồng bộ tiếp."
         ),
         "sign_in_success": (
@@ -1051,7 +1051,7 @@ STRINGS = {
         "notify_connection_lost": "Mất kết nối",
         "notify_connection_lost_message": "Kiểm tra mạng của bạn. ClipCascade đang tự kết nối lại.",
         "notify_sign_in_needed": "Máy này đã bị đăng xuất",
-        "notify_sign_in_needed_message": "Máy này đã bị đăng xuất từ thiết bị khác, hoặc mật khẩu vừa đổi. Lịch sử sao chép vẫn còn. "
+        "notify_sign_in_needed_message": "Có thể bạn đã đăng xuất từ thiết bị khác, hoặc vừa đổi mật khẩu. Lịch sử sao chép vẫn còn. "
                                          "Bạn chọn “{menu}” trong menu ở khay.",
         "notify_unreadable": "Không đọc được nội dung từ thiết bị khác",
         "notify_encryption_differs": (

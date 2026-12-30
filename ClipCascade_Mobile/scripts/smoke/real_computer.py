@@ -14,20 +14,21 @@ from pathlib import Path
 
 from peer import Peer  # Puts the desktop app's folder on the path too.
 
-from files import network
+from files import network, transfer
 from files.service import FileService
 
 
 class RealComputer:
     def __init__(self, server, username, password, name, adb):
-        self.adb, self.name, self.direct = adb, name, False
+        self.adb, self.name, self.direct, self.pace = adb, name, False, 0  # Seconds between two pieces of a file.
         folder = Path(tempfile.mkdtemp())
         self.outbox, self.received = folder / "outbox", folder / "received"
         self.outbox.mkdir()
         self.received.mkdir()
-        config = Peer(server, username, password).config
+        config = self.config = Peer(server, username, password).config
         config.data.update(device_name=name, receive_files=True, default_file_download_location=str(self.received))
         self._through_adb()
+        self._in_no_hurry()
         self.service = FileService(config)
         self.service.start()
 
@@ -43,6 +44,15 @@ class RealComputer:
             dial(rendezvous, addresses, port)
 
         network.Rendezvous.dial = dial_phone
+
+    def _in_no_hurry(self):
+        read = transfer.Outgoing._read
+
+        def slowly(outgoing, size):
+            time.sleep(self.pace)
+            return read(outgoing, size)
+
+        transfer.Outgoing._read = slowly
 
     @staticmethod
     def _wait(condition, what, seconds):
