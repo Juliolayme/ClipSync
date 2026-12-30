@@ -27,6 +27,7 @@ class _Client:
         self.handler, self.user = handler, user
         self.id = str(uuid.uuid4())
         self.name = self.kind = None
+        self.features = ""
         self._lock = threading.Lock()
 
     def send(self, opcode, payload):
@@ -72,6 +73,7 @@ class FakeFileServer:
     def __init__(self, port=0, address="127.0.0.1"):
         self.relay_limit = 100 * 1024 * 1024
         self.old = False  # A server without the feature: 404, or its sign-in page with old = "login".
+        self.passes_features = True  # Whether devices hear what the others can do; not from a server before 3.12.
         self.sessions = None  # The cookies that are signed in; None accepts every one.
         self.messages = []  # What was passed on: (from name, to name, body).
         self.on_frame = lambda sender, sealed: [sealed]  # What the relay makes of a record.
@@ -200,6 +202,7 @@ class FakeFileServer:
             client.kind = message["kind"] if message["kind"] in KINDS else "linux"
             name = "".join(char for char in message["name"] if unicodedata.category(char) != "Cc").strip()[:64]
             client.name = name or client.kind
+            client.features = message.get("features", "") if self.passes_features else ""
             client.send(TEXT, {"type": "WELCOME", "id": client.id})
             with self._lock:
                 self._clients[client.id] = client
@@ -242,7 +245,8 @@ class FakeFileServer:
     def _announce(self, user):
         with self._lock:
             clients = [client for client in self._clients.values() if client.user == user]
-            devices = [{"id": client.id, "name": client.name, "kind": client.kind} for client in clients]
+            devices = [{"id": client.id, "name": client.name, "kind": client.kind,
+                        **({"features": client.features} if client.features else {})} for client in clients]
             for client in clients:
                 self._pass_on(client, TEXT, {"type": "DEVICES", "devices": devices})
 

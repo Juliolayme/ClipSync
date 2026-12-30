@@ -1,8 +1,9 @@
-"""The cryptography of docs/v1/FILE_SHARE.md, checked against docs/v1/file_share_vectors.json."""
+"""The cryptography of docs/v1/FILE_SHARE.md and NEXT3.md, checked against the vectors there."""
 import base64
 import hashlib
 import hmac
 import json
+import struct
 import uuid
 
 from Crypto.Cipher import AES
@@ -29,6 +30,18 @@ def connect_proof(secret, transfer_id, role):
 
 def accept_proof(secret, transfer_id, role):
     return hmac.digest(secret, b"accept" + uuid.UUID(transfer_id).bytes + bytes([role]), "sha256")
+
+
+def resume_proof(secret, transfer_id, use):
+    """The sender asks to go on. `use` is the id under which this one try stands."""
+    return hmac.digest(secret, b"resume" + uuid.UUID(transfer_id).bytes + uuid.UUID(use).bytes, "sha256")
+
+
+def resumed_proof(secret, transfer_id, use, index, offset):
+    """The receiver answers from where."""
+    return hmac.digest(
+        secret, b"resumed" + uuid.UUID(transfer_id).bytes + uuid.UUID(use).bytes + struct.pack(">qq", index, offset),
+        "sha256")
 
 
 def file_hash():
