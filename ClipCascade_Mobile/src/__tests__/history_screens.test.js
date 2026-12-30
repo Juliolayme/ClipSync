@@ -233,6 +233,9 @@ test('nothing that was written gets lost', async () => {
   await shows(en['snippets.saveFailed']);
   expect(text()).toBe('new');
   expect(saved()).toEqual([['', 'old']]);
+  phone.snippetsBroken = 'key';
+  await press(en['snippets.save']);
+  await shows(en['snippets.noKey']);
   // Back asks first.
   await back();
   expect(Alert.alert).toHaveBeenLastCalledWith(en['snippets.leaveTitle'], en['snippets.leaveText'], expect.anything(), expect.anything());

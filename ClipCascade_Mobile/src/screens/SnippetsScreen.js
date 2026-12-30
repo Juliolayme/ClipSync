@@ -129,7 +129,7 @@ export function SnippetEditor({draft, back, onDone, notify}) {
   const [title, setTitle] = useState(draft.title);
   const [text, setText] = useState(draft.text);
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(''); // the text that says why
   const problem = snippetProblem({title, text});
   const changed = title !== draft.was.title || text !== draft.was.text;
 
@@ -155,7 +155,7 @@ export function SnippetEditor({draft, back, onDone, notify}) {
 
   const save = async () => {
     setSaving(true);
-    setFailed(false);
+    setFailed('');
     try {
       await saveSnippet({id: draft.id, title, text});
       keepDraft(null);
@@ -164,7 +164,7 @@ export function SnippetEditor({draft, back, onDone, notify}) {
     } catch (error) {
       setSaving(false);
       if (error?.code === 'SNIPPETS_FULL') notify(t('snippets.full', {max: MAX_SNIPPETS}), 'warn');
-      else setFailed(true);
+      else setFailed(error?.code === 'SNIPPETS_KEY' ? 'snippets.noKey' : 'snippets.saveFailed');
     }
   };
 
@@ -188,7 +188,7 @@ export function SnippetEditor({draft, back, onDone, notify}) {
       {lengthOf(text) > MAX_TEXT / 2 && problem !== 'long' && (
         <Small style={styles.gap}>{t('snippets.count', {count: lengthOf(text), max: MAX_TEXT})}</Small>
       )}
-      {failed && <Body color={theme.danger} style={styles.gap} accessibilityLiveRegion="assertive">{t('snippets.saveFailed')}</Body>}
+      {!!failed && <Body color={theme.danger} style={styles.gap} accessibilityLiveRegion="assertive">{t(failed)}</Body>}
       <Button kind="accent" label={t('snippets.save')} busy={saving} disabled={!!problem} onPress={save} />
       <Button label={t('common.cancel')} disabled={saving} onPress={leave} />
     </Screen>

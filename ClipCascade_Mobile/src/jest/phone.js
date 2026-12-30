@@ -21,7 +21,7 @@ const phone = {
   folders: {}, // uri → {name, size, files, leftOut}, or why it cannot be read
   history: {index: null, texts: {}, kept: null, cleared: 0},
   snippets: null, // the encrypted list
-  snippetsBroken: null, // 'read' or 'write' fails
+  snippetsBroken: null, // 'read' or 'write' fails, or there is no 'key'
   pause: {end: 0, kept: 0, lost: 0}, // end: when it is over, Infinity without an end
   probes: {}, // address → what ServerTls.probe() finds
   runId: null,
@@ -315,7 +315,9 @@ NativeModules.Snippets = {
     return phone.snippets;
   },
   write: async json => {
-    if (phone.snippetsBroken) throw new Error('Snippets are unavailable');
+    if (phone.snippetsBroken) {
+      throw Object.assign(new Error('Snippets are unavailable'), {code: phone.snippetsBroken === 'key' ? 'SNIPPETS_KEY' : 'SNIPPETS_DISK'});
+    }
     phone.snippets = json;
   },
   clear: async () => { phone.snippets = null; phone.snippetsBroken = null; },

@@ -4,6 +4,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import java.io.IOException
 import java.util.concurrent.Executors
 
 /**
@@ -22,9 +23,11 @@ class SnippetsModule(private val context: ReactApplicationContext) : ReactContex
             try {
                 promise.resolve(task())
             } catch (error: Exception) {
-                promise.reject("SNIPPETS_ERROR", "Snippets are unavailable (${error.javaClass.simpleName})")
+                // The disk, or else the key. People are told which.
+                val code = if (error is IOException) "SNIPPETS_DISK" else "SNIPPETS_KEY"
+                promise.reject(code, "Snippets are unavailable (${error.javaClass.simpleName})")
             } catch (_: OutOfMemoryError) {
-                promise.reject("SNIPPETS_ERROR", "Not enough memory for the snippets")
+                promise.reject("SNIPPETS_DISK", "Not enough memory for the snippets")
             }
         }
     }
