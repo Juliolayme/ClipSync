@@ -20,6 +20,9 @@ const phone = {
   files: {}, // uri → bytes
   folders: {}, // uri → {name, size, files, leftOut}, or why it cannot be read
   history: {index: null, texts: {}, kept: null, cleared: 0},
+  snippets: null, // the encrypted list
+  snippetsBroken: null, // 'read' or 'write' fails
+  pause: {end: 0, kept: 0, lost: 0}, // end: when it is over, Infinity without an end
   probes: {}, // address → what ServerTls.probe() finds
   runId: null,
   openedLink: null, // from another app, until the screen takes it
@@ -301,7 +304,42 @@ NativeModules.ClipboardHistory = {
   deleteItems: jest.fn(async () => {}),
   deleteItemsExcept: jest.fn(async ids => { phone.history.kept = ids; }),
   findInTexts: jest.fn(async (ids, needle) => ids.filter(id => phone.history.texts[id].toLowerCase().includes(needle))),
+  prepareSearch: jest.fn(async () => {}),
+  measured: () => {},
   clear: jest.fn(async () => { phone.history.index = null; phone.history.cleared += 1; }),
+};
+
+NativeModules.Snippets = {
+  read: async () => {
+    if (phone.snippetsBroken === 'read') throw new Error('Snippets are unavailable');
+    return phone.snippets;
+  },
+  write: async json => {
+    if (phone.snippetsBroken) throw new Error('Snippets are unavailable');
+    phone.snippets = json;
+  },
+  clear: async () => { phone.snippets = null; phone.snippetsBroken = null; },
+};
+
+// pause/AndroidSyncPause.kt
+const isPaused = () => Date.now() < phone.pause.end;
+const pauseChanged = change => async (...args) => {
+  change(...args);
+  DeviceEventEmitter.emit('SYNC_PAUSE');
+};
+NativeModules.SyncPause = {
+  isPausedSync: isPaused,
+  getStateSync: () => {
+    const {end, kept, lost} = phone.pause;
+    const open = end === Infinity;
+    return JSON.stringify({
+      paused: isPaused(), left: open ? -1 : Math.max(0, end - Date.now()), until: isPaused() && !open ? '14:35' : '', kept, lost,
+    });
+  },
+  start: pauseChanged(minutes => { phone.pause = {end: minutes ? Date.now() + minutes * 60000 : Infinity, kept: 0, lost: 0}; }),
+  end: pauseChanged(() => { phone.pause.end = 0; }),
+  arrived: pauseChanged(kept => { phone.pause[kept ? 'kept' : 'lost'] += 1; }),
+  forgetArrived: pauseChanged(() => { Object.assign(phone.pause, {kept: 0, lost: 0}); }),
 };
 
 NativeModules.ShizukuPermissions = {addListener: () => {}, removeListeners: () => {}};

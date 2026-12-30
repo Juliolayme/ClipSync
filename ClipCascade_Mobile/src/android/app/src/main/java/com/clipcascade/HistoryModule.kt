@@ -1,6 +1,7 @@
 package com.clipcascade
 
 import android.util.Base64
+import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -90,6 +91,24 @@ class HistoryModule(private val context: ReactApplicationContext) : ReactContext
         found
     }
 
+    /** Before anybody types: the first search then finds these texts in memory. */
+    @ReactMethod
+    fun prepareSearch(ids: ReadableArray, promise: Promise) = run(promise) {
+        for (index in 0 until ids.size()) {
+            ids.getString(index)?.let { runCatching { HistoryStore.prepareSearch(context, it) } }
+        }
+        null
+    }
+
+    /**
+     * How long something took, for measuring on a phone. Says so in the log only after
+     * `adb shell setprop log.tag.ClipCascadeTime DEBUG`, and never what it was about.
+     */
+    @ReactMethod
+    fun measured(what: String, milliseconds: Double, items: Double) {
+        if (Log.isLoggable(TIME_TAG, Log.DEBUG)) Log.d(TIME_TAG, "$what: ${milliseconds.toInt()} ms, ${items.toInt()} items")
+    }
+
     @ReactMethod
     fun clear(promise: Promise) = run(promise) {
         HistoryStore.clear(context)
@@ -99,5 +118,9 @@ class HistoryModule(private val context: ReactApplicationContext) : ReactContext
     override fun invalidate() {
         worker.shutdown()
         super.invalidate()
+    }
+
+    private companion object {
+        const val TIME_TAG = "ClipCascadeTime"
     }
 }

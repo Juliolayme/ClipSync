@@ -27,7 +27,7 @@ COMPILER=$(jars 'kotlin-compiler-embeddable-*.jar' 'kotlin-stdlib-[0-9]*.jar' 'k
   'kotlin-reflect-*.jar' 'kotlinx-coroutines-core-jvm-*.jar' 'trove4j-*.jar' 'annotations-[0-9]*.jar')
 LIBRARIES=$(jars 'kotlin-stdlib-[0-9]*.jar' 'kotlinx-serialization-core-jvm-*.jar' 'kotlinx-serialization-json-jvm-*.jar' \
   'junit-4*.jar' 'hamcrest-core-*.jar')
-PARTS=files,link,share,scan
+PARTS=files,link,pause,share,scan
 ZXING=$(ls "${GRADLE_USER_HOME:-$HOME/.gradle}"/caches/modules-2/files-2.1/com.google.zxing/core/*/*/core-*[0-9].jar 2>/dev/null | tail -1 || true)
 if [ -n "$ZXING" ]; then
   echo "Using $ZXING"
@@ -37,7 +37,7 @@ elif [ -n "${CI:-}" ]; then
   exit 1
 else
   echo "Without the tests for scanning: build the app once to get ZXing."
-  PARTS=files,link,share
+  PARTS=files,link,pause,share
 fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT

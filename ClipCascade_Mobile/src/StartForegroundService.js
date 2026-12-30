@@ -18,6 +18,7 @@ import {
 import {discoverServer} from './ServerDiscovery';
 import {checkForUpdates} from './UpdateChecker';
 import {recordHistory} from './ClipboardHistory';
+import {countArrival, isPaused, onPauseChanged, readPause, RESUME_ACTION} from './Pause';
 import {t} from './I18n';
 import {downloadDirectoryLabel} from './DownloadDirectory';
 import {webSocketErrorMessage, webSocketCloseMessage} from './WebSocketStatus';
@@ -52,6 +53,28 @@ function cleanupClipboardListeners() {
   DeviceEventEmitter.removeAllListeners('onClipboardChange');
 }
 
+// The lasting notification: whether sync is on or paused, and what came meanwhile.
+const SYNC_NOTIFICATION = 'ClipCascade_Sync';
+const syncNotification = channelId => {
+  const {paused, until, kept, lost} = readPause();
+  const state = !paused ? t('notify.syncOn') : until ? t('notify.pausedUntil', {time: until}) : t('notify.paused');
+  const came = kept + lost;
+  return {
+    id: SYNC_NOTIFICATION,
+    title: 'ClipCascade',
+    body: came ? `${state}. ${t('notify.cameWhilePaused', {count: came})}` : state,
+    android: {
+      channelId,
+      ongoing: true,
+      onlyAlertOnce: true,
+      smallIcon: 'ic_small_icon',
+      color: 'gray',
+      pressAction: {id: 'default', launchActivity: 'default'},
+      actions: paused ? [{title: t('pause.resume'), pressAction: {id: RESUME_ACTION}}] : [],
+    },
+  };
+};
+
 module.exports = async (inputData = null) => {
   const bridge = NativeModules.NativeBridgeModule;
   let runId;
@@ -63,6 +86,7 @@ module.exports = async (inputData = null) => {
   const run = serviceRun(bridge, runId);
   const setDataInAsyncStorage = run.setData;
   let runnerStarted = false;
+  let shownNotification = '';
   // Constants
   const SUBSCRIPTION_DESTINATION = '/user/queue/cliptext';
   const SEND_DESTINATION = '/app/cliptext';
@@ -82,11 +106,23 @@ module.exports = async (inputData = null) => {
     const serviceController = new AbortController();
     let heartbeatStopped = false;
     let heartbeatPending = false;
+    // Android shows this one for as long as the service runs. It is changed in
+    // place, never shown again after the service has ended.
+    let notificationWork = Promise.resolve();
+    const showPause = () => {
+      const next = syncNotification('ClipCascade');
+      if (heartbeatStopped || !run.isCurrent() || JSON.stringify(next) === shownNotification) return;
+      shownNotification = JSON.stringify(next);
+      notificationWork = notificationWork.then(() => notifee.displayNotification(next))
+        .catch(() => { console.warn('Could not change the notification'); });
+    };
+    const pauseListener = onPauseChanged(showPause);
     // Discovery, transfers, and retry delays must not block liveness checks.
     const heartbeatTimer = setInterval(async () => {
       if (heartbeatStopped || heartbeatPending) return;
       heartbeatPending = true;
       try {
+        showPause(); // A pause can also run out.
         const flags = JSON.parse(NativeModules.NativeBridgeModule.getFlagsSync([
           'wsIsRunning', 'echo',
         ]));
@@ -148,8 +184,28 @@ module.exports = async (inputData = null) => {
           clipboardJobs.check(generation);
           if (!run.isCurrent() || transportStopped) throw new ClipboardSuperseded();
         };
+        // While sync is paused, what arrives never touches the clipboard. So it
+        // takes the place of nothing, and nothing takes its place: it does not
+        // stop what somebody sends with a tap, nor the other way round.
+        const checkArrival = generation => {
+          if (!isPaused()) checkClipboardJob(generation);
+          else if (!run.isCurrent() || transportStopped) throw new ClipboardSuperseded();
+        };
+        const patiently = async task => {
+          for (let attempt = 1; ; attempt++) {
+            try {
+              return await task();
+            } catch (error) {
+              if (attempt === 3 || !isClipboardSuperseded(error) || !isPaused() || !run.isCurrent() || transportStopped) throw error;
+            }
+          }
+        };
+        // Nothing may be both lost and unsaid.
+        const countIfLost = error => {
+          if (isClipboardSuperseded(error) && isPaused() && run.isCurrent() && !transportStopped) countArrival(false);
+        };
         const clearShareFailure = async generation => {
-          checkClipboardJob(generation);
+          checkArrival(generation);
           if (!isShareTransportReady()) return;
           const flags = JSON.parse(NativeBridgeModule.getFlagsSync(['wsStatusMessage']));
           const message = flags.wsStatusMessage || '';
@@ -174,6 +230,8 @@ module.exports = async (inputData = null) => {
         };
 
         let previous_clipboard_content_hash = '';
+        let last_sent_hash = '';
+        let wasPaused = isPaused();
         let block_image_once = false;
         let files_in_memory = null;
         let websocket_status_notification_toggle = false;
@@ -382,6 +440,8 @@ module.exports = async (inputData = null) => {
         const newCB = async hcb => {
           return previous_clipboard_content_hash !== hcb;
         };
+        // While sync is paused only an echo of what was just sent is no news.
+        const isNewArrival = async hcb => (isPaused() ? last_sent_hash !== hcb : newCB(hcb));
 
         const calculateBase64DecodedLength = async base64Str => {
           return base64ContentSize(base64Str);
@@ -546,11 +606,13 @@ module.exports = async (inputData = null) => {
           track(async params => {
             try {
               if (params && params.content && params.type) {
+                // Read just before the pause began, or by something that did not ask.
+                if (isPaused()) return;
                 if (!acceptClipboardObservation(clipboardRevisions, params)) return;
                 // Marked by the app it was copied from, for example a password
                 // manager. Only an explicit tap on Send may share it.
                 if (params.sensitive === true) return;
-                const outcome = newSendOutcome();
+                const outcome = {...newSendOutcome(), automatic: true};
                 await sendClipBoard(params.content, params.type, outcome);
                 recordSentItem(params.type, outcome);
               }
@@ -562,6 +624,20 @@ module.exports = async (inputData = null) => {
             }
           }),
         );
+
+        // Files that wait to be saved go when something newer takes their place.
+        // While sync is paused only other files do that.
+        const makeWayFor = async type => {
+          if (isPaused()) {
+            if (type !== 'files' || files_in_memory === null) return;
+            countArrival(false);
+          }
+          await clearFiles();
+        };
+
+        // What arrives while sync is paused. Files are offered for saving as always.
+        const keepForLater = async (type, content) =>
+          countArrival(await recordHistory({type, content, source: 'remote', whilePaused: true}));
 
         const clearFiles = async (expensiveCall = false) => {
           const generation = clipboardJobs.generation;
@@ -679,7 +755,7 @@ module.exports = async (inputData = null) => {
 
                     //decrypt
                     if (isBinary) {
-                      cb = await decodeBinary(body);
+                      cb = await patiently(() => decodeBinary(body));
                     } else if (cipher_enabled === 'true') {
                       try {
                         const envelope = JSON.parse(cb);
@@ -696,26 +772,28 @@ module.exports = async (inputData = null) => {
                     cb = normalizeInboundPayload(cb, type_, isBinary, n => notifySkippedFiles(n, 'receiving'));
 
                     // hash clipboard content
-                    const hcb = await hashCB(cb, type_);
-                    checkClipboardJob(generation);
-                    if (await newCB(hcb)) {
-                      generation = clipboardJobs.cancel();
-                      await clearFiles();
-                      checkClipboardJob(generation);
+                    const hcb = await patiently(() => hashCB(cb, type_));
+                    checkArrival(generation);
+                    if (await isNewArrival(hcb)) {
+                      if (!isPaused()) generation = clipboardJobs.cancel();
+                      await makeWayFor(type_);
+                      checkArrival(generation);
                       await clearShareFailure(generation);
-                      checkClipboardJob(generation);
-                      previous_clipboard_content_hash = hcb;
+                      checkArrival(generation);
+                      previous_clipboard_content_hash = isPaused() ? '' : hcb;
 
                       // validate clipboard size
                       if (await validateClipboardSize(cb, type_, 'Inbound')) {
                         if (!(await isClipboardSyncEnabled('receive_clipboard'))) {
                           return;
                         }
-                        checkClipboardJob(generation);
-                        await NativeBridgeModule.discardPendingShare();
-                        checkClipboardJob(generation);
+                        checkArrival(generation);
+                        if (!isPaused()) await NativeBridgeModule.discardPendingShare();
+                        checkArrival(generation);
                         // set clipboard content
-                        if (type_ === 'text') {
+                        if (type_ !== 'files' && isPaused()) {
+                          await keepForLater(type_, cb);
+                        } else if (type_ === 'text') {
                           await NativeBridgeModule.copyTextToClipboard(cb);
                           recordHistory({type: type_, content: cb, source: 'remote'});
                         } else if (type_ === 'image') {
@@ -726,7 +804,7 @@ module.exports = async (inputData = null) => {
                           recordHistory({type: type_, content: cb, source: 'remote'});
                         } else if (type_ === 'files') {
                           await showFilesDownloadNotification(cb);
-                          checkClipboardJob(generation);
+                          checkArrival(generation);
 
                           files_in_memory = cb;
                           await setDataInAsyncStorage(
@@ -739,6 +817,7 @@ module.exports = async (inputData = null) => {
                     await clearShareFailure(generation);
                   }
                 } catch (e) {
+                  countIfLost(e);
                   if (isClipboardSuperseded(e)) return;
                   await setDataInAsyncStorage(
                     'wsStatusMessage',
@@ -824,12 +903,13 @@ module.exports = async (inputData = null) => {
             const sendingSocket = stompSocket;
             const checkCurrent = () => {
               checkClipboardJob(generation);
+              if (outcome.automatic && isPaused()) throw new ClipboardSuperseded();
               if (sendingSocket !== stompSocket || (sendingSocket && sendingSocket.readyState !== 1)) {
                 throw new ClipboardSuperseded();
               }
             };
             try {
-              await clearFiles();
+              await makeWayFor('sent');
               checkCurrent();
               if (!stompClient?.connected) return false;
               if (stompClient && stompClient.connected) {
@@ -937,7 +1017,7 @@ module.exports = async (inputData = null) => {
                       // us while the transport drains. Keep its nonce tracked.
                       await socket.flush();
                       checkCurrent();
-                      previous_clipboard_content_hash = hcb;
+                      previous_clipboard_content_hash = last_sent_hash = hcb;
                     }
                   }
                 }
@@ -1323,10 +1403,13 @@ module.exports = async (inputData = null) => {
 
           // send clipboard content P2P
           sendClipBoardP2P = async (clipContent, type_ = 'text', generation, outcome) => {
-            const checkCurrent = () => checkClipboardJob(generation);
+            const checkCurrent = () => {
+              checkClipboardJob(generation);
+              if (outcome.automatic && isPaused()) throw new ClipboardSuperseded();
+            };
             try {
               if (!isShareTransportReady()) return false;
-              await clearFiles();
+              await makeWayFor('sent');
               if (!(await isTypeSharingEnabled(type_))) {
                 outcome.status = 'typeOff';
                 return;
@@ -1384,7 +1467,7 @@ module.exports = async (inputData = null) => {
                     checkCurrent();
                     await resetSendingFragmentId();
                     checkCurrent();
-                    await resetReceivingFragments();
+                    if (!isPaused()) await resetReceivingFragments();
                     checkCurrent();
 
                     let legacy = null;
@@ -1462,7 +1545,7 @@ module.exports = async (inputData = null) => {
                       const completed = results.reduce((sum, count) => sum + count, 0);
                       checkCurrent();
                       if (!completed) return false;
-                      previous_clipboard_content_hash = hcb;
+                      previous_clipboard_content_hash = last_sent_hash = hcb;
                     } finally {
                       if (sendingFragmentId === metadata.id) await resetSendingFragmentId();
                     }
@@ -1588,14 +1671,18 @@ module.exports = async (inputData = null) => {
 
               let generation = metadata && receivingFragments[metadata.id]?.generation;
               if (metadata == null || (metadata.index === 0 && generation == null)) {
-                generation = clipboardJobs.cancel();
-                await resetSendingFragmentId();
-                checkClipboardJob(generation);
-                await clearFiles(true);
+                if (isPaused()) {
+                  generation = clipboardJobs.generation;
+                } else {
+                  generation = clipboardJobs.cancel();
+                  await resetSendingFragmentId();
+                  checkArrival(generation);
+                  await clearFiles(true);
+                }
               }
-              checkClipboardJob(generation);
+              checkArrival(generation);
               await clearShareFailure(generation);
-              checkClipboardJob(generation);
+              checkArrival(generation);
 
               // Fragmented message handling
               if (metadata != null && metadata.isFragmented) {
@@ -1604,7 +1691,7 @@ module.exports = async (inputData = null) => {
                   metadata.totalFragments
                 }`;
                 await p2pStatusMessageChanged();
-                checkClipboardJob(generation);
+                checkArrival(generation);
 
                 if (metadata.id in receivingFragments) {
                   const entry = receivingFragments[metadata.id];
@@ -1612,7 +1699,7 @@ module.exports = async (inputData = null) => {
                     await resetReceivingFragments();
                     return;
                   }
-                  checkClipboardJob(entry.generation);
+                  checkArrival(entry.generation);
                   if (isBinary) {
                     if (metadata.index !== entry.nextIndex || metadata.contentSizeBytes !== entry.size
                         || entry.bytes + cb.length > entry.size + 65536 + 64) throw new Error('Invalid binary fragment sequence or size');
@@ -1643,8 +1730,8 @@ module.exports = async (inputData = null) => {
                     return;
                   }
                 } else {
-                  await resetReceivingFragments();
-                  checkClipboardJob(generation);
+                  if (!isPaused()) await resetReceivingFragments();
+                  checkArrival(generation);
                   receivingFragments[metadata.id] = {
                     lastReceivedAt: Date.now(),
                     peerId, generation, type: type_, binary: isBinary, encrypted: message.encrypted,
@@ -1656,13 +1743,14 @@ module.exports = async (inputData = null) => {
                 }
               }
 
-              checkClipboardJob(generation);
-              await clearFiles();
-              checkClipboardJob(generation);
+              checkArrival(generation);
+              await makeWayFor(type_);
+              checkArrival(generation);
 
               // decrypt
               if (isBinary) {
-                cb = await decodeBinary({...message, payload: cb});
+                const payload = cb;
+                cb = await patiently(() => decodeBinary({...message, payload}));
               } else if (cipher_enabled === 'true') {
                 try {
                   cb = await decrypt(JSON.parse(cb));
@@ -1676,24 +1764,31 @@ module.exports = async (inputData = null) => {
               // Validate & sanitize legacy JSON files before hash, size check, notification, and files_in_memory
               cb = normalizeInboundPayload(cb, type_, isBinary, n => notifySkippedFiles(n, 'receiving'));
 
-              checkClipboardJob(generation);
+              checkArrival(generation);
               // hash clipboard content
-              const hcb = await hashCB(cb, type_);
-              checkClipboardJob(generation);
-              if (await newCB(hcb)) {
-                previous_clipboard_content_hash = hcb;
+              const hcb = await patiently(() => hashCB(cb, type_));
+              checkArrival(generation);
+              if (await isNewArrival(hcb)) {
+                previous_clipboard_content_hash = isPaused() ? '' : hcb;
 
-                await resetReceivingFragments();
+                if (!isPaused()) {
+                  await resetReceivingFragments();
+                } else if (!Object.keys(receivingFragments).length) {
+                  receivingFragmentStats = null;
+                  await resetP2PMsg();
+                }
                 // validate clipboard size
                 if (await validateClipboardSize(cb, type_, 'Inbound')) {
                   if (!(await isClipboardSyncEnabled('receive_clipboard'))) {
                     await resetReceivingFragments();
                     return;
                   }
-                  await NativeBridgeModule.discardPendingShare();
-                  checkClipboardJob(generation);
+                  if (!isPaused()) await NativeBridgeModule.discardPendingShare();
+                  checkArrival(generation);
                   // set clipboard content
-                  if (type_ === 'text') {
+                  if (type_ !== 'files' && isPaused()) {
+                    await keepForLater(type_, cb);
+                  } else if (type_ === 'text') {
                     await NativeBridgeModule.copyTextToClipboard(cb);
                     recordHistory({type: type_, content: cb, source: 'remote'});
                   } else if (type_ === 'image') {
@@ -1704,7 +1799,7 @@ module.exports = async (inputData = null) => {
                     recordHistory({type: type_, content: cb, source: 'remote'});
                   } else if (type_ === 'files') {
                     await showFilesDownloadNotification(cb);
-                    checkClipboardJob(generation);
+                    checkArrival(generation);
 
                     files_in_memory = cb;
                     await setDataInAsyncStorage(
@@ -1716,6 +1811,7 @@ module.exports = async (inputData = null) => {
               }
               await clearShareFailure(generation);
             } catch (e) {
+              countIfLost(e);
               if (isClipboardSuperseded(e)) return;
               await resetReceivingFragments();
               p2pMsg = '❌ P2P Inbound Error: ' + e;
@@ -2108,12 +2204,14 @@ module.exports = async (inputData = null) => {
           // local copy must not be suppressed merely because its text or URI
           // matches a previous received item.
           block_image_once = false;
-          localClipboardEpoch++;
           const generation = clipboardJobs.cancel();
-          cancelIncoming();
+          if (!isPaused()) {
+            localClipboardEpoch++;
+            cancelIncoming();
+          }
           let sent;
           try {
-            await clearFiles();
+            await makeWayFor('sent');
             checkClipboardJob(generation);
             await clearShareFailure(generation);
             checkClipboardJob(generation);
@@ -2256,6 +2354,11 @@ module.exports = async (inputData = null) => {
 
             await processPendingShares();
 
+            // What was copied meanwhile was not looked at, so nobody knows any
+            // more whether the clipboard still holds what came or went last.
+            if (wasPaused && !isPaused()) previous_clipboard_content_hash = '';
+            wasPaused = isPaused();
+
             // The shared checker gates requests to once a day and deduplicates
             // concurrent screen/service checks. Never delay clipboard polling.
             checkForUpdates();
@@ -2361,7 +2464,9 @@ module.exports = async (inputData = null) => {
       bridge.requestServiceRunStopSync(runId, false);
       heartbeatStopped = true;
       clearInterval(heartbeatTimer);
+      pauseListener.remove();
       serviceController.abort();
+      await notificationWork;
       // Keep ownership until every old callback and native cleanup completes.
       // If cleanup fails/hangs, a new start times out instead of overlapping.
       await stopFileSharing();
@@ -2388,20 +2493,9 @@ module.exports = async (inputData = null) => {
     });
 
     // Display a notification to start the foreground service
-    await notifee.displayNotification({
-      title: 'ClipCascade',
-      body: t('notify.syncOn'),
-      android: {
-        channelId,
-        asForegroundService: true,
-        smallIcon: 'ic_small_icon',
-        color: 'gray',
-        pressAction: {
-          id: 'default',
-          launchActivity: 'default',
-        },
-      },
-    });
+    const first = syncNotification(channelId);
+    shownNotification = JSON.stringify(first);
+    await notifee.displayNotification({...first, android: {...first.android, asForegroundService: true}});
 
     // Create a notification channel for download progress
     await notifee.createChannel({

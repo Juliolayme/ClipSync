@@ -46,15 +46,15 @@ test('images and long texts are compared by hash', () => {
   assert.equal(rules.addEntry(list, text('c', 'start'), NOW).entries.length, 3);
 });
 
-test('keeps 200 unpinned items and never drops a pinned one', () => {
+test('keeps 500 unpinned items and never drops a pinned one', () => {
   let list = [text('pinned', 'keep me', {pinned: true, at: NOW - 400 * DAY})];
   let removed = [];
-  for (let i = 0; i < 205; i++) {
+  for (let i = 0; i < 505; i++) {
     const result = rules.addEntry(list, text(`i${i}`, `item ${i}`), NOW + i);
     list = result.entries;
     removed = removed.concat(result.removed);
   }
-  assert.equal(list.filter(entry => !entry.pinned).length, 200);
+  assert.equal(list.filter(entry => !entry.pinned).length, 500);
   assert.equal(list[0].id, 'pinned');
   assert.deepEqual(removed, ['i0', 'i1', 'i2', 'i3', 'i4']);
 });
