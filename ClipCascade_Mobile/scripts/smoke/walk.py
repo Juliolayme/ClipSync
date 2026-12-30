@@ -3163,7 +3163,7 @@ class Walk:
         def fill_in():
             self.open_snippets()
             tap("Hen gap")
-            enter("ten khach", "Chi Lan")
+            enter("XYZ", "ABC-7")
             hide_keyboard()
 
         self.peer.send(self.first)
@@ -3179,7 +3179,7 @@ class Walk:
         wait_gone(t("snippets.newTitle"))
         tap(t("history.partSnippets"))
         wait_for("Loi chao")
-        for title, value in (("Hen gap", "Hen {ten khach} luc {time}, {{khong hoi}"), ("Dia chi", "5 Duong Lang")):
+        for title, value in (("Hen gap", "HG {XYZ} {time}, {{KHI}"), ("Dia chi", "05 DL")):
             tap(t("snippets.add"))
             enter(t("snippets.fieldTitle"), title)
             enter(t("snippets.fieldText"), value)
@@ -3190,13 +3190,13 @@ class Walk:
         looks("snippets", self.open_snippets)
         self.peer.forget()
         tap("Dia chi")
-        expect_peer(self.peer, "5 Duong Lang", "a snippet")
+        expect_peer(self.peer, "05 DL", "a snippet")
         fill_in()
-        wait_until(lambda nodes: any(re.fullmatch(r"Hen Chi Lan luc \d\d:\d\d, \{khong hoi\}", n.text) for n in nodes), "the finished text")
+        wait_until(lambda nodes: any(re.fullmatch(r"HG ABC-7 \d\d:\d\d, \{KHI\}", n.text) for n in nodes), "the finished text")
         looks("snippet-fill", fill_in)
         tap_node(reveal(t("snippets.copyResult")))
-        wait_gone("ten khach")
-        if not re.fullmatch(r"Hen Chi Lan luc \d\d:\d\d, \{khong hoi\}", clipboard()):
+        wait_gone(t("snippets.result"))
+        if not re.fullmatch(r"HG ABC-7 \d\d:\d\d, \{KHI\}", clipboard()):
             problem("The finished text is not in the clipboard")
 
     def snippets(self):
@@ -3258,7 +3258,7 @@ class Walk:
             problem(f"Before: {self.snippets()}")
         # Not readable on the disk, and in a place of their own.
         print(shell("ls", "-l", f"{self.folder}/no_backup", f"{self.folder}/no_backup/snippets"))
-        for needle in ("Duong Lang", "Loi chao", "khong hoi", "Chi Lan"):
+        for needle in ("05 DL", "Loi chao", "{XYZ}", "ABC-7"):
             found = shell("grep", "-rlF", needle, self.folder).strip()
             if found:
                 problem(f"Readable on the disk: {found}")
@@ -3274,7 +3274,7 @@ class Walk:
             problem(f"After clearing the history: {self.snippets()}")
         # Without any room on the disk.
         tap(t("snippets.add"))
-        enter(t("snippets.fieldText"), "Khong con cho")
+        enter(t("snippets.fieldText"), "KCC 123")
         hide_keyboard()
         # What is on the screen goes into memory meanwhile, which only root may do.
         global UI_FOLDER
@@ -3288,7 +3288,7 @@ class Walk:
             screen("snippet-no-room", layout=False)
             if find(read_nodes(), t("snippets.saved")):
                 print("note: there was still room for it")
-            elif not find(read_nodes(), "Khong con cho"):
+            elif not find(read_nodes(), "KCC 123"):
                 problem("The text that could not be saved is gone")
             shell("kill", "-9", shell("pidof", APP).strip())
         finally:
@@ -3333,6 +3333,13 @@ class Walk:
             while len(body) < size:
                 body += words[(len(body) + number) % len(words)] + " "
             self.peer.send(body + ("kim cương" if number % 50 == 0 else "") + f" hết {number}")
+            # The server ends a connection that takes more than 1 MiB to catch up, and nobody copies this fast.
+            if number % 10 == 9 or size > 10_000:
+                limit = time.time() + 60
+                while len(self.times("add an item")) <= number:
+                    if time.time() > limit:
+                        fail(f"{len(self.times('add an item'))} of {number + 1} items were added")
+                    time.sleep(0.3)
         end = time.time() + 180
         while not any(n.text.startswith("Mục số 504.") for n in read_nodes()):
             if time.time() > end:
