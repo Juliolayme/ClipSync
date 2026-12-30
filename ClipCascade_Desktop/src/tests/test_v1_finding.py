@@ -291,7 +291,9 @@ class TestMoving(HomeCase):
         self.remove(old)
         self.pass_time(0)
         start, looked = self.clock, []
-        with mock.patch.object(home_server, "find_again", side_effect=lambda *_: looked.append(self.clock - start)):
+        # Windows takes two seconds to say that nobody listens, and this asks some hundred times.
+        with mock.patch.object(home_server, "find_again", side_effect=lambda *_: looked.append(self.clock - start)), \
+                mock.patch.object(identity, "ask_who", side_effect=identity.Unreachable("refused")):
             def run(seconds):
                 for _ in range(seconds // 10):
                     self.assertFalse(self.manager.connect()[0])

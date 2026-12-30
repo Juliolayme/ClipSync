@@ -143,7 +143,18 @@ def signs_in_with_what_was_found():
     computer.start()
     if WINDOWS:
         # The app offers localhost there, which never changes. For the rest, the address is typed.
-        desktop.sign_in(computer, f"http://{OLD}:{PORT}", ACCOUNT, PASSWORD)
+        offered = [f"http://localhost:{PORT}"]
+        wait(lambda: computer.ask("found") == offered, f"the server in the window, not {computer.ask('found')}", 30, 0.2)
+        time.sleep(1)
+        desktop.click(desktop.window("ClipCascade"))
+        for _ in range(2):  # From the user name over the button "Use" to the address.
+            computer.key(desktop.win32con.VK_TAB, shift=True)
+        for text in (f"http://{OLD}:{PORT}", ACCOUNT, PASSWORD):
+            computer.type(text)
+            computer.key(desktop.win32con.VK_TAB)
+            if text != ACCOUNT and text != PASSWORD:
+                computer.key(desktop.win32con.VK_TAB)
+        computer.key(desktop.win32con.VK_RETURN)
     else:
         screen = computer.screen
         wait(lambda: screen.window("ClipCascade"), "the sign-in window", 30, 0.1)

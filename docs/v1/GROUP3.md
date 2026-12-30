@@ -59,7 +59,8 @@ What it does **not** protect from, over plain `http://`:
 2. The first sign-in. A stranger's server with a nice name can be in the list, because every server there only proves that it is itself. Hence the line about the address, and nothing chosen by itself.
 3. A server with this turned on, whose port is open to the Internet through a router or proxy that hides where callers come from. Then the café row above would work for somebody who knows both networks. The guide says to turn it off on a server that is open to the Internet.
 4. The seconds between a proof and the request after it.
-5. Anybody at home can see that a ClipCascade server is there, its name and version, and slow the search down.
+5. The other way round: an app that knows the server's key does not connect while the server refuses the proof. That happens when discovery is turned off later (sign in once more), and through a VPN that reaches the home address with a caller's address outside the three home ranges, such as a Tailscale subnet router with SNAT turned off.
+6. Anybody at home can see that a ClipCascade server is there, its name and version, and slow the search down.
 
 **Result:** safe enough over plain http for what it does. An attacker at another address gets nothing, which is better than before this version, and one in the middle gains nothing new. Both parts are built.
 
