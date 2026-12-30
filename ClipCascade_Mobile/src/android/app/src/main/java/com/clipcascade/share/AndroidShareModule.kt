@@ -241,7 +241,7 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
     }
 
     @ReactMethod
-    fun openSocket(id: Int, url: String) = open(id, isSealed = true) { AndroidShareSocket(url, it) }
+    fun openSocket(id: Int, url: String) = open(id, isSealed = true) { AndroidShareSocket(context, url, it) }
 
     @ReactMethod
     fun openPeer(id: Int, stunUrl: String) =

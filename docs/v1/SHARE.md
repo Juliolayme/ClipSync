@@ -64,7 +64,8 @@ goes; when the server is full, a room without its host makes room for a host who
 
 **When the line of either one breaks while they pair**, for example because the person compares the number in another app, the server keeps the place for 60 s. Both apps have to know
 this: `HOST` and `JOIN` say `"holds":true`, and only when both do, `PEER` brings each one a secret of its own, `resume`. The one who is still there gets `AWAY` and waits. The other one comes
-back with `{"type":"HOST","version":1,"holds":true,"paired":true,"resume":"…"}` or `{"type":"JOIN","version":1,"holds":true,"resume":"…"}`, also before the server has noticed that the old line is dead.
+back with `{"type":"HOST","version":1,"holds":true,"paired":true,"resume":"…"}` or `{"type":"JOIN","version":1,"holds":true,"resume":"…"}`, also before the server has noticed that the old line is dead. The Android app ends its line at once when the
+network below it goes, because such a line can stay silent for minutes.
 Then both get `{"type":"BACK","relayLimitBytes":n}`, and each one says `{"op":"got","count":n}` in a `SIGNAL`: so many messages of the other have come. The other sends the rest again, the same bytes
 with the same `i`. Nothing is made anew: the same keys, the same number, no second exchange. `got` works once for each `BACK`, a message that came already is left aside, and a gap at any
 other time ends the session. After 60 s the one who waited gets `LEFT`. Times in which the other device has to answer stand still meanwhile. Once a file goes through the server

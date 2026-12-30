@@ -1,5 +1,10 @@
 package com.clipcascade.share
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import com.clipcascade.ServerRequests
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
@@ -39,7 +44,17 @@ internal interface AndroidShareLine {
 }
 
 /** The WebSocket to the server, with the session of a signed-in person. */
-internal class AndroidShareSocket(url: String, private val listener: AndroidShareLine.Listener) : WebSocketListener(), AndroidShareLine {
+internal class AndroidShareSocket(
+    context: Context, url: String, private val listener: AndroidShareLine.Listener,
+) : WebSocketListener(), AndroidShareLine {
+    private val networks = context.getSystemService(ConnectivityManager::class.java)
+    private val network: Network? = try {
+        networks.activeNetwork
+    } catch (_: SecurityException) {
+        null // Some phones refuse to say.
+    }
+    @Volatile private var watch: ConnectivityManager.NetworkCallback? = null
+
     // Everything here is encrypted, and packing that only costs time on both sides.
     // The answer to a ping comes after what is on its way already, and on a slow network that can take a minute.
     private val socket = ServerRequests.client().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(2, TimeUnit.MINUTES)
@@ -62,15 +77,45 @@ internal class AndroidShareSocket(url: String, private val listener: AndroidShar
         socket.close(1000, null)
     }
 
-    override fun onOpen(webSocket: WebSocket, response: Response) = listener.say("open")
+    override fun onOpen(webSocket: WebSocket, response: Response) {
+        watch(webSocket)
+        listener.say("open")
+    }
     override fun onMessage(webSocket: WebSocket, text: String) = listener.say("text") { putString("text", text) }
     override fun onMessage(webSocket: WebSocket, bytes: ByteString) = listener.received(bytes.toByteArray())
     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
         webSocket.close(1000, null)
         listener.say("closed") { putInt("code", code) }
     }
-    override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) =
+    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = stopWatching()
+    override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) {
+        stopWatching()
         listener.say("closed") { putInt("code", 1006) }
+    }
+
+    /**
+     * A line can stay silent when its network goes, and the next ping is far too late: the
+     * server keeps the place of this phone beside the other device for a minute only.
+     */
+    private fun watch(webSocket: WebSocket) {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(lost: Network) {
+                if (lost == network) webSocket.cancel()
+            }
+        }
+        try {
+            val any = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+            networks.registerNetworkCallback(any, callback)
+            watch = callback
+        } catch (_: RuntimeException) {
+            // Without it the pings notice, later.
+        }
+    }
+
+    private fun stopWatching() {
+        watch?.let { networks.unregisterNetworkCallback(it) }
+        watch = null
+    }
 }
 
 /**
