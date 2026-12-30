@@ -501,7 +501,8 @@ class TestEnding(ResumeCase):
                 self.assertEqual(self.files(two), {})
                 self.wire.closed = False
                 self.send(one, two, self.write("b.bin", b"b"))
-                wait(lambda: self.files(two) == {"b.bin": b"b"}, "the next one")
+                wait(lambda: self.last(two)["reason"] == "done", "the next one")  # Before that Windows locks the file.
+                self.assertEqual(self.files(two), {"b.bin": b"b"})
                 one.stop()
                 two.stop()
                 os.remove(os.path.join(two.test_folder, "b.bin"))

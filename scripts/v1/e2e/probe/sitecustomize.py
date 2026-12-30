@@ -85,10 +85,12 @@ def _link(app, request):
 
 
 def _found(app, request):
-    """What the sign-in window offers from the network, as it stands there."""
+    """What the sign-in window shows from the network. Asks Tk nothing: this is another thread, maybe before its loop."""
     import gc
-    form = next((thing for thing in gc.get_objects() if type(thing).__name__ == "LoginForm" and thing.winfo_exists()), None)
-    return None if form is None else [server["url"] for server in form._servers_to_offer()]
+    for thing in gc.get_objects():
+        if type(thing).__name__ == "LoginForm":
+            return list((getattr(thing, "_shown_servers", None) or [[]])[0])
+    return None
 
 
 _OPERATIONS = {
