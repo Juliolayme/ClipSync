@@ -46,7 +46,7 @@ class OlderAppSignInFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    private static String name(HttpServletRequest request) {
+    static String name(HttpServletRequest request) {
         String name = request.getParameter(UsernamePasswordAuthenticationFilter.SPRING_SECURITY_FORM_USERNAME_KEY);
         return name == null ? "" : name.trim();
     }

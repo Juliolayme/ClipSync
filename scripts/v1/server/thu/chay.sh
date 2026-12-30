@@ -143,6 +143,14 @@ run_caddy() {
   client can --user sau --password="them sau khi sao luu" --refused
   client gone
   client again --password="$password"
+  sudo $APP/khoi-phuc.sh --dong-y "$saved" > "$THU_WORK/out" 2>&1 &
+  restoring=$!
+  for _ in $(seq 600); do grep -qF "Thay dữ liệu" "$THU_WORK/out" && break; sleep 0.1; done
+  sudo pkill -HUP -f "^(/usr/bin/)?bash $APP/khoi-phuc[.]sh" || fail "khoi-phuc.sh was over too soon"
+  wait $restoring || { cat "$THU_WORK/out"; fail "khoi-phuc.sh stopped half way when its window was closed"; }
+  expect "Đã khôi phục xong" "$THU_WORK/out"
+  client gone
+  client again --password="$password"
   head -c 200000 /dev/urandom > "$THU_WORK/hong.mv.db"
   sudo $APP/khoi-phuc.sh --dong-y "$THU_WORK/hong.mv.db" > "$THU_WORK/out" 2>&1 && fail "a broken database was accepted"
   expect "Máy chủ đang chạy với dữ liệu như trước" "$THU_WORK/out"

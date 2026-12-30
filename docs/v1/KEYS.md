@@ -131,7 +131,7 @@ server_secret(id PK, secret)                       one row, 32 random bytes as b
 
 **The box at rest.** `wrapped_key` is not `wrapped` but `b64u(nonce12 | AES-256-GCM(restKey, nonce, wrapped, AAD = "clipcascade v2 box at rest" | keyId) | tag16)`, 118 letters, with `restKey = HKDF(BCrypt.hashpw(proof, box_salt), "clipcascade v2 box at rest")`. `box_salt` is a bcrypt salt of its own, `$2b$12$` and 22 letters; the input of HKDF is the whole text of 60 letters that bcrypt gives. So a copy of the database is not easier to attack through the box than through the verifier.
 
-Passwords are checked and worked out before anything is locked. Then one transaction locks the row of `users`, compares `users.password` with what was checked, and writes both tables. Whoever comes second is told so. Sessions are ended after that transaction; what slips through in between is caught by `GET /account-protection`. Renaming and deleting a user take the row along. Neither proofs nor boxes go to the log.
+Passwords are checked and worked out before anything is locked. Then one transaction locks the row of `users`, compares `users.password` with what was checked, and writes both tables. Whoever comes second is told so. Sessions are ended after that transaction. A sign-in reads `users.password` before it checks the password and once more when its session is stored, and ends itself if the two differ, so no login with the old password is left. Renaming and deleting a user take the row along. Neither proofs nor boxes go to the log.
 
 ### Answers
 
@@ -491,4 +491,10 @@ Changed on top of that, while building:
 - The page's rules for new passwords hold for v 1 accounts too. It asks for no capital letters and digits any more.
 - `/my-devices` and the "Chuyển…" line need nothing from each other: the list of devices stays as it is.
 
-The code has not been reviewed by anybody else yet.
+The server's part was then read by somebody who had not written it. Changed after that:
+
+- A sign-in with the old password that was being checked while the password changed kept its session, also for v 1 accounts. Now it ends itself (section 4).
+- A phone that finished signing in by QR at the moment of a move could keep its session. The sessions are now looked up while the codes are locked.
+- `CC_SERVER_LOGGING_LEVEL=TRACE` wrote everything that goes to the database into the log, also `verifier` and `wrapped_key`. Not any more.
+- `reset-admin-password` and `end-all-logins` take options after them, as the server does. Before, they were ignored, and the command worked on the default database.
+- `khoi-phuc.sh` finishes when its window is closed half way. Before, the restored logins could stay.

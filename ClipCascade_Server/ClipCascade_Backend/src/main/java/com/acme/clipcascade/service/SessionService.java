@@ -87,12 +87,17 @@ public class SessionService {
         return "User '" + username + "' has been logged out of all active sessions.";
     }
 
-    /** All logins of a user but this one, and the codes for phones that this one has open too. */
+    /**
+     * All logins of a user but this one, and every open code for a phone. The logins are looked up with the codes
+     * locked, so that a phone that is just being let in is either among them or finds its code gone.
+     */
     public void logoutOthers(String username, String keptLoginId) {
-        deviceLinks.endLogin(keptLoginId);
-        Set<String> others = new HashSet<>(loginIds(username));
-        others.remove(keptLoginId);
-        endLogins(others);
+        endConnections(deviceLinks.endUser(username, () -> {
+            Set<String> others = new HashSet<>(loginIds(username));
+            others.remove(keptLoginId);
+            others.forEach(this::endSession);
+            return others;
+        }));
     }
 
     private Set<String> loginIds(String username) {
@@ -111,6 +116,10 @@ public class SessionService {
      */
     public void endLogins(Set<String> loginIds) {
         deviceLinks.endLogins(loginIds, () -> loginIds.forEach(this::endSession));
+        endConnections(loginIds);
+    }
+
+    private void endConnections(Set<String> loginIds) {
         for (String loginId : loginIds) {
             fileShare.endLogin(loginId, LiveWebSocketService.REVOKED);
             share.endLogin(loginId, LiveWebSocketService.REVOKED);
