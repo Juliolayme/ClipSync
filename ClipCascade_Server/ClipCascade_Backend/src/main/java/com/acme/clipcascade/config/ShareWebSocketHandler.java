@@ -329,7 +329,7 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
             leaveRoom(connection);
         }
         connection.stopReading();
-        connection.close(status);
+        connection.closeAfterwards(status);
     }
 
     private void leaveRoom(ShareConnection connection) {
@@ -874,7 +874,7 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
     /** The connection a frame came from, or null when it is closing and its frames no longer count. */
     private ShareConnection reading(WebSocketSession session) {
         ShareConnection connection = connections.get(session.getId());
-        if (connection == null || connection.isClosed()) {
+        if (connection == null || connection.isEnding()) {
             return null;
         }
         connection.seen();

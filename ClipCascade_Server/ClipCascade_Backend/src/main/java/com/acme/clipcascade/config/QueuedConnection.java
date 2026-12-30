@@ -38,6 +38,7 @@ abstract class QueuedConnection {
     private int waitingBytes;
     private boolean writing;
     private boolean closed;
+    private CloseStatus closesWith; // once the queue is empty, null when it does not close
 
     QueuedConnection(WebSocketSession session, Executor workers) {
         this.session = session;
@@ -70,7 +71,7 @@ abstract class QueuedConnection {
         // Asked now, because writing a binary message empties it.
         int cost = message.getPayloadLength() + FRAME_COST;
         synchronized (this) {
-            if (closed) {
+            if (closed || closesWith != null) {
                 return;
             }
             if (waitingBytes + cost <= MAX_WAITING_BYTES) {
@@ -102,6 +103,24 @@ abstract class QueuedConnection {
                 return;
             }
         }
+        CloseStatus status;
+        synchronized (this) {
+            status = closesWith;
+        }
+        if (status != null) {
+            close(status);
+        }
+    }
+
+    /** What has been said already still gets out, because it can be the reason. Nothing new does. */
+    void closeAfterwards(CloseStatus status) {
+        synchronized (this) {
+            closesWith = status;
+            if (writing) {
+                return;
+            }
+        }
+        close(status);
     }
 
     /** Waits until all of it is on its way. */
@@ -153,6 +172,11 @@ abstract class QueuedConnection {
 
     synchronized boolean isClosed() {
         return closed;
+    }
+
+    /** Closed, or it will be as soon as everything has got out. */
+    synchronized boolean isEnding() {
+        return closed || closesWith != null;
     }
 
     synchronized int waitingBytes() {
