@@ -145,7 +145,7 @@ The app says `"features":"resume folders"` and follows NEXT3.md, sections 1 to 3
   While a transfer waits, the sync service with its notification, the processor and the Wi-Fi lock stay on, for ten minutes at most.
 - **Reading a folder:** one `DocumentsContract` query for each folder, on a thread of its own. The list stays on the native side; the screens get the name, the number and the size.
 - **Saving a folder:** Android 10 and later with MediaStore and `RELATIVE_PATH`, Android 8 and 9 with `File`, a chosen folder with `DocumentsContract` and remembered folder addresses. The free name of the top folder is found once.
-- **For others in the app:** `FilePaths.check(paths)`, `Storage.reserve(FilePaths.tops(paths))`, then `Storage.create("a/b/c.txt")` for each file; `folderOf("a")` is what "Mở thư mục" opens, `removeEmptyFolders()` for a transfer that ended early.
+- **For others in the app:** `FilePaths.check(paths)` (names to save them under, numbered where two become the same here), `Storage.reserve(FilePaths.tops(paths))`, then `Storage.create("a/b/c.txt")` for each file; `folderOf("a")` is what "Mở thư mục" opens, `removeEmptyFolders()` for a transfer that ended early.
 
 ## Test vectors
 
