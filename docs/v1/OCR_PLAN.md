@@ -1,0 +1,122 @@
+# Lấy chữ từ ảnh: chọn cách nào
+
+Ngày viết: 30/12/2026. Chưa có dòng mã nào của app. Phần này dành cho bạn, chi tiết ở dưới.
+
+## Tóm tắt cho bạn
+
+**Bạn sẽ có gì.** Trong lịch sử, bấm chuột phải vào một ảnh (điện thoại: nút trên mục ảnh) rồi chọn **Lấy chữ từ ảnh**. App hiện chữ đọc được để bạn xem và sửa, rồi bấm **Chép**. Từ đó tìm trong lịch sử bằng chữ trong ảnh cũng ra ảnh đó.
+
+**Riêng tư.**
+
+- App chỉ đọc ảnh khi bạn bấm, không tự đọc ảnh nào.
+- Việc đọc diễn ra trên máy của bạn. Ảnh không gửi đi đâu để đọc.
+- Chữ đọc được cất trong lịch sử đã mã hóa, xóa ảnh là mất theo.
+- Bấm **Chép** thì chữ được đồng bộ sang máy khác như mọi lần chép.
+- Nội dung bị đánh dấu nhạy cảm không vào lịch sử nên không bị đọc. Có một ngoại lệ hiếm, ghi ở mục 6.
+
+**Các cách đã xem.**
+
+| Cách | Tiếng Việt | Vướng gì |
+|---|---|---|
+| Có sẵn trong Windows | Không có. Đã thử: "Hóa đơn" ra "H6a ddn" | Miễn phí, không nặng thêm, nhưng chỉ dùng được cho tiếng Anh |
+| **Tesseract** (Windows và Android) | Có dữ liệu tiếng Việt riêng | App Windows nặng thêm khoảng 28 MB. Ảnh chụp nghiêng hoặc mờ thường đọc kém |
+| ML Kit của Google (Android) | Có, theo mình nhớ | Không phải mã mở. Đi cùng giấy phép GPL-3.0 của app được không thì phải hỏi luật sư |
+| PaddleOCR | Bản nhỏ mới nhất thiếu 88 trong 104 chữ có dấu đã kiểm | Nặng hơn Tesseract, nhiều việc hơn |
+
+**Đề xuất: Tesseract cho cả hai app, làm Windows trước.** Miễn phí, mã mở, giấy phép Apache-2.0 thường được coi là đi cùng GPL-3.0 được.
+
+Mình chưa đo Tesseract đọc tiếng Việt đúng bao nhiêu, vì phải cài mới thử được. Nên việc đầu tiên sau khi bạn đồng ý là đọc thử khoảng 40 ảnh tiếng Việt tự tạo. Kết quả kém thì mình dừng, báo bạn, và không đưa vào app.
+
+**Câu hỏi duy nhất cho bạn:** bạn có đồng ý thêm thư viện Tesseract cùng dữ liệu tiếng Việt và tiếng Anh vào app không? App Windows nặng thêm khoảng 28 MB. App Android cũng nặng thêm, số chính xác có sau khi dựng thử.
+
+Nếu không đồng ý: có thể làm riêng tiếng Anh trên Windows, không thêm gì. Mình không khuyên, vì chữ Việt sẽ ra sai.
+
+---
+
+## Chi tiết
+
+Ký hiệu: **[đã kiểm]** là tự chạy hoặc tự đọc ngày 30/12/2026. **[nhớ]** là từ trí nhớ, chưa đối chiếu, vì không tìm kiếm được trên web và không mở được trang tài liệu của Microsoft và Google từ đây.
+
+### 1. Bộ nhận chữ có sẵn trong Windows (Windows.Media.Ocr)
+
+Thử trên máy ảo Windows Server 2022 và 2025 của GitHub, không cài gì. Mã thử: [ocr_trial](ocr_trial). Lần chạy: Actions 52712195251, quy trình nằm ở commit `8ffa403` và đã gỡ khỏi nhánh.
+
+- **[đã kiểm]** Windows liệt kê 35 gói nhận chữ (`Language.OCR~~~…`) và không có `vi-VN`. Tiếng Việt chỉ có gói cơ bản và đọc thành tiếng, bản 2025 thêm chữ viết tay. `IsLanguageSupported("vi")` trả lời không. Chưa kiểm trên Windows 10 và 11 của người dùng.
+- **[đã kiểm]** Bộ tiếng Anh đọc ảnh chữ rõ, phông Segoe UI 24:
+
+| Trong ảnh | Đọc ra |
+|---|---|
+| Lấy chữ từ ảnh: Hóa đơn tiền điện tháng 12 | Läy Chü tlr ånh: H6a ddn tién dién thång 12 |
+| Người nhận: Nguyễn Thị Hồng Phượng, Đà Nẵng | Ngddi nhän: Nguyén Thi Hbng Phugng, Då Näng |
+| Số tiền: 1.250.000 đồng, hạn cuối 31/12/2026 | Sö tién: 1.250.000 dbng, han cu6i 31/12/2026 |
+| Please read this English line as well. | Please read this English line as well. |
+
+- **[đã kiểm]** Gọi được không cần thư viện mới, bằng hai cách:
+  - `ctypes` trong chính app: 56 đến 91 ms cả khởi động. Khoảng 90 dòng mã.
+  - Qua PowerShell: 803 đến 842 ms, chưa kể lúc mở PowerShell.
+- **[nhớ]** Một app chưa ký mà mở PowerShell ngầm là dấu hiệu phần mềm diệt virus hay chặn, và nhiều công ty khóa PowerShell. `ctypes` không mở chương trình nào khác nên ít đáng ngờ hơn. Chưa thử với phần mềm diệt virus nào.
+- **[đã kiểm]** Có gói `winrt-*` trên PyPI (MIT) làm cùng việc, nhưng vẫn là thư viện mới mà không giúp gì cho tiếng Việt.
+- Gói `oneocr` dùng tệp lấy ra từ Snipping Tool của Windows 11. **[đã kiểm]** Hướng dẫn của gói bảo chép ba tệp của Microsoft. Mình không thấy quyền phát lại các tệp đó, nên loại.
+
+### 2. Tesseract
+
+- **Giấy phép:** Apache-2.0. **[đã kiểm]** Tệp giấy phép có trong gói `tesserocr`. **[nhớ]** Dữ liệu ngôn ngữ cũng Apache-2.0, và FSF coi Apache-2.0 hợp với GPL-3.0. Đưa vào danh sách ở câu 11 của [LICENSE_NOTE.md](LICENSE_NOTE.md).
+- **Windows:** `tesserocr` 2.13.0 (MIT) có bản cho Python 3.12, đúng bản app đang dùng. **[đã kiểm]**
+  - Tải 23,2 MB, mở ra 58,6 MB. Hơn một nửa là bảng ký tự ICU (33 MB).
+  - Bên trong là khoảng 30 tệp DLL và nhiều giấy phép: phần lớn thoáng, `libiconv` là LGPL, kèm thư viện chạy của Visual C++. Phải kèm đủ lời ghi giấy phép.
+  - Có `libcurl` và OpenSSL. App không gọi tới mạng qua chúng, nhưng tệp vẫn nằm trong gói và phải cập nhật khi có lỗ hổng.
+  - Tự dựng DLL gọn hơn được, đổi lại phải tự duy trì. Để sau.
+  - `pytesseract` thì cần người dùng tự cài Tesseract, nên loại.
+- **Dữ liệu:** **[đã kiểm]** Bản `best_int`: tiếng Việt 1,7 MB (nén 1,4), tiếng Anh 5,2 MB (nén 3,0). Bản `fast` tiếng Việt 0,53 MB. Bản tiếng Việt `best_int` có đủ 132 trong 134 chữ có dấu, chỉ thiếu "ỵ" và "Ỵ" (như trong "đố kỵ").
+- **Android:** **[nhớ]** thư viện thường dùng là Tesseract4Android (Apache-2.0), lấy từ JitPack, khoảng vài MB cho mỗi loại chip. Chưa kiểm vì không vào được kho đó. Bản dùng thử dựng cho hai loại chip. JitPack là một nguồn tải mới, nên cân nhắc tự dựng từ mã nguồn. Hai gói React Native đã xem không cần thiết: viết một lớp Kotlin nhỏ là đủ.
+- **Chất lượng:** **[nhớ]** tốt với ảnh chụp màn hình và trang quét thẳng, kém với ảnh chụp nghiêng, nền rối, chữ nhỏ. Phóng to ảnh nhỏ và đổi sang trắng đen giúp nhiều. Chưa đo tiếng Việt.
+
+### 3. ML Kit của Google (chỉ Android)
+
+- **[đã kiểm]** Gói React Native đang có dùng `com.google.mlkit:text-recognition:16.0.1` (kèm trong app) hoặc `play-services-mlkit-text-recognition:19.0.2` (tải qua Google Play). Giấy phép MIT của các gói đó chỉ dành cho lớp bọc, không phải cho bộ nhận chữ.
+- **[nhớ]** Có tiếng Việt trong nhóm chữ Latin, đọc ảnh chụp tốt hơn Tesseract. Kèm trong app thì thêm khoảng 4 MB cho mỗi loại chip. Qua Google Play thì nhẹ hơn nhiều, nhưng máy không có dịch vụ Google không dùng được.
+- **[nhớ]** Bộ nhận chữ là phần đóng, theo điều khoản của Google. Mục 5c và 10 của GPL-3.0 yêu cầu cả sản phẩm cùng giấy phép và không thêm điều cấm. Có tác giả gốc giữ bản quyền một phần, nên bạn không tự miễn điều này được. Đây là câu cho luật sư.
+- **[nhớ]** Ảnh không rời máy, nhưng thư viện gửi số liệu sử dụng về Google. Điều đó trái với lời hứa "không gửi gì đi".
+
+### 4. Các bộ khác
+
+| Bộ | Đã xem | Kết luận |
+|---|---|---|
+| PaddleOCR qua RapidOCR 3.10.1 | **[đã kiểm]** Apache-2.0, cả mô hình. Gói 27,3 MB, thêm ONNX Runtime 16,7 MB và OpenCV 47,8 MB. Bảng chữ của mô hình nhỏ kèm sẵn (PP-OCRv6 small) thiếu 88 trong 104 chữ có dấu thử tìm | Có mô hình Latin riêng (PP-OCRv5), chưa xem được có đủ dấu không. Là phương án hai nếu Tesseract đọc kém |
+| EasyOCR | **[đã kiểm]** Apache-2.0, cần PyTorch | Quá nặng |
+| VietOCR | **[đã kiểm]** Theo thông tin gói, cần tải mô hình riêng và nhiều thư viện cũ. **[nhớ]** Đọc tiếng Việt tốt, dùng PyTorch, không tự tìm dòng chữ | Quá nặng cho app |
+| tesseract.js | **[đã kiểm]** Apache-2.0 | Chỉ hợp cho trang web. Trang web không có lịch sử ảnh |
+| Vision của Apple | **[nhớ]** Có sẵn trên iPhone và Mac, các bản mới đọc được tiếng Việt | Dùng khi làm app iPhone, không cần thư viện |
+
+### 5. So sánh
+
+| | Nặng thêm | Công sức | Bạn phải đồng ý |
+|---|---|---|---|
+| Windows có sẵn | 0 | Nhỏ | Không |
+| Tesseract, Windows | Khoảng 28 MB nén, ước tính | Vừa | Thư viện mới |
+| Tesseract, Android | Vài MB mỗi loại chip [nhớ] | Vừa | Thư viện mới, có thể thêm nguồn tải |
+| ML Kit | Khoảng 4 MB mỗi loại chip [nhớ] | Nhỏ | Thư viện đóng, sau khi hỏi luật sư |
+| PaddleOCR, Windows | Khoảng 92 MB nén, ít hơn nếu bỏ được OpenCV | Lớn | Nhiều thư viện mới |
+
+### 6. Cách dùng, cho người viết mã
+
+- **Chỗ bấm.** Máy tính: menu của một ảnh trong cửa sổ lịch sử (menu này do nhóm 1 làm). Android: nút trong mục ảnh. Không có trong khay, không có thiết lập tự chạy.
+- **Đang đọc:** "Đang đọc chữ trong ảnh…" và nút **Dừng**. Quá 30 giây thì dừng và nói rõ.
+- **Xem trước:** ảnh thu nhỏ, chữ trong ô sửa được, nút **Chép**, **Đóng**. Dòng nhỏ: "Chữ đọc từ ảnh có thể sai. Hãy kiểm tra số tiền, số điện thoại và tên."
+- **Không thấy chữ:** "Không thấy chữ nào trong ảnh này."
+- **Ngôn ngữ:** đọc tiếng Việt và tiếng Anh cùng lúc, không hỏi.
+- **Chép** tạo một mục chữ mới, đi qua đúng đường của một lần chép thường. Khi đang tạm dừng hoặc chỉ giữ trên máy này thì theo luật của các chức năng đó.
+- **Lưu và tìm:**
+  - Máy tính: cột `search` của ảnh đang là chuỗi rỗng đã mã hóa (`add_image` trong `history/store.py`). Ghi chữ đã bỏ dấu vào đó, chữ nguyên vẹn vào `preview`. Không phải đổi phiên bản tệp, `list()` tìm được ngay.
+  - Android: thêm trường `found` vào mục ảnh trong danh sách đã mã hóa. `searchEntries` trong `HistoryRules.js` đang bỏ qua ảnh, cần sửa. Tối đa 10.000 ký tự.
+  - Nếu ảnh bị xóa trong lúc đọc thì bỏ kết quả. Không ghi chữ hay ảnh vào nhật ký hoặc tệp tạm.
+- **Nhạy cảm:** lịch sử không nhận nội dung có nhãn nhạy cảm (`clipboard_monitor_win.py`, `canRecord`). Một chỗ hở có sẵn: người dùng Android chủ động gửi nội dung nhạy cảm thì máy nhận không được báo nhãn đó, nên có thể lưu và đọc được. Muốn kín hơn phải gửi kèm nhãn trong giao thức, là việc riêng.
+- **Cách chạy trên Windows:** một tiến trình riêng như các cửa sổ hiện nay (`utils/window_process.py`), đọc xong thì thoát. Thư viện C lỗi vì một ảnh hỏng sẽ không kéo cả app theo.
+
+### 7. Thứ tự làm sau khi bạn đồng ý
+
+1. Đọc thử 40 ảnh tự tạo, không dùng ảnh của ai: ảnh chụp màn hình, tin nhắn nền tối, hóa đơn, trang quét, ảnh nghiêng. Tính tỷ lệ chữ sai, kể cả dấu.
+2. Đi tiếp khi ảnh chụp màn hình sai không quá 3% và trang quét không quá 5%. Không đạt thì báo bạn, rồi mới xem PaddleOCR.
+3. Windows, đo dung lượng và quét thử bằng Defender trên máy của GitHub.
+4. Android.
+5. Trang ghi giấy phép các thư viện trong app, vì hiện chưa có.
