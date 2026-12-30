@@ -189,7 +189,7 @@ function HistoryList({top, enabled, onEnable, notify, resend, onClean, onKeep}) 
       keyboardShouldPersistTaps="handled"
       initialNumToRender={10}
       maxToRenderPerBatch={10}
-      windowSize={9}
+      windowSize={5}
       ListHeaderComponent={
         <View>
           {top}

@@ -683,8 +683,9 @@ def check_names(name):
             problem(f"{name}: a button without a name: {node.kind} {node.box}")
 
 
-def looks(name):
-    """One state in all the ways people look at it: dark, with large text, and with the phone turned."""
+def looks(name, again):
+    """One state in all the ways people look at it: dark, with the phone turned, and with large text.
+    For another size of text Android opens the screens anew, so `again` leads back to that state."""
     screen(f"{name}-light", "light")
     print_screen()
     check_names(name)
@@ -692,14 +693,25 @@ def looks(name):
     screen(f"{name}-dark", "dark")
     print_screen()
     dark(False)
-    font_scale(1.5)
-    screen(f"{name}-large-text", "light")
-    print_screen()
-    font_scale(1.0)
     turn(1)
     screen(f"{name}-turned")
     print_screen()
     turn(0)
+    for scale in (1.5, 1.0):
+        font_scale(scale)
+        again()
+        if scale > 1:
+            screen(f"{name}-large-text", "light")
+            print_screen()
+
+
+def add_tile():
+    """A short panel: ours beside two of Android's own, all on one page."""
+    shell("settings", "put", "secure", "sysui_qs_tiles",
+          f"{'internet' if SDK >= 31 else 'wifi'},custom({APP}/.QuickSendTileService),flashlight")
+    if SDK >= 35:  # here the panel no longer follows that setting
+        shell("cmd", "statusbar", "add-tile", f"{APP}/.QuickSendTileService")
+    time.sleep(2)
 
 
 def tile(status):
@@ -804,7 +816,8 @@ class Walk:
         screen("home-stopped-vi", "light")
         self.peer.connect()
         if SDK < 29:  # here the app asks for it on the first connection
-            shell("pm", "grant", APP, "android.permission.WRITE_EXTERNAL_STORAGE")
+            for permission in ("WRITE", "READ"):
+                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
         tap(t("sync.start"))
         asked = wait_for("Allow", t("sync.connected"), timeout=40)
         if asked.text == "Allow":
@@ -915,12 +928,7 @@ class Walk:
         screen("home-sent", layout=False)
 
     def send_with_the_quick_settings_tile_from_another_app(self):
-        # A short panel: ours beside two of Android's own, all on one page.
-        shell("settings", "put", "secure", "sysui_qs_tiles",
-              f"{'internet' if SDK >= 31 else 'wifi'},custom({APP}/.QuickSendTileService),flashlight")
-        if SDK >= 35:  # here the panel no longer follows that setting
-            shell("cmd", "statusbar", "add-tile", f"{APP}/.QuickSendTileService")
-        time.sleep(2)
+        add_tile()
         copy_elsewhere("Sent with the tile")
         tile("tile_ready")
         notice = wait_for(t("quick_send_sent"), timeout=20)
@@ -2881,6 +2889,7 @@ class Walk:
             tap(t("sync.stop"))
             wait_for(t("sync.start"), timeout=60)
             shell("pm", "grant", APP, "android.permission.READ_LOGS")
+            shell("am", "force-stop", APP)  # it counts from the next start of the app
             shell("appops", "set", APP, "SYSTEM_ALERT_WINDOW", "allow")
             launch()
             if not find(read_nodes(), t("sync.stop")):
@@ -2919,20 +2928,21 @@ class Walk:
             time.sleep(1)
         print("ok: the notification says", repr(wanted))
 
-    def choose_pause(self, choice):
+    def pause_choices(self):
         open_tab("home")
         tap(t("pause.action"))
         wait_for(t("pause.choose"))
+
+    def choose_pause(self, choice):
+        self.pause_choices()
         tap_node(reveal(choice))
         wait_for(t("pause.on"))
 
     def paused_nothing_is_read_or_sent(self):
         self.sending_by_itself()
         self.goes_by_itself("Before the pause")
-        open_tab("home")
-        tap(t("pause.action"))
-        wait_for(t("pause.choose"))
-        looks("pause-choices")
+        self.pause_choices()
+        looks("pause-choices", self.pause_choices)
         tap_node(reveal(t("pause.open")))
         wait_for(t("pause.on"))
         wait_for(t("pause.noEnd"))
@@ -2960,7 +2970,7 @@ class Walk:
         open_tab("home")
         wait_for(t("pause.kept.other", count=3))
         self.wait_notification(t("notify.cameWhilePaused.other", count=3))
-        looks("home-paused")
+        looks("home-paused", lambda: open_tab("home"))
 
     def a_tap_still_sends(self):
         copy_elsewhere("Sent with a tap while paused")
@@ -2968,6 +2978,7 @@ class Walk:
         tap_node(reveal(t("send.action")))
         wait_for(t("send.result.sent"))
         expect_peer(self.peer, "Sent with a tap while paused", "Send button while paused")
+        add_tile()
         copy_elsewhere("Sent with the tile while paused")
         tile("tile_ready")
         expect_peer(self.peer, "Sent with the tile while paused", "tile while paused")
@@ -3076,23 +3087,43 @@ class Walk:
         self.peer.send(self.link)
         open_tab("history")
         wait_for(self.link)
-        self.more_of(self.link)
-        wait_for(t("history.cleanLink"))
-        looks("history-more")
+
+        def open_more():
+            open_tab("history")
+            self.more_of(self.link)
+            reveal(t("history.cleanLink"))
+
+        def open_cleaning():
+            open_more()
+            tap_node(reveal(t("history.cleanLink")))
+            wait_for(t("clean.title"))
+
+        open_more()
+        looks("history-more", open_more)
         tap_node(reveal(t("history.cleanLink")))
         wait_for(t("clean.title"))
         for wanted in (self.link, "utm_source=zalo", "fbclid=abc", self.clean):
             if not find(read_nodes(), wanted):
                 problem(f"Not shown before copying: {wanted}")
-        looks("clean-link")
+        looks("clean-link", open_cleaning)
         tap_node(reveal(t("clean.copy")))
         expect_peer(self.peer, self.clean, "the clean link")
-        wait_for(self.clean)
         reveal(self.link)
         if clipboard() != self.clean:
             problem("The clean link is not in the clipboard")
 
     def snippets_are_written_and_copied(self):
+        def open_draft():
+            open_tab("history")  # leads back to what was being written
+            wait_for("Loi chao")
+
+        def fill_in():
+            self.open_snippets()
+            tap("Hen gap")
+            enter("ten khach", "Chi Lan")
+            hide_keyboard()
+
+        self.peer.send(self.first)
         open_tab("history")
         self.more_of(self.first)
         tap_node(reveal(t("history.toSnippet")))
@@ -3100,7 +3131,7 @@ class Walk:
         enter(t("snippets.fieldTitle"), "Loi chao")
         check_keyboard()
         hide_keyboard()
-        looks("snippet-editor")
+        looks("snippet-editor", open_draft)
         tap_node(reveal(t("snippets.save")))
         wait_gone(t("snippets.newTitle"))
         tap(t("history.partSnippets"))
@@ -3113,16 +3144,13 @@ class Walk:
             hide_keyboard()
             tap_node(reveal(t("snippets.save")))
             wait_for(title)
-        looks("snippets")
+        looks("snippets", self.open_snippets)
         self.peer.forget()
         tap("Dia chi")
         expect_peer(self.peer, "5 Duong Lang", "a snippet")
-        tap("Hen gap")
-        wait_for("ten khach")
-        enter("ten khach", "Chi Lan")
-        hide_keyboard()
+        fill_in()
         wait_until(lambda nodes: any(re.fullmatch(r"Hen Chi Lan luc \d\d:\d\d, \{khong hoi\}", n.text) for n in nodes), "the finished text")
-        looks("snippet-fill")
+        looks("snippet-fill", fill_in)
         tap_node(reveal(t("snippets.copyResult")))
         wait_gone("ten khach")
         if not re.fullmatch(r"Hen Chi Lan luc \d\d:\d\d, \{khong hoi\}", clipboard()):
@@ -3263,9 +3291,10 @@ class Walk:
                 body += words[(len(body) + number) % len(words)] + " "
             self.peer.send(body + ("kim cương" if number % 50 == 0 else "") + f" hết {number}")
         end = time.time() + 180
-        while not self.times("add an item") or len(self.times("add an item")) < 500:
+        while not any(n.text.startswith("Mục số 504.") for n in read_nodes()):
             if time.time() > end:
-                fail(f"Only {len(self.times('add an item'))} items were added")
+                fail(f"{len(self.times('add an item'))} items were added, {len(shell('ls', self.folder + '/no_backup/history').split())} files")
+            open_tab("history")
             time.sleep(3)
         print(f"505 items took {time.time() - started:.0f} s")
         added = self.times("add an item")
@@ -3493,13 +3522,17 @@ class Walk:
         the_folder_goes_back_to_the_computer,
         a_folder_goes_into_the_chosen_place,
     ]
-    PARTS["group1"] = [
+    PARTS["pause"] = [
         sign_in_and_start_sync,
         paused_nothing_is_read_or_sent,
         what_arrives_waits_in_the_history,
         a_tap_still_sends,
         the_pause_outlives_the_app_and_the_phone,
         the_notification_ends_it,
+    ]
+    PARTS["snippets"] = [
+        sign_in_and_start_sync,
+        sending_by_itself,
         a_link_is_cleaned,
         snippets_are_written_and_copied,
         a_pause_of_five_minutes_begins,

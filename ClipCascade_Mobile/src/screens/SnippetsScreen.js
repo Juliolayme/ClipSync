@@ -90,7 +90,7 @@ export default function SnippetsScreen({top, onCopy, onEdit, onFill, notify}) {
       contentContainerStyle={listStyle}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={10}
-      windowSize={9}
+      windowSize={5}
       ListHeaderComponent={
         <View>
           {top}
