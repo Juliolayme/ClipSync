@@ -4,7 +4,7 @@ import React from 'react';
 import {Alert, AppRegistry, AppState, DeviceEventEmitter, Linking, Share, TextInput} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import notifee from '@notifee/react-native';
-import {pick} from '@react-native-documents/picker';
+import {pick, pickDirectory} from '@react-native-documents/picker';
 
 const {act} = ReactTestRenderer;
 const phone = require('../jest/phone');
@@ -62,7 +62,7 @@ const appState = async state => {
 
 beforeEach(async () => {
   phone.storage.clear();
-  Object.assign(phone, {secrets: {csrf_token: 'abc'}, files: {}, saved: {}, parts: 0, full: false, held: {}, wire: null, staying: null, pendingShare: null, clipboard: []});
+  Object.assign(phone, {secrets: {csrf_token: 'abc'}, files: {}, folders: {}, saved: {}, parts: 0, full: false, held: {}, wire: null, staying: null, pendingShare: null, clipboard: []});
   jest.clearAllMocks();
   AppState.currentState = 'active';
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -511,6 +511,160 @@ test('something from another app waits for whoever comes', async () => {
   const other = await connect();
   await until(() => other.texts.includes('Look at this'), 'the text there');
   expect(texts()).not.toContain(en['pair.waitingTitle']);
+});
+
+/* ---- The network drops ---- */
+
+const mineNow = () => server.rooms[0].host;
+const large = () => {
+  const content = Buffer.alloc(6_000_000);
+  for (let i = 0; i < content.length; i += 4) content.writeUInt32LE((i * 2654435761) % 4294967296, i);
+  return content;
+};
+const sendsLarge = async (other, content, name = 'large.bin') => {
+  await act(async () => { other.session.offer([{name, size: content.length, type: '', read: async (offset, length) => Uint8Array.from(content.subarray(offset, offset + length))}]); });
+  await shows(en['pair.offerIn']);
+  await settle();
+};
+const picksLarge = async (other, content) => {
+  phone.files = {'content://docs/large.bin': content};
+  pick.mockResolvedValueOnce([{uri: 'content://docs/large.bin'}]);
+  await press(en['pair.pick']);
+  await statusThere(other, 'offered');
+};
+
+test('a file goes on by itself after the line to the server broke, in both directions', async () => {
+  const other = await connect();
+  const content = large();
+  await sendsLarge(other, content);
+  let cuts = 0;
+  server.onRelay = bytes => {
+    if (cuts === 0 && bytes > 1_500_000) { cuts = 1; server.refuses = true; mineNow().drop(); }
+    if (cuts === 1 && bytes > 7_500_000) { cuts = 2; mineNow().drop(); }
+  };
+  await press(en['pair.accept']);
+  await until(() => cuts === 1, 'the first cut');
+  await until(() => texts().filter(text => text === en['pair.waitsForNetwork']).length === 2, 'the sentence for the connection and for the file');
+  expect(button(en['pair.pick']).props.disabled ?? button(en['pair.pick']).props.accessibilityState?.disabled).toBe(true);
+  server.refuses = false;
+  await statusThere(other, 'done');
+  expect(phone.saved['large.bin'].equals(content)).toBe(true);
+  expect(phone.parts).toBe(0);
+  expect(texts()).not.toContain(en['pair.waitsForNetwork']);
+
+  await picksLarge(other, content);
+  await act(async () => { other.session.accept(other.transfers.at(-1).t, other.sink()); });
+  await statusThere(other, 'done');
+  expect(cuts).toBe(2);
+  expect(other.saved[0].equals(content)).toBe(true);
+}, 30000);
+
+test('a new network is taken at once, without waiting for the old line to die', async () => {
+  const other = await connect();
+  await sendsLarge(other, large());
+  let sockets = 0;
+  server.onRelay = bytes => {
+    if (sockets || bytes < 1_500_000) return;
+    sockets = server.sockets.length;
+    setTimeout(() => DeviceEventEmitter.emit('SHARE_NETWORK'), 0);
+  };
+  await press(en['pair.accept']);
+  await statusThere(other, 'done');
+  expect(server.sockets.length).toBeGreaterThan(sockets);
+  expect(phone.saved['large.bin'].equals(large())).toBe(true);
+}, 30000);
+
+test('a file goes on after the direct connection broke, first through the server and then directly', async () => {
+  const wire = phone.wire = new Wire(phone);
+  const other = server.somebody('guest', {code: await myCode()}, wire);
+  await shows(say('pair.askHeading', {name: 'Chrome, Windows'}));
+  await settle();
+  await press(en['pair.agree']);
+  await act(async () => { other.session.approve(); });
+  await shows(en['pair.wayDirect']);
+  const content = large();
+  for (const isBlocked of [false, true]) {
+    for (const goesOut of [false, true]) {
+      if (goesOut) await picksLarge(other, content);
+      else await sendsLarge(other, content);
+      const {pair} = wire;
+      const {onmessage} = pair.channel;
+      const cut = () => { if (wire.pair === pair && !pair.isCut) { wire.isBlocked = isBlocked; wire.cut(); } };
+      let records = 0;
+      pair.channel.onmessage = event => { onmessage(event); if (goesOut && ++records === 30) cut(); };
+      if (goesOut) await act(async () => { other.session.accept(other.transfers.at(-1).t, other.sink()); });
+      else {
+        const {send} = pair.channel;
+        pair.channel.send = data => { send.call(pair.channel, data); if (++records === 30) setTimeout(cut, 5); };
+        await press(en['pair.accept']);
+      }
+      await statusThere(other, 'done');
+      expect(pair.isCut).toBe(true);
+      expect((goesOut ? other.saved.at(-1) : phone.saved['large.bin']).equals(content)).toBe(true);
+      wire.isBlocked = false;
+      if (isBlocked) break;
+    }
+  }
+}, 60000);
+
+/* ---- Folders ---- */
+
+const old = require('../../../ClipCascade_Server/web-tests/share-core-3.11.0');
+
+test('a folder comes with its paths and goes with its paths', async () => {
+  const other = await connect();
+  const files = [['Ảnh Đà Lạt/Ngày 1/a.txt', 3000], ['Ảnh Đà Lạt/Ngày 1/trống.txt', 0], ['Ảnh Đà Lạt/b.txt', 90_000]]
+    .map(([path, size]) => ({path: path.normalize('NFC'), name: path.split('/').pop(), size, type: '', read: async (offset, length) => new Uint8Array(length).fill(size % 251)}));
+  await act(async () => { other.session.offer(files, {name: 'Ảnh Đà Lạt', folders: 1}); });
+  await shows(say('pair.folderSize.other', {count: 3, size: '93 KB'}));
+  expect(texts()).toContain('Ảnh Đà Lạt');
+  await settle();
+  await press(en['pair.accept']);
+  await statusThere(other, 'done');
+  await shows(say('pair.doneIn', {folder: `${en['share.downloads']}/Ảnh Đà Lạt (1)`.normalize('NFC')}));
+  expect(Object.keys(phone.saved)).toEqual(files.map(({path}) => path));
+  expect(files.every(({path, size}) => phone.saved[path].equals(Buffer.alloc(size, size % 251)))).toBe(true);
+  await press(en['share.openFolder']);
+  expect(require('react-native').NativeModules.FileSharing.openDownloads).toHaveBeenCalled();
+
+  phone.folders = {'content://tree/a': {name: 'Nhạc', leftOut: 2, files: {'Nhạc/a.mp3': new Uint8Array(70_000).fill(1), 'Nhạc/Cũ/b.mp3': new Uint8Array(5).fill(2)}}};
+  pickDirectory.mockResolvedValueOnce({uri: 'content://tree/a'});
+  await press(en['pair.pickFolder']);
+  await shows(say('share.unreadable.other', {count: 2}));
+  await statusThere(other, 'offered');
+  expect(other.transfers.at(-1).list).toEqual({name: 'Nhạc', count: 2, bytes: 70_005, folders: 1});
+  await act(async () => { other.session.accept(other.transfers.at(-1).t, other.sink()); });
+  await statusThere(other, 'done');
+  expect(other.paths).toEqual(['Nhạc/a.mp3', 'Nhạc/Cũ/b.mp3']);
+  expect(other.saved.map(bytes => bytes.length)).toEqual([70_000, 5]);
+  expect(pickDirectory).toHaveBeenCalledWith({requestLongTermAccess: false});
+});
+
+test('a folder that cannot go is explained', async () => {
+  const other = await connect();
+  const many = Object.fromEntries(Array.from({length: core.MAX_FOLDER_FILES + 5}, (_, i) => [`a/${i}`, new Uint8Array(1)]));
+  phone.folders = {full: {name: 'a', files: many}, empty: {name: 'b', files: {}}};
+  pickDirectory.mockResolvedValueOnce({uri: 'full'}).mockResolvedValueOnce({uri: 'empty'}).mockRejectedValueOnce(new Error('no'));
+  await press(en['pair.pickFolder']);
+  await shows(say('pair.folderTooLarge', {max: 5000}));
+  await press(en['pair.pickFolder']);
+  await shows(en['pair.folderEmpty']);
+  await press(en['pair.pickFolder']);
+  await shows(en['share.pickFailed']);
+  expect(other.transfers).toEqual([]);
+});
+
+test('version 3.11.0 on the other side gets files as before, and no folder', async () => {
+  const other = server.somebody('guest', {code: await myCode()}, null, old);
+  await shows(say('pair.askHeading', {name: 'Chrome, Windows'}));
+  await settle();
+  await press(en['pair.agree']);
+  await act(async () => { other.session.approve(); });
+  await shows(en['pair.wayRelay']);
+  await bothWays(other);
+  await press(en['pair.pickFolder']);
+  await shows(say('pair.noFolders', {name: 'Chrome, Windows'}));
+  expect(pickDirectory).not.toHaveBeenCalled();
 });
 
 test('ending with files on their way asks first', async () => {

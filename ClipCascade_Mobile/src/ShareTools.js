@@ -51,29 +51,31 @@ const dropRecords = () => {
 
 /* ---- What goes ---- */
 
-// Pieces that were read and not sent yet: number of a transfer → [{piece, start, left}]
+// Pieces that were read and not sent yet: number of a transfer → {waiting: [{piece, start, left}], held: Set}.
+// held: every piece whose bytes are still there, also those in records that wait to be sent.
 const pieces = new Map();
 
 // Where the next bytes of a transfer are. Piece 0 when it is over already.
 const nextPiece = (transfer, length) => {
-  const waiting = pieces.get(transfer);
-  if (!waiting?.length) return {piece: 0, start: 0, isLast: false};
+  const own = pieces.get(transfer);
+  if (!own?.waiting.length) return {piece: 0, start: 0, isLast: false};
+  const {waiting, held} = own;
   const [first] = waiting;
   const {piece, start} = first;
   first.start += length;
   first.left -= length;
   const isLast = first.left <= 0;
   if (isLast) waiting.shift();
-  return {piece, start, isLast};
+  return {piece, start, isLast, held};
 };
 
 const sealedLater = new WeakMap(); // a stand-in's buffer → how to make the real record
 
 const sendData = (line, record, cipher = 0, nonce = '') => {
   const length = record.length - HEAD;
-  const {piece, start, isLast} = record.place;
-  tools.sendPiece(line, cipher, nonce, record.transfer, piece, start, length);
-  if (isLast) tools.drop([piece]);
+  const {piece, start, isLast, held} = record.place;
+  tools.sendPiece(line, cipher, nonce, record.transfer, held?.has(piece) ? piece : 0, start, length);
+  if (isLast && held.delete(piece)) tools.drop([piece]);
 };
 const describe = record => {
   const transfer = transferOf(record);
@@ -261,19 +263,34 @@ export const phoneCrypto = () => {
 
 /* ---- Files ---- */
 
-// A chosen file, {uri, name, size}, as share-core.js wants it. It is opened only
-// once it is needed. `transfer` has to be set before that.
-export const sourceOf = ({uri, name, size}) => {
+const dropPieces = transfer => {
+  const own = pieces.get(transfer);
+  pieces.delete(transfer);
+  if (own?.held.size) tools.drop([...own.held]);
+  own?.held.clear();
+};
+
+// A chosen file, {uri, name, size}, as share-core.js wants it, in a folder also with its
+// path. It is opened only once it is needed. `transfer` has to be set before that.
+export const sourceOf = ({uri, name, size, path}) => {
   let opened = null;
   const source = {
-    name, size, type: '', transfer: null,
+    name, size, path, type: '', transfer: null,
     read: async (offset, length) => {
+      const own = pieces.get(source.transfer);
       opened = opened || tools.openFile(uri, name, size);
       const piece = await tools.readFile(await opened, offset, length);
-      const waiting = pieces.get(source.transfer);
-      if (waiting) waiting.push({piece, start: 0, left: length});
-      else tools.drop([piece]); // Stopped meanwhile.
+      if (own && own === pieces.get(source.transfer)) {
+        own.waiting.push({piece, start: 0, left: length});
+        own.held.add(piece);
+      } else tools.drop([piece]); // Stopped meanwhile, or read from another place.
       return new Uint8Array(length);
+    },
+    // The network dropped, and what was read ahead is not what comes next.
+    again: () => {
+      const {transfer} = source;
+      dropPieces(transfer);
+      pieces.set(transfer, {waiting: [], held: new Set()});
     },
     close: () => {
       opened?.then(id => tools.closeFile(id), () => {});
@@ -284,21 +301,30 @@ export const sourceOf = ({uri, name, size}) => {
 };
 
 export const startTransfer = (transfer, sources) => {
-  pieces.set(transfer, []);
+  pieces.set(transfer, {waiting: [], held: new Set()});
   sources.forEach(source => { source.transfer = transfer; });
 };
 export const endTransfer = (transfer, sources) => {
-  const left = (pieces.get(transfer) ?? []).map(({piece}) => piece);
-  pieces.delete(transfer);
-  if (left.length) tools.drop(left);
+  dropPieces(transfer);
   sources.forEach(source => source.close());
+};
+
+// Everything in a folder that was picked: {name, leftOut, files: [{uri, path, name, size}]}.
+// It ends with one file more than `limit`, because then there are too many in any case.
+export const listFolder = async (uri, limit) => {
+  const {name, leftOut, files} = await tools.listFolder(uri, limit);
+  const found = [];
+  for (let i = 0; i < files.length; i += 3) {
+    found.push({uri: files[i], path: files[i + 1], name: files[i + 1].split('/').pop(), size: files[i + 2]});
+  }
+  return {name, leftOut, files: found};
 };
 
 // Where received files go. `onFolder` hears which folder that is.
 export const openSaver = async (total, onFolder) => {
   const id = await tools.openSaver(total);
   return {
-    start: async (index, file) => onFolder(await withReason(tools.startSaving(id, file.name))),
+    start: async (index, file) => onFolder(await withReason(tools.startSaving(id, file.path ?? file.name))),
     write: bytes => withReason(tools.save(id, takeRecord(bytes))),
     end: () => withReason(tools.endSaving(id)),
     finish: () => tools.closeSaver(id),

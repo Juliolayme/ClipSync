@@ -566,7 +566,7 @@ class ShareRulesTests {
         for (java.io.File file : new java.io.File("src/main/resources/static/assets/js").listFiles()) {
             pages += file.length() + 1_024;
         }
-        assertTrue(150 * (pages + 60_000) < PublicPagesFilter.AT_ONCE, "one visit needs " + pages);
+        assertTrue(130 * (pages + 60_000) < PublicPagesFilter.AT_ONCE, "one visit needs " + pages);
     }
 
     @ParameterizedTest

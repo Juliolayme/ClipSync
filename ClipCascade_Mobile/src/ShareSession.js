@@ -8,8 +8,8 @@ import {getDataFromAsyncStorage} from './AsyncStorageManagement';
 import {getDownloadDirectory} from './DownloadDirectory';
 import {forgetFiles, phoneModel} from './FileSharing';
 import {t} from './I18n';
-import {describeFiles, isOver, MAX_ITEMS, noticeOf, problemWith, readScanned, readShareInfo, startProblem} from './ShareRules';
-import {createPeer, endTransfer, openSaver, openSocket, phoneCrypto, sourceOf, startTransfer, stay} from './ShareTools';
+import {describeTransfer, isOver, MAX_ITEMS, noticeOf, problemWith, readScanned, readShareInfo, startProblem} from './ShareRules';
+import {createPeer, endTransfer, listFolder, openSaver, openSocket, phoneCrypto, sourceOf, startTransfer, stay} from './ShareTools';
 import core from './share/share-core';
 
 const ASK_MS = 5000;
@@ -187,7 +187,7 @@ let awaySince = 0;
 AppState.addEventListener('change', state => {
   if (state !== 'active') awaySince = awaySince || Date.now();
   else {
-    if (current.session?.isOffline || (awaySince && Date.now() - awaySince >= SLEPT_MS)) session?.refresh();
+    if (current.session?.isOffline || current.session?.isBroken || (awaySince && Date.now() - awaySince >= SLEPT_MS)) session?.refresh();
     awaySince = 0;
   }
   lastUse = Date.now();
@@ -195,6 +195,8 @@ AppState.addEventListener('change', state => {
   keepRunning();
 });
 DeviceEventEmitter.addListener('SHARE_LEAVE', () => leaveSharing());
+// Another network than before, or one again: whatever used the old one is of no use any more.
+DeviceEventEmitter.addListener('SHARE_NETWORK', () => session?.refresh(true));
 
 /* ---- From the code to the end ---- */
 
@@ -394,19 +396,22 @@ const onTransfer = transfer => {
   const isIt = item => item.owner === session && item.transfer?.t === number;
   const known = current.items.find(isIt);
   if (!known) {
-    addItem({kind: 'files', mine: direction === 'out', transfer, speed: 0, folder: null, finished: 0});
-    if (direction === 'in') tellPerson(t('pair.saidOffer', {name: otherName(), what: describeFiles(transfer.files, t)}), t('pair.offerOpen'));
+    addItem({kind: 'files', mine: direction === 'out', transfer, speed: 0, folder: null});
+    if (direction === 'in') tellPerson(t('pair.saidOffer', {name: otherName(), what: describeTransfer(transfer, t)}), t('pair.offerOpen'));
     return;
   }
   const now = Date.now();
   const pace = speeds.get(number) ?? {shownAt: 0, samples: []};
   speeds.set(number, pace);
-  if (status === 'moving' && known.transfer.status === 'moving' && now - pace.shownAt < SHOW_MS) return;
+  const isSame = status === 'moving' && known.transfer.status === 'moving' && transfer.isPaused === known.transfer.isPaused &&
+    transfer.isTooLarge === known.transfer.isTooLarge;
+  if (isSame && now - pace.shownAt < SHOW_MS) return;
+  if (transfer.isPaused) pace.samples = [];
   pace.shownAt = now;
   pace.samples.push({now, moved: transfer.moved});
   while (pace.samples.length > 2 && now - pace.samples[0].now > SPEED_MS) pace.samples.shift();
   const [first] = pace.samples;
-  const speed = status === 'moving' && now - first.now >= 1000 ? ((transfer.moved - first.moved) * 1000) / (now - first.now) : 0;
+  const speed = status === 'moving' && !transfer.isPaused && now - first.now >= 1000 ? ((transfer.moved - first.moved) * 1000) / (now - first.now) : 0;
   changeItem(isIt, {transfer, speed});
   if (isOver(status)) {
     release(number);
@@ -422,7 +427,7 @@ const attempt = send => {
     change({problem: null});
     return true;
   } catch (error) {
-    change({problem: problemWith(error)});
+    change({problem: problemWith(error, otherName())});
     return false;
   }
 };
@@ -432,13 +437,25 @@ export const sendText = text => attempt(() => {
   addItem({kind: 'text', mine: true, text, id, state: 'sent'});
 });
 
-// files: [{uri, name, size}]
-export const sendFiles = files => attempt(() => {
+const offer = (files, list, chosen) => {
   const sources = files.map(sourceOf);
-  const number = session.offer(sources);
+  const number = session.offer(sources, list);
   startTransfer(number, sources);
-  sent.set(number, {sources, chosen: files});
-});
+  sent.set(number, {sources, chosen});
+};
+// files: [{uri, name, size}]
+export const sendFiles = files => attempt(() => offer(files, null, files));
+
+// Before anybody looks for a folder in vain.
+export const takesFolders = () => attempt(() => { if (!session?.can('folders')) throw new core.ShareProblem('noFolders'); });
+// Answers with how much could not be read, or null when there is nothing to send.
+export const sendFolder = async uri => {
+  const to = session;
+  const {name, files, leftOut} = await listFolder(uri, core.MAX_FOLDER_FILES);
+  if (!files.length) return null;
+  if (session === to) attempt(() => offer(files, {name, folders: 1}, []));
+  return leftOut;
+};
 
 // Something from another app for whoever connects next.
 export const sendToSomeone = content => {
@@ -453,7 +470,7 @@ export const dropWaiting = () => {
 };
 const sendWaiting = () => {
   const {waiting} = current;
-  if (!waiting || phaseNow() !== 'ready' || (waiting.files && ['offered', 'moving', 'finishing'].includes(session.sending?.status))) return;
+  if (!waiting || phaseNow() !== 'ready' || current.session.isBroken || (waiting.files && ['offered', 'moving', 'finishing'].includes(session.sending?.status))) return;
   change({waiting: null});
   if (waiting.files) {
     if (!sendFiles(waiting.files)) forgetFiles(waiting.files);
@@ -479,13 +496,6 @@ export const acceptFiles = async number => {
     from.cancel(number);
     return;
   }
-  const {end} = saver;
-  let finished = 0;
-  saver.end = async index => {
-    await end(index);
-    finished += 1;
-    changeItem(isIt, {finished});
-  };
   // Meanwhile the other side may have changed its mind.
   if (!from.accept(number, saver)) saver.abort();
 };

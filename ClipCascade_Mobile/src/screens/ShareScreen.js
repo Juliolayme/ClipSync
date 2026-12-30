@@ -5,7 +5,7 @@ import {
   AccessibilityInfo, ActivityIndicator, Alert, Linking, Pressable, Share, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
-import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
+import {errorCodes, isErrorWithCode, pickDirectory} from '@react-native-documents/picker';
 import {Banner, Body, Button, Card, Field, Heading, Screen, Small, TextButton} from '../components/ui';
 import QrPicture from '../components/QrPicture';
 import ScanScreen from './ScanScreen';
@@ -13,10 +13,11 @@ import {folderLabel, openReceivedFolder, pickFiles} from '../FileSharing';
 import {formatBytes} from '../FileSharingRules';
 import {
   acceptFiles, approveSharing, askForNotifications, declineFiles, dropWaiting, hideSharing, isSharingBusy, joinElsewhere, joinSharing, leaveSharing,
-  refuseElsewhere, rejectSharing, sendFiles, sendText, shareAgain, showSharing, stopTransfer, takeNews, takeScanned, useShare,
+  refuseElsewhere, rejectSharing, sendFiles, sendFolder, sendText, shareAgain, showSharing, stopTransfer, takeNews, takesFolders, takeScanned, useShare,
 } from '../ShareSession';
 import {
-  clockText, describeFiles, endKey, isOver, lineKey, numberKeys, outcomeKey, percentOf, progressText, startProblem, toneOf, webHost,
+  clockText, describeFiles, describeTransfer, endKey, isOver, lineKey, numberKeys, outcomeKey, pauseKey, percentOf, progressText, splitFolder,
+  startProblem, toneOf, webHost,
 } from '../ShareRules';
 import core from '../share/share-core';
 import {useLanguage, useT} from '../I18n';
@@ -286,31 +287,34 @@ function FilesItem({item}) {
   const theme = useTheme();
   const {language} = useLanguage();
   const settled = useSettled();
-  const {transfer, folder, finished} = item;
-  const {t: number, files, status, total, direction} = transfer;
+  const {transfer, folder} = item;
+  const {t: number, files, list, status, total, direction, finished} = transfer;
   const incoming = direction === 'in';
-  const what = describeFiles(files, t);
+  const what = describeTransfer(transfer, t);
   const said = outcomeKey(transfer);
-  const place = folderLabel(folder);
+  const pause = status === 'moving' ? pauseKey(transfer) : null;
+  const {parent, name} = splitFolder(folder);
+  const place = [folderLabel(parent), name].filter(Boolean).join('/');
   const partly = incoming && status !== 'done' && isOver(status) && finished > 0;
-  const openFolder = () => openReceivedFolder(folder)
+  const openFolder = () => openReceivedFolder(parent)
     .catch(() => Alert.alert(t('files.openFailedTitle'), `${place}\n\n${t('files.openFailedText')}`));
   return (
     <View style={[styles.item, {borderTopColor: theme.border}]}>
       <Body numberOfLines={2} ellipsizeMode="middle" style={styles.strong}>{what}</Body>
-      {files.length > 1 && files.slice(0, SHOWN_NAMES).map((file, index) => (
+      {!list && files.length > 1 && files.slice(0, SHOWN_NAMES).map((file, index) => (
         <Small key={index} numberOfLines={1} ellipsizeMode="middle">{`${file.name} · ${formatBytes(file.size, language)}`}</Small>
       ))}
-      {files.length > SHOWN_NAMES && <Small>{t('pair.moreFiles', {count: files.length - SHOWN_NAMES})}</Small>}
-      <Small>{formatBytes(total, language)}</Small>
+      {!list && files.length > SHOWN_NAMES && <Small>{t('pair.moreFiles', {count: files.length - SHOWN_NAMES})}</Small>}
+      <Small>{list ? t('pair.folderSize', {count: list.count, size: formatBytes(total, language)}) : formatBytes(total, language)}</Small>
       {status === 'moving' && <Progress transfer={transfer} label={what} />}
+      {pause && <Body style={styles.gap} accessibilityLiveRegion="polite">{t(pause)}</Body>}
       {status === 'moving' && <Body muted style={styles.gap}>{progressText(item, t, language)}</Body>}
       {said && (
         <Body color={theme[toneOf(transfer)]} style={styles.gap} accessibilityLiveRegion="polite">
           {t(said, {folder: place})}
         </Body>
       )}
-      {partly && <Body muted>{t('share.partly', {count: finished, total: files.length})}</Body>}
+      {partly && <Body muted>{t('share.partly', {count: finished, total: list?.count ?? files.length})}</Body>}
       {status === 'offered' && incoming ? (
         <>
           <Button kind="accent" label={t('pair.accept')} onPress={settled(() => acceptFiles(number))} />
@@ -338,7 +342,7 @@ function Connected({share, notify}) {
   const [text, setText] = useState('');
   const [picking, setPicking] = useState(false);
   const {session, items, problem, waiting, mayLeave} = share;
-  const {way, relayLeft, other} = session;
+  const {way, relayLeft, other, isBroken} = session;
   const moving = items.filter(({transfer}) => transfer && !isOver(transfer.status));
   const rest = items.filter(item => !moving.includes(item));
   const sending = moving.some(item => item.mine);
@@ -358,6 +362,19 @@ function Connected({share, notify}) {
       setPicking(false);
     }
   };
+  const pickFolder = async () => {
+    if (!takesFolders()) return;
+    setPicking(true);
+    try {
+      const leftOut = await sendFolder((await pickDirectory({requestLongTermAccess: false})).uri);
+      if (leftOut === null) notify(t('pair.folderEmpty'), 'warn');
+      else if (leftOut) notify(t('share.unreadable', {count: leftOut}), 'warn');
+    } catch (error) {
+      if (!(isErrorWithCode(error) && error.code === errorCodes.OPERATION_CANCELED)) notify(t('share.pickFailed'), 'danger');
+    } finally {
+      setPicking(false);
+    }
+  };
   const leave = () => {
     if (!isSharingBusy()) {
       leaveSharing();
@@ -368,7 +385,7 @@ function Connected({share, notify}) {
       {text: t('pair.leaveAction'), style: 'destructive', onPress: leaveSharing},
     ], {cancelable: true});
   };
-  const wayText = way === 'direct' ? t('pair.wayDirect')
+  const wayText = isBroken ? t('pair.waitsForNetwork') : way === 'direct' ? t('pair.wayDirect')
     : relayLeft === null ? t('pair.wayRelay') : t('pair.wayRelayLeft', {left: formatBytes(relayLeft, language)});
 
   return (
@@ -392,7 +409,8 @@ function Connected({share, notify}) {
         />
         {/* One blue button at a time: whoever is asked something should answer that first. */}
         <Button kind={asked ? 'plain' : 'accent'} label={t('pair.textSend')} disabled={!text.trim()} onPress={send} />
-        <Button label={t('pair.pick')} busy={picking} disabled={sending} onPress={pick} />
+        <Button label={t('pair.pick')} busy={picking} disabled={sending || isBroken} onPress={pick} />
+        <Button label={t('pair.pickFolder')} disabled={picking || sending || isBroken} onPress={pickFolder} />
         {problem && (
           <Banner tone="warn">
             {t(problem.key, {...problem.params, left: problem.size === undefined ? '' : formatBytes(problem.size, language)})}

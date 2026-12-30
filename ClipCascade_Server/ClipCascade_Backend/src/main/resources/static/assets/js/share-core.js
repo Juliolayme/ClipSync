@@ -573,12 +573,13 @@
 
     /**
      * For a page or an app that comes back to the front: while it slept, its line may have broken
-     * without a word. The code stays the same, and so does the number.
+     * without a word. The code stays the same, and so does the number. isElsewhere: the device is in
+     * another network now, so the line is of no use whatever came on it a moment ago.
      */
-    refresh() {
+    refresh(isElsewhere = false) {
       if (this.stays) {
         // Nothing is wrong with a line on which something has just come.
-        if (!this.isBroken && this.time() - this.heardAt < FRESH_MS) return;
+        if (!isElsewhere && !this.isBroken && this.time() - this.heardAt < FRESH_MS) return;
       } else if (!this.isHeld && (this.phase !== "waiting" || !this.resume)) return;
       this.changeLine();
     }

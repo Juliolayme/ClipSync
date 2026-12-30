@@ -2,6 +2,9 @@ package com.clipcascade.share
 
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.provider.DocumentsContract
+import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
 import android.util.Log
 import com.clipcascade.AsyncStorageBridge
@@ -18,12 +21,15 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import java.io.FileInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 
 /**
  * What the Share tab needs from the phone, see ShareTools.js. Short messages
@@ -31,7 +37,10 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class AndroidShareModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Share").apply { isDaemon = true } }
-    private val storage = AndroidStorage(context, AsyncStorageBridge(context), "share_part")
+    private val saved = AsyncStorageBridge(context)
+    private val storage = AndroidStorage(context, saved, PART_KEY)
+    private val folders = AndroidShareFolders(context, saved, storage, PART_KEY)
+    private val network = AndroidShareNetwork(context) { if (lines.isNotEmpty()) tell("SHARE_NETWORK", null) }
     private val ids = AtomicInteger()
     private val pairs = ConcurrentHashMap<Int, ShareCrypto.KeyPair>()
     private val ciphers = ConcurrentHashMap<Int, ShareCipher>()
@@ -44,6 +53,11 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
 
     override fun initialize() {
         worker.execute { storage.removeLeftover() }
+        network.start()
+    }
+
+    private fun tell(event: String, what: WritableMap?) {
+        if (context.hasActiveReactInstance()) context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(event, what)
     }
 
     private fun bytes(text: String): ByteArray = Base64.decode(text, Base64.NO_WRAP)
@@ -135,6 +149,33 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
 
     /* Files to send */
 
+    /**
+     * {name, leftOut, files: [address, path, size, address, …]} of a folder that was picked. Off the worker, because
+     * a slow memory card must not hold up what two devices say to each other.
+     */
+    @ReactMethod
+    fun listFolder(address: String, limit: Int, promise: Promise) {
+        thread(name = "ShareFolder", isDaemon = true) {
+            try {
+                val tree = Uri.parse(address)
+                val (name, found) = listTree(context.contentResolver, tree, limit)
+                val files = Arguments.createArray()
+                for (file in found.files) {
+                    files.pushString(DocumentsContract.buildDocumentUriUsingTree(tree, file.id).toString())
+                    files.pushString(file.path)
+                    files.pushDouble(file.size.toDouble())
+                }
+                promise.resolve(Arguments.createMap().apply {
+                    putString("name", name)
+                    putInt("leftOut", found.leftOut)
+                    putArray("files", files)
+                })
+            } catch (error: Exception) {
+                promise.reject("SHARE_FAILED", error.javaClass.simpleName)
+            }
+        }
+    }
+
     @ReactMethod
     fun openFile(address: String, name: String, size: Double, promise: Promise) = answer(promise) {
         val uri = Uri.parse(address)
@@ -144,9 +185,15 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
                 override val name = name
                 override val size = length
                 override fun open() = context.contentResolver.openInputStream(uri) ?: throw IOException("No file")
-            })
+            }, ::stampOf)
             filesChanged()
         }
+    }
+
+    /** What changes when somebody writes to the file. Some apps only give a pipe, and then nothing can be said. */
+    private fun stampOf(input: InputStream): Any? = (input as? FileInputStream)?.let {
+        val about = Os.fstat(it.fd)
+        if (OsConstants.S_ISREG(about.st_mode)) listOf(about.st_dev, about.st_ino, about.st_size, about.st_mtime) else null
     }
 
     /** Answers with the number under which the piece waits for sendPiece(). */
@@ -166,15 +213,15 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
     @ReactMethod
     fun openSaver(total: Double, promise: Promise) = answer(promise) {
         ids.incrementAndGet().also {
-            savers[it] = ShareSaver(storage::open, total.toLong())
+            savers[it] = ShareSaver(folders::open, total.toLong())
             filesChanged()
         }
     }
 
-    /** Answers with the folder. */
+    /** [path]: a name, or where the file lies in a folder. Answers with the folder, see AndroidStorage. */
     @ReactMethod
-    fun startSaving(id: Int, name: String, promise: Promise) =
-        answer(promise) { known(savers, id).run { start(name); folder } }
+    fun startSaving(id: Int, path: String, promise: Promise) =
+        answer(promise) { known(savers, id).run { start(path); folder } }
 
     /** The data of a record that has arrived. */
     @ReactMethod
@@ -205,11 +252,10 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
 
         override fun say(what: String, fill: WritableMap.() -> Unit) {
             if (!context.hasActiveReactInstance()) return
-            val event = Arguments.createMap().apply(fill).apply {
+            tell("SHARE_LINE", Arguments.createMap().apply(fill).apply {
                 putInt("line", id)
                 putString("what", what)
-            }
-            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("SHARE_LINE", event)
+            })
         }
 
         override fun received(bytes: ByteArray) {
@@ -345,6 +391,7 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
     }
 
     override fun invalidate() {
+        network.stop()
         later {
             savers.values.forEach { it.abort() }
             readers.values.forEach { it.close() }
@@ -353,5 +400,9 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
         }
         worker.shutdown()
         super.invalidate()
+    }
+
+    private companion object {
+        const val PART_KEY = "share_part"
     }
 }
