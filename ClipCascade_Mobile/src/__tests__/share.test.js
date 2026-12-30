@@ -680,6 +680,7 @@ test('version 3.11.0 on the other side gets files as before, and no folder', asy
   await press(en['pair.agree']);
   await act(async () => { other.session.approve(); });
   await shows(en['pair.wayRelay']);
+  await until(() => other.state.phase === 'ready', 'the connection there');
   await bothWays(other);
   await press(en['pair.pickFolder']);
   await shows(say('pair.noFolders', {name: 'Chrome, Windows'}));

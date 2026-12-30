@@ -1,0 +1,30 @@
+{
+  "everywhere": ["utm_*", "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "twclid", "ttclid", "yclid", "igshid", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "vero_id", "oly_anon_id", "oly_enc_id"],
+  "sites": {
+    "youtube.com": ["si", "feature", "pp"],
+    "youtu.be": ["si", "feature"],
+    "instagram.com": ["igsh", "img_index_src"],
+    "open.spotify.com": ["si"],
+    "tiktok.com": ["_t", "_r", "is_from_webapp", "sender_device", "web_id"],
+    "x.com": ["s", "t"],
+    "twitter.com": ["s", "t"],
+    "facebook.com": ["mibextid", "rdid", "share_url", "__cft__*", "__tn__"],
+    "shopee.vn": ["sp_atk", "xptdk"],
+    "lazada.vn": ["spm", "scm", "clickTrackInfo"]
+  },
+  "leave_alone": ["sig", "signature", "sign", "token", "access_token", "auth", "key", "code", "state", "hmac", "expires", "policy", "x-amz-*", "x-goog-*", "se", "sv"],
+  "cases": [
+    {"in": "https://example.com/a?utm_source=x&id=5&fbclid=abc#top", "out": "https://example.com/a?id=5#top"},
+    {"in": "https://example.com/a?utm_source=x", "out": "https://example.com/a"},
+    {"in": "https://example.com/a?b=%C3%A1&B=2&&c", "out": null},
+    {"in": "https://www.youtube.com/watch?v=abc&si=xyz&t=42", "out": "https://www.youtube.com/watch?v=abc&t=42"},
+    {"in": "https://x.com/someone/status/1?s=20&t=abc", "out": "https://x.com/someone/status/1"},
+    {"in": "https://example.com/?s=tim+kiem&t=1", "out": null},
+    {"in": "https://notyoutube.com/?si=1", "out": null},
+    {"in": "https://bucket.example.com/f?utm_source=x&X-Amz-Signature=abc", "out": null},
+    {"in": "https://example.com/reset?token=abc&utm_campaign=mail", "out": null},
+    {"in": "http://example.com:8080/?UTM_Source=a&x=1", "out": "http://example.com:8080/?x=1"},
+    {"in": "ftp://example.com/?utm_source=x", "out": null},
+    {"in": "xem https://example.com/?utm_source=x", "out": null}
+  ]
+}
