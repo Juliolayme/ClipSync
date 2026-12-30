@@ -40,7 +40,7 @@ class AndroidShareModule(private val context: ReactApplicationContext) : ReactCo
     private val saved = AsyncStorageBridge(context)
     private val storage = AndroidStorage(context, saved, PART_KEY)
     private val folders = AndroidShareFolders(context, saved, storage, PART_KEY)
-    private val network = AndroidShareNetwork(context) { if (lines.isNotEmpty()) tell("SHARE_NETWORK", null) }
+    private val network = AndroidShareNetwork(context) { tell("SHARE_NETWORK", null) }
     private val ids = AtomicInteger()
     private val pairs = ConcurrentHashMap<Int, ShareCrypto.KeyPair>()
     private val ciphers = ConcurrentHashMap<Int, ShareCipher>()
