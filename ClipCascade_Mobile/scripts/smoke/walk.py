@@ -88,9 +88,9 @@ class Node:
 
 
 def read_nodes():
-    # An old file must never pass for the current screen.
+    # An old file must never pass for the current screen. Not on the memory card, where a file picker would show it.
     for _ in range(6):
-        raw = adb("exec-out", "f=/sdcard/ui.xml; rm -f $f; uiautomator dump $f >/data/local/tmp/ui.txt 2>&1; cat $f")
+        raw = adb("exec-out", "f=/data/local/tmp/ui.xml; rm -f $f; uiautomator dump $f >/data/local/tmp/ui.txt 2>&1; cat $f")
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
@@ -1956,7 +1956,8 @@ class Walk:
             finger_tap(reveal(name))
             time.sleep(2)
         answer_android("button1")
-        time.sleep(1)
+        # The same name again, now for the question whether the app may have it.
+        wait_until(lambda nodes: any(n.id == "button1" and n.text.upper() == "ALLOW" for n in nodes), "the question")
         answer_android("button1")
         wait_until(lambda nodes: any(n.package == APP for n in nodes), "the app again")
 
