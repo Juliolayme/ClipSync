@@ -10,6 +10,13 @@ Ngày chốt: 29/12/2026. Người quyết: Claude, theo vai trò PM. Phần dư
 
 Không phải gõ địa chỉ, tên hay mật khẩu. Ai chụp trộm mã cũng không tự vào được: phải có người bấm đồng ý trên máy tính, và mã chỉ nhận một máy.
 
+## Two contents
+
+The code, the claim and the question with the number are the same for every account. What the phone gets at the end differs:
+
+- **Content v 1**, for an account that has not moved ([KEYS.md](KEYS.md)). The computer makes the box together with the code. Everything below without "v 2" is about this one.
+- **Content v 2**, for a moved account. The box is made only when somebody presses **Cho vào**, with fresh keys of both devices, so a photo of the code together with a recording of the traffic is worth nothing. See "Content v 2" at the end. Built in the server; the apps follow.
+
 ## Terms
 
 `S` 32 random bytes made by the computer. `b64u` is base64url without padding. HKDF is HKDF-SHA256, one block, no salt (32 zero bytes).
@@ -38,7 +45,7 @@ Links live in memory only. All bodies are JSON, at most 8 KiB. Times count from 
 
 For the signed-in computer (session cookie, `X-CSRF-TOKEN` as for other requests of the apps):
 
-- `GET /device-links` → `{"version":1}`. An older server answers 404 or a sign-in page; the app then says the server needs an update.
+- `GET /device-links` → `{"version":1,"contents":[1,2]}`. `version` stays 1, because apps up to 3.12.0 take nothing else; without `contents` only content v 1. An older server answers 404 or a sign-in page; the app then says the server needs an update.
 - `POST /device-links` `{"verifier":b64u(32 bytes),"box":"…"}` → 201 `{"id":"…","expiresInSeconds":120}`. A new link of the same
   login replaces its old one. At most 10 per user and 1,000 in all, else 429.
 - `GET /device-links/{id}` → `{"state":"waiting|claimed|approved|done|gone","name":"…","kind":"android","number":"0421"}`; name, kind
@@ -103,6 +110,33 @@ does not count for the next phone. Success and every failure have their own sent
 
 QR: byte mode, error correction M, smallest version that fits, all 8 masks tried. Own code, no new library.
 
+## Content v 2
+
+`claimKey` and `verifier` come from `S` as above, because a phone cannot know the content before it asks. Both devices make a fresh key on P-256 for each code or claim. Public keys are 65 bytes uncompressed (`04`, x, y), 87 letters in b64u. Whoever gets one checks that it is on the curve.
+
+```
+shared  the x-coordinate of ECDH(own private key, public key of the other), 32 bytes with zeros in front
+boxKey  HKDF(shared | S, "clipcascade link box v2")
+box     b64u(nonce12 | AES-256-GCM(boxKey, nonce, plain, AAD = "clipcascade link v2" | public key of the phone | of the computer) | tag16)
+plain   {"v":2,"username":"lan","key":"<b64u of K, 43 letters>","keyId":"Nwix7FSfz74"}
+```
+
+What differs from above, nothing else:
+
+| Request | Content v 2 |
+|---|---|
+| `POST /device-links` | `{"v":2,"verifier":"IZdf…"}` without a box → 201 as above. 400 with a box, or with another `v` |
+| `POST …/claim` | A phone that knows content v 2 always adds `"publicKey":"BNq3…"`, whatever the code turns out to be; for content v 1 it is ignored, also by older servers. A new ticket needs a new key, the same ticket has the same. Without it, for a link of content v 2: **403**, and the code stays as it was. An app up to 3.12.0 then says "Không đọc được mã này. Cập nhật ClipCascade trên máy tính và trên điện thoại", which is right. The right `claimKey` without a key does not count as a wrong one. A malformed key: 400 |
+| `GET /device-links/{id}` | From `claimed` on also `"publicKey":"BNq3…"` |
+| `POST …/approve` | `{"number":"0421","publicKey":"BFx0…","box":"PD0+…"}` → 204, 409 as above. 400 without one of the two. A second yes changes nothing, not the box either |
+| `POST …/finish` | 200 `{"username":"lan","publicKey":"BFx0…","box":"PD0+…"}` |
+
+**Computer:** makes its key at the yes, takes the phone's from the last state it has shown together with the number, and forgets both afterwards. A `claimed` state without a usable public key counts as an error of the server.
+
+**Phone:** `publicKey` in the answer to `finish` means content v 2, no such field content v 1. It opens the box, checks `v`, that `username` is the one in the answer and that `key` has this `keyId` (KEYS.md, section 3), and goes on with KEYS.md, section 6. Any failure there is "cannot be read"; it signs out the session it got.
+
+A phone that knows the account as moved refuses content v 1 (KEYS.md, T16) and signs out the session it got.
+
 ## Test vectors
 
-`docs/v1/link_vectors.json`, checked by the desktop and the Android tests.
+`docs/v1/link_vectors.json` for content v 1, `link` in `docs/v1/keys_vectors.json` for content v 2, checked by the desktop and the Android tests.
