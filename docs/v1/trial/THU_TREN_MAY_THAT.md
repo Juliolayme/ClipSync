@@ -26,5 +26,7 @@ Mất khoảng 20 phút, chưa tính hai mục phải chờ. Ghi Đạt hoặc �
 | 13 | Cho máy tính ngủ 10 phút rồi mở lại | App tự kết nối lại | |
 | 14 | Chép mật khẩu từ trình quản lý mật khẩu thật của bạn | Không sang điện thoại, không thấy trong lịch sử | |
 | 15 | Xem app ở cỡ hiển thị Windows 125% hoặc 150%, nếu bạn dùng cỡ đó | Chữ nét, không bị cắt | |
+| 16 | Đăng xuất trên điện thoại, đứng cùng Wi-Fi với máy chủ | Màn hình đăng nhập hiện tên máy và địa chỉ. Bấm vào là điền xong địa chỉ | |
+| 17 | Khởi động lại bộ phát Wi-Fi, hoặc đổi địa chỉ của máy tính chạy máy chủ | App trên điện thoại và máy tính khác tự nối lại trong khoảng một phút, có một dòng báo địa chỉ mới | |
 
 Đã đạt trên máy thật ở bản 3.10.0: chép ô Excel, gửi tệp hai chiều tới 1,5 GB, menu ở khay khi đang gửi.

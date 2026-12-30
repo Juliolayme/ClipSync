@@ -25,6 +25,7 @@ a version number. Legacy JSON transfers remain supported.
 - [Clipboard WebSocket protocols](#clipboard-websocket-protocols)
 - [Sending files between two devices](#sending-files-between-two-devices)
 - [Sharing with someone without an account](#sharing-with-someone-without-an-account)
+- [Finding a server at home](#finding-a-server-at-home)
 - [Clipboard payload encoding and encryption](#clipboard-payload-encoding-and-encryption)
 - [Size limits and deployment configuration](#size-limits-and-deployment-configuration)
 - [Recovery and troubleshooting](#recovery-and-troubleshooting)
@@ -287,6 +288,7 @@ except `claim` and `finish`, which require a header that web pages cannot send.
 | POST | `/device-links/{id}/claim`, `/device-links/{id}/finish`, `/device-links/{id}/leave` | For a phone without a session. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code). |
 | GET | `/share` | HTML page on which two devices pair with a code. The part of its address after `#` holds a secret that the server never receives. Without `CC_SHARE_ENABLED` it says that this server does not offer it. |
 | GET | `/share-info` | `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; `{"version":1,"enabled":false,"stunUrl":""}` when it is switched off. With `refuses` and `minutes` when this address cannot connect. Older servers redirect to `/login`. See [Sharing with someone without an account](#sharing-with-someone-without-an-account). |
+| GET | `/server-identity?n={nonce}` | Proof of which server this is, for apps in the same home network: `{"id":"…","publicKey":"…","signature":"…"}`. Needs the header `X-ClipCascade-Find: 1`. `404` unless `CC_DISCOVERY_ENABLED=true` and the request comes straight from a home address to the address in its `Host`. See [Finding a server at home](#finding-a-server-at-home). |
 | GET | `/help` | Redirects to the configured project help URL. |
 | GET | `/donate` | Redirects to the donation URL when enabled, otherwise `/`. |
 
@@ -990,6 +992,26 @@ Without a sign-in one address loads 64 MiB of pages, scripts and pictures, and a
 `Retry-After` answers. Scripts and styles that a page names with a hash are kept by browsers for good, pictures for a month,
 everything else is asked for again and answered with `304`.
 
+## Finding a server at home
+
+With `CC_DISCOVERY_ENABLED=true`, for servers used at `http://` and an IPv4 address of 10.0.0.0/8, 172.16.0.0/12 or
+192.168.0.0/16. The full rules and what they protect from: [`docs/v1/GROUP3.md`](../docs/v1/GROUP3.md). Examples of right
+and wrong messages: [`docs/v1/find_vectors.json`](../docs/v1/find_vectors.json).
+
+1. Send `{"q":"clipcascade","v":1,"n":"<16 random bytes as base64url>","pad":"…"}` over UDP to port 8765 of the broadcast
+   address. 200 to 1,024 bytes; pad to at least 256.
+2. Servers answer the sender with `{"a":"clipcascade","v":1,"n":"<the same>","name":"…","id":"…","port":8080,"https":false,"version":"…"}`.
+   The server's address is where the answer came from. Drop answers with another `n` and from outside the own network.
+   At most one answer a second for each address, ten altogether.
+3. **Anybody can answer.** Ask `GET http://<address>:<port>/server-identity?n=<new nonce>` with `X-ClipCascade-Find: 1`,
+   without cookies, without following redirects. `publicKey` is a P-256 key (SubjectPublicKeyInfo, base64url), `id` the
+   base64url SHA-256 of it, `signature` ECDSA with SHA-256 (DER, base64url) over
+   `clipcascade server v1\n<nonce>\nhttp://<address>:<port>`. Build that text yourself, from the address you connected to and
+   always with the port. Never take it from the answer.
+4. A proof says that the holder of this key is at this address. Keep the `id` after a successful sign-in, and send the session
+   to a new address only after the kept `id` has been proven there. For a first sign-in it says nothing about whose server
+   it is: show the address and let the person choose.
+
 ## Clipboard payload encoding and encryption
 
 These are **client interoperability conventions**, not server-side content
@@ -1500,6 +1522,9 @@ Client-relevant server settings (defaults from this tree):
 | `CC_BROKER_HOST` / `CC_BROKER_PORT` | `localhost` / `61613` | Backend broker connection; clients still use `/clipsocket` |
 | `CC_BROKER_USERNAME` / `CC_BROKER_PASSWORD` | `admin` / `admin` | Server-to-broker credentials, not client HTTP credentials |
 | `CC_UPDATE_CHECK_ENABLED` | `true` | Asks once a day whether a newer version is out, for the administrator to see |
+| `CC_DISCOVERY_ENABLED` | `false` | Apps in the same home network [find this server](#finding-a-server-at-home); not for a server on the Internet |
+| `CC_DISCOVERY_PORT` | `8765` | UDP port for that; the apps ask only at 8765 |
+| `CC_SERVER_KEY_FILE` | `database/server_key.pem` | The key by which the apps know this server again |
 | `CC_DONATIONS_ENABLED` | `false` | Donation link behavior |
 
 Database, logging, and BFA cache settings are operator settings documented in the

@@ -127,8 +127,11 @@ jobs:
           {"android": "Android 14, breaks and folders", "api": 34, "part": "files"},
           {"android": "Android 10, breaks and folders", "api": 29, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"}
-          ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/g1-android", "feat/g2-devices", "feat/g2-key", "feat/g3-find"]'), github.ref_name) && '[
+          ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/g1-android", "feat/g2-devices", "feat/g2-key"]'), github.ref_name) && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
+          ]' || github.ref_name == 'feat/g3-find' && '[
+          {"android": "Android 14, short", "api": 34, "part": "short"},
+          {"android": "Android 14, the server at home", "api": 34, "part": "find"}
           ]' || github.ref_name == 'feat/n3-updates' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"}
@@ -137,6 +140,7 @@ jobs:
           {"android": "Android 14, screens and problems", "api": 34, "part": "screens"},
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"},
+          {"android": "Android 14, the server at home", "api": 34, "part": "find"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},

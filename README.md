@@ -1194,6 +1194,33 @@ Defines the STOMP broker password for external message handling.
   <td>true</td>
 </tr>
 
+<!-- 45 -->
+<tr>
+  <td>CC_DISCOVERY_ENABLED</td>
+  <td>
+    Lets apps in the same home network find this server by themselves, and find it again when its address has changed. For a server at home that is used at <code>http://192.168.…</code>. Leave it off on a server that is open to the Internet or in a container. It stays off on a server that is set up for a reverse proxy.
+  </td>
+  <td>false</td>
+</tr>
+
+<!-- 46 -->
+<tr>
+  <td>CC_DISCOVERY_PORT</td>
+  <td>
+    The UDP port on which the server hears the apps. The apps ask only at 8765.
+  </td>
+  <td>8765</td>
+</tr>
+
+<!-- 47 -->
+<tr>
+  <td>CC_SERVER_KEY_FILE</td>
+  <td>
+    The key by which the apps know this server again. Made once, only with <code>CC_DISCOVERY_ENABLED=true</code>. Keep it with the database. Without it everybody has to sign in again.
+  </td>
+  <td>database/server_key.pem</td>
+</tr>
+
 </tbody>
 </table>
 
