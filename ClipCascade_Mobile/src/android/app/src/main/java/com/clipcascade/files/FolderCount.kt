@@ -6,11 +6,12 @@ internal class FolderEntry(val id: String, val name: String, val isFolder: Boole
 /** A file somewhere in a chosen folder: [id] opens it, [path] is what it is called on the other device. */
 internal class FoundFile(val id: String, val path: String, val size: Long)
 
-/** What is in a chosen folder. [leftOut] could not be read, or lies too deep. */
+/** What is in a chosen folder. [leftOut] could not be read. */
 internal class FolderContent(val name: String, val files: List<FoundFile>, val leftOut: Int) {
     val bytes = files.sumOf { it.size }
 }
 
+/** Or too much about them: names that are too long, or folders too deep inside each other. */
 internal class TooManyFiles : Exception()
 
 /**
@@ -22,6 +23,7 @@ internal class FolderCount(
 ) {
     private val files = ArrayList<FoundFile>()
     private var leftOut = 0
+    private var listBytes = 0
 
     // A folder that leads back to itself must not be followed forever.
     private val seen = HashSet<String>()
@@ -34,6 +36,8 @@ internal class FolderCount(
 
     private fun enter(id: String, path: String) {
         if (!seen.add(id)) return
+        // A file provider that leads in circles under ever new names would never come to an end.
+        if (path.count { it == '/' } > MAX_DEPTH) throw TooManyFiles()
         val entries = try {
             list(id)
         } catch (_: SecurityException) {
@@ -50,12 +54,19 @@ internal class FolderCount(
         for (entry in entries.filterNot { it.name.isEmpty() || (!it.isFolder && FilePaths.isClutter(it.name)) }.sortedBy { it.name }) {
             val place = "$path/${names.next(entry.name)}"
             when {
-                entry.isFolder && FilePaths.fits("$place/x") -> enter(entry.id, place)
-                entry.isFolder || !FilePaths.fits(place) || entry.size == null || entry.size < 0 -> leftOut++
-                files.size == limit -> throw TooManyFiles()
-                else -> files.add(FoundFile(entry.id, place, entry.size))
+                entry.isFolder -> enter(entry.id, place)
+                entry.size == null || entry.size < 0 -> leftOut++
+                else -> {
+                    listBytes += FileList.bytes(place, entry.size)
+                    if (files.size == limit || listBytes > MAX_LIST_BYTES || !FilePaths.fits(place)) throw TooManyFiles()
+                    files.add(FoundFile(entry.id, place, entry.size))
+                }
             }
         }
         progress(files.size)
+    }
+
+    private companion object {
+        const val MAX_DEPTH = 100
     }
 }

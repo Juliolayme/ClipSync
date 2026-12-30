@@ -549,7 +549,7 @@ STRINGS = {
         ),
         "files_end.empty": "There are no files in this folder.",
         "files_end.too_many": (
-            "There are too many files in there to send at once; 20,000 is the most. "
+            "There are too many files in there to send at once, or their names are very long. The most is 20,000 files. "
             "Pack the folder into a zip file and send that."
         ),
         "files_end.too_deep": (
@@ -1167,7 +1167,7 @@ STRINGS = {
         "files_end.forgotten": "ClipCascade trên {device} đã mở lại nên không gửi tiếp được. Bạn gửi lại từ đầu nhé.",
         "files_end.empty": "Thư mục này không có tệp nào.",
         "files_end.too_many": (
-            "Trong đó có quá nhiều tệp để gửi một lần, nhiều nhất là 20.000. "
+            "Trong đó có quá nhiều tệp để gửi một lần, hoặc tên quá dài. Mỗi lần gửi được nhiều nhất 20.000 tệp. "
             "Bạn nén thư mục thành một tệp zip rồi gửi tệp đó."
         ),
         "files_end.too_deep": (
