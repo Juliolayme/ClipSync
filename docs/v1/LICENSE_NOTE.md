@@ -47,7 +47,7 @@ Danh sách chính, không phải toàn bộ. Giấy phép lấy từ thông tin 
 | pywin32 | PSF |
 | PyInstaller, dùng để đóng gói | GPL-2.0 trở lên, có ngoại lệ riêng cho chương trình được đóng gói |
 
-**App Android.** Theo `package-lock.json`, phần lớn là MIT, còn lại chủ yếu là ISC, BSD và Apache-2.0. Hai gói cần xem kỹ: `react-native-html-parser` khai cả MIT lẫn LGPL, và `react-native-webrtc` khai MIT nhưng chứa thư viện WebRTC của Google. ZXing, dự định dùng để quét mã QR, theo Apache-2.0 theo mình biết. Lúc viết tài liệu này ZXing chưa có trong nhánh.
+**App Android.** Theo `package-lock.json`, phần lớn là MIT, còn lại chủ yếu là ISC, BSD và Apache-2.0. Hai gói cần xem kỹ: `react-native-html-parser` khai cả MIT lẫn LGPL, và `react-native-webrtc` khai MIT nhưng chứa thư viện WebRTC của Google. ZXing (`com.google.zxing:core`), dùng để quét và vẽ mã QR, theo Apache-2.0 theo mình biết.
 
 **Không nằm trong gói máy chủ.** Bộ cài tải Java (Eclipse Temurin) và Caddy từ Docker Hub về máy thuê. Gói dùng thử cho Windows thì có kèm sẵn Java. Giấy phép của Java cần được xem cùng gói đó.
 
