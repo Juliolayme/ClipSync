@@ -22,7 +22,7 @@ function Problem({message, onSignIn}) {
   return (
     <Banner tone="warn">
       <Body>{t(`sync.detail.${detail.kind}`)}</Body>
-      {detail.kind === 'signInExpired' && <TextButton label={t('sync.signInAgain')} onPress={onSignIn} />}
+      {['signInExpired', 'stranger'].includes(detail.kind) && <TextButton label={t('sync.signInAgain')} onPress={onSignIn} />}
       <TextButton
         label={t('common.details')}
         icon={open ? 'down' : 'chevron'}

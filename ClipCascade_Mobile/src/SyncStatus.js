@@ -18,6 +18,7 @@ const DETAILS = [
   // The server answers an expired session with its sign-in page, not JSON.
   [/JSON Parse error|Unexpected (?:token|character)|discovery failed \(40[13]\)/, 'signInExpired'],
   [/Sync is still stopping|Another sync run is starting|cleanup failed/, 'busy'],
+  [/Another device answers at the address of the server/, 'stranger'],
   [/retrying|WebSocket|STOMP|discovery|Network request failed|Aborted|timed out/i, 'cannotReach'],
   [/^(?:❌|⚠️)/u, 'unknown'],
 ];

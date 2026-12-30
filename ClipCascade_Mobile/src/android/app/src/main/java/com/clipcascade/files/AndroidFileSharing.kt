@@ -34,7 +34,8 @@ internal class AndroidFileSharing(private val context: Context, private val repo
     private val saved = AsyncStorageBridge(context)
     private val files = AndroidStorage(context, saved)
     private val line = Executors.newSingleThreadScheduledExecutor { Thread(it, "FileSharing").apply { isDaemon = true } }
-    private val server = saved.getValue("server_url").orEmpty().trim().trimEnd('/')
+    /** Looked up each time, because it can move (find/HomeServer.kt). */
+    private val server get() = saved.getValue("server_url").orEmpty().trim().trimEnd('/')
     private val client by lazy {
         // A connection that broke without a word is noticed after two of these.
         ServerRequests.client().readTimeout(20, TimeUnit.SECONDS).pingInterval(40, TimeUnit.SECONDS).followRedirects(false).build()

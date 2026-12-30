@@ -133,6 +133,18 @@ NativeModules.FileSharing = {
 // scan/AndroidScannerModule.kt. Tests send the events of the picture themselves.
 NativeModules.CodeScanner = {hasCameraSync: () => phone.camera};
 
+// find/AndroidHomeServer.kt. The guard of every connection is tested in HomeServerTest.kt.
+phone.home = {state: 'free', networks: '192.168.1.7/24', found: null, nearby: []};
+NativeModules.HomeServer = {
+  check: jest.fn(async () => phone.home.state),
+  learn: jest.fn(async () => {}),
+  forget: jest.fn(async () => { phone.home.state = 'free'; }),
+  networks: jest.fn(async () => phone.home.networks),
+  findAgain: jest.fn(async () => phone.home.found),
+  moveTo: jest.fn(async url => { write('server_url', url); write('server_moved', 'true'); phone.home.state = 'proven'; }),
+  nearby: jest.fn(async () => phone.home.nearby),
+};
+
 NativeModules.ServerTlsModule = {
   configure: jest.fn(async () => {}),
   probe: jest.fn(async address => phone.probes[address] ?? 'ok'),

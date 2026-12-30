@@ -12,6 +12,7 @@ on:
       - "docs/v1/link_vectors.json"
       - "docs/v1/share_vectors.json"
       - "docs/v1/update_vectors.json"
+      - "docs/v1/find_vectors.json"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/qr.js"
       - ".github/workflows/v1-android.yml"

@@ -5,6 +5,7 @@ on:
     branches: [feat/v1-app, feat/v1-desktop, feat/v1-security, feat/link-desktop, feat/link-check, feat/round-fixes, feat/remote-qr, feat/next3, feat/g1-desktop, feat/g2-key, feat/g3-find, feat/n3-desktop, feat/n3-updates]
     paths:
       - "ClipCascade_Desktop/**"
+      - "docs/v1/find_vectors.json"
       - ".github/workflows/v1-desktop.yml"
 
 permissions:
