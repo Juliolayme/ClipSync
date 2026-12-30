@@ -247,6 +247,7 @@ class TaskbarPanel:
             self.update_menu(no_dialog=True)
         told = checker.claim_alert()
         if told:
+            self._checking = False  # Says the same.
             note = checker.note("en")
             CustomDialog(
                 f"ClipCascade {told[1]} is out. You have {told[2]}." + (f"\n{note}" if note else ""), msg_type="info",

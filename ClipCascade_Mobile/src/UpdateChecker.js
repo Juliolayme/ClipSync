@@ -72,13 +72,13 @@ const ask = () => new Promise((resolve, reject) => {
   };
   timer = setTimeout(() => stop('took too long'), TIME_LIMIT);
   request.onreadystatechange = () => {
-    if (request.readyState !== 2) return; // The first lines are here.
-    if (request.status !== 200) stop(`HTTP ${request.status}`);
-    // Android follows a redirect by itself. What comes from elsewhere does not count.
-    else if (request.responseURL !== VERSION_URL) stop('came from another address');
+    if (request.readyState === 2 && request.status !== 200) stop(`HTTP ${request.status}`);
   };
   request.onprogress = ({loaded}) => {
-    if (loaded > MAX_ANSWER) stop('too large');
+    // Android follows a redirect by itself. What comes from elsewhere does not count.
+    // React Native fills in the address only after it has reported the first lines.
+    if (request.responseURL !== VERSION_URL) stop('came from another address');
+    else if (loaded > MAX_ANSWER) stop('too large');
   };
   request.onerror = () => stop('no answer');
   request.onload = () => {

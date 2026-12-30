@@ -27,8 +27,10 @@ class Request {
       this.onerror?.();
       return;
     }
-    Object.assign(this, {readyState: 2, status, responseURL: url, responseText: ''});
+    // In React Native's order: the address is not known yet at the first event.
+    Object.assign(this, {readyState: 2, status, responseText: ''});
     this.onreadystatechange?.();
+    this.responseURL = url;
     for (const part of parts) {
       await Promise.resolve();
       if (this.over) return;
