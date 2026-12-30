@@ -88,7 +88,7 @@ def change_address(old, new):
         name = adapter()
         if old:
             run("netsh", "interface", "ipv4", "delete", "address", f"name={name}", f"address={old}")
-        run("netsh", "interface", "ipv4", "add", "address", f"name={name}", f"address={new}", "mask=255.255.255.0", "skipassource=true")
+        run("netsh", "interface", "ipv4", "add", "address", f"name={name}", f"address={new}", "mask=255.255.255.0")
         wait(lambda: any(str(own.ip) == new for own in search.home_networks()), "the address", 20, 0.2)
         time.sleep(3)  # Windows first asks whether somebody else has it.
         return
@@ -135,7 +135,9 @@ def is_found():
     expected = f"http://localhost:{PORT}" if WINDOWS else server.url
     assert expected in [entry["url"] for entry in found], found
     assert len({entry["id"] for entry in found}) == 1 and all(entry["name"] for entry in found), found
-    return f"{found} in {seconds:.1f} s"
+    answers = [answer.url for answer in search.look_around()]
+    assert f"http://{OLD}:{PORT}" in answers, answers  # Also on Windows, where the app shows localhost instead.
+    return f"{found} in {seconds:.1f} s; answers from {answers}"
 
 
 def signs_in_with_what_was_found():
@@ -228,7 +230,8 @@ def moves():
         stranger = Neighbour("cc-stranger", OLD, server_id)
         run("ip", "neigh", "flush", "dev", "cc-bridge")
     started = time.monotonic()
-    wait(lambda: computer.ask("setting", name="server_url") == f"http://{NEW}:{PORT}", "the app to find the server", 120, 0.2)
+    wait(lambda: computer.ask("setting", name="server_url") != f"http://{OLD}:{PORT}", "the app to find the server", 120, 0.2)
+    assert computer.ask("setting", name="server_url") == f"http://{NEW}:{PORT}", computer.ask("setting", name="server_url")
     found = time.monotonic() - started
     computer.wait_ready(40)
     detail = f"found after {found:.0f} s, connected after {time.monotonic() - started:.0f} s"
