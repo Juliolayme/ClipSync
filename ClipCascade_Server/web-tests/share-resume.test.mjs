@@ -389,6 +389,17 @@ test('looking at another app for a moment does not disturb a transfer', async ()
   assert.equal(place.server.sockets.length, lines + 1);
 });
 
+test('in another network there is another line at once, whatever came on the old one a moment ago', async () => {
+  const place = world();
+  const {lan, minh, t} = await halfway(place, {host: noWebRtc});
+  const lines = place.server.sockets.length;
+  minh.session.refresh(true);
+  assert.equal(place.server.sockets.length, lines + 1);
+  await during(place, () => isDone(lan, t));
+  assert.equal(place.server.sockets.length, lines + 1);
+  assert.deepEqual([lan.phase, minh.phase], ['ready', 'ready']);
+});
+
 /* ---- A server or a device that wants to do harm ---- */
 
 test('a server that repeats, keeps back, changes or mixes what it relays gains nothing, also over several turns', async () => {
