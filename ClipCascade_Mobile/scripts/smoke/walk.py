@@ -2110,6 +2110,18 @@ class Walk:
             problem(f"The phone says that it can do: {found['features']}")
         self.film = os.urandom(1024 * 1024) * 24
 
+    def all_is_quiet(self):
+        """Back in the network, a phone uses mobile data first and its Wi-Fi a moment later: a new connection each time."""
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+        end = time.time() + 60
+        while time.time() < end:
+            before = self.real.phone()["id"]
+            time.sleep(6)
+            if self.real.phone()["id"] == before:
+                return
+        fail("The phone connects again and again")
+
     def goes_on_with_the_real_computer(self, direction, before, break_it, way=None):
         """Something happens in the middle, and then it arrives all the same."""
         self.real.moving(direction, before, 4_000_000)
@@ -2134,10 +2146,10 @@ class Walk:
         start_server()
 
     def breaks_on_the_way_from_the_real_computer(self):
-        open_tab("home")
         path = self.real.write({"phim về.bin": self.film})
         expected = hashlib.sha256(self.film).hexdigest()
         for direct, name in ((True, "phim về.bin"), (False, "phim về (1).bin")):
+            self.all_is_quiet()
             self.real.direct, self.real.pace = direct, 0.05
             before = self.real.begin(path)
             self.goes_on_with_the_real_computer(
@@ -2149,8 +2161,8 @@ class Walk:
 
     def breaks_on_the_way_to_the_real_computer(self):
         for direct, name in ((True, "phim về.bin"), (False, "phim về (1).bin")):
+            self.all_is_quiet()
             self.real.direct, self.real.pace = direct, 0.05
-            self.real.phone()
             before = self.real.known()
             self.share_saved("phim về.bin", self.real.name, "Linux")
             self.goes_on_with_the_real_computer(
@@ -2161,10 +2173,10 @@ class Walk:
 
     def cancelled_while_the_real_computer_waits(self):
         """Whoever is away hears of it when it is there again."""
-        open_tab("home")
         path = self.real.write({"bỏ.bin": self.film})
         self.real.direct = True
         for who in ("phone", "computer"):
+            self.all_is_quiet()
             self.real.pace = 0.05
             before = self.real.begin(path)
             self.real.moving("send", before, 4_000_000)
@@ -2192,6 +2204,7 @@ class Walk:
         files |= {"Ảnh Đà Lạt/trống.txt": b"", "Ảnh Đà Lạt/" + "/".join(["sâu"] * 12) + "/đáy.txt": b"deep", "Ảnh Đà Lạt/phim.bin": self.film[:8_000_000]}
         wanted = {unicodedata.normalize("NFC", name): data for name, data in files.items()}
         top = self.real.write(files)
+        self.all_is_quiet()
         self.real.direct, self.real.pace = True, 0.1
         before = self.real.begin(top)
         self.goes_on_with_the_real_computer("send", before, self.the_phone_has_no_network("send", before))
@@ -2199,10 +2212,10 @@ class Walk:
             problem(f"Not the same files: {len(there)}, for example {sorted(there ^ set(wanted))[:5]}")
         shutil.rmtree(top[0])
         # And back, through the server.
+        self.all_is_quiet()
         self.real.direct, self.real.pace = False, 0.03
         self.pick_the_folder("Download", "ClipCascade", "Ảnh Đà Lạt")
         wait_until(lambda nodes: any(f"{len(wanted)} tệp" in n.text for n in nodes), "the number of files", 60)
-        self.real.phone()
         before = self.real.known()
         tap_node(reveal(t("share.sendTo", device=f"{self.real.name} (Linux)")))
         self.goes_on_with_the_real_computer("receive", before, self.the_server_restarts, "relay")
