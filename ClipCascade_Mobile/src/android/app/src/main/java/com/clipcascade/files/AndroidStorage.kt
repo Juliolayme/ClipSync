@@ -145,10 +145,7 @@ internal class AndroidStorage(
     /** Folders of one transfer: where each top folder went, and which folders are there already. */
     private abstract inner class Folders<T> {
         private val tops = HashMap<String, String>()
-        // By the place without upper and lower case: the storage of a phone takes "Ngày" and "ngày" for one folder.
         private val made = HashMap<String, T>()
-
-        private fun fold(place: String) = place.uppercase(Locale.ROOT).lowercase(Locale.ROOT)
 
         /** Makes a new folder in the place for received files, or null when there is something with this name. */
         protected abstract fun makeTop(name: String): T?
@@ -165,7 +162,7 @@ internal class AndroidStorage(
                 while (true) {
                     val folder = makeTop(name)
                     if (folder != null) {
-                        made[fold(name)] = folder
+                        made[name] = folder
                         break
                     }
                     if (number == MOST_NAMES) throw IOException("No free name")
@@ -181,11 +178,11 @@ internal class AndroidStorage(
         fun of(path: String): T {
             val top = nameOf(FilePaths.top(path))
             val inside = path.substringBeforeLast('/').split('/').drop(1)
-            var folder = made.getValue(fold(top))
+            var folder = made.getValue(top)
             var place = top
             for (name in inside) {
                 place += "/$name"
-                folder = made.getOrPut(fold(place)) { make(folder, place) }
+                folder = made.getOrPut(place) { make(folder, place) }
             }
             return folder
         }

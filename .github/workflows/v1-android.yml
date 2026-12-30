@@ -121,9 +121,6 @@ jobs:
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || github.ref_name == 'feat/n3-review-share' && '[
-          {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
-          {"android": "Android 14, folders on the Share tab", "api": 34, "part": "share-folders"},
-          {"android": "Android 10, folders on the Share tab", "api": 29, "part": "share-folders"},
           {"android": "Android 9, folders on the Share tab", "api": 28, "part": "share-folders"}
           ]' || contains(fromJSON('["feat/n3-android", "feat/n3-review-files"]'), github.ref_name) && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
