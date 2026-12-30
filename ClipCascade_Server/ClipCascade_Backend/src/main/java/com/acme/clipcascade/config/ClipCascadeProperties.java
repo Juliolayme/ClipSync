@@ -1,5 +1,8 @@
 package com.acme.clipcascade.config;
 
+import java.time.DateTimeException;
+import java.time.ZoneId;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 
@@ -345,6 +348,13 @@ public class ClipCascadeProperties {
     @Value("${CC_RELAY_MONTHLY_GiB:0}")
     private long relayMonthlyLimitInGiB;
 
+    /*
+     * Where a day and a month begin for these limits, for example Asia/Ho_Chi_Minh
+     * (default: empty, the time zone of the server).
+     */
+    @Value("${CC_TIME_ZONE:}")
+    private String timeZone;
+
     // CAPTCHA difficulty: 0 (easiest) to 100 (hardest). Default: 100.
     @Value("${CC_CAPTCHA_DIFFICULTY_PERCENT:100}")
     private int captchaDifficultyPercent;
@@ -539,8 +549,9 @@ public class ClipCascadeProperties {
         return p2pSignalingRateLimitPerSec;
     }
 
+    /** Nothing as well when an account gets nothing for the day, because waiting for tomorrow would not help. */
     public long getFileRelayLimitInBytes() {
-        return fileRelayLimitInMiB < 0 ? -1 : fileRelayLimitInMiB << 20;
+        return fileRelayDailyLimitInMiB == 0 ? 0 : fileRelayLimitInMiB < 0 ? -1 : fileRelayLimitInMiB << 20;
     }
 
     public boolean isShareEnabled() {
@@ -548,11 +559,20 @@ public class ClipCascadeProperties {
     }
 
     public long getShareGuestRelayLimitInBytes() {
-        return shareGuestRelayLimitInMiB < 0 ? -1 : shareGuestRelayLimitInMiB << 20;
+        return fileRelayDailyLimitInMiB == 0 ? 0 : shareGuestRelayLimitInMiB < 0 ? -1 : shareGuestRelayLimitInMiB << 20;
     }
 
     public long getFileRelayDailyLimitInBytes() {
         return fileRelayDailyLimitInMiB < 0 ? -1 : fileRelayDailyLimitInMiB << 20;
+    }
+
+    public ZoneId getTimeZone() {
+        try {
+            return timeZone.isBlank() ? ZoneId.systemDefault() : ZoneId.of(timeZone.strip());
+        } catch (DateTimeException e) {
+            throw new IllegalArgumentException("CC_TIME_ZONE: \"" + timeZone + "\" is not a time zone. Use a name like "
+                    + "Asia/Ho_Chi_Minh or Europe/Berlin, or leave it empty for the one of the server.");
+        }
     }
 
     /** 0 for no limit. */

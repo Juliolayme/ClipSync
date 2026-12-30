@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="share.title">Share - ClipCascade</title>
     <!-- Language and theme are applied before the page is painted. -->
-    <script src="/assets/js/theme.js"></script>
-    <script src="/assets/js/strings.js"></script>
-    <script src="/assets/js/i18n.js"></script>
-    <link rel="stylesheet" href="/assets/css/app.css" />
+    <script src="/assets/js/theme.js" th:src="@{/assets/js/theme.js}"></script>
+    <script src="/assets/js/strings.js" th:src="@{/assets/js/strings.js}"></script>
+    <script src="/assets/js/i18n.js" th:src="@{/assets/js/i18n.js}"></script>
+    <link rel="stylesheet" href="/assets/css/app.css" th:href="@{/assets/css/app.css}" />
     <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
     <link rel="manifest" href="/assets/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
@@ -89,6 +89,7 @@
             <h1 tabindex="-1" id="number-heading"></h1>
             <p class="share-number" id="share-number"></p>
             <p id="number-body"></p>
+            <p class="muted" id="number-line" role="status" hidden></p>
             <div class="actions share-answer" id="number-host">
               <button type="button" class="btn" id="number-no" data-i18n="share.refuse">Refuse</button>
               <button type="button" class="btn btn-primary" id="number-yes" data-i18n="share.agree">Agree</button>
@@ -155,13 +156,13 @@
       </footer>
     </div>
     <th:block th:if="${shareEnabled}">
-      <script src="/assets/js/ui.js"></script>
-      <script src="/assets/js/qr.js"></script>
-      <script src="/assets/js/share-core.js"></script>
-      <script src="/assets/js/share-save.js"></script>
-      <script src="/assets/js/share-scan.js"></script>
-      <script src="/assets/js/share-log.js"></script>
-      <script src="/assets/js/share-page.js"></script>
+      <script src="/assets/js/ui.js" th:src="@{/assets/js/ui.js}"></script>
+      <script src="/assets/js/qr.js" th:src="@{/assets/js/qr.js}"></script>
+      <script src="/assets/js/share-core.js" th:src="@{/assets/js/share-core.js}"></script>
+      <script src="/assets/js/share-save.js" th:src="@{/assets/js/share-save.js}"></script>
+      <script src="/assets/js/share-scan.js" th:src="@{/assets/js/share-scan.js}"></script>
+      <script src="/assets/js/share-log.js" th:src="@{/assets/js/share-log.js}"></script>
+      <script src="/assets/js/share-page.js" th:src="@{/assets/js/share-page.js}"></script>
     </th:block>
   </body>
 </html>

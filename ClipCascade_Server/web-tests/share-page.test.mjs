@@ -13,10 +13,10 @@ const scripts = [...readFileSync(path.join(resources, 'templates/share.html'), '
 const MiB = 1024 * 1024;
 
 /** One browser with the Share page open. The server and the network are those of share-world.mjs. */
-function open(place, {hash = '', isSecure = true, webRtc = true, language = 'vi', detector = false, pickers = {}, more = {}} = {}) {
+function open(place, {hash = '', isSecure = true, webRtc = true, language = 'vi', detector = false, pickers = {}, more = {}, info = {}, kept = new Map()} = {}) {
   const document = readPage(path.join(resources, 'templates/share.html'), ['shareEnabled']);
   const window = new Target();
-  const page = {document, window, errors: [], downloads: [], sockets: [], shared: [], opened: 0};
+  const page = {document, window, errors: [], downloads: [], sockets: [], shared: [], opened: 0, kept};
   const location = {origin: 'https://clip.test', protocol: 'https:', host: 'clip.test', pathname: '/share', hash, reload() { page.reloads = (page.reloads ?? 0) + 1; }};
   const media = query => ({matches: false, addEventListener() {}, media: query});
   class Socket { constructor(url) { page.sockets.push(url); return place.server.connect(); } }
@@ -24,7 +24,8 @@ function open(place, {hash = '', isSecure = true, webRtc = true, language = 'vi'
   const navigator = {language, userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36', share: async data => { page.shared.push(data.url); }, ...more.navigator};
   Object.assign(window, {
     location, isSecureContext: isSecure, crypto: isSecure ? webcrypto : {getRandomValues() {}}, matchMedia: media, scrollTo() {}, document, navigator,
-    history: {replaceState: (_, __, address) => { location.hash = ''; page.address = address; }}, localStorage: {getItem: () => null, setItem() {}}, ...pickers,
+    history: {replaceState: (_, __, address) => { location.hash = ''; page.address = address; }}, localStorage: {getItem: () => null, setItem() {}},
+    sessionStorage: {getItem: key => page.kept.get(key) ?? null, setItem: (key, value) => { page.kept.set(key, value); }}, ...pickers,
   });
   if (webRtc) window.RTCPeerConnection = Peer;
   if (detector) {
@@ -39,7 +40,7 @@ function open(place, {hash = '', isSecure = true, webRtc = true, language = 'vi'
   const URL_ = class extends URL { static createObjectURL(blob) { page.downloads.push(blob); return 'blob:x'; } static revokeObjectURL() {} };
   const globals = {
     window, document, navigator, WebSocket: Socket, RTCPeerConnection: window.RTCPeerConnection, URL: URL_, CustomEvent: class { constructor(type) { this.type = type; } },
-    fetch: async () => ({json: async () => ({version: 1, enabled: true, stunUrl: 'stun:stun.test'})}), console: {warn: (...said) => page.errors.push(said.join(' '))},
+    fetch: async () => ({json: async () => ({version: 1, enabled: true, stunUrl: 'stun:stun.test', ...info})}), console: {warn: (...said) => page.errors.push(said.join(' '))},
     module: undefined, globalThis: window, setTimeout: (run, ms) => { const timer = setTimeout(run, ms); timer.unref(); return timer; },
   };
   for (const name of scripts) new Function(...Object.keys(globals), readFileSync(path.join(resources, 'static/assets/js', name), 'utf8'))(...Object.values(globals));
@@ -157,7 +158,7 @@ test('every way to fail before someone is reached leaves the person where they c
   place.server.sendsTooMany = 3;
   minh.enter('999999');
   await until(() => minh.text('share-notice').includes('sau 3 phút'), 'the other sentence');
-  for (const [reason, said, scan] of [['joins', 'kết nối quá nhiều lần', false], ['paused', 'dò mã', true], ['traffic', 'ngày mai', false], ['wrong', 'thử sai', true]]) {
+  for (const [reason, said, scan] of [['joins', 'kết nối quá nhiều lần', false], ['paused', 'dò mã', true], ['traffic', 'vừa dùng Chia sẻ quá nhiều. Hãy thử lại sau 3 phút', false], ['wrong', 'thử sai', true]]) {
     place.server.reason = reason;
     minh.enter('999999');
     await until(() => minh.text('share-notice').includes(said), said);
@@ -211,7 +212,7 @@ test('typed digits: both answer, and a no of the guest is the end for it', async
 test('three devices that begin and stop end it, and only a tap brings a new code', async () => {
   const place = world();
   const lan = open(place);
-  for (const said of ['Vừa có máy kết nối rồi dừng', 'Đã 2 lần có máy kết nối', null]) {
+  for (const said of ['Vừa có máy kết nối rồi dừng', 'Đã 2 lần kết nối', null]) {
     const minh = open(place);
     const code = await withCode(lan);
     await withCode(minh);
@@ -228,6 +229,74 @@ test('three devices that begin and stop end it, and only a tap brings a new code
   lan.click('end-again');
   await withCode(lan);
   assert.equal(lan.byId('share-notice').hidden, true);
+});
+
+test('what was counted stays when the page is loaded again, and in this tab only', async () => {
+  const place = world();
+  const lan = open(place);
+  for (let i = 0; i < 2; i++) {
+    const code = await withCode(lan);
+    const minh = open(place);
+    await withCode(minh);
+    minh.enter(code);
+    await lan.shows('number');
+    minh.close();
+    await until(() => lan.shown === 'start' && lan.digits && lan.digits !== code, 'a new code');
+  }
+  lan.close();
+  const again = open(place, {kept: lan.kept});
+  const other = open(place);
+  await withCode(other);
+  const code = await withCode(again);
+  const minh = open(place);
+  await withCode(minh);
+  minh.enter(code);
+  await again.shows('number');
+  minh.close();
+  await again.shows('ended', 'Có máy thử kết nối nhiều lần rồi dừng');
+  // Not by loading it once more either.
+  again.close();
+  const third = open(place, {kept: lan.kept});
+  await third.shows('ended', 'Có máy thử kết nối nhiều lần rồi dừng');
+  third.click('end-again');
+  await withCode(third);
+  // A browser that keeps nothing still counts while the page is open.
+  const strict = open(place, {pickers: {sessionStorage: {getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }}}});
+  await withCode(strict);
+});
+
+test('while the number is compared a broken line only shows a sentence, on both sides', async () => {
+  const place = world();
+  const [lan, minh] = [open(place), open(place)];
+  const code = await withCode(lan);
+  await withCode(minh);
+  minh.enter(code);
+  await lan.shows('number');
+  await minh.shows('number');
+  const number = lan.text('share-number');
+  assert.equal(lan.byId('number-line').isShown, false);
+  minh.document.hidden = true;
+  minh.document.fire('visibilitychange');
+  place.server.closed(place.server.sockets.at(-1), 1006);
+  await until(() => minh.byId('number-line').isShown, 'the sentence for the one without a line');
+  assert.match(minh.text('number-line'), /Đang nối lại… Số vẫn giữ nguyên/);
+  await until(() => lan.byId('number-line').isShown, 'the sentence for the other one');
+  assert.match(lan.text('number-line'), /Máy kia tạm mất kết nối.*1 phút/);
+  minh.document.hidden = false;
+  minh.document.fire('visibilitychange');
+  await until(() => !lan.byId('number-line').isShown && !minh.byId('number-line').isShown, 'both to go on');
+  assert.deepEqual([lan.text('share-number'), minh.text('share-number')], [number, number]);
+  lan.click('number-yes');
+  minh.click('guest-yes');
+  await lan.shows('ready');
+  await minh.shows('ready');
+});
+
+test('when no line opens the page says the reason the server gives', async () => {
+  for (const [refuses, said] of [['full', 'đang bận'], ['crowded', 'quá nhiều máy'], ['often', 'quá nhiều lần. Hãy thử lại sau 2 phút'], ['traffic', 'vừa dùng Chia sẻ quá nhiều'], [undefined, 'không trả lời']]) {
+    const page = open({...world(), server: {connect: () => { const socket = {send() {}, close() {}}; queueMicrotask(() => socket.onclose({code: 1006})); return socket; }}}, {info: {refuses, minutes: 2}});
+    await until(() => page.text('mine-text').includes(said), said);
+  }
 });
 
 test('a page that was hidden goes on with the same code, and a guest waits for it', async () => {

@@ -348,7 +348,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
 
       await step('after three visitors who stop halfway only a press brings a new code', async () => {
         await withCode(lan);
-        for (const said of ['Vừa có máy kết nối rồi dừng', 'Đã 2 lần có máy kết nối', null]) {
+        for (const said of ['Vừa có máy kết nối rồi dừng', 'Đã 2 lần kết nối', null]) {
           await lan.waitFor(waitsWithCode);
           const code = await lan.text('#share-digits');
           await withCode(minh);

@@ -1,8 +1,12 @@
 package com.acme.clipcascade.config;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -11,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,11 +24,15 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.acme.clipcascade.config.ShareGuard.Reason;
 import com.acme.clipcascade.config.ShareGuard.Refusal;
 import com.acme.clipcascade.config.ShareRooms.Room;
 import com.acme.clipcascade.config.TrafficBudget.UsedUp;
+import com.acme.clipcascade.utils.IpAddressResolver;
 
 /** The rules of the Share page on their own: codes, counting, addresses and pages. */
 class ShareRulesTests {
@@ -147,11 +156,11 @@ class ShareRulesTests {
     void whatIsSaidToFindEachOtherIsCountedForAllGuestsOfARoom() {
         ShareRooms<String> rooms = new ShareRooms<>(() -> now);
         Room<String> room = rooms.open("host");
-        // Every message comes in and goes out, so 128 KiB are 64 KiB of messages.
+        // What comes in and what goes out, so 128 KiB are 64 KiB of messages.
         for (int i = 0; i < 8; i++) {
             rooms.join(room, "guest");
-            assertTrue(room.signal("guest", 4 << 10));
-            assertTrue(room.signal("host", 4 << 10));
+            assertTrue(room.signal("guest", 8 << 10));
+            assertTrue(room.signal("host", 8 << 10));
             rooms.removeGuest(room);
         }
         rooms.join(room, "guest");
@@ -329,7 +338,6 @@ class ShareRulesTests {
         assertEquals(UsedUp.MONTH, budget.relay("account:hoa", 1));
         assertEquals(new TrafficBudget.Month("2026-12", 2_500, 2_500), budget.month());
 
-        assertEquals(61, budget.minutesToTomorrow());
         wallClock = wallClock.plusSeconds(3_600);
         assertEquals(UsedUp.MONTH, budget.relay("account:lan", 1), "a new day of the same month");
         wallClock = Instant.parse("2027-01-01T00:00:00Z");
@@ -342,17 +350,178 @@ class ShareRulesTests {
     }
 
     @Test
-    void anAddressCanSayOnlySoMuchADay() {
+    void whatAnAddressMaySayComesBackWithinMinutes() {
         TrafficBudget budget = budget(-1, 0);
-        for (int i = 0; i < 160; i++) {
-            assertTrue(budget.maySignal("a"));
-            assertTrue(budget.signal("a", 64 << 10));
+        for (int i = 0; i < 64; i++) {
+            assertTrue(budget.maySay("a"));
+            budget.say("a", 64 << 10);
         }
-        assertFalse(budget.maySignal("a"));
-        assertFalse(budget.signal("a", 1));
-        assertTrue(budget.maySignal("b"));
-        wallClock = wallClock.plusSeconds(3_600);
-        assertTrue(budget.maySignal("a"));
+        assertFalse(budget.maySay("a"));
+        assertTrue(budget.maySay("b"));
+        assertEquals(1, budget.minutesUntilItMaySay("a"));
+        wallClock = wallClock.plusSeconds(10);
+        assertTrue(budget.maySay("a"));
+        budget.say("a", 5 << 20);
+        assertTrue(budget.hasSaidFarTooMuch("a"));
+        assertEquals(13, budget.minutesUntilItMaySay("a"));
+        wallClock = wallClock.plusSeconds(13 * 60);
+        assertTrue(budget.maySay("a"));
+        assertFalse(budget.hasSaidFarTooMuch("a"));
+        assertEquals((4 << 20) + (5 << 20), budget.month().usedBytes(), "and all of it counts for the month");
+    }
+
+    @Test
+    void somebodyWhoUsesUpTheDayOfAnAddressOnlySlowsItDown() {
+        wallClock = Instant.parse("2026-12-29T00:00:00Z");
+        TrafficBudget budget = budget(-1, 0);
+        long said = 0;
+        int longestWait = 0;
+        for (int minute = 0; minute < 24 * 60; minute++) {
+            while (budget.maySay("a")) {
+                budget.say("a", 128 << 10);
+                said += 128 << 10;
+            }
+            longestWait = Math.max(longestWait, budget.minutesUntilItMaySay("a"));
+            wallClock = wallClock.plusSeconds(60);
+        }
+        assertTrue(longestWait <= 2, "waited for " + longestWait + " minutes");
+        assertTrue(said > 128L << 20 && said < 300L << 20, "said " + (said >> 20) + " MiB in a day");
+    }
+
+    @Test
+    void aClockThatWasWrongForAWhileTakesNothingAway() {
+        DriverManagerDataSource source = new DriverManagerDataSource("jdbc:h2:mem:wrong-clock;DB_CLOSE_DELAY=-1");
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(source);
+        JdbcTemplate database = new JdbcTemplate(source);
+        TrafficBudget budget = budget(1_000, 5_000, database);
+        assertNull(budget.relay("account:lan", 400));
+        budget.save();
+        for (String wrong : List.of("2027-02-01T00:00:00Z", "2026-11-05T00:00:00Z")) {
+            wallClock = Instant.parse(wrong);
+            assertEquals(0, budget.month().usedBytes());
+            assertNull(budget.relay("account:lan", 100));
+            budget.save();
+            wallClock = Instant.parse("2026-12-29T23:30:00Z");
+            assertEquals(new TrafficBudget.Month("2026-12", 800, 5_000), budget.month());
+            assertEquals(new TrafficBudget.Left(100, UsedUp.DAY), budget.relayLeft("account:lan"));
+        }
+        // Also when the server starts while the clock is wrong, and again when it is right.
+        wallClock = Instant.parse("2027-02-01T00:00:00Z");
+        TrafficBudget again = budget(1_000, 5_000, database);
+        assertNull(again.relay("account:lan", 100));
+        again.save();
+        wallClock = Instant.parse("2026-12-29T23:30:00Z");
+        assertEquals(800, budget(1_000, 5_000, database).month().usedBytes());
+    }
+
+    @Test
+    void aDayBeginsAtMidnightWhereTheSettingSays() {
+        ClipCascadeProperties properties = new ClipCascadeProperties();
+        ReflectionTestUtils.setField(properties, "timeZone", "");
+        assertEquals(ZoneId.systemDefault(), properties.getTimeZone());
+        ReflectionTestUtils.setField(properties, "timeZone", "Somewhere/Else");
+        assertTrue(assertThrows(IllegalArgumentException.class, properties::getTimeZone).getMessage().startsWith("CC_TIME_ZONE: "));
+        ReflectionTestUtils.setField(properties, "timeZone", " Asia/Ho_Chi_Minh ");
+        ZoneId zone = properties.getTimeZone();
+
+        AtomicReference<Instant> time = new AtomicReference<>(Instant.parse("2026-12-31T16:59:00Z"));
+        TrafficBudget budget = new TrafficBudget(1_000, 0, new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return zone;
+            }
+
+            @Override
+            public Clock withZone(ZoneId other) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return time.get();
+            }
+        }, null);
+        assertNull(budget.relay("account:lan", 500));
+        assertEquals("2026-12", budget.month().month());
+        time.set(Instant.parse("2026-12-31T17:00:00Z"));
+        assertNull(budget.relay("account:lan", 500));
+        assertEquals(new TrafficBudget.Month("2027-01", 1_000, 0), budget.month());
+    }
+
+    @Test
+    void whoGetsNothingAtAllIsNotToldToWaitForTomorrow() {
+        ClipCascadeProperties properties = new ClipCascadeProperties();
+        for (String field : List.of("fileRelayLimitInMiB", "shareGuestRelayLimitInMiB")) {
+            ReflectionTestUtils.setField(properties, field, 100L);
+        }
+        ReflectionTestUtils.setField(properties, "fileRelayDailyLimitInMiB", 0L);
+        assertEquals(0, properties.getFileRelayLimitInBytes());
+        assertEquals(0, properties.getShareGuestRelayLimitInBytes());
+        ShareConnection visitor = mock(ShareConnection.class);
+        when(visitor.username()).thenReturn("lan");
+        assertEquals(new ShareLimits.Relay(0, "account:lan", null), new ShareLimits(properties, budget(0, 0)).relay(visitor, visitor));
+        ReflectionTestUtils.setField(properties, "fileRelayDailyLimitInMiB", 1L);
+        assertEquals(100L << 20, properties.getFileRelayLimitInBytes());
+    }
+
+    /* ---- What everybody can load ---- */
+
+    private MockHttpServletResponse load(PublicPagesFilter filter, String method, String path, String cookie, int bytes) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        request.setRemoteAddr("192.0.2.7");
+        if (cookie != null) {
+            request.addHeader("Cookie", cookie);
+        }
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, (asked, answer) -> {
+            if (path.endsWith(".html")) {
+                answer.getWriter().write("x".repeat(bytes));
+            } else {
+                answer.getOutputStream().write(new byte[bytes]);
+            }
+        });
+        return response;
+    }
+
+    @Test
+    void anAddressLoadsOnlySoMuchWithoutAnAccountAndThatComesBack() throws Exception {
+        PublicPagesFilter filter = new PublicPagesFilter(new IpAddressResolver("", "none"),
+                new Allowance(1 << 20, Duration.ofHours(1), () -> now / 1_000_000));
+        String picture = "/assets/images/logo.png";
+        for (int i = 0; i < 9; i++) {
+            assertEquals(200, load(filter, "GET", picture, i % 2 == 0 ? null : "SESSION=made-up", 120_000).getStatus(), "load " + i);
+        }
+        MockHttpServletResponse refused = load(filter, "GET", picture, null, 120_000);
+        assertEquals(429, refused.getStatus());
+        assertTrue(refused.getContentAsString(StandardCharsets.UTF_8).startsWith("Mạng của bạn"));
+        assertEquals("no-store", refused.getHeader("Cache-Control"));
+        assertTrue(Integer.parseInt(refused.getHeader("Retry-After")) >= 60);
+        assertEquals(429, load(filter, "GET", "/login", "SESSION=made-up", 10).getStatus());
+        // What signed-in apps ask, and what they send.
+        assertEquals(200, load(filter, "GET", "/validate-session", "SESSION=x", 10).getStatus());
+        assertEquals(200, load(filter, "POST", "/login", null, 10).getStatus());
+        pass(600);
+        assertEquals(200, load(filter, "GET", picture, null, 120_000).getStatus());
+
+        // Letters count as well, and a request without an answer is not free.
+        filter = new PublicPagesFilter(new IpAddressResolver("", "none"), new Allowance(1 << 20, Duration.ofHours(1), () -> now / 1_000_000));
+        assertEquals(200, load(filter, "GET", "/page.html", null, 2 << 20).getStatus());
+        assertEquals(429, load(filter, "GET", "/share", null, 0).getStatus());
+        filter = new PublicPagesFilter(new IpAddressResolver("", "none"), new Allowance(1 << 20, Duration.ofHours(1), () -> now / 1_000_000));
+        int requests = 0;
+        while (load(filter, "HEAD", "/share-info", null, 0).getStatus() == 200) {
+            requests++;
+        }
+        assertEquals(1 << 10, requests);
+    }
+
+    @Test
+    void aWholeOfficeOpensThePagesAtTheSameTime() {
+        long pages = 0;
+        for (java.io.File file : new java.io.File("src/main/resources/static/assets/js").listFiles()) {
+            pages += file.length() + 1_024;
+        }
+        assertTrue(150 * (pages + 60_000) < PublicPagesFilter.AT_ONCE, "one visit needs " + pages);
     }
 
     @ParameterizedTest

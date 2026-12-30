@@ -41,7 +41,8 @@ internal interface AndroidShareLine {
 /** The WebSocket to the server, with the session of a signed-in person. */
 internal class AndroidShareSocket(url: String, private val listener: AndroidShareLine.Listener) : WebSocketListener(), AndroidShareLine {
     // Everything here is encrypted, and packing that only costs time on both sides.
-    private val socket = ServerRequests.client().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(40, TimeUnit.SECONDS)
+    // The answer to a ping comes after what is on its way already, and on a slow network that can take a minute.
+    private val socket = ServerRequests.client().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(2, TimeUnit.MINUTES)
         .followRedirects(false)
         .addInterceptor { it.proceed(it.request().newBuilder().removeHeader("Sec-WebSocket-Extensions").build()) }
         .build().newWebSocket(ServerRequests.to(url).build(), this)

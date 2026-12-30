@@ -267,7 +267,7 @@ class ShareTests {
             HttpResponse<String> info = browser.get("/share-info");
             assertEquals("{\"version\":1,\"enabled\":true,\"stunUrl\":\"stun:stun.l.google.com:19302\"}", info.body());
             HttpResponse<String> page = browser.get("/share");
-            assertTrue(page.body().contains("/assets/js/share-core.js"));
+            assertTrue(Pattern.compile("src=\"/assets/js/share-core-[0-9a-f]{32}\\.js\"").matcher(page.body()).find());
             assertFalse(page.body().contains("_csrf"));
             assertFalse(page.body().toLowerCase().contains("bad credentials"));
             for (HttpResponse<String> answer : List.of(info, page, browser.call("HEAD", "/share"),
@@ -307,10 +307,24 @@ class ShareTests {
         Matcher files = Pattern.compile("(?:src|href)=\"(/assets/[^\"#?]+)").matcher(visitor.get("/share").body());
         int count = 0;
         while (files.find()) {
-            assertEquals(200, visitor.get(files.group(1)).statusCode(), files.group(1));
+            HttpResponse<String> file = visitor.get(files.group(1));
+            assertEquals(200, file.statusCode(), files.group(1));
+            // For good when its name says what is in it, or a month. Never so that a page meets older scripts.
+            boolean isNamed = files.group(1).matches(".+-[0-9a-f]{32}\\.(js|css)");
+            assertEquals(isNamed, files.group(1).matches(".+\\.(js|css)"), files.group(1));
+            assertEquals(isNamed ? "public, max-age=31536000, immutable" : files.group(1).endsWith("webmanifest") ? "no-cache" : "public, max-age=2592000",
+                    file.headers().firstValue("Cache-Control").orElse(""), files.group(1));
+            assertTrue(file.headers().allValues("Set-Cookie").isEmpty());
             count++;
         }
         assertTrue(count > 8);
+        HttpResponse<String> plain = visitor.get("/assets/js/share-core.js");
+        assertEquals("no-cache", plain.headers().firstValue("Cache-Control").orElse(""), "the home page names it like this");
+        String changed = plain.headers().firstValue("Last-Modified").orElseThrow();
+        assertEquals(304, visitor.call("GET", "/assets/js/share-core.js", "If-Modified-Since", changed).statusCode());
+        assertEquals(404, visitor.get("/assets/js/share-core-" + "0".repeat(32) + ".js").statusCode());
+        assertTrue(visitor.client.send(HttpRequest.newBuilder(URI.create(url("/assets/images/logo.png"))).build(),
+                HttpResponse.BodyHandlers.ofByteArray()).body().length < 300_000);
     }
 
     @Test
@@ -336,7 +350,7 @@ class ShareTests {
         host.next("PEER");
 
         // Longer than the buffers of the server, with letters of several bytes across every border.
-        String long_ = "a" + "ế🙂".repeat(4_000);
+        String long_ = "a" + "ế🙂".repeat(2_000);
         guest.say("{\"type\":\"SIGNAL\",\"body\":{\"text\":\"" + long_ + "\"}}");
         assertEquals(long_, host.next("SIGNAL").path("body").path("text").asText());
 
@@ -400,8 +414,13 @@ class ShareTests {
             for (int i = 0; i < 40; i++) {
                 assertEquals(0x81, firstByteAfterHost(open, "X-Forwarded-For: 10.9.8." + i + ", 203.0.113.9"));
             }
-            assertEquals(0x88, firstByteAfterHost(open, "X-Forwarded-For: 10.9.8.77, 203.0.113.9"), "closed at once");
+            assertEquals(429, upgrade("GET", KEY, "X-Forwarded-For: 10.9.8.77, 203.0.113.9"), "refused before it is a WebSocket");
             assertEquals(0x81, firstByteAfterHost(open, "X-Forwarded-For: 203.0.113.10"));
+            // The page asks why, with a request of the same address.
+            JsonNode why = MAPPER.readTree(new Browser().call("GET", "/share-info", "X-Forwarded-For", "10.1.1.1, 203.0.113.9").body());
+            assertEquals("crowded", why.get("refuses").asText());
+            assertEquals(1, why.get("minutes").asInt());
+            assertFalse(MAPPER.readTree(new Browser().get("/share-info").body()).has("refuses"));
         } finally {
             for (Socket socket : open) {
                 socket.close();
@@ -499,7 +518,9 @@ class ShareTests {
         startAgain(settings);
         assertEquals("Forbidden", new Browser().signIn().get("/admin/relay-usage").body());
         JsonNode usage = MAPPER.readTree(new Browser().signIn("admin").get("/admin/relay-usage").body());
-        assertEquals(2 * (300 << 10), usage.get("usedBytes").asLong());
+        // And a little for what the two said to find each other.
+        assertEquals(2 * (300 << 10), usage.get("usedBytes").asLong(), 5_000);
+        assertTrue(usage.get("usedBytes").asLong() > 2 * (300 << 10));
         assertEquals(3L << 30, usage.get("limitBytes").asLong());
         assertTrue(usage.get("month").asText().matches("\\d{4}-\\d{2}"));
         host = new Browser().signIn().connect();

@@ -58,10 +58,16 @@ export class Server {
     queueMicrotask(() => socket.onopen?.());
     return socket;
   };
+  /** forgets: like the server of 3.11.0, which kept nobody's place once the two had begun. */
   closed(socket, code) {
     if (!socket.isOpen) return;
     const {room} = socket;
-    if (room?.host === socket && !room.hostSpoke) { // It may come back.
+    if (room?.holds && !room.relayed) { // Either one may come back.
+      const [one, other] = room.host === socket ? ['host', room.guest] : ['guest', room.host];
+      socket.room = room[one] = null;
+      room[`${one}Away`] = true;
+      other?.tell({type: 'AWAY', seconds: 60});
+    } else if (room?.host === socket && !room.hostSpoke) { // It may come back.
       socket.room = room.host = null;
       room.guest?.tell({type: 'AWAY', seconds: 60});
     } else this.leave(socket);
@@ -72,7 +78,7 @@ export class Server {
     const {room} = socket;
     if (!room) return;
     socket.room = null;
-    if (!room.host) { room.guest = null; return; }
+    if (!room.host && !room.hostSpoke) { this.withoutGuest(room); return; }
     const other = room.host === socket ? room.guest : room.host;
     this.rooms.delete(room.code);
     if (other) { other.room = null; other.tell({type: 'LEFT'}); }
@@ -85,10 +91,35 @@ export class Server {
     this.show(host.room);
   }
   show({host, code, id, resume}) { host.tell({type: 'ROOM', code, id, ...(this.isOld ? {} : {resume}), expiresInSeconds: 600}); }
-  introduce({host, guest}) { for (const one of [host, guest]) one.tell({type: 'PEER', relayLimitBytes: this.relayLimit, ...(this.usedUp ? {usedUp: this.usedUp} : {})}); }
+  limit() { return {relayLimitBytes: this.relayLimit, ...(this.usedUp ? {usedUp: this.usedUp} : {})}; }
+  introduce(room) {
+    const {host, guest} = room;
+    room.holds = !this.forgets && host.holds && guest.holds;
+    room.guestResume = room.holds ? `guest ${room.id}` : null;
+    host.tell({type: 'PEER', ...this.limit(), ...(room.holds ? {resume: room.resume} : {})});
+    guest.tell({type: 'PEER', ...this.limit(), ...(room.holds ? {resume: room.guestResume} : {})});
+  }
+  withoutGuest(room) { Object.assign(room, {guest: null, guestAway: false, holds: false, guestResume: null}); }
+  /** Someone is back on another line. */
+  back(room, one, socket) {
+    if (room[one]) { room[one].room = null; room[one].close(1001); }
+    room[one] = socket;
+    room[`${one}Away`] = false;
+    socket.room = room;
+    if (room.host && room.guest) for (const each of [room.host, room.guest]) each.tell({type: 'BACK', ...this.limit()});
+    else socket.tell({type: 'AWAY', seconds: 60});
+  }
   /** What the real server does after a minute. */
   waitedLongEnough() {
-    for (const {host, guest} of this.rooms.values()) if (!host && guest) { this.leave(guest); guest.tell({type: 'NO_ROOM', away: true}); }
+    for (const room of [...this.rooms.values()]) {
+      const {host, guest} = room;
+      if (!host && guest && !room.hostSpoke) { this.leave(guest); guest.tell({type: 'NO_ROOM', away: true}); }
+      else if (!host && !guest && !room.hostSpoke) this.withoutGuest(room);
+      else if (room.holds && (!host || !guest)) {
+        this.rooms.delete(room.code);
+        for (const one of [host, guest]) if (one) { one.room = null; one.tell({type: 'LEFT'}); }
+      }
+    }
   }
   take(socket, data) {
     const {room} = socket;
@@ -105,13 +136,17 @@ export class Server {
         return;
       }
       this.relayed += cost;
+      room.relayed = true;
       const bytes = Uint8Array.from(data).buffer;
       for (const frame of this.change(bytes, from) ?? [bytes]) { this.frames.push([from, frame]); other.tell(frame); }
       return;
     }
     const frame = JSON.parse(data);
     this.seen.push([from, frame]);
+    if (frame.type === 'HOST' || frame.type === 'JOIN') socket.holds = frame.holds === true;
     if (frame.type === 'HOST' && !room) {
+      const held = frame.paired && [...this.rooms.values()].find(({resume, holds}) => holds && frame.resume === resume);
+      if (held) return this.back(held, 'host', socket);
       const before = [...this.rooms.values()].find(({resume, hostSpoke}) => frame.resume === resume && !hostSpoke);
       if (!before) return this.open(socket);
       if (before.host) { before.host.room = null; before.host.close(1001); }
@@ -122,8 +157,12 @@ export class Server {
       return;
     }
     if (frame.type === 'JOIN' && !room) {
+      if (frame.resume) {
+        const held = [...this.rooms.values()].find(({guestResume}) => guestResume === frame.resume);
+        return held ? this.back(held, 'guest', socket) : socket.tell({type: 'NO_ROOM'});
+      }
       if (this.sendsTooMany) return socket.tell({type: 'TOO_MANY', minutes: this.sendsTooMany, reason: this.reason});
-      const found = [...this.rooms.values()].find(({code, id, guest}) => !guest && (frame.id ? id === frame.id : code === frame.code));
+      const found = [...this.rooms.values()].find(({code, id, guest, guestAway}) => !guest && !guestAway && (frame.id ? id === frame.id : code === frame.code));
       if (!found) return socket.tell({type: 'NO_ROOM'});
       found.guest = socket;
       socket.room = found;
@@ -132,10 +171,12 @@ export class Server {
       return;
     }
     if (frame.type === 'SIGNAL' && room && from === 'host') room.hostSpoke = true;
-    if (frame.type === 'SIGNAL' && other) for (const one of this.change(frame.body, from) ?? [frame.body]) other.tell({type: 'SIGNAL', body: one});
-    if (frame.type === 'REJECT' && other && from === 'host') {
-      other.room = null;
-      other.tell({type: 'REJECTED'});
+    if (frame.type === 'SIGNAL' && other) {
+      const changed = this.change(frame.body, from); // Without a number, or the other device would only wait for what is missing.
+      for (const one of changed ?? [frame.body]) other.tell({type: 'SIGNAL', ...(this.forgets || changed || frame.i === undefined ? {} : {i: frame.i}), body: one});
+    }
+    if (frame.type === 'REJECT' && (other || room?.guestAway) && from === 'host') {
+      if (other) { other.room = null; other.tell({type: 'REJECTED'}); }
       this.rooms.delete(room.code);
       this.open(socket);
     }

@@ -1,5 +1,6 @@
 package com.acme.clipcascade.config;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Queue;
@@ -7,6 +8,7 @@ import java.util.concurrent.Executor;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -93,12 +95,22 @@ abstract class QueuedConnection {
     private void writeQueue() {
         for (Waiting next = next(null); next != null; next = next(next)) {
             try {
-                session.sendMessage(next.message());
+                write(session, next.message());
             } catch (Exception e) {
                 logger.debug("Could not write to {}", description());
                 close(CloseStatus.SERVER_ERROR);
                 return;
             }
+        }
+    }
+
+    /** Waits until all of it is on its way. */
+    void write(WebSocketSession session, WebSocketMessage<?> message) throws IOException {
+        session.sendMessage(message);
+        if (message instanceof BinaryMessage) {
+            // Whoever takes files slowly is there, although the answer to a ping only comes after all of them.
+            // A ping of ours says nothing: it also gets out when nobody is there any more.
+            seen();
         }
     }
 

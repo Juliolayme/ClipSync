@@ -2,6 +2,7 @@ package com.acme.clipcascade.config;
 
 import java.io.IOException;
 
+import org.apache.tomcat.websocket.server.WsHttpUpgradeHandler;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.lang.NonNull;
@@ -10,8 +11,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
+import jakarta.servlet.http.HttpUpgradeHandler;
 
 /**
  * For the public addresses of the Share page. They can only be read, and every refusal is answered
@@ -27,7 +30,7 @@ class ShareFilter extends OncePerRequestFilter {
             response.setStatus(HttpServletResponse.SC_METHOD_NOT_ALLOWED);
             return;
         }
-        chain.doFilter(request, new HttpServletResponseWrapper(response) {
+        chain.doFilter(new WithOwnUpgrade(request), new HttpServletResponseWrapper(response) {
             @Override
             public void sendError(int status) {
                 setStatus(status);
@@ -38,5 +41,23 @@ class ShareFilter extends OncePerRequestFilter {
                 setStatus(status);
             }
         });
+    }
+
+    /** Puts {@link ShareUpgradeHandler} in the place of the one that Tomcat asks for. */
+    private static class WithOwnUpgrade extends HttpServletRequestWrapper {
+
+        private WithOwnUpgrade(HttpServletRequest request) {
+            super(request);
+        }
+
+        @Override
+        public <T extends HttpUpgradeHandler> T upgrade(Class<T> type) throws IOException, ServletException {
+            if (type != WsHttpUpgradeHandler.class || !(getAttribute(ShareHandshake.LINE) instanceof ShareLine line)) {
+                return super.upgrade(type);
+            }
+            ShareUpgradeHandler own = super.upgrade(ShareUpgradeHandler.class);
+            own.belongsTo(line);
+            return type.cast(own);
+        }
     }
 }

@@ -157,6 +157,32 @@ test('both see the same number, and a no brings a new code', async () => {
   await until(() => texts().some(text => /^\d{3} \d{3}$/.test(text)), 'a new code');
 });
 
+test('leaving the tab does not begin the count anew, only the person does', async () => {
+  for (const [tries, notice] of [[1, 'one'], [2, 'other']]) {
+    const other = await meet();
+    await act(async () => { other.session.leave(); });
+    await shows(say(`pair.noticeTries.${notice}`, {count: tries}));
+    await pressTab('home');
+    await until(() => server.rooms.length === 0, 'the end of the code');
+  }
+  const other = await meet();
+  await act(async () => { other.session.leave(); });
+  await shows(en['pair.end.triesHeading']);
+  await pressTab('home');
+  await pressTab('share');
+  await shows(en['pair.end.triesHeading']);
+  expect(server.rooms).toHaveLength(0);
+  await press(en['pair.newCode']);
+  await until(() => texts().some(text => /^\d{3} \d{3}$/.test(text)), 'a new code');
+});
+
+test('when no line opens the reason comes from the server', async () => {
+  server.refuses = true;
+  info[HOME] = '{"version":1,"enabled":true,"stunUrl":"","refuses":"often","minutes":2}';
+  await pressTab('share');
+  await shows(say('pair.tooManyJoins.other', {count: 2}));
+});
+
 test('texts and links go both ways, and nothing opens by itself', async () => {
   const other = await connect();
   await act(async () => { other.session.sendText('https://example.org/a'); });

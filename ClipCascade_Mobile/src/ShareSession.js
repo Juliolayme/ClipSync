@@ -38,7 +38,7 @@ let own = {server: '', stunUrl: ''};
 let session = null;
 let crypto = null;
 let visible = false; // whether the tab is on screen
-let tries = {count: 0}; // how often somebody broke off, while the tab is open and the person has not started anew
+let tries = {count: 0}; // how often a connection broke off before both had said yes, until the person starts anew
 let nextKey = 1;
 const listeners = new Set();
 
@@ -58,15 +58,19 @@ const inBackground = () => AppState.currentState === 'background';
 
 /* ---- Whether the server offers it ---- */
 
-const askServer = async server => {
+const askInfo = async server => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ASK_MS);
   try {
     const response = await fetch(`${server}/share-info`, {headers: {'Cache-Control': 'no-cache'}, signal: controller.signal});
-    return response.ok ? readShareInfo(await response.text()) : null;
+    return response.ok ? await response.text() : null;
   } finally {
     clearTimeout(timer);
   }
+};
+const askServer = async server => {
+  const text = await askInfo(server);
+  return text === null ? null : readShareInfo(text);
 };
 
 let asking = null;
@@ -217,6 +221,7 @@ const begin = async (role, join = null, {server, stunUrl} = own) => {
   if (mine !== turn) return;
   const started = new core.Session({
     role, join, tries, crypto, device: {name, kind: 'android'},
+    askServer: async () => JSON.parse(await askInfo(server)),
     openSocket: () => openSocket(server),
     createPeer: () => createPeer(stunUrl),
     listener: event => { if (session === started) onEvent(event); },
@@ -277,9 +282,9 @@ export const hideSharing = () => {
   if (['connecting', 'waiting', null].includes(phaseNow()) || (phaseNow() === 'ended' && !current.items.length)) reset();
 };
 
+// How often it broke off stays, or leaving the tab for a moment would be enough to begin anew.
 const reset = () => {
   turn += 1;
-  tries = {count: 0};
   drop();
   change({...NOTHING, support: current.support, waiting: current.waiting, mayLeave: current.mayLeave});
   keepRunning();
@@ -289,6 +294,7 @@ const reset = () => {
 export const closeSharing = () => {
   dropWaiting();
   reset();
+  tries = {count: 0};
   own = {server: '', stunUrl: ''};
   change({support: 'unknown'});
 };

@@ -1,6 +1,7 @@
 package com.acme.clipcascade.config;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -8,6 +9,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import org.apache.tomcat.websocket.WsSession;
+import org.springframework.web.socket.BinaryMessage;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.adapter.NativeWebSocketSession;
 
@@ -22,9 +25,11 @@ class ShareConnection extends QueuedConnection {
     /** This much may wait here before whoever sends it is no longer read. The rest then waits on their side. */
     static final int ENOUGH_WAITING = 512 << 10;
 
+    // Each piece has its own time to get out, and an answer to a ping fits in between.
+    static final int PIECE_BYTES = 16 << 10;
+
     private final WsSession socket; // null in tests
-    private final String address;
-    private final String username;
+    private final ShareLine line;
     private final AtomicLong heldByAll;
     private final Consumer<ShareConnection> onClose;
 
@@ -32,7 +37,7 @@ class ShareConnection extends QueuedConnection {
     private Room<ShareConnection> room;
     private long withoutRoomSince;
     private boolean relayRefused;
-    private int places = ShareGuard.FULL;
+    private boolean comesBack;
 
     // Only used by the thread that reads this connection.
     private ByteArrayOutputStream parts;
@@ -42,19 +47,19 @@ class ShareConnection extends QueuedConnection {
     private int framesThisMinute;
 
     private final AtomicBoolean isPaused = new AtomicBoolean();
+    private volatile boolean readsNoMore;
 
     // Guarded by this: the memory of the parts, and who waits until less is waiting here.
     private int partsHeld;
     private ShareConnection sender;
     private int senderGoesOnAt;
 
-    ShareConnection(WebSocketSession session, String address, String username, long now, AtomicLong heldByAll,
+    ShareConnection(WebSocketSession session, ShareLine line, long now, AtomicLong heldByAll,
             Executor workers, Consumer<ShareConnection> onClose) {
         super(session, workers);
         socket = session instanceof NativeWebSocketSession nativeSession
                 && nativeSession.getNativeSession() instanceof WsSession wsSession ? wsSession : null;
-        this.address = address;
-        this.username = username;
+        this.line = line;
         this.heldByAll = heldByAll;
         this.onClose = onClose;
         this.withoutRoomSince = now;
@@ -72,13 +77,26 @@ class ShareConnection extends QueuedConnection {
         onClose.accept(this);
     }
 
+    ShareLine line() {
+        return line;
+    }
+
     String address() {
-        return address;
+        return line.address();
     }
 
     /** Null for guests. */
     String username() {
-        return username;
+        return line.username();
+    }
+
+    /** Whether its app can go on with somebody after its line has broken. */
+    boolean comesBack() {
+        return comesBack;
+    }
+
+    void setComesBack(boolean can) {
+        comesBack = can;
     }
 
     Room<ShareConnection> room() {
@@ -108,15 +126,6 @@ class ShareConnection extends QueuedConnection {
 
     boolean relayRefused() {
         return relayRefused;
-    }
-
-    /** How much of its address this one takes up, see {@link ShareGuard#FULL}. */
-    int places() {
-        return places;
-    }
-
-    void setPlaces(int newPlaces) {
-        places = newPlaces;
     }
 
     /** Counts one more text frame. False when there were too many within a minute. */
@@ -219,9 +228,30 @@ class ShareConnection extends QueuedConnection {
     }
 
     private void goOn() {
-        if (isPaused.compareAndSet(true, false)) {
+        if (!readsNoMore && isPaused.compareAndSet(true, false)) {
             seen();
             socket.resume();
+        }
+    }
+
+    /** For whoever breaks the rules: not even what is on its way already is taken any more. Tomcat ends it soon. */
+    void stopReading() {
+        readsNoMore = true;
+        pause();
+    }
+
+    @Override
+    void write(WebSocketSession session, WebSocketMessage<?> message) throws IOException {
+        if (!(message instanceof BinaryMessage binary) || binary.getPayloadLength() <= PIECE_BYTES) {
+            super.write(session, message);
+            return;
+        }
+        ByteBuffer frame = binary.getPayload();
+        while (frame.hasRemaining()) {
+            int length = Math.min(PIECE_BYTES, frame.remaining());
+            ByteBuffer piece = frame.slice(frame.position(), length);
+            frame.position(frame.position() + length);
+            super.write(session, new BinaryMessage(piece, !frame.hasRemaining()));
         }
     }
 
