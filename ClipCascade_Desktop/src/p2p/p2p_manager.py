@@ -344,6 +344,10 @@ class P2PManager(ReconnectMixin, WSInterface):
             self.ws_client = None
             ws.close()
 
+    def leave_peers(self):
+        """This computer was signed out: nothing goes on directly either, whether or not the others have noticed."""
+        self.schedule_task(self._cleanup_peer_connections())
+
     def disconnect(self):
         self._stop_reconnect()
         self.is_connected = False

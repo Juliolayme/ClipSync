@@ -448,6 +448,15 @@ class TestPausing(HistoryWindowCase):
         self.assertFalse(self.pause.active)
         self.assertTrue(window.pause_button.winfo_viewable())
 
+    def test_beside_the_snippets_too(self):
+        window = self.open(tab="snippets")
+        pump(window.root, lambda: window.pause_button.winfo_viewable())
+        self.pause.begin(5)  # From the tray.
+        pump(window.root, lambda: window.pause_bar.winfo_viewable())
+        window.resume_button.invoke()
+        pump(window.root, lambda: not window.pause_bar.winfo_viewable())
+        self.assertEqual(window.tab, "snippets")
+
 
 class TestSpeed(HistoryWindowCase):
     def test_a_thousand_items_stay_smooth(self):

@@ -399,6 +399,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         waiting, self._waiting = self._waiting, []
         if value is None:
             return
+        self._show_pause(value.get("pause"))
         state = value["state"]
         if state != "ready":
             message = (t(f"snippets_state_title.{state}"), t(f"snippets_state_text.{state}"))

@@ -97,6 +97,7 @@ class TransportManager(ReconnectMixin):
             return
         logging.warning("The server ended this session; the user has to sign in again")
         self.sign_in_needed = True
+        self.managers["P2P"].leave_peers()
         NotificationManager(self.config).notify(
             title=t("notify_sign_in_needed"),
             message=t("notify_sign_in_needed_message", menu=t("tray_sign_in_again")),
