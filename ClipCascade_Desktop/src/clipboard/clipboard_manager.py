@@ -42,10 +42,11 @@ elif PLATFORM.startswith(LINUX):
     import subprocess
 
 
+_STAYS_HERE_SEC = 3  # Longer than any monitor needs to report a change twice.
+_NOTICED_SEC = 1.2  # As long as a monitor needs to notice a copy.
+
 # Both transports share the one monitor of the platform module. The owner is
 # the manager whose callback the monitor currently has.
-_STAYS_HERE_SEC = 3
-_NOTICED_SEC = 1.2
 _monitor_lock = threading.RLock()
 _monitor_owner = None
 
