@@ -239,5 +239,29 @@ class TestPreferences(unittest.TestCase):
         self.assertIn("Sathvik-Rao", constants.GITHUB_URL, "the credit stays")
 
 
+class TestGuide(unittest.TestCase):
+    # Not ours: Windows and its keyboard say so, or it is a file in the kit.
+    OTHERS = {"More info", "Run anyway", "Private", "Allow access", "Ctrl+Alt+H", "start-server.bat"}
+
+    def test_what_it_names_is_called_that_on_the_screen(self):
+        """Bold in the guide and the checklist is what to look for. Only bold that ends in : or ? is a heading."""
+        project = os.path.join(SRC_DIR, "..", "..")
+
+        def read(*path):
+            with open(os.path.join(project, *path), encoding="utf-8") as source:
+                return source.read()
+
+        web = read("ClipCascade_Server", "ClipCascade_Backend", "src", "main", "resources", "static", "assets", "js", "strings.js")
+        shown = set(i18n.STRINGS["vi"].values()) | self.OTHERS
+        shown.update(re.findall(r"'[\w.]+': '((?:[^'\\]|\\.)*)',", read("ClipCascade_Mobile", "src", "Strings.js")))
+        shown.update(re.findall(r'"[\w.]+": "((?:[^"\\]|\\.)*)",', web))
+        shown.update(re.findall(r">([^<>]+)</string>", read(
+            "ClipCascade_Mobile", "src", "android", "app", "src", "main", "res", "values-vi", "strings.xml")))
+        for name in ("HUONG_DAN_CAI.md", "THU_TREN_MAY_THAT.md"):
+            for bold in re.findall(r"\*\*(.+?)\*\*", read("docs", "v1", "trial", name)):
+                if bold[-1] not in ":?":
+                    self.assertIn(bold, shown, msg=name)
+
+
 if __name__ == "__main__":
     unittest.main()

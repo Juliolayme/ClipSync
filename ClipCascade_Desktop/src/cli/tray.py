@@ -195,7 +195,7 @@ class TaskbarPanel:
 
         # Add pause options (right after connect/disconnect)
         if self.pause is not None:
-            menu_items[1:1] = [("▶️  Turn sync back on", self.pause.end)] if self.pause.active else [
+            menu_items[1:1] = [("▶️  Resume sync", self.pause.end)] if self.pause.active else [
                 ("⏸️  Pause for 15 minutes", lambda: self.pause.begin(15)),
                 ("⏸️  Pause until I turn it back on", self.pause.begin),
             ]

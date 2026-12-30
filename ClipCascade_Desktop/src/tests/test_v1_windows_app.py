@@ -368,7 +368,7 @@ def test_tray_menu_in_the_real_notification_area(tmp_path):
             wait(lambda: "What I copy (the next copy stays here)" in native_menu(panel.icon)[0])
             panel.pause.begin(5)
             wait(lambda: "Sync: Paused, 5 minutes left" in native_menu(panel.icon)[0])
-            assert "Turn sync back on" in native_menu(panel.icon)[0]
+            assert "Resume sync" in native_menu(panel.icon)[0]
             wait(lambda: panel.icon.title == "ClipCascade · Paused, 5 minutes left")
             panel.pause.end()
             wait(lambda: "Pause" in native_menu(panel.icon)[0])

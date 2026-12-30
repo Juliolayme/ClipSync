@@ -60,8 +60,11 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
             self.tab_buttons[tab] = ttk.Button(
                 place, text=t(f"tab_{tab}"), style="Tab.TButton", takefocus=False,
                 command=lambda chosen=tab: self._show_tab(chosen))
-            self.tab_buttons[tab].pack()
-            self._tab_lines[tab] = tk.Frame(place, height=px(2), background=theme.surface)
+            self.tab_buttons[tab].pack(fill="x")
+            # The button asks for the room of its usual font, and the chosen one is bold, which is wider.
+            self._tab_lines[tab] = tk.Frame(
+                place, height=px(2), background=theme.surface,
+                width=theme.bold.measure(t(f"tab_{tab}")) + 2 * px(8) + px(4))
             self._tab_lines[tab].pack(fill="x")
         self.pause_button = ttk.Button(
             tabs, text=t("tray_pause"), style="SmallLink.TButton", takefocus=False, command=self._show_pause_menu)
