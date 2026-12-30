@@ -2178,6 +2178,16 @@ class Walk:
 
     # What each part of the walk does, in this order. The first step is needed
     # for all others.
+    @staticmethod
+    def in_both_languages(name, tab_name, key):
+        """A picture of one state in English and Vietnamese. Android opens the screens anew for each."""
+        for language, tag in (("en", "en-US"), ("vi", "vi-VN")):
+            set_language(tag)
+            time.sleep(3)
+            tap(text(language, f"tab.{tab_name}"), timeout=60)
+            reveal(text(language, key))
+            screen(f"{name}-{language}", "light")
+
     def answers_about_versions_that_cannot_be_used(self):
         """With a stand-in for version.json, and an APK that asks there. See version_page.py."""
         from version_page import VersionPage
@@ -2194,7 +2204,7 @@ class Walk:
         time.sleep(3)
         if self.page.sent > 40 << 20:
             problem(f"The app went on taking an answer without end: {self.page.sent} bytes")
-        screen("update-failed-vi", "light")
+        self.in_both_languages("update-failed", "settings", "update.failed")
 
     def start_again(self):
         """A new start of the app, which asks once."""
@@ -2211,7 +2221,7 @@ class Walk:
         open_tab("settings")
         tap_node(reveal(t("update.check")))
         reveal(t("update.title", version="9.9.9"))
-        screen("update-settings-vi", "light")
+        self.in_both_languages("update-new-settings", "settings", "update.check")
         open_tab("home")
         reveal(t("update.skip"))
         nodes = screen("update-home-vi-light", "light")
@@ -2221,12 +2231,7 @@ class Walk:
         dark(True)
         screen("update-home-vi-dark", "dark")
         dark(False)
-        set_language("en-US")
-        time.sleep(3)
-        wait_for(text("en", "update.skip"), timeout=60)
-        screen("update-home-en-light", "light")
-        set_language("vi-VN")
-        time.sleep(3)
+        self.in_both_languages("update-new-home", "home", "update.skip")
         tap_node(reveal(t("update.open")))
         time.sleep(4)
         focus = re.search(r"mCurrentFocus=.*", shell("dumpsys", "window"))
@@ -2252,7 +2257,7 @@ class Walk:
         open_tab("settings")
         tap_node(reveal(t("update.check")))
         reveal(t("update.latest"))
-        screen("update-latest-vi", "light")
+        self.in_both_languages("update-latest", "settings", "update.latest")
 
     def turned_off_nothing_is_asked(self):
         open_tab("settings")
