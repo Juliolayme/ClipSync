@@ -7,6 +7,7 @@ on:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
       - "scripts/v1/android_core_tests.sh"
+      - "ClipCascade_Desktop/src/files/**"
       - "docs/v1/file_share_vectors.json"
       - "docs/v1/next3_vectors.json"
       - "docs/v1/link_vectors.json"
@@ -120,7 +121,13 @@ jobs:
           ${{ fromJSON(contains(fromJSON('["feat/share-android", "feat/share-hardening", "feat/share-hardening-2", "feat/n3-share", "feat/n3-review-share"]'), github.ref_name) && '[
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 14, short", "api": 34, "part": "short"}
-          ]' || contains(fromJSON('["feat/n3-android", "feat/n3-review-files"]'), github.ref_name) && '[
+          ]' || github.ref_name == 'feat/n3-review-files' && '[
+          {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
+          {"android": "Android 10, the real computer", "api": 29, "part": "computer"},
+          {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
+          {"android": "Android 10, breaks and folders", "api": 29, "part": "files"},
+          {"android": "Android 9, breaks and folders", "api": 28, "part": "files"}
+          ]' || github.ref_name == 'feat/n3-android' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 14, breaks and folders", "api": 34, "part": "files"},
@@ -138,6 +145,7 @@ jobs:
           {"android": "Android 14, a new version", "api": 34, "part": "updates"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
+          {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
           {"android": "Android 11", "api": 30, "part": "short"}
           ]') }}

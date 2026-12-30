@@ -523,6 +523,10 @@ STRINGS = {
         "files_end.too_large": (
             "The server passes on {limit} at most. Put both devices on the same Wi-Fi, then send again."
         ),
+        "files_end.used_up": (
+            "The server has passed on as much as it may for today or this month. "
+            "Put both devices on the same Wi-Fi, then send again."
+        ),
         "files_end.declined_off": "{device} does not take files. Turn on receiving files there, then send again.",
         "files_end.declined_busy": "{device} is still receiving other files. Send again when it is done.",
         "files_end.declined_invalid": (
@@ -1144,6 +1148,10 @@ STRINGS = {
         ),
         "files_end.too_large": (
             "Máy chủ chỉ chuyển giúp tối đa {limit}. Bạn cho cả hai máy vào cùng một Wi-Fi rồi gửi lại."
+        ),
+        "files_end.used_up": (
+            "Máy chủ đã chuyển giúp hết mức của hôm nay hoặc của tháng này. "
+            "Bạn cho cả hai máy vào cùng một Wi-Fi rồi gửi lại."
         ),
         "files_end.declined_off": "{device} đang tắt nhận tệp. Bạn bật nhận tệp trên máy đó rồi gửi lại.",
         "files_end.declined_busy": "{device} đang nhận tệp khác. Bạn đợi xong rồi gửi lại.",

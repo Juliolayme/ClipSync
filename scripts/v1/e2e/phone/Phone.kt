@@ -23,8 +23,6 @@ import kotlinx.serialization.json.JsonPrimitive
 // the server (AndroidFileSharing.kt), the folders (AndroidFolders.kt) and the disk (AndroidStorage.kt).
 // Started by phone.py, which writes one command as JSON into each line and reads one line as the answer.
 
-private val START = System.nanoTime()
-
 private class Disk(private val directory: File) : Storage {
     private val tops = HashMap<String, File>()
     override val folder: String = directory.path
@@ -118,7 +116,10 @@ private class Phone(private val options: JsonObject) : FileEngine.Host {
             // OkHttp does the same.
             if (socket.isOutputClosed || queued.get() + size > 16 * 1024 * 1024) return false
             queued.addAndGet(size.toLong())
-            last = last.handle { _, _ -> }.thenCompose { send(socket) }.whenComplete { _, _ -> queued.addAndGet(-size.toLong()) }
+            last = last.handle { _, _ -> }.thenCompose { send(socket) }.whenComplete { _, error ->
+                queued.addAndGet(-size.toLong())
+                if (error != null) ended()
+            }
             return true
         }
 

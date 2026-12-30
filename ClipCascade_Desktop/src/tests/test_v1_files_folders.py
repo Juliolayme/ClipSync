@@ -314,6 +314,8 @@ class TestSending(TreeCase, ResumeCase):
         self.assertEqual(len(two.snapshot()["transfers"]), 1)
         self.assertEqual(present.title_text(self.last(two)), "một and 1 more folder")
         self.assertEqual(self.last(two)["folder"], two.test_folder)
+        # What stays in the list of the window no longer holds up to 20,000 names.
+        self.assertEqual([kept._transfers[-1].files for kept in (one, two)], [None, None])
 
     def test_cut_now_and_then(self):
         top = self.tree(self.CONTENTS)

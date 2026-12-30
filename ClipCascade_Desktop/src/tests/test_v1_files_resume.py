@@ -249,6 +249,23 @@ class TestDirect(ResumeCase):
         self.assertEqual(self.finish(one, two), ("done", "done"))
         self.assertEqual(self.files(two), contents)
 
+    def test_back_under_another_id_the_old_line_is_given_up(self):
+        """A phone that goes from Wi-Fi to mobile data. Its old connection would look alive for half a minute."""
+        self.patch(transfer, "NEW_ID_SILENCE_SEC", 0.5)
+        one, two = self.pair()
+        path = self.write("a.bin", os.urandom(40 * MIB))
+        self.patch(saving.PartFile, "write", lambda part, data, write=saving.PartFile.write: (time.sleep(0.005), write(part, data)))
+        self.send(one, two, path)
+        wait(lambda: self.last(one)["done"] > MIB, "moving")
+        self.wire.frozen.set()
+        time.sleep(1.5)
+        self.assertEqual(self.last(one)["phase"], "moving", "it could still be slow")
+        self.assertEqual(self.last(one)["way"], "tcp")
+        self.server.drop("Máy hai")
+        wait(lambda: "paused" in self.phases["Máy một"], "noticing", 8)
+        self.wire.frozen.clear()
+        self.assertEqual(self.finish(one, two), ("done", "done"))
+
     def test_everything_is_gone_for_a_while(self):
         contents, paths = self.some_files()
         self.slow_disk(0.02)
@@ -710,6 +727,29 @@ class TestProtocol(ResumeCase):
         self.assertIsNone(other.silent_for(0.5))
         other.send(two.signals.own_id, {**self.resume(use), "transfer": str(uuid.uuid4())})
         self.assertEqual(other.body()["op"], "cancel")
+
+    def test_the_line_breaks_before_the_first_record(self):
+        """The sender may be moving already: its word that it goes through the server got lost with the line."""
+        two, other = self.device("Máy hai", encrypted=False), RawDevice(self.server, features="resume")
+        wait(lambda: two.signals.devices, "finding it")
+        self.secret, self.transfer_id = os.urandom(32), str(uuid.uuid4())
+        other.send(two.signals.own_id, {
+            "op": "offer", "transfer": self.transfer_id, "secret": base64.b64encode(self.secret).decode(),
+            "files": [{"name": "a.bin", "size": 3}], "addresses": [], "port": 0})
+        other.body("accept")
+        before = two.signals.own_id
+        self.server.drop("Máy hai")
+        wait(lambda: two.signals.own_id not in (None, before) and two.signals.devices, "being back")
+        use = str(uuid.uuid4())
+        other.send(two.signals.own_id, self.resume(use))
+        answer = other.body()
+        self.assertEqual((answer["op"], answer.get("index"), answer.get("offset")), ("resumed", 0, 0))
+        other.send(two.signals.own_id, {"op": "relay", "transfer": use})
+        digest = crypto.file_hash()
+        digest.update(b"abc")
+        self.records(two, other, use, (1, b'{"index":0}'), (2, b"abc"), (3, digest.digest()), (4, b""))
+        self.assertEqual(self.finish(two), ("done",))
+        self.assertEqual(self.files(two), {"a.bin": b"abc"})
 
     def test_a_sender_that_goes_on_elsewhere(self):
         for name, first in {

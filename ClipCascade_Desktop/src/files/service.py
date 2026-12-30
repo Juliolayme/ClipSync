@@ -24,7 +24,7 @@ from files import crypto, folders, saving
 from files.devices import alike, find_again, is_only_one
 from files.errors import TransferError
 from files.signaling import FOLDERS, READY, RESUME, SignalConnection, clean_name, is_canonical_uuid
-from files.transfer import ASKING, PAUSED, Incoming, Outgoing, parse_endpoint
+from files.transfer import ASKING, MOVING, PAUSED, Incoming, Outgoing, parse_endpoint
 from utils.binary_protocol import parse_safe_integral
 
 MAX_FILES = 500
@@ -362,8 +362,8 @@ class FileService:
             self._lose(lambda transfer: transfer.device["id"] not in present, "gone")
         else:
             self._lose(lambda transfer: True, "connection")
-        for transfer in self._running(lambda transfer: transfer.phase == PAUSED):
-            transfer.wake()
+        for transfer in self._running(lambda transfer: transfer.phase in (MOVING, PAUSED)):
+            transfer.devices_changed()
         self._say_farewells()
         self.changed()
 
@@ -384,7 +384,7 @@ class FileService:
             self._lose(lambda transfer: transfer.device["id"] == message["id"], "gone")
         elif kind == "RELAY_REFUSED":
             for transfer in self._running(lambda transfer: transfer.use == message["transfer"]):
-                transfer.on_relay_refused()
+                transfer.on_relay_refused("too_large" if message.get("usedUp", "transfer") == "transfer" else "used_up")
 
     def _on_frame(self, device_id, transfer_id, sealed):
         transfer = self._find_connection(transfer_id, device_id)
