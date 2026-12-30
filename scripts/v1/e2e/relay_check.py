@@ -113,6 +113,15 @@ def copy_again_from_history():
 
 
 def paused():
+    try:
+        return copies_while_paused()
+    finally:
+        if an.ask("pause")["active"]:
+            an.ask("click", key="resume")  # Or every later check would find nothing arriving.
+            time.sleep(1)
+
+
+def copies_while_paused():
     """Copies made while paused stay here, also after a lost connection, a restart and the end of the pause."""
     checks.arrives(an, binh, "trước khi tạm dừng")
     checks.settle(an.screen, binh.screen)
@@ -125,7 +134,7 @@ def paused():
     assert networks["an"].sent - sent < 300, f"{networks['an'].sent - sent} bytes went to the server"
 
     binh.screen.copy("đến khi tạm dừng")
-    wait(lambda: any(item["text"] == "đến khi tạm dừng" for item in an.history()), "the arrival in the history", 15)
+    wait(lambda: any(item.get("text") == "đến khi tạm dừng" for item in an.history()), "the arrival in the history", 15)
     assert an.screen.text() == "chép khi tạm dừng 1", "what arrived replaced what was being copied"
     newest = an.history()[0]
     assert newest["source"] == "remote" and newest.get("paused"), newest
