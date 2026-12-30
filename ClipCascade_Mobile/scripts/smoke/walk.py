@@ -88,8 +88,10 @@ class Node:
 
 def read_nodes():
     # An old file must never pass for the current screen.
-    for _ in range(6):
-        raw = adb("exec-out", "f=/sdcard/ui.xml; rm -f $f; uiautomator dump $f >/dev/null 2>&1; cat $f")
+    for attempt in range(8):
+        # Android's own tool ends itself over some lists. Leaving out what is not important for a person helps.
+        less = "--compressed" if attempt % 4 == 3 else ""
+        raw = adb("exec-out", f"f=/sdcard/ui.xml; rm -f $f; uiautomator dump {less} $f >/dev/null 2>&1; cat $f")
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
@@ -1928,7 +1930,7 @@ class Walk:
             finger_tap(reveal(name))
             time.sleep(2)
         screen("folder-picker-inside", layout=False)
-        button = next((n for n in read_nodes() if n.kind == "Button" and n.id in ("button1", "action_menu_select")), None)
+        button = next((n for n in read_nodes() if n.id in ("button1", "action_menu_select")), None)
         finger_tap(button or fail("Nothing to use this folder with"))
         time.sleep(2)
         if (allow := next((n for n in read_nodes() if n.id == "button1" and n.package != APP), None)):

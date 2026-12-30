@@ -9,6 +9,7 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -46,8 +47,8 @@ abstract class TestDevices {
 
         /** Last changes to a message that is not encrypted. */
         var changeBody: (JsonObject) -> JsonObject = { it }
-        val clients = Collections.synchronizedList(ArrayList<Client>())
-        val messages = Collections.synchronizedList(ArrayList<String>())
+        val clients = CopyOnWriteArrayList<Client>()
+        val messages = CopyOnWriteArrayList<String>()
         var changeFrame: (Int, ByteArray) -> List<ByteArray> = { _, frame -> listOf(frame) }
         var dropMessage: (JsonObject) -> Boolean = { false }
         private val frames = java.util.concurrent.atomic.AtomicInteger()
