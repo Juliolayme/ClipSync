@@ -53,21 +53,22 @@ jobs:
       - name: Logic tests
         run: |
           run=""; if [ "$RUNNER_OS" = "Linux" ]; then run="xvfb-run -a"; fi
-          $run python -m pytest -v -rs -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true ClipCascade_Desktop/src/tests --ignore=ClipCascade_Desktop/src/tests/test_v1_ui.py
+          $run python -m pytest -v -rs -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true ClipCascade_Desktop/src/tests --ignore-glob='*/test_v1_ui*.py'
       - name: Real windows, in both languages and themes
         env:
           CLIPCASCADE_SCREENSHOTS: ${{ github.workspace }}/screens/${{ runner.os }}
         run: |
           run=""; if [ "$RUNNER_OS" = "Linux" ]; then run='xvfb-run -a -s "-screen 0 1280x900x24 -dpi 96"'; fi
           # A stuck window prints where it is stuck instead of using up the time limit.
-          eval "$run python -m pytest -v -s -o faulthandler_timeout=90 -o faulthandler_exit_on_timeout=true ClipCascade_Desktop/src/tests/test_v1_ui.py"
+          eval "$run python -m pytest -v -s -o faulthandler_timeout=90 -o faulthandler_exit_on_timeout=true ClipCascade_Desktop/src/tests/test_v1_ui.py ClipCascade_Desktop/src/tests/test_v1_ui_group1.py"
       - name: The same windows at 150% display scaling
         if: runner.os == 'Linux'
         env:
           CLIPCASCADE_SCREENSHOTS: ${{ github.workspace }}/screens/Linux-150
         run: |
           xvfb-run -a -s "-screen 0 1920x1350x24 -dpi 144" \
-            python -m pytest -v -s ClipCascade_Desktop/src/tests/test_v1_ui.py -k "looks or dialogs or fits"
+            python -m pytest -v -s ClipCascade_Desktop/src/tests/test_v1_ui.py ClipCascade_Desktop/src/tests/test_v1_ui_group1.py \
+              -k "looks or dialogs or fits or Looks"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

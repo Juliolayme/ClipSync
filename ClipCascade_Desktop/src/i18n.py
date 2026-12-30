@@ -1023,7 +1023,7 @@ STRINGS = {
         ),
         "help_history": (
             "Lịch sử chỉ nằm trên máy này và được mã hóa. App giữ tối đa 1.000 mục trong 30 ngày. "
-            "Mục đã ghim không tự xóa. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép.\n\n"
+            "Mục đã ghim không tự xóa. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép. Khi tạm dừng thì không lưu.\n\n"
             "App chỉ bỏ qua mật khẩu khi trình quản lý mật khẩu đánh dấu đó là nội dung riêng tư. "
             "Mật khẩu chép từ nơi khác vẫn được lưu như chữ thường."
         ),
