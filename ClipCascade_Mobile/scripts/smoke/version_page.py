@@ -6,6 +6,7 @@ it builds, so the app that people get has no way to be pointed elsewhere.
 import http.server
 import json
 import threading
+import time
 
 PORT = 8091
 
@@ -59,12 +60,19 @@ class VersionPage:
     def _redirect(self, handler):
         handler.give(b"", 302, Location=f"http://10.0.2.2:{PORT}/elsewhere.json")
 
-    def _endless(self, handler):
-        """As fast as the phone takes it, and valid at its start."""
+    def _large(self, handler):
+        """Says at once how large it is."""
+        self._endless(handler, 200 << 20)
+
+    def _endless(self, handler, length=None):
+        """At the speed of fast Wi-Fi, some 12 MB a second, and valid at its start."""
         handler.send_response(200)
+        if length:
+            handler.send_header("Content-Length", str(length))
         handler.end_headers()
         handler.wfile.write(b'{"android": "99.0.0"}')
         self.sent = 0
         while self.sent < 200 << 20:
             handler.wfile.write(b" " * 65536)
             self.sent += 65536
+            time.sleep(0.005)

@@ -90,7 +90,7 @@ test('an answer from elsewhere, an error or a too large one counts as none', asy
   for (const answer of [
     {body, url: 'https://example.org/version.json'}, {body, url: page.ADDRESS.replace('https', 'http')}, {body, url: undefined, status: 200, url2: 1},
     {body, status: 404}, {body, status: 500}, {body, status: 206},
-    {parts: [body, spaces, spaces, spaces, spaces]}, {parts: Array(1000).fill(spaces)},
+    {body, headers: {'content-length': '65537'}}, {parts: [body, spaces, spaces, spaces, spaces]}, {parts: Array(1000).fill(spaces)},
   ]) {
     const updates = started();
     watch(updates);
@@ -99,9 +99,10 @@ test('an answer from elsewhere, an error or a too large one counts as none', asy
     expect(last(updates)).toMatchObject({result: 'failed', newer: false, offered: false});
   }
   expect(page.aborted).toBeGreaterThan(5);
+  expect(page.parts).toBeLessThan(20); // Of more than a thousand.
   const updates = started();
   watch(updates);
-  page.answer = {parts: [body, spaces, spaces, spaces]};
+  page.answer = {parts: [body, spaces, spaces, spaces], headers: {'content-length': '49172'}};
   await updates.checkNow();
   expect(last(updates).result).toBe('new');
 });

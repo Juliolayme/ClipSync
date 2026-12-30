@@ -3,7 +3,7 @@
 // Tests set `answer`, or leave it null for a phone without a network.
 const ADDRESS = 'https://raw.githubusercontent.com/Juliolayme/ClipSync/main/version.json';
 
-const page = {ADDRESS, answer: null, asked: [], aborted: 0};
+const page = {ADDRESS, answer: null, asked: [], aborted: 0, parts: 0};
 
 class Request {
   readyState = 0;
@@ -11,6 +11,7 @@ class Request {
   headers = [];
   open(method, url) { this.question = {method, url}; }
   setRequestHeader(...header) { this.headers.push(header); }
+  getResponseHeader(name) { return this.readyState < 2 ? null : (page.answer?.headers ?? {})[name] ?? null; }
   abort() {
     if (this.over) return;
     this.over = true;
@@ -34,10 +35,11 @@ class Request {
     for (const part of parts) {
       await Promise.resolve();
       if (this.over) return;
+      page.parts += 1;
       this.responseText += part;
       this.readyState = 3;
       this.onreadystatechange?.();
-      this.onprogress?.({loaded: Buffer.byteLength(this.responseText), total: -1});
+      this.onprogress?.({loaded: -1, total: -1}); // It counts nothing on Android.
     }
     if (this.over) return;
     this.over = true;
@@ -49,6 +51,6 @@ class Request {
 
 module.exports = Object.assign(page, {
   Request,
-  reset() { Object.assign(page, {answer: null, asked: [], aborted: 0}); },
+  reset() { Object.assign(page, {answer: null, asked: [], aborted: 0, parts: 0}); },
   says(version, more = {}) { page.answer = {body: JSON.stringify({android: version, ...more})}; },
 });

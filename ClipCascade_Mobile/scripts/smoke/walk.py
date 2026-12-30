@@ -2194,16 +2194,16 @@ class Walk:
 
         self.page = VersionPage()
         open_tab("settings")
-        for mode in ("html", "redirect", "endless", "missing"):
+        for mode in ("html", "redirect", "large", "endless", "missing"):
             self.page.mode, asked = mode, self.page.asked
             tap_node(reveal(t("update.check")))
             wait_until(lambda nodes: self.page.asked > asked and find(nodes, t("update.failed")), f"an answer to {mode}", 40)
             print(f"{mode}: asked {self.page.asked - asked} times, {self.page.elsewhere} times elsewhere, {self.page.sent} bytes sent")
             if self.page.asked - asked != 1:
                 problem(f"One tap asked {self.page.asked - asked} times ({mode})")
-        time.sleep(3)
-        if self.page.sent > 40 << 20:
-            problem(f"The app went on taking an answer without end: {self.page.sent} bytes")
+            time.sleep(1)
+            if self.page.sent > 20 << 20:
+                problem(f"The app went on taking an answer that is too large ({mode}): {self.page.sent} bytes")
         self.in_both_languages("update-failed", "settings", "update.failed")
 
     def start_again(self):
