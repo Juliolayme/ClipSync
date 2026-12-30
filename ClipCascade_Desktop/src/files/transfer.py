@@ -418,7 +418,7 @@ class Outgoing(Transfer):
     def devices_changed(self):
         super().devices_changed()
         carrier = self._carrier
-        if carrier is not None and self._ids_now() - self._ids_then - {self.device["id"]}:
+        if self.resumes and carrier is not None and self._ids_now() - self._ids_then - {self.device["id"]}:
             carrier.idle_sec = NEW_ID_SILENCE_SEC
 
     def on_relay_refused(self, reason):
