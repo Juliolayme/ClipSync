@@ -2601,7 +2601,13 @@ class Walk:
     def clear_all_sign_out(self):
         open_tab("history")
         tap(t("history.clear"))
-        wait_for(t("history.clearTitle"))
+        try:
+            wait_for(t("history.clearTitle"), timeout=15)
+        except StepFailed:
+            # The app was started again just before, and a tap can get lost while the list is still being drawn.
+            print("note: the first tap on the button did nothing, tapping once more")
+            tap(t("history.clear"))
+            wait_for(t("history.clearTitle"))
         tap_dialog(t("history.clear"))
         wait_for(t("history.emptyTitle"))
         left = shell("ls", f"{self.folder}/no_backup/history")
