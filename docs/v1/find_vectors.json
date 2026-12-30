@@ -1,0 +1,396 @@
+{
+ "nonce": "AAECAwQFBgcICQoLDA0ODw",
+ "address": "http://192.168.1.20:8080",
+ "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+ "proofs": [
+  {
+   "what": "right",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjPvArSBlQ3oRO9qHiz7GZf5jsyHzQFvPlhm39WoI3zB8JW4WROl5cQQBxmgjo6qHABY77IEFB-aN2F2aZRJBkw",
+    "signature": "MEQCIDvBlS3RXUCsueTrTu8RKSBgQGQrV8Au8OHTHtatntrEAiBnLLRtIEbAqmIZ3pHH4udi8OA-_C1UlB9UrWrvzZFkcQ"
+   },
+   "proves": true
+  },
+  {
+   "what": "the address of another device, which passed the question on",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjPvArSBlQ3oRO9qHiz7GZf5jsyHzQFvPlhm39WoI3zB8JW4WROl5cQQBxmgjo6qHABY77IEFB-aN2F2aZRJBkw",
+    "signature": "MEQCIE-klgeCg-XR3H7dzt-X-rMu_nrfBmREPqjPndoQs2KOAiA1daxKY2nwn8yJNJ4MuMfX2SP4SNJFtkDCyQrF8oKPDw"
+   },
+   "proves": false
+  },
+  {
+   "what": "another port",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjPvArSBlQ3oRO9qHiz7GZf5jsyHzQFvPlhm39WoI3zB8JW4WROl5cQQBxmgjo6qHABY77IEFB-aN2F2aZRJBkw",
+    "signature": "MEUCIQCRgZonJPl44AnI-eRUqBNVsvOxgFwYYpZ4ph4sropaigIgNcE1U13vmCKYJmiMEM4aVAQf9L-IuwzcN9esdcBTP-Y"
+   },
+   "proves": false
+  },
+  {
+   "what": "https instead of http",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjPvArSBlQ3oRO9qHiz7GZf5jsyHzQFvPlhm39WoI3zB8JW4WROl5cQQBxmgjo6qHABY77IEFB-aN2F2aZRJBkw",
+    "signature": "MEUCIQCrXnp77CfX6WjaNBWf6Tle5eq0i6GR6jdClPoWPvHl9wIgXMDph9VL5NvRzD_GvbHVWYQLBhfJ9pOCcKoBlIStxvg"
+   },
+   "proves": false
+  },
+  {
+   "what": "an older proof",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjPvArSBlQ3oRO9qHiz7GZf5jsyHzQFvPlhm39WoI3zB8JW4WROl5cQQBxmgjo6qHABY77IEFB-aN2F2aZRJBkw",
+    "signature": "MEQCIH4iEe28eLqX0GaNVdsiDRKSzkskV6bQKAZWveHOYLh_AiB4H3IUdkEXdXSf-P7NreCL2sHKdbnMyl0zHn34d7CRlw"
+   },
+   "proves": false
+  },
+  {
+   "what": "signed for something else",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjPvArSBlQ3oRO9qHiz7GZf5jsyHzQFvPlhm39WoI3zB8JW4WROl5cQQBxmgjo6qHABY77IEFB-aN2F2aZRJBkw",
+    "signature": "MEQCIAqSeQlcmtuvbDS1OdrJmMpJVZOXR97RZk3hFUI4fuM4AiB6Uxa3IXlaaS6MJ4qkSz6-j8XgnOPxJA2r_0rQaUpmmg"
+   },
+   "proves": false
+  },
+  {
+   "what": "another key under the right id",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEB7SOFoOwW0aajzCAIYOnPreGWSrgVh2c-OCGmHpgjrQ3VCXGpMZmuKvaQqItx2mu_ISx5dAlSSGNVw7_SZqrFQ",
+    "signature": "MEQCIEl5yDkoOPMgyXXDuGhCACJyyj3g7H34_83PixOLQ43vAiB8h7pew2ujFxgdlhEdL9J-gJRxe64uxvXd_Yysm0dpCg"
+   },
+   "proves": false
+  },
+  {
+   "what": "another server",
+   "answer": {
+    "id": "XqPsBGNl71PvSVkR3zbwKP9Re5pvtfR8zRFyNZtQyv0",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEB7SOFoOwW0aajzCAIYOnPreGWSrgVh2c-OCGmHpgjrQ3VCXGpMZmuKvaQqItx2mu_ISx5dAlSSGNVw7_SZqrFQ",
+    "signature": "MEQCIBUHcftMScH8YW4HEaZlJ6fKUZb1o6vc7JNkwP02jzDeAiADvAlJd902F4QmV8QEUhLwQfZBlLqAurhqZ9Np_a6DrA"
+   },
+   "proves": false
+  },
+  {
+   "what": "the right key, signed by another",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjPvArSBlQ3oRO9qHiz7GZf5jsyHzQFvPlhm39WoI3zB8JW4WROl5cQQBxmgjo6qHABY77IEFB-aN2F2aZRJBkw",
+    "signature": "MEUCIBwDSZW3NP6g_8baFblG5s-z4JP2Qw4_NjJuXzxBZbZZAiEA6D1vpcDn32DAECLWYr0FuyPqwWP_LjYGRxq03v2tV8k"
+   },
+   "proves": false
+  },
+  {
+   "what": "no signature",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjPvArSBlQ3oRO9qHiz7GZf5jsyHzQFvPlhm39WoI3zB8JW4WROl5cQQBxmgjo6qHABY77IEFB-aN2F2aZRJBkw"
+   },
+   "proves": false
+  },
+  {
+   "what": "numbers instead of text",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": [
+     1
+    ],
+    "signature": 7
+   },
+   "proves": false
+  },
+  {
+   "what": "not base64url",
+   "answer": {
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjPvArSBlQ3oRO9qHiz7GZf5jsyHzQFvPlhm39WoI3zB8JW4WROl5cQQBxmgjo6qHABY77IEFB-aN2F2aZRJBkw",
+    "signature": "+/=="
+   },
+   "proves": false
+  },
+  {
+   "what": "nothing",
+   "answer": null,
+   "proves": false
+  }
+ ],
+ "answers": [
+  {
+   "what": "right",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": {
+    "name": "Máy của Lan",
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "port": 8080,
+    "https": false
+   }
+  },
+  {
+   "what": "https",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 443, \"https\": true, \"version\": \"3.13.0\"}",
+   "means": {
+    "name": "Máy của Lan",
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "port": 443,
+    "https": true
+   }
+  },
+  {
+   "what": "something new in it",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\", \"more\": {\"x\": [1]}}",
+   "means": {
+    "name": "Máy của Lan",
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "port": 8080,
+    "https": false
+   }
+  },
+  {
+   "what": "signs nobody sees, and a long name",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"‮Lan\\u0007\\n xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": {
+    "name": "Lan xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "port": 8080,
+    "https": false
+   }
+  },
+  {
+   "what": "no name",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": {
+    "name": "",
+    "id": "TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8",
+    "port": 8080,
+    "https": false
+   }
+  },
+  {
+   "what": "another nonce",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"EBESExQVFhcYGRobHB0eHw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "another version",
+   "text": "{\"a\": \"clipcascade\", \"v\": 2, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "another program",
+   "text": "{\"a\": \"other\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "a question",
+   "text": "{\"q\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\"}",
+   "means": null
+  },
+  {
+   "what": "port 0",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 0, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "port too high",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 65536, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "port as text",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": \"8080\", \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "yes as a port",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": true, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "https as text",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 8080, \"https\": \"no\", \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "short id",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"id\": \"abc\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "no id",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": \"Máy của Lan\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "name as a number",
+   "text": "{\"a\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"name\": 5, \"id\": \"TjrxsBw1ghf7ICKerTwa9qK_Qi5h-fqRMXHuvrQF_z8\", \"port\": 8080, \"https\": false, \"version\": \"3.13.0\"}",
+   "means": null
+  },
+  {
+   "what": "a list",
+   "text": "[]",
+   "means": null
+  },
+  {
+   "what": "not JSON",
+   "text": "{\"a\":",
+   "means": null
+  },
+  {
+   "what": "deep",
+   "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+   "means": null
+  }
+ ],
+ "questions": [
+  {
+   "text": "{\"q\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"pad\": \"....................................................................................................................................................................................\"}",
+   "answered": true
+  },
+  {
+   "text": "{\"q\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"pad\": \"....................................................................................................................................................................................\", \"more\": 1}",
+   "answered": true
+  },
+  {
+   "text": "{\"q\": \"clipcascade\", \"v\": 2, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"pad\": \"....................................................................................................................................................................................\"}",
+   "answered": false
+  },
+  {
+   "text": "{\"q\": \"clipcascade\", \"v\": \"1\", \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"pad\": \"....................................................................................................................................................................................\"}",
+   "answered": false
+  },
+  {
+   "text": "{\"q\": \"other\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\", \"pad\": \"....................................................................................................................................................................................\"}",
+   "answered": false
+  },
+  {
+   "text": "{\"q\": \"clipcascade\", \"v\": 1, \"n\": \"short\", \"pad\": \"....................................................................................................................................................................................\"}",
+   "answered": false
+  },
+  {
+   "text": "{\"q\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODwA\", \"pad\": \"....................................................................................................................................................................................\"}",
+   "answered": false
+  },
+  {
+   "text": "{\"q\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0OD=\", \"pad\": \"....................................................................................................................................................................................\"}",
+   "answered": false
+  },
+  {
+   "text": "{\"q\": \"clipcascade\", \"v\": 1, \"pad\": \"....................................................................................................................................................................................\"}",
+   "answered": false
+  },
+  {
+   "text": "[]",
+   "answered": false
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "answered": false
+  },
+  {
+   "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+   "answered": false
+  },
+  {
+   "text": "{\"q\": \"clipcascade\", \"v\": 1, \"n\": \"AAECAwQFBgcICQoLDA0ODw\"}",
+   "answered": false
+  }
+ ],
+ "homeServers": [
+  [
+   "http://192.168.1.20:8080",
+   true
+  ],
+  [
+   "http://10.0.0.5",
+   true
+  ],
+  [
+   "http://172.16.0.1:80",
+   true
+  ],
+  [
+   "http://172.31.255.254:8080",
+   true
+  ],
+  [
+   "http://172.32.0.1:8080",
+   false
+  ],
+  [
+   "http://192.169.1.1:8080",
+   false
+  ],
+  [
+   "http://100.64.0.1:8080",
+   false
+  ],
+  [
+   "http://169.254.1.1:8080",
+   false
+  ],
+  [
+   "http://127.0.0.1:8080",
+   false
+  ],
+  [
+   "http://localhost:8080",
+   false
+  ],
+  [
+   "http://may-lan:8080",
+   false
+  ],
+  [
+   "http://may.local:8080",
+   false
+  ],
+  [
+   "http://203.0.113.4:8080",
+   false
+  ],
+  [
+   "https://192.168.1.20:8443",
+   false
+  ],
+  [
+   "http://192.168.1.20:8080/clip",
+   false
+  ],
+  [
+   "http://192.168.1.20.example.com:8080",
+   false
+  ],
+  [
+   "http://lan:x@192.168.1.20:8080",
+   false
+  ],
+  [
+   "http://3232235796:8080",
+   false
+  ],
+  [
+   "http://192.168.1.020:8080",
+   false
+  ],
+  [
+   "http://192.168.1:8080",
+   false
+  ],
+  [
+   "http://[fd00::1]:8080",
+   false
+  ],
+  [
+   "http://192.168.1.20:0",
+   false
+  ],
+  [
+   "",
+   false
+  ]
+ ]
+}

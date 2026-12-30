@@ -74,7 +74,7 @@ public class SecurityConfiguration {
 	@Order(1)
 	public SecurityFilterChain sessionlessFilterChain(HttpSecurity http) throws Exception {
 		return http
-				.securityMatcher("/assets/**", "/health", "/ping")
+				.securityMatcher("/assets/**", "/health", "/ping", "/server-identity")
 				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.build();

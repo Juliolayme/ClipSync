@@ -80,6 +80,13 @@ public final class AdminBootstrapHelper {
      * cannot be set.
      */
     public static void writeBootstrapPasswordFile(Path targetPath, String password) throws IOException {
+        writeOwnerOnlyFile(targetPath, password + System.lineSeparator(),
+                "Point CC_ADMIN_BOOTSTRAP_PASSWORD_FILE to a folder that can, "
+                        + "or choose the first password yourself with CC_ADMIN_INITIAL_PASSWORD.");
+    }
+
+    /** The same for any other secret. {@code advice} follows when the folder cannot protect a file. */
+    public static void writeOwnerOnlyFile(Path targetPath, String text, String advice) throws IOException {
         if (targetPath == null) {
             throw new IOException("Bootstrap password file path must not be null");
         }
@@ -103,8 +110,8 @@ public final class AdminBootstrapHelper {
                 : new FileAttribute<?>[0];
         try {
             try (SeekableByteChannel channel = Files.newByteChannel(temporary, createNew, attributes)) {
-                restrictToOwner(temporary, posix);
-                ByteBuffer buf = ByteBuffer.wrap((password + System.lineSeparator()).getBytes(StandardCharsets.UTF_8));
+                restrictToOwner(temporary, posix, advice);
+                ByteBuffer buf = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
                 while (buf.hasRemaining()) {
                     channel.write(buf);
                 }
@@ -117,7 +124,7 @@ public final class AdminBootstrapHelper {
     }
 
     /** Sets the protection and reads it back, because some mounted folders accept the call and ignore it. */
-    private static void restrictToOwner(Path path, boolean posix) throws IOException {
+    private static void restrictToOwner(Path path, boolean posix, String advice) throws IOException {
         boolean restricted;
         if (posix) {
             Files.setPosixFilePermissions(path, OWNER_ONLY);
@@ -139,8 +146,7 @@ public final class AdminBootstrapHelper {
         }
         if (!restricted) {
             throw new IOException("This folder cannot keep a file private to its owner: " + path.getParent()
-                    + ". Point CC_ADMIN_BOOTSTRAP_PASSWORD_FILE to a folder that can, "
-                    + "or choose the first password yourself with CC_ADMIN_INITIAL_PASSWORD.");
+                    + ". " + advice);
         }
     }
 

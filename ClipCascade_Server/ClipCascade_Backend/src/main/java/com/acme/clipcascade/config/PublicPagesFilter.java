@@ -42,7 +42,7 @@ class PublicPagesFilter extends OncePerRequestFilter {
     private static final int REQUEST_COST = 1 << 10;
 
     private static final Set<String> PUBLIC = Set.of("/login", "/logout", "/signup", "/captcha", "/help", "/donate", "/share",
-            "/share-info", "/link", "/health", "/ping", "/favicon.ico");
+            "/share-info", "/link", "/health", "/ping", "/server-identity", "/favicon.ico");
 
     // With what is in it in its name, see spring.web.resources.chain in application.properties.
     private static final Pattern NEVER_CHANGES = Pattern.compile("/assets/.+-[0-9a-f]{32}\\.(?:js|css)");
