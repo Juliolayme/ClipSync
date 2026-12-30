@@ -109,7 +109,7 @@ class TestLookingAround(HomeCase):
         with mock.patch.object(identity, "ask_who", side_effect=identity.Unreachable) as ask:
             self.assertEqual(len(list(home_server.servers_nearby(""))), search.MAX_ANSWERS)
             self.assertEqual(ask.call_count, search.MAX_ANSWERS)
-            self.assertIsNone(home_server.find_again("i" * 43, ""))
+            self.assertIsNone(home_server.find_again("i" * 43, "", "http://192.168.1.2:8080"))
 
     def test_old_answers_and_no_network(self):
         old = self.add(Device("127.0.0.2"))
@@ -252,6 +252,16 @@ class TestMoving(HomeCase):
         self.pass_time(21)
         self.assertTrue(self.manager.connect()[0])
         self.assertEqual((self.config.data["server_url"], len(self.network.questions)), (back.url, asked))
+
+    def test_an_address_next_to_the_last_one_comes_first(self):
+        """On the server's own computer the network of Hyper-V answers as well, and often sooner."""
+        answers = [search.Answer("Nhà", "me", url) for url in (
+            "http://172.25.128.1:8080", "http://192.168.1.7:8080", "https://192.168.1.7:8080")]
+        with mock.patch.object(home_server, "look_around", lambda: iter(answers)), \
+                mock.patch.object(identity, "ask_who", lambda url: "me"):
+            for last, expected in (("http://192.168.1.5:8080", answers[1].url), ("http://10.0.0.5:8080", None)):
+                found = home_server.find_again("me", "", last)
+                self.assertIn(found, [expected] if expected else [answer.url for answer in answers[:2]])
 
     def test_a_stranger_who_takes_over_at_once_gets_nothing_either(self):
         """The proof of a moment ago says nothing about who is there now."""

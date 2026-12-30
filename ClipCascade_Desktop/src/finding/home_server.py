@@ -33,14 +33,20 @@ def first_proven(urls, server_id):
     return next((url for _ in urls if (url := results.get()) is not None), None)
 
 
-def find_again(server_id, before):
-    """Where the server is now, or None."""
+def find_again(server_id, before, last):
+    """Where the server is now, or None.
+
+    On the server's own computer it answers in every network, also in those of Docker and Hyper-V, whose addresses
+    change with every start of Windows. So one next to the last address comes first.
+    """
     urls = [before] if before and identity.is_home_server(before) else []
     if (found := first_proven(urls, server_id)) is not None:
         return found
     # Never one with https: the certificate says who that is, and a person has to choose it.
-    return first_proven((answer.url for answer in look_around()
-                         if answer.id == server_id and identity.is_home_server(answer.url)), server_id)
+    urls = [answer.url for answer in look_around()
+            if answer.id == server_id and identity.is_home_server(answer.url)]
+    near = [url for url in urls if url.rpartition(".")[0] == last.rpartition(".")[0]]
+    return first_proven(near, server_id) or first_proven(urls, server_id)
 
 
 def forget(config):
@@ -131,7 +137,7 @@ class HomeServer:
         """Returns whether the server is there, perhaps at another address."""
         data = self._config.data
         server_id, old = data["server_id"], data["server_url"]
-        found = find_again(server_id, data["server_url_before"])
+        found = find_again(server_id, data["server_url_before"], old)
         if found is None or (data["server_id"], data["server_url"]) != (server_id, old):
             return False  # Nothing, or somebody has signed out meanwhile.
         if found != old.rstrip("/"):
