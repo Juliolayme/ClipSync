@@ -22,11 +22,11 @@ the phone's network goes), this device or the other one losing the server while 
 
 - **Paused:** both sides close the connection and keep the transfer: the receiver its part file, the hash so far and what is finished, the sender its place in the list. The transfer keeps its slot in its
   direction. It ends after 10 minutes without a new connection, with a sentence of its own, and the part file goes. The next pause has 10 minutes again if something has arrived in between; a line that
-  breaks again and again without moving anything does not wait for ever. Nothing is kept over a restart of the app. A receiver that has a proven connection but no record yet pauses too: its sender may already be moving.
+  breaks again and again without moving anything does not wait for ever. Nothing is kept over a restart of the app.
 - While a transfer can still go on, the app tells the server no new name: the other device looks for the old one.
 - **The sender asks**, at once and then every 3 s while the other device is in the list: `{"op":"resume","transfer":T,"as":U,"proof":P,"addresses":[…],"port":n}`. `U` is a fresh UUID for each try. Asked are the device with
   the same id **and** those with the same name and kind, each with a `U` of its own: after a silent loss the server lists the old connection for up to two minutes beside the new one, and only the new one answers.
-  An answer counts only for the latest `U`. So that an answer that takes longer than 3 s is ever in time, the sender waits 3, 3, 3, 6, then 12 s while nobody answers.
+  An answer counts only for the latest `U`. So that an answer that takes longer than 3 s is ever in time, the gap grows, up to 12 s.
 - **The receiver answers** `{"op":"resumed","transfer":T,"as":U,"proof":P2,"index":i,"offset":n,"addresses":[…],"port":n}`: file `i` in the list and the bytes of it that are written (`i` = number of files when all are finished, -1 when the
   list of a folder has not arrived in full). When it had not noticed the loss yet, it drops its old connection first. When all is saved already it answers with `"done":true`, `index` the number of files and `offset` 0, and the sender is done; it remembers this for 15 minutes.
   For as long it answers for a transfer that ended otherwise with `cancel` and the reason why.
@@ -37,7 +37,7 @@ the phone's network goes), this device or the other one losing the server while 
 - **From here on `U` stands wherever the connection used the transfer id**: the proof on TCP, the salt of the record keys, the relay frames, `RELAY_REFUSED`, and `{"op":"relay","transfer":U}`. `secret` stays. So every connection has keys of its own and
   counters begin at 0 without a nonce being used twice. `cancel` keeps using `T`. A late word about an old `U` is ignored.
 - Direct first (8 s), otherwise the relay when **what is left** is within the limit, as at the start. When neither works: paused again, not ended, unless the relay is used up (`RELAY_REFUSED`): then it stays paused and waits for a direct way.
-  `RELAY_REFUSED` on the very first connection (for `T`) still ends the transfer, so that the user hears about the limit at once.
+  `RELAY_REFUSED` on the very first connection (for `T`) still ends the transfer, on both sides, so that the user hears about the limit at once instead of waiting for a network that is there.
 - The first record is file start with `{"index":i,"offset":n}`, then the data from there. The receiver checks both. `offset` is left out when 0. After `index` -1 it is the list, once more
   from its start; after the number of files it is type 4. The hash is always that of the whole file: the sender keeps snapshots of it for the
   places it can be sent back to (not more than the 4 MiB window behind), or reads the start again when it has none, and asks with a new `U` when that took longer than 3 s. A file whose size or time of change differs from before ends the transfer as changed.
@@ -45,20 +45,18 @@ the phone's network goes), this device or the other one losing the server while 
   So whoever ends a transfer tells every device that could be the other one, now and for 10 minutes each new one that appears. A device that does not know `T` ignores that.
 - The phone keeps its foreground service while paused and looks for the network with a network callback, not by asking all the time.
 
-Settled while building (30/12/2026, Android side; no format above changes):
+Compared and settled in the review (30/12/2026). Both apps do this:
 
-- **Before the first record.** The receiver counts as moving from its `accept` on: the sender may have sent a first record that never came. It answers a `resume` then too, with index 0 (-1 for a folder), and after 30 s
-  without a first record it is paused, not ended.
-- **Whom to ask.** The same id **and** all devices with the same name and kind, each with a `U` of its own: for up to two minutes the server may still list the dead connection beside the new one.
-- **Which question counts.** The receiver goes with the newest `resume`, whatever it was doing. The sender takes only an answer to its last question. When answers come too late it doubles the gap, up to 12 s, or it would never hear one in time.
-  `U` equal to `T` is refused: those keys are used up.
+- **Before the first record.** The receiver counts as moving from its `accept` on: the sender may have said `relay` or sent a first record that never came. It answers a `resume` then too, with index 0 (-1 for a folder), and after 30 s
+  without a first record it is paused, not ended. The sender counts as moving from its first record on; what breaks before that ends the transfer.
+- **Which question counts.** The receiver goes with the newest `resume`, whatever it was doing. The sender takes only an answer to its last question. The gap between two questions grows to 12 s when nobody answers or when answers come too late.
+- **One connection for each id.** What the server passes on once more for an id whose connection has ended, `relay` and records, is not heard: answering it would use a key and its counter a second time.
 - **The first record** is file start only when a file is to come: with `i` = number of files it is type 4, with -1 the list from its beginning.
-- `done` comes with index = number of files and offset 0, which the proof covers. Who asks about a transfer that ended otherwise gets `cancel` with the reason it ended for, for 15 minutes too.
-- **A cancel while the other device is away** is sent to every id that looks like it, once each, as soon as that turns up in the list.
-- **A new `offer` from the device whose transfer waits here** says that this transfer is over there (its app started again). The old one ends, the new one is taken, not declined with `busy`.
-- **30 s are not needed** when the other device shows up under a new id and nothing has moved for 3 s: the sender then drops the line and asks. Without this, the other device's change of network costs half a minute.
+- `done` and a `cancel` with the reason why are answers for 15 minutes; the word that a transfer ended goes to every id that looks like the other device, once each, and for at least 10 minutes to each new one.
+- **30 s are not needed** when the receiver shows up under a new id and nothing has moved for 3 s: the sender then drops the line and asks. Without this, a phone's change of network costs half a minute.
+- **Reading the start of a file again** comes before the connection, and a new question after it when it took longer than 3 s: nobody waits longer than 30 s for the first record. Where nobody can tell a file's time of change (some Android apps),
+  the start is always read again: only then the hash shows that it changed.
 - The 10 minutes begin anew only once something has come over the new line, not already when it is made.
-- Where nobody can tell a file's time of change, the sender does not use its snapshots but reads the file from the start: only then the hash shows that it changed.
 
 ## 3. Folders, in Send files
 
@@ -67,17 +65,16 @@ Needs `folders`. A selection with at least one folder is one transfer: folders a
 - Offer: `"files":[]` and `"list":{"count":N,"bytes":T,"name":"Ảnh Đà Lạt","folders":1}`; `name` is the folder's, or that of the first item, `folders` the number of folders chosen. The receiver checks free space with `bytes`. N 1 to 20,000.
 - After connecting, before the first file: records of type 7, each a JSON array of `["Ảnh Đà Lạt/Ngày 1/a.jpg",12345]`, at most 256 KiB, until N entries have come. Then the files as always.
 - The server closes a connection for which more than 8 MiB wait, and counts 256 bytes for each record on top of its size. So the sender keeps the list within 4 MiB, counts it as on its way until the first progress, and never has more
-  than 2,000 files sent to the end but not yet reported (one report for each file end; files of zero bytes too).
+  than 2,000 files sent to the end but not yet reported (one report for each file end; files of zero bytes too). "Finished" on the sender's screen is what has been reported, not what has been sent.
 - Paths use `/`, 1 to 32 parts, at most 1,000 bytes in UTF-8, NFC. No empty part, `.`, `..`, `\`, drive, or control character; none twice, also not when upper and lower case count as the same; no file that is also a folder. Each part goes through the same rules as
-  file names, except that a name keeps the dots it begins with (`.gitignore`). "The same" is meant after lower case without a language. A sender whose folder has two such names, or two that are the same in NFC, sends the second one with ` (1)`;
-  a receiver does that for names that only become the same through its own rules. A list that breaks this, or whose sum is not `bytes`, ends the transfer as damaged.
-- The sender leaves out empty folders, links and junctions, what it may not read (and says how many of these two), and `.DS_Store`, `Thumbs.db`, `desktop.ini`. It counts before it offers, off the UI thread, and says so while it counts. Above 20,000 files, above 4 MiB of list, or with a path that is too long or too deep: "pack it into a zip file".
+  file names, except that a name keeps the dots it begins with (`.gitignore`; Downloads on Android 10 and later take nothing hidden, so there it becomes `_.gitignore`). "The same" is meant after lower case without a language. A sender whose folder has two such names, or two that are the same in NFC, sends the second one with ` (1)`;
+  a receiver does that for names that only become the same through its own rules (`a?.txt` and `a*.txt`), and never refuses a folder for them. `Straße.txt` and `Strasse.txt` are two names. A list that breaks this, or whose sum is not `bytes`, ends the transfer as damaged.
+- The sender leaves out empty folders, links and junctions, what it may not read (and says how many of these two), and `.DS_Store`, `Thumbs.db`, `desktop.ini`. It counts before it offers, off the UI thread, and says so while it counts. Above 20,000 files, above 4 MiB of list, or with a path that is too long or too deep, nothing is offered:
+  "pack it into a zip file". Such files are not left out like unreadable ones, because somebody would miss them later.
 - Relay: N × 128 bytes and the size of the list count on top of the size when it asks whether the limit is enough; when going on, only for the files that are left.
 - The receiver chooses a free name for each top folder once (` (1)` behind it) and puts everything in there, single files beside it. It never writes outside of the receive folder, also not through a link that lies there. Files that are finished stay when the transfer ends early.
 - Screens show the folder's name, "123 / 500 tệp" and the bytes. "Mở thư mục" opens the received folder.
-- **Names on the sending side.** The sender makes the list fit the rules: names in NFC, through the rules for file names, and two that would be the same in one folder (`a.txt` and `A.TXT`, or both Unicode forms) get ` (1)`. The receiver checks after
-  its own rules for names once more, so also two that only become the same there are refused.
-- Too deep or too long for a path counts as "could not be read". A folder with nothing to send is said at once and not offered.
+- A folder with nothing to send is said at once and not offered.
 - Whether the **server** is too old shows in the app's own entry in `DEVICES`: it has no words either.
 - "Mở thư mục" opens the folder itself when it came alone, otherwise the place where all of it is. Folders that were made for files that never came are removed when they are empty.
 - Windows and Tkinter: a button **Chọn thư mục…** beside the one for files. Each choice takes the place of the one before. Android: `ACTION_OPEN_DOCUMENT_TREE`, read with `DocumentsContract` children queries (not `DocumentFile`, which is slow). No new permission.
@@ -112,6 +109,9 @@ Needs `folders`. A selection with at least one folder is one transfer: folders a
 - The release workflow has to number the next release above the trial versions: `version.json` says 3.5.x while people run 3.11.0.
 
 ## Tests
+
+The two sides against each other: `scripts/v1/e2e/phone_check.py` runs the phone's own code without Android against the desktop app's, over the real server, with breaks at any time (about three minutes, in "V1 end to end"). The part `computer` of the
+walk on the emulator does the same with the whole app: the phone without a network, the server restarted, cancelling while apart, a folder both ways.
 
 `docs/v1/next3_vectors.json`: proofs, keys and paths, good and bad. Desktop, Android and page check it. End to end: a transfer cut at several places, direct and through the server, each time with the network gone on one side, on both, and the server restarted; a folder with
 1,000 small files, Vietnamese names in both Unicode forms, a file of zero bytes, deep folders; new with 3.11.0 on either side.

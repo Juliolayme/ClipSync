@@ -14,7 +14,7 @@ from pathlib import Path
 
 from peer import Peer  # Puts the desktop app's folder on the path too.
 
-from files import network
+from files import carrier, network, saving
 from files.service import FileService
 
 
@@ -28,8 +28,26 @@ class RealComputer:
         config = Peer(server, username, password).config
         config.data.update(device_name=name, receive_files=True, default_file_download_location=str(self.received))
         self._through_adb()
+        self.pace = 0  # Seconds for each piece of a file, so that something can happen in the middle.
+        self._takes_its_time(carrier._Carrier, "send", lambda content: len(content) > 1000)
+        self._takes_its_time(saving.PartFile, "write", lambda data: True)
         self.service = FileService(config)
+        self._ids = []  # Of the phone, the newest at the end. The server may list the one before for two minutes.
+        self.service.add_listener(self._look)
         self.service.start()
+
+    def _takes_its_time(self, owner, name, matters):
+        action = getattr(owner, name)
+
+        def slowly(this, *values):
+            if self.pace and matters(values[-1]):
+                time.sleep(self.pace)
+            return action(this, *values)
+
+        setattr(owner, name, slowly)
+
+    def _look(self):
+        self._ids += [device["id"] for device in self.service.signals.devices if device["id"] not in self._ids]
 
     def _through_adb(self):
         dial = network.Rendezvous.dial
@@ -55,7 +73,9 @@ class RealComputer:
 
     def phone(self, seconds=60):
         """The only other device, once it is there."""
-        return self._wait(lambda: self.service.signals.devices, "the phone in the list of the computer", seconds)[0]
+        self._wait(lambda: self.service.signals.devices, "the phone in the list of the computer", seconds)
+        self._look()
+        return max(self.service.signals.devices, key=lambda device: self._ids.index(device["id"]))
 
     def _newest(self, direction, after):
         return next((found for found in self.service.snapshot()["transfers"]
@@ -70,14 +90,43 @@ class RealComputer:
             lambda: (found := self._newest(direction, after)) and found["phase"] == "ended" and found,
             f"the end of a transfer ({direction})", seconds)
 
-    def send(self, name, content):
-        path = self.outbox / name
-        path.write_bytes(content)
+    def write(self, files):
+        """{path: bytes} into the folder this computer sends from. Returns the topmost ones."""
+        for name, content in files.items():
+            path = self.outbox / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        return [str(self.outbox / top) for top in dict.fromkeys(name.split("/")[0] for name in files)]
+
+    def begin(self, paths):
+        """Returns what was known before, for ended() and moving()."""
         before = self.known()
-        refused = self.service.send(self.phone()["id"], [str(path)])
+        refused = self.service.send(self.phone()["id"], paths)
         if refused is not None:
             raise RuntimeError(f"not sent: {refused}")
-        return self.ended("send", before)
+        return before
+
+    def send(self, name, content):
+        return self.ended("send", self.begin(self.write({name: content})))
+
+    def moving(self, direction, after, least, seconds=60):
+        """Until so many bytes are written on the other side."""
+        def look():
+            found = self._newest(direction, after)
+            if found and found["reason"]:
+                raise RuntimeError(f"ended early: {found}")
+            return found and found["done"] >= least and found
+
+        return self._wait(look, f"{least} bytes of a transfer ({direction})", seconds)
+
+    def paused(self, direction, after, seconds=45):
+        return self._wait(lambda: (found := self._newest(direction, after)) and found["phase"] == "paused" and found,
+                          f"waiting for the network ({direction})", seconds)
+
+    def has(self, top):
+        """{path: bytes} of what has arrived there, with everything that is hidden."""
+        return {path.relative_to(self.received).as_posix(): path.read_bytes()
+                for path in (self.received / top).rglob("*") if path.is_file()}
 
     def digest(self, name):
         return hashlib.sha256((self.received / name).read_bytes()).hexdigest()

@@ -417,26 +417,90 @@ class FileResumeTest : TestDevices() {
         there.hasAll(listOf(large))
     }
 
+    /** The server passes nothing more on from its [frame]th record on. */
+    private fun Phone.isRefusedFrom(frame: Int, before: (ByteArray) -> Unit = {}) {
+        val frames = AtomicInteger()
+        hub.changeFrame = { _, record ->
+            val number = frames.incrementAndGet()
+            if (number < frame) before(record)
+            if (number == frame) {
+                val session = ByteBuffer.wrap(record).run { getLong(); getLong(); uuid() }
+                client.deliver("""{"type":"RELAY_REFUSED","transfer":"$session","limitBytes":5,"usedUp":"day"}""")
+            }
+            if (number >= frame) emptyList() else listOf(record)
+        }
+    }
+
+    @Test fun theLimitOfTheServerIsSaidAtOnce() {
+        val here = Phone("here", null, direct = false)
+        val there = Phone("there", null, direct = false)
+        here.isRefusedFrom(5)
+        here.send(there, *files.toTypedArray())
+        here.ends("unreachable")
+        there.ends("failedThere")
+    }
+
     @Test fun aServerThatIsUsedUpIsLeftAlone() {
         val here = Phone("here", null, direct = false)
         val there = Phone("there", null, direct = false)
-        val frames = AtomicInteger()
-        hub.changeFrame = { _, frame ->
-            if (frames.incrementAndGet() == 5) {
-                val session = ByteBuffer.wrap(frame).run { getLong(); getLong(); uuid() }
-                here.client.deliver("""{"type":"RELAY_REFUSED","transfer":"$session","limitBytes":5,"usedUp":"day"}""")
-            }
-            if (frames.get() >= 5) emptyList() else listOf(frame)
-        }
+        val broken = java.util.concurrent.atomic.AtomicBoolean()
+        // Going on, not at the start.
+        here.isRefusedFrom(8) { if (hub.messages.count { it.contains("\"relay\"") } == 1 && broken.compareAndSet(false, true)) later { here.engine.networkChanged() } }
         here.send(there, *files.toTypedArray())
-        until("both wait") { here.phases() == listOf("paused") && there.phases() == listOf("paused") }
+        until("both wait") {
+            hub.messages.count { it.contains("\"relay\"") } == 2 && here.phases() == listOf("paused") && there.phases() == listOf("paused")
+        }
         Thread.sleep(1_000)
-        assertEquals("only at the start", 1, hub.messages.count { it.contains("\"relay\"") })
+        assertEquals("not once more", 2, hub.messages.count { it.contains("\"relay\"") })
         assertEquals(listOf(null, null), here.outcomes() + there.outcomes())
         // On the same Wi-Fi it goes on.
         listOf(here, there).forEach { it.connects = true; it.direct = true }
         here.ends("done")
         there.hasAll()
+    }
+
+    @Test fun aWayIsGoodForOneConnection() {
+        val here = Phone("here", null, direct = false)
+        val there = Phone("there", null, direct = false)
+        val large = Memory(bytes(3_000_000), "a")
+        val (sent, answers) = List(2) { java.util.concurrent.CopyOnWriteArrayList<ByteArray>() }
+        hub.changeFrame = { _, frame ->
+            (if (ByteBuffer.wrap(frame).uuid().toString() == there.client.id) sent else answers).add(frame)
+            listOf(frame)
+        }
+        there.writing = { Thread.sleep(20) }
+        here.send(there, large)
+        until("some of it") { answers.isNotEmpty() }
+        val server = here.client
+        here.loseNetwork()
+        until("it waits") { there.phases() == listOf("paused") }
+        // The server says everything once more. A second answer with the same keys would give them away.
+        val before = answers.size
+        val from = uuid(server.id)!!.bytes()
+        there.client.deliver("""{"type":"MESSAGE","from":"${server.id}","body":${body(hub.messages.last { it.contains("\"relay\"") })}}""")
+        sent.forEach { there.client.deliver(from + it.copyOfRange(16, it.size)) }
+        Thread.sleep(500)
+        assertEquals(before, answers.size)
+        assertEquals(listOf("paused"), there.phases())
+        there.writing = {}
+        here.comeBack()
+        here.ends("done")
+        there.hasAll(listOf(large))
+    }
+
+    @Test fun readingTheStartAgainMayTakeLonger() {
+        // Nobody can tell whether it is still the same, and the storage is slow.
+        val slow = object : Changing(bytes(9_000_000), null) {
+            @Volatile var pause = 0L
+            override fun open() = object : ByteArrayInputStream(content) {
+                override fun read(target: ByteArray, offset: Int, length: Int) = super.read(target, offset, length).also { Thread.sleep(pause) }
+            }
+        }
+        val (here, there) = broken(key, Limits(answer = 1_500, direct = 700, pause = 50, tick = 50, idle = 600, ask = 100, wait = 6_000, notice = 0), slow)
+        slow.pause = 1_500 / (there.moved() / CHUNK)
+        here.comeBack()
+        here.ends("done")
+        there.hasAll(listOf(Memory(slow.content, "a")))
     }
 
     /* Who is who */

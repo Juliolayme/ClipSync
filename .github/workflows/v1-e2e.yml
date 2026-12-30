@@ -11,6 +11,7 @@ on:
       - "ClipCascade_Server/**"
       - "ClipCascade_Mobile/scripts/smoke/peer.py"
       - "ClipCascade_Mobile/src/Link*.js"
+      - "ClipCascade_Mobile/src/android/app/src/main/java/com/clipcascade/files/**"
       - "ClipCascade_Mobile/src/Server*.js"
       - "scripts/v1/e2e/**"
       - ".github/workflows/v1-e2e.yml"
@@ -64,6 +65,8 @@ jobs:
             os: ubuntu-latest
           - check: resume
             os: windows-latest
+          - check: phone
+            os: ubuntu-latest
           - check: link
             os: ubuntu-latest
           - check: link
@@ -106,9 +109,13 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then list=requirements_win.txt; else list=requirements_linux_gui.txt; fi
           pip install -q -r "ClipCascade_Desktop/src/$list"
           python -m pip list 2>/dev/null | grep -i -E "aiortc|aioice|cryptography|pyopenssl|pystray|xlib"
+      - name: Get the Kotlin compiler that comes with the app's Gradle
+        if: matrix.check == 'phone'
+        run: ./gradlew --version
+        working-directory: ClipCascade_Mobile/src/android
       - name: Tests of the parts this check has covered
         # V1 Desktop runs them on feat/v1-app.
-        if: github.ref_name == 'feat/v1-e2e' && matrix.check != 'p2p' && matrix.check != 'files' && matrix.check != 'link' && matrix.check != 'resume'
+        if: github.ref_name == 'feat/v1-e2e' && matrix.check != 'p2p' && matrix.check != 'files' && matrix.check != 'link' && matrix.check != 'resume' && matrix.check != 'phone'
         timeout-minutes: 4
         working-directory: ClipCascade_Desktop/src/tests
         env:

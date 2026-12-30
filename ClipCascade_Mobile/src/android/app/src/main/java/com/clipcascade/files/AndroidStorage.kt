@@ -275,10 +275,13 @@ internal class AndroidStorage(
 
         private val base = "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER_NAME"
 
+        /** Android puts "_" before everything hidden. Done here, the folder is found again under its name. */
+        private fun shown(path: String) = path.split('/').joinToString("/") { if (it.startsWith('.')) "_$it" else it }
+
         /** The folders themselves are only paths: Android makes them with the first file. */
         private val folders = object : Folders<String>() {
             override fun makeTop(name: String): String? {
-                val place = "$base/$name"
+                val place = "$base/${shown(name)}"
                 @Suppress("DEPRECATION") // Looking is allowed, and it also finds folders of other apps.
                 val folder = File(Environment.getExternalStorageDirectory(), place)
                 if (folder.exists() || holdsFiles(place)) return null
@@ -286,7 +289,7 @@ internal class AndroidStorage(
                 runCatching { folder.mkdirs() }
                 return place
             }
-            override fun make(parent: String, path: String) = "$base/$path"
+            override fun make(parent: String, path: String) = "$base/${shown(path)}"
 
             @Suppress("DEPRECATION")
             override fun removeIfEmpty(folder: String) {
@@ -305,14 +308,14 @@ internal class AndroidStorage(
 
         override fun reserve(folders: List<String>) {
             this.folders.reserve(folders)
-            unfinished = FOLDERS + folders.joinToString("\n") { "$base/${this.folders.nameOf(it)}" }
+            unfinished = FOLDERS + folders.joinToString("\n") { "$base/${shown(this.folders.nameOf(it))}" }
         }
         override fun removeEmptyFolders() = folders.removeEmpty()
-        override fun folderOf(top: String) = "$DOWNLOADS/${folders.nameOf(top)}"
+        override fun folderOf(top: String) = "$DOWNLOADS/${shown(folders.nameOf(top))}"
 
         override fun create(path: String): Part = saving {
             val inFolder = FilePaths.isInFolder(path)
-            val name = path.substringAfterLast('/')
+            val name = shown(path.substringAfterLast('/'))
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, typeOf(name))

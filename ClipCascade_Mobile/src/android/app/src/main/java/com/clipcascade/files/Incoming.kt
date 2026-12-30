@@ -25,6 +25,9 @@ internal class Incoming(engine: FileEngine, peer: Device, private val offer: Bod
     /** Each one is good for one connection only, or two of them would have the same keys. */
     private val used = hashSetOf(offer.transfer)
 
+    /** The one of the last connection. What the server passes on once more for it is not heard. */
+    private var spent: UUID? = null
+
     init {
         resumable = Feature.RESUME in peer.features
     }
@@ -112,7 +115,8 @@ internal class Incoming(engine: FileEngine, peer: Device, private val offer: Bod
         while (true) {
             when (val word = words.next(limit ?: waitLeft())) {
                 null -> if (limit == null) throw Failure(Outcome.NOT_BACK) else return null
-                is Word.First -> if (word.session == session) {
+                is Word.First -> if (word.session == session && word.session != spent) {
+                    spent = session
                     meeting.choose(word.carrier as? TcpCarrier)
                     use(word.carrier)
                     return word

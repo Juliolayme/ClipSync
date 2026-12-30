@@ -33,6 +33,9 @@ internal const val MAX_FILES = 500
 
 /** In a transfer with a folder. */
 internal const val MAX_LISTED = 20_000
+
+/** Nothing tells how much of the list has arrived, and the server keeps no more than 8 MiB for a device. */
+internal const val MAX_LIST_BYTES = 4 * 1024 * 1024
 internal const val MAX_TEXT_FRAME = 64 * 1024
 private const val MAX_SIZE = 1L shl 53
 
@@ -154,7 +157,7 @@ internal sealed class Body(val op: String) {
             val count = list.number("count")
             val bytes = list.number("bytes")
             require(count != null && count in 1..MAX_LISTED && bytes != null && bytes in 0..MAX_SIZE) { "Bad list" }
-            val name = requireNotNull(list.text("name")?.let(FileNames::received)) { "Bad name" }
+            val name = FilePaths.Names().received(requireNotNull(list.text("name")) { "No name" })
             return OfferedList(count.toInt(), bytes, name, (list.number("folders") ?: 1).coerceIn(1, count).toInt())
         }
 
@@ -217,6 +220,9 @@ private fun parse(text: String): JsonElement {
 
 /** The files of a transfer with a folder, in records of at most 256 KiB each. */
 internal object FileList {
+    /** How much one file takes in the list, give or take a few characters that JSON writes in another way. */
+    fun bytes(path: String, size: Long) = path.toByteArray().size + size.toString().length + 5
+
     fun records(files: List<OfferedFile>): Sequence<ByteArray> = sequence {
         var text = StringBuilder()
         var bytes = 0

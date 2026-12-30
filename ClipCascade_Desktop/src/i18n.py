@@ -523,6 +523,10 @@ STRINGS = {
         "files_end.too_large": (
             "The server passes on {limit} at most. Put both devices on the same Wi-Fi, then send again."
         ),
+        "files_end.used_up": (
+            "The server has passed on as much as it may for today or this month. "
+            "Put both devices on the same Wi-Fi, then send again."
+        ),
         "files_end.declined_off": "{device} does not take files. Turn on receiving files there, then send again.",
         "files_end.declined_busy": "{device} is still receiving other files. Send again when it is done.",
         "files_end.declined_invalid": (
@@ -549,7 +553,7 @@ STRINGS = {
         ),
         "files_end.empty": "There are no files in this folder.",
         "files_end.too_many": (
-            "There are too many files in there to send at once; 20,000 is the most. "
+            "There are too many files in there to send at once, or their names are very long. The most is 20,000 files. "
             "Pack the folder into a zip file and send that."
         ),
         "files_end.too_deep": (
@@ -1145,6 +1149,10 @@ STRINGS = {
         "files_end.too_large": (
             "Máy chủ chỉ chuyển giúp tối đa {limit}. Bạn cho cả hai máy vào cùng một Wi-Fi rồi gửi lại."
         ),
+        "files_end.used_up": (
+            "Máy chủ đã chuyển giúp hết mức của hôm nay hoặc của tháng này. "
+            "Bạn cho cả hai máy vào cùng một Wi-Fi rồi gửi lại."
+        ),
         "files_end.declined_off": "{device} đang tắt nhận tệp. Bạn bật nhận tệp trên máy đó rồi gửi lại.",
         "files_end.declined_busy": "{device} đang nhận tệp khác. Bạn đợi xong rồi gửi lại.",
         "files_end.declined_invalid": (
@@ -1167,7 +1175,7 @@ STRINGS = {
         "files_end.forgotten": "ClipCascade trên {device} đã mở lại nên không gửi tiếp được. Bạn gửi lại từ đầu nhé.",
         "files_end.empty": "Thư mục này không có tệp nào.",
         "files_end.too_many": (
-            "Trong đó có quá nhiều tệp để gửi một lần, nhiều nhất là 20.000. "
+            "Trong đó có quá nhiều tệp để gửi một lần, hoặc tên quá dài. Mỗi lần gửi được nhiều nhất 20.000 tệp. "
             "Bạn nén thư mục thành một tệp zip rồi gửi tệp đó."
         ),
         "files_end.too_deep": (

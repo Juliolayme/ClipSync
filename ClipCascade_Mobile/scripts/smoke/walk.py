@@ -1760,14 +1760,14 @@ class Walk:
         open_tab("home")
         reveal(t("files.saved.one", folder=t("share.downloads")))
 
-    def share_saved(self, name):
+    def share_saved(self, name, computer=computer_name, kind="Windows"):
         """As if it was picked in another app."""
         rows = shell("content", "query", "--uri", "content://media/external/downloads", "--projection", "_id:_display_name")
         found = re.search(rf"_id=(\d+), _display_name={re.escape(name)}", rows)
         address = f"content://media/external/downloads/{found.group(1)}" if found else self.media_address(name)
         shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "application/octet-stream",
               "--eu", "android.intent.extra.STREAM", address)
-        tap(t("share.sendTo", device=f"{self.computer_name} (Windows)"))
+        tap(t("share.sendTo", device=f"{computer} ({kind})"))
 
     def media_address(self, name):
         """Before Android 10 there is no table of downloads."""
@@ -2078,6 +2078,160 @@ class Walk:
         open_tab("home")
         wait_for(*(t("files.saved.other", count=len(files), folder=place) for place in places))
         screen("folder-in-chosen-place", "light")
+
+    def names_that_mean_something_to_a_computer(self):
+        """Hidden files, and names that some systems take for the same."""
+        files = [(".dự án/.gitignore", b"1"), (".dự án/.git/config", b"2"), (".dự án/Straße.txt", b"3"), (".dự án/Strasse.txt", b"4"), (".dự án/.nomedia", b""),
+                 (".dự án/ảnh.png", gradient_png(64, 48)), (".dự án/..hai chấm.txt", b"5"), (".dự án/src/.env.local", b"6"), (".dự án/không đuôi", b"7")]
+        # From Android 10 on nothing hidden can be saved. Android itself puts "_" before it.
+        hidden = "_" if SDK >= 29 else ""
+        for again in ("", " (1)"):
+            if (result := self.computer.send(files, folder=".dự án")) != "saved":
+                fail(f"The phone did not take the folder: {result}")
+            top = f"{hidden}.dự án{again}"
+            wanted = {re.sub(r"(^|/)(?=\.)", rf"\1{hidden}", name).replace(f"{hidden}.dự án", top): data for name, data in files}
+            there = {name: adb("exec-out", f"cat '{self.downloads}/{name}'") for name in self.in_folder(top)}
+            # To the storage of newer phones these two are the same name. Then one of them has a number.
+            same = [{name: data for name, data in found.items() if "/Stra" in name} for found in (wanted, there)]
+            print("two names that are nearly the same:", same[1])
+            if sorted(same[0].values()) != sorted(same[1].values()):
+                problem(f"One of two files with nearly the same name is lost: {same[1]}")
+            if wanted.keys() - same[0].keys() != there.keys() - same[1].keys():
+                problem(f"Other names on the phone: {sorted(wanted.keys() ^ there.keys())}")
+            if any(there.get(name, data) != data for name, data in wanted.items() if name not in same[0]):
+                problem("A file is not what was sent")
+        reveal(t("files.saved.other", count=len(files), folder=f"{t('share.downloads')}/{hidden}.dự án (1)"))
+
+    # The app and the desktop app's own code, over the real server. Breaks and folders once more, without any stand-in.
+
+    def the_real_computer_is_there(self):
+        from real_computer import RealComputer
+
+        sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
+        tap(t("sync.start"))
+        asked = wait_for("Allow", t("sync.connected"), timeout=40)
+        if asked.text == "Allow":
+            tap_node(asked)
+        wait_for(t("sync.connected"), timeout=60)
+        self.real = RealComputer(f"http://localhost:{self.port}", "admin", self.password, "Máy tính thật", ADB)
+        found = self.real.phone()
+        print("the computer sees", found)
+        if set(found["features"]) != {"resume", "folders"}:
+            problem(f"The phone says that it can do: {found['features']}")
+        self.film = os.urandom(1024 * 1024) * 24
+
+    def all_is_quiet(self):
+        """Back in the network, a phone uses mobile data first and its Wi-Fi a moment later: a new connection each time."""
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+        end = time.time() + 60
+        while time.time() < end:
+            before = self.real.phone()["id"]
+            time.sleep(6)
+            if self.real.phone()["id"] == before:
+                return
+        fail("The phone connects again and again")
+
+    def goes_on_with_the_real_computer(self, direction, before, break_it, way=None):
+        """Something happens in the middle, and then it arrives all the same."""
+        self.real.moving(direction, before, 4_000_000)
+        break_it()
+        started = time.time()
+        self.real.pace = 0
+        found = self.real.ended(direction, before, 120)
+        print(f"{direction}: {found['reason']} by {found['way']}, {time.time() - started:.1f} s after the break")
+        if found["reason"] != "done" or way and found["way"] != way:
+            fail(f"It did not go on: {found}")
+
+    def the_phone_has_no_network(self, direction, before):
+        def happens():
+            airplane_mode(True)
+            self.real.paused(direction, before)
+            wait_for(t("share.phase.paused"), timeout=30)
+            airplane_mode(False)
+        return happens
+
+    def the_server_restarts(self):
+        stop_server()
+        start_server()
+
+    def breaks_on_the_way_from_the_real_computer(self):
+        path = self.real.write({"phim về.bin": self.film})
+        expected = hashlib.sha256(self.film).hexdigest()
+        for direct, name in ((True, "phim về.bin"), (False, "phim về (1).bin")):
+            self.all_is_quiet()
+            self.real.direct, self.real.pace = direct, 0.05
+            before = self.real.begin(path)
+            self.goes_on_with_the_real_computer(
+                "send", before, self.the_phone_has_no_network("send", before) if direct else self.the_server_restarts, "tcp" if direct else "relay")
+            if self.digest(name) != expected:
+                problem(f"{name} is not what was sent")
+        if len(self.all_downloads()) != 2:
+            problem(f"Something stayed: {self.all_downloads()}")
+
+    def breaks_on_the_way_to_the_real_computer(self):
+        for direct, name in ((True, "phim về.bin"), (False, "phim về (1).bin")):
+            self.all_is_quiet()
+            self.real.direct, self.real.pace = direct, 0.05
+            before = self.real.known()
+            self.share_saved("phim về.bin", self.real.name, "Linux")
+            self.goes_on_with_the_real_computer(
+                "receive", before, self.the_phone_has_no_network("receive", before) if direct else self.the_server_restarts, "tcp" if direct else "relay")
+            if self.real.has("")[name] != self.film:
+                problem(f"{name} is not what was sent")
+        reveal(t("share.sent.one"))
+
+    def cancelled_while_the_real_computer_waits(self):
+        """Whoever is away hears of it when it is there again."""
+        path = self.real.write({"bỏ.bin": self.film})
+        self.real.direct = True
+        for who in ("phone", "computer"):
+            self.all_is_quiet()
+            self.real.pace = 0.05
+            before = self.real.begin(path)
+            self.real.moving("send", before, 4_000_000)
+            airplane_mode(True)
+            waiting = self.real.paused("send", before)
+            wait_for(t("share.phase.paused"), timeout=30)
+            if who == "phone":
+                tap(f"{t('common.cancel')}: {t('share.titleFrom', device=self.real.name)}")
+                wait_for(t("share.end.cancelled"))
+            else:
+                self.real.service.cancel(waiting["id"])
+            airplane_mode(False)
+            found = self.real.ended("send", before)
+            if found["reason"] != ("cancelled_there" if who == "phone" else "cancelled_here"):
+                problem(f"Cancelled on the {who}, and the computer says {found['reason']}")
+            if who == "computer":
+                wait_for(t("share.end.cancelledThere"), timeout=60)
+            if any("bỏ" in name or ".part" in name or "pending" in name for name in self.all_downloads()):
+                problem(f"Something stayed: {self.all_downloads()}")
+        self.real.pace = 0
+
+    def a_folder_goes_both_ways_with_the_real_computer(self):
+        nfc, nfd = "Đường Nguyễn Huệ", unicodedata.normalize("NFD", "Đường Lê Lợi")
+        files = {f"Ảnh Đà Lạt/{(nfd if number % 2 else nfc)}/ảnh {number}.txt": b"%d " % number * (number % 90) for number in range(300)}
+        files |= {"Ảnh Đà Lạt/trống.txt": b"", "Ảnh Đà Lạt/" + "/".join(["sâu"] * 12) + "/đáy.txt": b"deep", "Ảnh Đà Lạt/phim.bin": self.film[:8_000_000]}
+        wanted = {unicodedata.normalize("NFC", name): data for name, data in files.items()}
+        top = self.real.write(files)
+        self.all_is_quiet()
+        self.real.direct, self.real.pace = True, 0.1
+        before = self.real.begin(top)
+        self.goes_on_with_the_real_computer("send", before, self.the_phone_has_no_network("send", before))
+        if (there := self.in_folder("Ảnh Đà Lạt")) != set(wanted):
+            problem(f"Not the same files: {len(there)}, for example {sorted(there ^ set(wanted))[:5]}")
+        shutil.rmtree(top[0])
+        # And back, through the server.
+        self.all_is_quiet()
+        self.real.direct, self.real.pace = False, 0.03
+        self.pick_the_folder("Download", "ClipCascade", "Ảnh Đà Lạt")
+        wait_until(lambda nodes: any(f"{len(wanted)} tệp" in n.text for n in nodes), "the number of files", 60)
+        before = self.real.known()
+        tap_node(reveal(t("share.sendTo", device=f"{self.real.name} (Linux)")))
+        self.goes_on_with_the_real_computer("receive", before, self.the_server_restarts, "relay")
+        if (there := self.real.has("Ảnh Đà Lạt")) != wanted:
+            problem(f"The computer got another folder: {len(there)}, for example {sorted(set(there) ^ set(wanted))[:5]}")
+        self.real.stop()
 
     # The Share tab, with a server that offers it: a real page in Chrome on the
     # other side (directly) and the page's protocol under Node (through the server).
@@ -3074,9 +3228,17 @@ class Walk:
         a_break_on_the_way_through_the_server,
         cancelled_while_it_waits,
         a_folder_arrives_from_the_computer,
+        names_that_mean_something_to_a_computer,
         a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done,
         the_folder_goes_back_to_the_computer,
         a_folder_goes_into_the_chosen_place,
+    ]
+    PARTS["computer"] = [
+        the_real_computer_is_there,
+        breaks_on_the_way_from_the_real_computer,
+        breaks_on_the_way_to_the_real_computer,
+        cancelled_while_the_real_computer_waits,
+        a_folder_goes_both_ways_with_the_real_computer,
     ]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,

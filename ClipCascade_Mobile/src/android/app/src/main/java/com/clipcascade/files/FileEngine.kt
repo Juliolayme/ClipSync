@@ -127,7 +127,8 @@ internal class FileEngine(
                 "GONE" -> running.filter { it.peer.id == frame.text("id") && it.needsServer }
                     .forEach { if (it.relayed) cut(it) else it.end(Outcome.GONE) }
                 "RELAY_REFUSED" -> running.find { it.session == uuid(frame.text("transfer")) }?.let {
-                    if (it.resumable) {
+                    // Refused from the start, the person hears about the limit at once instead of waiting for nothing.
+                    if (it.resumable && it.session != it.id) {
                         (it as? Outgoing)?.relayUsedUp = true
                         cut(it)
                     } else {
