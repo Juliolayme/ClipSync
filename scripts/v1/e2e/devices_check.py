@@ -117,6 +117,7 @@ def is_told(before):
     assert not status["connected"], status
     told = an.notifications()[before:]
     assert WINDOWS or any("đăng xuất" in line for line in told), told
+    assert not any("Kiểm tra mạng" in line for line in told), told  # Nothing is wrong with it.
     return "; ".join(told) or status["menu"][:2]
 
 
