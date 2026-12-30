@@ -3313,6 +3313,20 @@ class Walk:
         tap_dialog(t("snippets.delete"))
         wait_gone("Hen gap")
 
+    def diagnose(self):
+        print("DIAG recipients:", self.peer.session_get("/clipbinary/recipients").text)
+        print("DIAG log:"); print("\n".join(adb("logcat", "-d").decode(errors="replace").splitlines()[-150:]))
+        self.peer.send("DIAG after"); time.sleep(5)
+        print("DIAG added after:", len(self.times("add an item")))
+        as_root()
+        pid = shell("pidof", APP).strip()
+        shell("kill", "-3", pid); time.sleep(4)
+        traces = shell("sh", "-c", "cat $(ls -t /data/anr/* | head -1)")
+        for block in traces.split("\n\n"):
+            if re.match(r'\s*"(main|mqt|Clip|Snip|pool|Stomp|OkHttp|Binder|Thread)', block):
+                print("DIAG", "\n".join(block.splitlines()[:22]))
+        print("DIAG server:", "\n".join(open(OUT / "server.log", errors="replace").read().splitlines()[-40:]))
+
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
 
@@ -3335,6 +3349,7 @@ class Walk:
                 limit = time.time() + 60
                 while len(self.times("add an item")) <= number:
                     if time.time() > limit:
+                        self.diagnose()
                         fail(f"{len(self.times('add an item'))} of {number + 1} items were added")
                     time.sleep(0.3)
         end = time.time() + 180

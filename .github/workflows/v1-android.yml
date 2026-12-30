@@ -130,14 +130,8 @@ jobs:
           ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/g2-devices", "feat/g2-key", "feat/g3-find"]'), github.ref_name) && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || github.ref_name == 'feat/g1-android' && '[
-          {"android": "Android 14, short", "api": 34, "part": "short"},
-          {"android": "Android 14, pause", "api": 34, "part": "pause"},
-          {"android": "Android 11, pause", "api": 30, "part": "pause"},
-          {"android": "Android 9, pause", "api": 28, "part": "pause"},
-          {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
-          {"android": "Android 9, links and snippets", "api": 28, "part": "snippets"},
-          {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
-          {"android": "Android 9, a full history", "api": 28, "part": "full-history"}
+          {"android": "Android 9, a full history", "api": 28, "part": "full-history"},
+          {"android": "Android 11, a full history", "api": 30, "part": "full-history"}
           ]' || github.ref_name == 'feat/n3-updates' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"}
