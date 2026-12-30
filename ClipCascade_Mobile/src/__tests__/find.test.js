@@ -99,6 +99,7 @@ const field = index => app.root.findAllByType(TextInput)[index].props;
 describe('the sign-in screen', () => {
   const nearby = [
     {name: 'Máy của Lan', url: NEW, known: true},
+    {name: 'Lan (you used it before)', url: 'http://192.168.1.66:8080', known: false},
     {name: '', url: 'https://192.168.1.8:8443', known: false},
   ];
 
@@ -107,13 +108,13 @@ describe('the sign-in screen', () => {
     await start();
     await shows(STRINGS.en['login.found']);
     expect(texts()).toEqual(expect.arrayContaining(
-      ['Máy của Lan (you used it before)', '192.168.1.23:8080', 'A server', 'https://192.168.1.8:8443', STRINGS.en['login.foundAdvice']]));
+      ['Máy của Lan', '192.168.1.23:8080 · you used it before', 'Lan (you used it before)', '192.168.1.66:8080', 'A server', 'https://192.168.1.8:8443', STRINGS.en['login.foundAdvice']]));
     expect(field(0).value).toBe('');
     expect(requests).toEqual([]);
     const offer = app.root.findAll(node => node.props.accessibilityLabel === 'Use Máy của Lan at 192.168.1.23:8080' && node.props.onPress)[0];
     await act(async () => offer.props.onPress());
     expect(field(0).value).toBe(NEW);
-    expect(texts()).not.toContain('192.168.1.23:8080');
+    expect(texts()).not.toContain('Máy của Lan');
     expect(texts()).toContain('https://192.168.1.8:8443');
   });
 
@@ -177,22 +178,49 @@ describe('the sign-in screen', () => {
     await shows(STRINGS.en['sync.start']);
   });
 
-  test('a remembered password goes to nobody who did not prove to be the server', async () => {
+  const signedOutWithRememberedPassword = async () => {
     phone.write('server_url', OLD);
     phone.write('username', 'an');
     phone.write('cipher_enabled', 'false');
     phone.write('save_password', 'true');
     phone.secrets = {password: 'hash of the password'};
-    phone.home.state = 'stranger';
     ANSWERS['/validate-session'] = 'no';
     try {
       await start();
-      await shows(STRINGS.en['login.error.unreachable']);
+      await until(() => app.root.findAllByType(TextInput).length && field(2).placeholder === STRINGS.en['login.remembered'], 'the form');
     } finally {
       ANSWERS['/validate-session'] = 'OK';
     }
-    expect(requests.some(request => request.includes('/login'))).toBe(false);
+    requests = [];
+  };
+
+  test('a remembered password goes to nobody who did not prove to be the server', async () => {
+    await signedOutWithRememberedPassword();
+    for (const [state, reason] of [['stranger', 'stranger'], ['unreachable', 'refused']]) {
+      phone.home.at = {[OLD]: state};
+      phone.probes = {[OLD]: 'refused'};
+      await act(async () => { field(2).onSubmitEditing(); });
+      await shows(STRINGS.en[`login.error.${reason}`]);
+    }
+    expect(requests).toEqual([]);
     expect(HomeServer.forget).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+    // Only a password that is typed now can go to a server that was set up anew.
+    phone.home.at = {[OLD]: 'stranger'};
+    await act(async () => field(2).onChangeText('mật khẩu'));
+    await act(async () => { field(2).onSubmitEditing(); });
+    await until(() => Alert.alert.mock.calls.length, 'the question');
+    expect(Alert.alert.mock.calls[0][0]).toBe(STRINGS.en['login.strangerTitle']);
+    expect(requests).toEqual([]);
+  });
+
+  test('the server that proved itself has to go on doing so while signing in', async () => {
+    await signedOutWithRememberedPassword();
+    phone.home.at = {[OLD]: 'proven'};
+    await act(async () => { field(2).onSubmitEditing(); });
+    await shows(STRINGS.en['sync.start']);
+    expect(NativeBridgeModule.clearCookies).toHaveBeenCalled();
+    expect(HomeServer.forget).not.toHaveBeenCalled(); // The guard in HomeServer.kt goes by what is kept.
   });
 });
 
@@ -258,5 +286,23 @@ describe('the sync service', () => {
     await shows('Your server was found again. Its new address is 192.168.1.23:8080.');
     expect(phone.read('server_moved')).toBe('false');
     expect(requests.filter(request => request.includes(OLD))).toEqual([]);
+  });
+
+  test('signing out right after a move speaks of the new address', async () => {
+    await start();
+    await shows(STRINGS.en['sync.start']);
+    phone.write('server_url', NEW); // The service has just found it, and the screen has not heard of that.
+    at = new Set([OLD, NEW]);
+    requests = [];
+    await act(async () => app.root.find(node => node.props.accessibilityRole === 'tab' && node.props.onPress
+      && node.findAll(child => child.props.children === STRINGS.en['tab.settings']).length > 0).props.onPress());
+    const button = await until(() => app.root.findAll(node => node.props.label === STRINGS.en['signOut.action'] && node.props.onPress)[0], 'the button');
+    await act(async () => button.props.onPress());
+    await until(() => Alert.alert.mock.calls.length, 'the question');
+    await act(async () => Alert.alert.mock.calls.pop()[2].find(({text}) => text === STRINGS.en['signOut.action']).onPress());
+    await shows(STRINGS.en['login.intro']);
+    expect(requests).toContain(`POST ${NEW}/logout`);
+    expect(requests.filter(request => request.includes(OLD))).toEqual([]);
+    expect(field(0).value).toBe(NEW);
   });
 });

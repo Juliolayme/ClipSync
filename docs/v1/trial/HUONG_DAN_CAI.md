@@ -80,7 +80,7 @@ Trong cài đặt của app và trên trang web có danh sách các máy đang �
 |---|---|
 | Điện thoại báo không tìm thấy máy chủ | Kiểm tra hai máy cùng Wi-Fi, cửa sổ máy chủ còn mở và tường lửa đã cho phép mạng Private |
 | App không tự thấy máy chủ | Vài bộ phát Wi-Fi và Wi-Fi dành cho khách chặn các máy hỏi nhau. Gõ tay địa chỉ là được |
-| App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu thì đăng xuất rồi đăng nhập lại |
+| App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt `CC_DISCOVERY_ENABLED`, thì đăng xuất rồi đăng nhập lại |
 | Đăng nhập được nhưng không nhận gì | Mục Mã hóa phải giống nhau trên mọi thiết bị, và mật khẩu phải là mật khẩu mới |
 | Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
 | Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0 trở lên, đang mở app và đăng nhập cùng tài khoản |

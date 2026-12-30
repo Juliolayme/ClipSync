@@ -8,6 +8,7 @@ import binascii
 import hashlib
 import json
 import re
+import socket
 import time
 from urllib.parse import urlsplit
 
@@ -17,7 +18,7 @@ from finding.search import is_home_address, new_nonce
 
 URL = "/server-identity"
 TIMEOUT_SEC = 3
-_MAX_ANSWER_BYTES = 4096
+_MAX_ANSWER_BYTES = 8192
 _HOME_SERVER = re.compile(r"http://(\d{1,3}(?:\.\d{1,3}){3})(?::([1-9]\d{0,4}))?")
 
 
@@ -56,7 +57,7 @@ def proven_id(answer, nonce, url):
         if public_key.curve.name != "secp256r1":
             return None
         parts = urlsplit(url)
-        address = f"{parts.scheme}://{parts.hostname}:{parts.port or {'http': 80, 'https': 443}[parts.scheme]}"
+        address = f"{parts.scheme}://{parts.hostname}:{parts.port or 80}"
         public_key.verify(
             signature, f"clipcascade server v1\n{nonce}\n{address}".encode(), ec.ECDSA(hashes.SHA256()))
         return server_id
@@ -64,29 +65,46 @@ def proven_id(answer, nonce, url):
         return None
 
 
-def ask_who(url, verify=True):
-    """The id of the server at this address, proven. Raises NotProven or Unreachable."""
-    nonce, deadline, body = new_nonce(), time.monotonic() + TIMEOUT_SEC, b""
+def _fetch(host, port, path):
+    """The status and the text at an address, or Unreachable. Three seconds and some kilobytes at most, whatever comes.
+
+    Not with requests: its time limit begins anew with every byte, so a stranger who sends one a second, or
+    headers without an end, could hold the app for days. HTTP/1.0 is answered in one piece.
+    """
+    deadline, answer = time.monotonic() + TIMEOUT_SEC, b""
+    asked = f"GET {path} HTTP/1.0\r\nHost: {host}:{port}\r\nX-ClipCascade-Find: 1\r\nConnection: close\r\n\r\n"
     try:
-        # No session: whoever is there gets no cookie. And no detour to another address.
-        with requests.get(
-                f"{url.rstrip('/')}{URL}?n={nonce}", headers={"X-ClipCascade-Find": "1", "Accept-Encoding": "identity"},
-                verify=verify, timeout=TIMEOUT_SEC, allow_redirects=False, stream=True) as response:
-            if response.status_code == 429 or response.status_code >= 500:
-                raise Unreachable(f"HTTP {response.status_code}")
-            if response.status_code == 200:
-                for part in response.iter_content(1):
-                    body += part
-                    if len(body) > _MAX_ANSWER_BYTES or time.monotonic() > deadline:
-                        break
-    except Unreachable:
-        raise
-    except (requests.exceptions.ContentDecodingError, requests.exceptions.InvalidHeader, UnicodeError):
-        body = b""
-    except (requests.RequestException, OSError) as error:
-        raise Unreachable(type(error).__name__) from error
+        with socket.create_connection((host, port), timeout=TIMEOUT_SEC) as line:
+            line.sendall(asked.encode("ascii"))
+            while len(answer) <= _MAX_ANSWER_BYTES:
+                line.settimeout(max(0.001, deadline - time.monotonic()))
+                part = line.recv(4096)
+                if not part:
+                    break
+                answer += part
+    except TimeoutError as error:
+        if b"\r\n\r\n" not in answer:
+            raise Unreachable("Too slow") from requests.exceptions.ReadTimeout(error)  # utils/login_errors.py knows these.
+    except OSError as error:
+        raise Unreachable(type(error).__name__) from requests.exceptions.ConnectionError(error)
+    head, ended, text = answer.partition(b"\r\n\r\n")
+    if not ended and len(answer) <= _MAX_ANSWER_BYTES:
+        raise Unreachable("It hung up")
+    status = re.match(rb"HTTP/1\.[01] (\d{3})\b", head)
+    return int(status[1]) if status else 0, text
+
+
+def ask_who(url):
+    """The id of the server at this address (http://<host>:<port>), proven. Raises NotProven or Unreachable.
+
+    No session: whoever is there gets no cookie. And no detour to another address.
+    """
+    nonce, parts = new_nonce(), urlsplit(url)
+    status, text = _fetch(parts.hostname, parts.port or 80, f"{URL}?n={nonce}")
+    if status == 429 or status >= 500:
+        raise Unreachable(f"HTTP {status}")
     try:
-        server_id = proven_id(json.loads(body), nonce, url)
+        server_id = proven_id(json.loads(text), nonce, url) if status == 200 else None
     except (ValueError, RecursionError):
         server_id = None
     if server_id is None:

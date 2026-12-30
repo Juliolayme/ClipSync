@@ -16,8 +16,14 @@ public record HomeNetwork(Inet4Address address, int prefix) {
         return address instanceof Inet4Address && address.isSiteLocalAddress();
     }
 
+    /** Whether this is a computer in the network. Its broadcast address is none: what is sent there reaches everybody. */
     public boolean contains(InetAddress other) {
-        return isHomeAddress(other) && (bits(address) ^ bits(other)) >>> 32 - prefix == 0;
+        if (!isHomeAddress(other) || (bits(address) ^ bits(other)) >>> 32 - prefix != 0) {
+            return false;
+        }
+        int everybody = -1 >>> prefix;
+        int host = bits(other) & everybody;
+        return host != 0 && host != everybody;
     }
 
     private static int bits(InetAddress address) {

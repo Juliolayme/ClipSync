@@ -167,6 +167,7 @@ class HomeServerTest {
         assertEquals(1, offers.count { it.known })
         assertTrue(relay.asked.isNotEmpty())
         devices.forEach { device -> assertTrue(device.asked.all { it == "/server-identity" }) }
+        assertTrue("with https nothing is asked, the certificate comes first", secure.asked.isEmpty())
         networks = emptyList()
         assertTrue(home.nearby().isEmpty())
     }
@@ -260,21 +261,44 @@ class HomeServerTest {
         assertEquals(listOf("/server-identity"), stranger.asked.toList())
     }
 
+    /** A byte now and then keeps every ordinary time limit from running out, also in the first line and the headers. */
     @Test fun somebodyWhoNeverFinishesDoesNotHoldTheApp() {
-        ServerSocket(0, 5, ip("127.0.0.2")).use { listener ->
-            thread(isDaemon = true) {
+        val cases = listOf(
+            "HTTP/1.1 200 OK\r\n\r\n" to 50L, "HTTP/1.1 200 OK\r\nX: " to 50L, "" to 50L, // slowly
+            "HTTP/1.1 200 OK\r\nX: " to 0L, "HTTP/1.1 200 OK\r\n\r\n" to 0L, // or as much as fits through the line
+        )
+        for ((begins, pause) in cases) ServerSocket(0, 5, ip("127.0.0.2")).use { listener ->
+            var sent = 0L
+            val stranger = thread(isDaemon = true) {
                 try {
                     listener.accept().use { socket ->
-                        socket.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n".toByteArray())
-                        while (true) { socket.getOutputStream().write('x'.code); Thread.sleep(50) }
+                        socket.getOutputStream().write(begins.toByteArray())
+                        val more = ByteArray(if (pause == 0L) 4096 else 1) { 'x'.code.toByte() }
+                        while (sent < 200_000_000) { socket.getOutputStream().write(more); sent += more.size; Thread.sleep(pause) }
                     }
                 } catch (_: IOException) {
                 }
             }
             val started = System.nanoTime()
-            assertThrows(NotProven::class.java) { ServerProof.askWho("http://127.0.0.2:${listener.localPort}", 500) }
-            assertTrue((System.nanoTime() - started) / 1_000_000 < 3000)
+            assertThrows(begins, IOException::class.java) { ServerProof.askWho("http://127.0.0.2:${listener.localPort}", 500) }
+            assertTrue(begins, (System.nanoTime() - started) / 1_000_000 < 3000)
+            stranger.join(5000)
+            assertTrue("$begins: took $sent bytes", sent < 50_000_000)
         }
+    }
+
+    /** Between the check and the password there are several requests, and somebody can take the address over meanwhile. */
+    @Test fun afterTheCheckEverythingWhileSigningInNeedsAProofToo() {
+        val server = Device("127.0.0.2", key = Key())
+        settings["server_url"] = server.url
+        home.learn()
+        home.forget()
+        home.guard("127.0.0.2")
+        assertEquals("proven", home.checkAt(server.url))
+        home.guard("127.0.0.2")
+        server.stop()
+        Device("127.0.0.2", server.url.substringAfterLast(':').toInt())
+        assertThrows(IOException::class.java) { home.guard("127.0.0.2") }
     }
 
     private companion object {

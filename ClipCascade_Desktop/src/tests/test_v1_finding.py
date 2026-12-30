@@ -104,10 +104,10 @@ class TestLookingAround(HomeCase):
     def test_a_flood_of_answers_ends(self):
         flood = self.add(Device("127.0.0.2"))
         flood.answers = lambda nonce: [b"x" * 2000, b"{", b"[" * 1000, *(
-            {"a": "clipcascade", "v": 1, "n": nonce, "name": "x", "id": "i" * 43, "port": port, "https": True}
+            {"a": "clipcascade", "v": 1, "n": nonce, "name": "x", "id": "i" * 43, "port": port, "https": False}
             for port in range(1, 200))]
         with mock.patch.object(identity, "ask_who", side_effect=identity.Unreachable) as ask:
-            self.assertEqual(len(list(home_server.servers_nearby(""))), search.MAX_ANSWERS)
+            self.assertEqual(list(home_server.servers_nearby("")), [])
             self.assertEqual(ask.call_count, search.MAX_ANSWERS)
             self.assertIsNone(home_server.find_again("i" * 43, "", "http://192.168.1.2:8080"))
 
@@ -150,24 +150,33 @@ class TestAsking(HomeCase):
                 identity.ask_who(odd.url)
 
     def test_somebody_who_never_finishes_does_not_hold_the_app(self):
+        """A byte now and then keeps every ordinary time limit from running out, also in the first line and the headers."""
         import socket
-        with socket.create_server(("127.0.0.2", 0)) as listener:
-            def drip():
-                connection, _ = listener.accept()
-                with connection:
-                    connection.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
-                    try:
-                        while True:
-                            connection.sendall(b"x")
-                            time.sleep(0.05)
-                    except OSError:
-                        pass
+        for begins, more, pause in (
+                (b"HTTP/1.1 200 OK\r\n\r\n", b"x", 0.05), (b"HTTP/1.1 200 OK\r\nX: ", b"x", 0.05), (b"", b"x", 0.05),
+                (b"HTTP/1.1 200 OK\r\n", b"X: y\r\n" * 500, 0), (b"HTTP/1.1 200 OK\r\n\r\n", b"x" * 4096, 0)):
+            sent = []
+            with self.subTest(begins=begins, pause=pause), socket.create_server(("127.0.0.2", 0)) as listener:
+                def drip():
+                    connection, _ = listener.accept()
+                    with connection:
+                        try:
+                            connection.sendall(begins)
+                            while sum(sent) < 100_000_000:
+                                connection.sendall(more)
+                                sent.append(len(more))
+                                time.sleep(pause)
+                        except OSError:
+                            pass
 
-            threading.Thread(target=drip, daemon=True).start()
-            started = time.monotonic()
-            with mock.patch.object(identity, "TIMEOUT_SEC", 0.5), self.assertRaises(identity.NotProven):
-                identity.ask_who(f"http://127.0.0.2:{listener.getsockname()[1]}")
-            self.assertLess(time.monotonic() - started, 3)
+                stranger = threading.Thread(target=drip, daemon=True)
+                stranger.start()
+                started = time.monotonic()
+                with mock.patch.object(identity, "TIMEOUT_SEC", 0.5), self.assertRaises(ConnectionError):
+                    identity.ask_who(f"http://127.0.0.2:{listener.getsockname()[1]}")
+                self.assertLess(time.monotonic() - started, 2)
+                stranger.join(5)
+                self.assertLess(sum(sent), 20_000_000)
 
 
 class TestMoving(HomeCase):
@@ -416,7 +425,7 @@ class TestMoving(HomeCase):
         app._sign_in.assert_not_called()
         for make in (lambda: HomeServer("127.0.0.2", Key(), old.port), lambda: Device("127.0.0.2", old.port)):
             stranger = self.add(make())
-            self.config.data.update(server_id=old.key.id)
+            self.config.data.update(server_id=old.key.id, server_known_at=old.url)
             app._sign_in.reset_mock()
             self.assertEqual(sign_in().kind, "other_server")
             app._sign_in.assert_not_called()
@@ -425,8 +434,45 @@ class TestMoving(HomeCase):
             app._sign_in.assert_called_once_with("x")
             self.remove(stranger)
         self.add(HomeServer("127.0.0.2", old.key, old.port))
-        self.config.data["server_id"] = old.key.id
+        self.config.data.update(server_id="", server_known_at=old.url)
         self.assertIsNone(sign_in(), "the same one again")
+        self.assertEqual(self.config.data["server_id"], old.key.id, "what follows while signing in asks again each time")
+
+    def test_choosing_another_server_is_no_false_alarm(self):
+        """The form writes the new address down before anything else happens. That is not where the known server was."""
+        from core.application import Application
+
+        old = self.add(HomeServer("127.0.0.2", Key()))
+        self.signed_in(old.url)
+        another = self.add(HomeServer("127.0.0.3", Key()))
+        app = mock.Mock(config=self.config, spec=["config", "_sign_in"])
+        app._sign_in.return_value = None
+        self.config.data.update(server_url=another.url, password="x")
+        self.assertIsNone(Application._sign_in_with_form_data(app))
+        app._sign_in.assert_called_once_with("x")
+        self.assertEqual((self.config.data["server_id"], self.config.data["server_known_at"]), ("", old.url))
+
+    def test_a_server_that_goes_while_signing_in_gets_no_password(self):
+        from core.application import Application
+
+        server = self.add(HomeServer("127.0.0.2", Key()))
+        self.signed_in(server.url)
+        self.config.data["password"] = "x"
+        real = server.answer
+
+        def answer(path, headers):
+            if path == "/login":
+                server.key = None  # Whoever is there from now on cannot prove it.
+                return 200, b'<form><input name="_csrf" value="abc"></form>', {}
+            return real(path, headers)
+
+        server.answer = answer
+        server.secrets.clear()
+        app = mock.Mock(config=self.config, request_manager=RequestManager(self.config), spec=["config", "request_manager", "_sign_in"])
+        app._sign_in = lambda raw: Application._sign_in(app, raw)
+        self.assertIsNotNone(Application._sign_in_with_form_data(app))
+        self.assertIn("/login", server.requests)
+        self.assertEqual(server.secrets, [])
 
     def test_older_servers_and_other_addresses_stay_as_they_were(self):
         server = self.add(HomeServer("127.0.0.2", None))

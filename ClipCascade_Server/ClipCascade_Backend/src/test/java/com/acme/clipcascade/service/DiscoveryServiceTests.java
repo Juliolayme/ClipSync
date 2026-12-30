@@ -85,7 +85,7 @@ public class DiscoveryServiceTests {
         for (String from : List.of("192.168.1.7", "10.9.200.3")) {
             assertNotNull(new Answers("id", "a", 1, false).to(question, question.length(), address(from), networks(), 0), from);
         }
-        for (String from : List.of("203.0.113.5", "8.8.8.8", "192.168.2.7", "10.8.0.2", "100.64.0.3", "127.0.0.1", "169.254.1.1", "::1", "fe80::1",
+        for (String from : List.of("203.0.113.5", "8.8.8.8", "192.168.2.7", "192.168.1.255", "192.168.1.0", "10.9.255.255", "10.8.0.2", "100.64.0.3", "127.0.0.1", "169.254.1.1", "::1", "fe80::1",
                 "0.0.0.0")) {
             assertNull(new Answers("id", "a", 1, false).to(question, question.length(), address(from), networks(), 0), from);
         }

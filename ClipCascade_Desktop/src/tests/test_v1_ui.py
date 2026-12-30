@@ -287,7 +287,7 @@ class TestLoginWindow(WindowCase):
     def test_servers_in_the_network(self):
         """Offered with their address, never filled in by themselves, and the known one first."""
         servers = [
-            {"name": "Máy của Lan", "url": "http://192.168.1.66:8080", "id": "b", "known": False},
+            {"name": "Lan (bạn đã dùng)", "url": "http://192.168.1.66:8080", "id": "b", "known": False},
             {"name": "", "url": "https://192.168.1.7:8443", "id": "c", "known": False},
             {"name": "W" * 40, "url": "http://192.168.100.200:18080", "id": "a", "known": True},
             {"name": "LAN-PC", "url": "http://localhost:8080", "id": "d", "known": False},
@@ -307,8 +307,10 @@ class TestLoginWindow(WindowCase):
             self.assertEqual(form.server_url_var.get(), "http://192.168.1.20:8080", "nobody chose another one")
             self.inspect(form, f"login-found-{name}", form.theme)
             texts = [label.cget("text") for label in descendants(form.found_box) if isinstance(label, ttk.Label)]
-            self.assertEqual(texts[1], i18n.t("found_known", name="W" * 40))
-            self.assertIn(i18n.t("found_here", name="LAN-PC"), texts)
+            # Whatever a server calls itself, only the app says which one is known, on the line with the address.
+            self.assertEqual(texts[1:3], ["W" * 40, i18n.t("found_known", address="http://192.168.100.200:18080")])
+            self.assertIn("http://192.168.1.66:8080", texts)
+            self.assertIn(i18n.t("found_here", address="http://localhost:8080"), texts)
             first = next(widget for widget in descendants(form.found_box) if isinstance(widget, ttk.Button))
             first.invoke()
             self.assertEqual(form.server_url_var.get(), "http://192.168.100.200:18080")

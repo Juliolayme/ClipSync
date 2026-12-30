@@ -50,11 +50,8 @@ def find_again(server_id, before, last):
 
 
 def forget(config):
-    """Before signing in and after signing out. The id stays known, to name the server in the list."""
-    data = config.data
-    if data["server_id"]:
-        data.update(server_known=data["server_id"], server_known_at=data["server_url"].rstrip("/"))
-    data.update(server_id="", server_url_before="")
+    """Before signing in and after signing out. What stays: who the server was and where, for the list and is_stranger()."""
+    config.data.update(server_id="", server_url_before="")
 
 
 def is_stranger(config, url):
@@ -62,15 +59,18 @@ def is_stranger(config, url):
     password goes there again, a person has to say that the server was set up anew.
 
     Raises Unreachable. Then nothing may be sent either: a false server can keep silent when asked for a proof
-    and show its sign-in page a moment later.
+    and show its sign-in page a moment later. After a proof everything that is sent while signing in needs its own.
     """
     data, url = config.data, url.rstrip("/")
     if url != data["server_known_at"] or not identity.is_home_server(url):
         return False
     try:
-        return identity.ask_who(url) != data["server_known"]
+        if identity.ask_who(url) != data["server_known"]:
+            return True
     except identity.NotProven:
         return True
+    data["server_id"] = data["server_known"]
+    return False
 
 
 class HomeServer:
@@ -108,7 +108,7 @@ class HomeServer:
         except ConnectionError:
             return  # It does not do this. All stays as it was before there was such a thing.
         logging.info("This server can be found again when its address changes")
-        kept = {"server_id": server_id, "server_known": server_id}
+        kept = {"server_id": server_id, "server_known": server_id, "server_known_at": url}
         if save:
             self._config.save_preferences(kept)
         data.update(kept)
@@ -156,6 +156,11 @@ def servers_nearby(known_id):
     results = queue.SimpleQueue()
 
     def ask(answer):
+        if answer.url.startswith("https://"):
+            # Its certificate may be one that the person has to choose first. Signing in checks that as always,
+            # and until then nothing says that this is a known one.
+            results.put((answer, False))
+            return
         try:
             results.put((answer, identity.ask_who(answer.url) == answer.id))
         except ConnectionError:
@@ -179,9 +184,7 @@ def servers_nearby(known_id):
         answer, proven = result
         url = answer.url
         if url.startswith("https://"):
-            # Its certificate may be one that the person has to choose first. Signing in checks that as always,
-            # and until then nothing says that this is a known one.
-            yield {"name": answer.name, "url": url, "id": answer.id, "known": proven and answer.id == known_id}
+            yield {"name": answer.name, "url": url, "id": answer.id, "known": False}
         elif proven:
             own = own_addresses() if own is None else own
             _, host, port = url.replace("//", "").split(":")

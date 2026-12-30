@@ -76,13 +76,16 @@ internal class HomeServer(
     /**
      * The same for an address to which a person wants to send the password: is it still the server that was there?
      * "unreachable" is a no as well. A false server can keep silent when asked for a proof and show its sign-in
-     * page a moment later. After "stranger" the person has to say that the server was set up anew.
+     * page a moment later. After "stranger" the person has to say that the server was set up anew. After "proven"
+     * everything that is sent while signing in needs a proof of its own.
      */
     fun checkAt(url: String): String {
         val (id, at) = if (saved[ID].isNotEmpty()) saved[ID] to url() else saved[KNOWN] to saved[KNOWN_AT]
         if (id.isEmpty() || url.trimEnd('/') != at || homeHost(at) == null) return "free"
         return try {
-            if (askWho(at) == id) "proven" else "stranger"
+            if (askWho(at) != id) return "stranger"
+            if (at == url()) saved[ID] = id
+            "proven"
         } catch (_: NotProven) {
             "stranger"
         } catch (_: IOException) {
@@ -129,11 +132,11 @@ internal class HomeServer(
         search.look { server ->
             count++
             thread(isDaemon = true, name = "AskServer") {
-                results.put(server to (runCatching { askWho(server.url) }.getOrNull() == server.id))
+                // A certificate can be one that the person has to choose first. Signing in checks it as always, and
+                // until then nothing says that this is a known server.
+                results.put(server to (server.url.startsWith("http://") && runCatching { askWho(server.url) }.getOrNull() == server.id))
             }
         }
-        // A certificate can be one that the person has to choose first. Signing in checks it as always, and until
-        // then nothing says that this is a known server.
         return List(count) { results.take() }
             .filter { (server, proven) -> proven || server.url.startsWith("https://") }
             .map { (server, proven) -> Offer(server.name, server.url, proven && server.id == saved[KNOWN]) }
