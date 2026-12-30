@@ -262,6 +262,11 @@ details.card > .details-body { margin-top: 20px; padding-top: 16px; border-top: 
 .log li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px 0; border-top: 1px solid var(--border); }
 .log .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12px; }
 .log pre { margin: 0; max-height: 120px; overflow: auto; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.devices { margin: 12px 0 0; padding: 0; list-style: none; }
+.devices li { display: flex; align-items: center; gap: 8px 14px; padding: 12px 0; border-top: 1px solid var(--border); }
+.devices li > .icon { color: var(--muted); }
+.device-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.device-text .badge { margin-left: 4px; white-space: nowrap; }
 .empty { padding: 20px 0; color: var(--muted); text-align: center; }
 
 /* ---- Tables ---- */
@@ -407,6 +412,8 @@ html[data-theme="dark"] .toast { background: #33415a; }
   .page { padding: 16px 16px 32px; }
   .card { padding: 16px; }
   details.card > summary { margin: -16px; padding: 14px 16px; min-height: 52px; }
+  .devices li { flex-wrap: wrap; }
+  .devices li .btn { flex: 1 0 100%; }
   .status { align-items: flex-start; gap: 14px; padding: 18px 16px; }
   .status-mark { width: 44px; height: 44px; }
   .status-mark .icon { width: 24px; height: 24px; }
