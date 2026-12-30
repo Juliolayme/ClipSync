@@ -367,7 +367,7 @@
     text("other-name", otherName());
     text("other-way", isBroken ? t("share.waitsForNetwork") : way === "direct" ? t("share.wayDirect") : relayLeft === null ? t("share.wayRelay") : t("share.wayRelayLeft", { left: formatSize(relayLeft) }));
     const { sending, receiving } = session;
-    const isBusy = isBroken || counting || (sending !== null && ["offered", "moving", "finishing"].includes(sending.status));
+    const isBusy = counting || (sending !== null && ["offered", "moving", "finishing"].includes(sending.status));
     for (const id of ["share-pick", "share-pick-folder"]) byId(id).disabled = isBusy;
     // One blue button at a time: whoever is asked something should answer that first.
     byId("share-text-send").classList.toggle("btn-primary", receiving?.status !== "offered");
@@ -387,7 +387,6 @@
       case "folderTooLarge": return () => t("share.folderTooLarge", { max: share.MAX_FOLDER_FILES });
       case "badPaths": return () => t("share.badPaths");
       case "noFolders": return () => t("share.noFolders", { name: otherName() });
-      case "waiting": return () => t("share.waiting");
       case "busy": return () => t("share.busy");
       case "overLimit": return () => t("share.overLimit", { left: formatSize(error.detail.left) });
       case "tooLong": return () => t("share.textTooLong", { max: share.MAX_TEXT });
@@ -619,7 +618,7 @@
   window.addEventListener("pagehide", () => {
     const own = session;
     session = null; // Or the page would ask for a new code while it closes.
-    own?.leave();
+    own?.leave(true);
     scanner.stop(byId("share-video"));
   });
   // Brought back by the "back" button with a connection that has ended.

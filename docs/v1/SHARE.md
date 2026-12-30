@@ -78,6 +78,7 @@ nobody comes back: then `LEFT` comes at once. All of this is so when only one of
 - `PEER` has `"seconds":120`. The place of either one is kept for 2 minutes from its break, while they pair and afterwards, also after frames were relayed. The secret `resume` stays the same.
 - `BACK` has `"relayedBytes":n`, what the server has counted for this pair so far, and `"signalsLeft":n`, what is left of the budget for signals. `relayLimitBytes` is what the pair may use altogether, new by the budget of the day.
   `relayedBytes` never begins anew, however often they come back.
+- A page that is closed says `LEAVE` before anything else, so the other side hears it at once. An app or browser that is killed cannot, and then the other side waits for these 2 minutes.
 - `LEFT` has `"away":true` when nobody ended it and only the time was over.
 - The 128 KiB for `SIGNAL` fill up again within 5 minutes, but only while the address of the sender has something left of its own budget. Time in which it has nothing left is lost. `REJECT` does not begin anew.
 - Frames that were on their way to somebody who is gone are paid by the relay: they count for the pair and for the day of the account, not for the line of the sender, who cannot know yet.

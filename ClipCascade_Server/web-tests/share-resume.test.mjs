@@ -155,16 +155,16 @@ function goAway(place, person) {
   return () => { person.session.options.openSocket = openSocket; person.session.refresh(); };
 }
 
-test('while there is no network both sides know it, keep the transfer, and nothing new begins except texts', async () => {
+test('while there is no network both sides know it, keep the transfer, and what is written goes later', async () => {
   const place = world();
   const {lan, minh, t} = await halfway(place);
   const back = goAway(place, minh);
   await during(place, () => lan.state.isBroken && minh.state.isBroken, {what: 'both to notice'});
   for (const one of [lan, minh]) {
     assert.deepEqual([one.phase, one.transfers.get(t).status, one.transfers.get(t).isPaused], ['ready', 'moving', true]);
-    assert.throws(() => one.session.offer([file('x', 1)]), {reason: one === lan ? 'busy' : 'waiting'});
   }
   const {moved} = minh.transfers.get(t);
+  assert.throws(() => lan.session.offer([file('x', 1)]), {reason: 'busy'});
   assert.equal(lan.session.sendText('gửi lúc mất mạng'), 1);
   minh.session.sendText('mình cũng vậy');
   await place.clock.pass(100000);
@@ -387,6 +387,38 @@ test('looking at another app for a moment does not disturb a transfer', async ()
   await until(() => lan.state.isBroken, 'the new line');
   await during(place, () => !lan.state.isBroken && !minh.state.isBroken);
   assert.equal(place.server.sockets.length, lines + 1);
+});
+
+test('files that were picked while the way was gone are offered as soon as there is one, also after others were stopped', async () => {
+  for (const options of [{}, {host: noWebRtc}]) {
+    const place = world();
+    const {lan, minh, t} = await halfway(place, options);
+    const back = goAway(place, minh);
+    await during(place, () => lan.state.isBroken && minh.state.isBroken, {what: 'both to notice'});
+    // The word that the first one is stopped gets lost, and nobody ever hears of the second one.
+    lan.session.cancel(t);
+    lan.session.cancel(lan.session.offer([file('một', 10)]));
+    const next = lan.session.offer([file('hai', 70000)]);
+    const other = minh.session.offer([file('ngược', 5)]);
+    assert.deepEqual([lan.transfers.get(next).isPaused, minh.transfers.get(other).isPaused], [true, true]);
+    await place.clock.pass(20000);
+    assert.equal(minh.transfers.get(t).status, 'moving');
+    back();
+    await during(place, () => isDone(lan, next) && isDone(minh, other));
+    assert.deepEqual([minh.transfers.get(t).status, minh.transfers.get(t).by, minh.transfers.has(t + 2)], ['cancelled', 'them', false]);
+    assert.deepEqual([lan.phase, minh.phase], ['ready', 'ready']);
+  }
+});
+
+test('a stop, a new offer and a break one after the other', async () => {
+  const place = world();
+  const {lan, minh, t} = await halfway(place);
+  lan.session.cancel(t);
+  const next = lan.session.offer([file('hai', 70000)]);
+  cutChannel(place);
+  cutLine(place, minh);
+  await during(place, () => isDone(lan, next));
+  assert.deepEqual([minh.transfers.get(t).status, lan.phase, minh.phase], ['cancelled', 'ready', 'ready']);
 });
 
 test('in another network there is another line at once, whatever came on the old one a moment ago', async () => {

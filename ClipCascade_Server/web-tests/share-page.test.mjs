@@ -426,7 +426,7 @@ test('while there is no network both sides say that it goes on by itself, and it
     assert.match(page.newest.textContent, /Đang chờ mạng, sẽ tự gửi tiếp/);
     assert.equal(page.text('share-spoken'), 'Đang chờ mạng, sẽ tự gửi tiếp.');
     assert.ok(page.newest.querySelector('[data-action=stop]') && page.byId('share-leave').isShown);
-    assert.equal(page.byId('share-pick').disabled && page.byId('share-pick-folder').disabled, true);
+    assert.deepEqual([page.byId('share-pick').disabled, page.byId('share-pick-folder').disabled], Array(2).fill(page === lan), 'only one at a time');
     assert.equal(page.shown, 'ready');
   }
   minh.write('viết lúc mất mạng');
@@ -550,13 +550,14 @@ test('ending asks when something is on its way, and both sides see how it ended'
 });
 
 test('closing the page tells the other side and opens nothing new', async () => {
-  for (const stage of ['start', 'ready']) {
+  for (const [stage, options] of [['start'], ['ready'], ['ready', {webRtc: false}]]) {
     const place = world();
-    const page = stage === 'ready' ? (await pair(place)).lan : open(place);
+    const page = stage === 'ready' ? (await pair(place, options)).lan : open(place);
     await until(() => page.shown === stage, stage);
     if (stage === 'start') await withCode(page);
     const before = page.sockets.length;
     page.close();
+    assert.equal(place.server.rooms.size, 0, 'before anything that takes a moment');
     await settle();
     assert.equal(page.sockets.length, before, stage);
     assert.equal(place.server.rooms.size, 0);

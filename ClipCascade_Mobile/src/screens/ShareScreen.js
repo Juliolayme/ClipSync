@@ -409,8 +409,8 @@ function Connected({share, notify}) {
         />
         {/* One blue button at a time: whoever is asked something should answer that first. */}
         <Button kind={asked ? 'plain' : 'accent'} label={t('pair.textSend')} disabled={!text.trim()} onPress={send} />
-        <Button label={t('pair.pick')} busy={picking} disabled={sending || isBroken} onPress={pick} />
-        <Button label={t('pair.pickFolder')} disabled={picking || sending || isBroken} onPress={pickFolder} />
+        <Button label={t('pair.pick')} busy={picking} disabled={sending} onPress={pick} />
+        <Button label={t('pair.pickFolder')} disabled={picking || sending} onPress={pickFolder} />
         {problem && (
           <Banner tone="warn">
             {t(problem.key, {...problem.params, left: problem.size === undefined ? '' : formatBytes(problem.size, language)})}

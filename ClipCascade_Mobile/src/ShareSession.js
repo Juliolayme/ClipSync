@@ -470,7 +470,7 @@ export const dropWaiting = () => {
 };
 const sendWaiting = () => {
   const {waiting} = current;
-  if (!waiting || phaseNow() !== 'ready' || current.session.isBroken || (waiting.files && ['offered', 'moving', 'finishing'].includes(session.sending?.status))) return;
+  if (!waiting || phaseNow() !== 'ready' || (waiting.files && ['offered', 'moving', 'finishing'].includes(session.sending?.status))) return;
   change({waiting: null});
   if (waiting.files) {
     if (!sendFiles(waiting.files)) forgetFiles(waiting.files);

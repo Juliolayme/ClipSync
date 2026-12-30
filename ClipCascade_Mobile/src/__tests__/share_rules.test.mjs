@@ -146,12 +146,12 @@ test('every step and end of a transfer has its sentence', () => {
 });
 
 test('what cannot be sent is explained, and other errors are not hidden', () => {
-  const keys = ['tooManyFiles', 'busy', 'overLimit', 'tooLong', 'waiting', 'noFolders', 'folderTooLarge', 'badPaths', 'notReady', 'empty'].map(reason => {
+  const keys = ['tooManyFiles', 'busy', 'overLimit', 'tooLong', 'noFolders', 'folderTooLarge', 'badPaths', 'notReady', 'empty'].map(reason => {
     const {key, params} = rules.problemWith(new core.ShareProblem(reason, {left: 5}), 'Lan');
     both(key, {...params, left: '5 KB'});
     return key;
   });
-  assert.equal(new Set(keys).size, 9);
+  assert.equal(new Set(keys).size, 8);
   assert.match(translate('vi', 'pair.noFolders', {name: 'Lan'}), /^Lan đang dùng bản cũ/);
   assert.throws(() => rules.problemWith(new TypeError('a mistake')), TypeError);
 });

@@ -109,7 +109,6 @@ const problemWith = (error, name) => {
     case 'tooManyFiles': return {key: 'pair.tooManyFiles', params: {max: core.MAX_FILES}};
     case 'busy': return {key: 'pair.busy'};
     case 'overLimit': return {key: 'pair.overLimit', size: error.detail.left};
-    case 'waiting': return {key: 'pair.waiting'};
     case 'noFolders': return {key: 'pair.noFolders', params: {name}};
     case 'folderTooLarge': return {key: 'pair.folderTooLarge', params: {max: core.MAX_FOLDER_FILES}};
     case 'badPaths': return {key: 'pair.badPaths'};

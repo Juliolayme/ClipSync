@@ -545,7 +545,6 @@ test('a file goes on by itself after the line to the server broke, in both direc
   await press(en['pair.accept']);
   await until(() => cuts === 1, 'the first cut');
   await until(() => texts().filter(text => text === en['pair.waitsForNetwork']).length === 2, 'the sentence for the connection and for the file');
-  expect(button(en['pair.pick']).props.disabled ?? button(en['pair.pick']).props.accessibilityState?.disabled).toBe(true);
   server.refuses = false;
   await statusThere(other, 'done');
   expect(phone.saved['large.bin'].equals(content)).toBe(true);
@@ -558,6 +557,24 @@ test('a file goes on by itself after the line to the server broke, in both direc
   expect(cuts).toBe(2);
   expect(other.saved[0].equals(content)).toBe(true);
 }, 30000);
+
+test('files picked while there is no line go as soon as there is one', async () => {
+  const other = await connect();
+  server.refuses = true;
+  await act(async () => { mineNow().drop(); });
+  await shows(en['pair.waitsForNetwork']);
+  const content = Buffer.alloc(100_000, 5);
+  phone.files = {'content://docs/a.bin': content};
+  pick.mockResolvedValueOnce([{uri: 'content://docs/a.bin'}]);
+  await press(en['pair.pick']);
+  await shows(en['pair.offerOut']);
+  expect(other.transfers).toEqual([]);
+  server.refuses = false;
+  await statusThere(other, 'offered');
+  await act(async () => { other.session.accept(other.transfers.at(-1).t, other.sink()); });
+  await statusThere(other, 'done');
+  expect(other.saved[0].equals(content)).toBe(true);
+});
 
 test('a new network is taken at once, without waiting for the old line to die', async () => {
   const other = await connect();

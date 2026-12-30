@@ -660,9 +660,17 @@
       return ++this.tries.count >= MAX_TRIES;
     }
 
-    leave() {
+    /**
+     * atOnce: for a page that is being closed, where nothing that takes a moment happens any more. Without the
+     * goodbye the server would keep the place, and the other device would wait for minutes.
+     */
+    leave(atOnce = false) {
       this.exchanged = false; // The person has seen this one.
       if (this.phase === "ready") this.sendRecord(jsonRecord({ op: "bye" }));
+      if (atOnce && this.socket) {
+        this.toServer({ type: "LEAVE" });
+        this.hangUp();
+      }
       this.end("self");
     }
 
@@ -688,7 +696,6 @@
     offer(files, list = null) {
       this.mustBeReady();
       if (isActive(this.sending)) throw new ShareProblem("busy");
-      if (this.isBroken) throw new ShareProblem("waiting");
       if (files.length < 1) throw new ShareProblem("empty");
       if (list && !this.can("folders")) throw new ShareProblem("noFolders");
       const max = list ? MAX_FOLDER_FILES : MAX_FILES;
@@ -696,7 +703,7 @@
       const t = this.lastSent + 2;
       const transfer = {
         t, direction: "out", status: "offered", by: null, reason: null, total: sizeOf(files), sent: 0, moved: 0, count: files.length, finished: 0,
-        list: null, isPaused: false, sources: files, listed: null, run: Promise.resolve(),
+        list: null, isPaused: this.isBroken, sources: files, listed: null, run: Promise.resolve(),
         files: files.map((file) => ({ name: cleanFileName(file.name), size: file.size, type: file.type || "" })),
       };
       if (list) {
@@ -1681,6 +1688,8 @@
           const transfer = this.outgoing(message.t, "offered");
           if (!transfer) return;
           transfer.status = "moving";
+          // It was offered on a direct way, or while there was none, and goes through the server now.
+          if (this.can("resume") && this.isTooMuch(transfer)) return this.waitForDirect(transfer);
           this.tellTransfer(transfer);
           this.beginSending(transfer, transfer.list ? -1 : 0, 0);
           return;
@@ -1865,16 +1874,19 @@
       transfer.status = "moving"; // Also when the yes itself got lost.
       transfer.sent = transfer.moved = at;
       this.countFinished(transfer);
-      transfer.isTooLarge = true; // So that it does not count as reserved.
-      const left = this.relayLeft();
-      transfer.isTooLarge = left !== null && costOf(transfer) > left;
-      if (transfer.isTooLarge) this.waitForDirect(transfer);
+      if (this.isTooMuch(transfer)) this.waitForDirect(transfer);
       else {
         this.stopTimer("tooLarge");
         transfer.isPaused = false;
         this.tellTransfer(transfer);
         this.beginSending(transfer, index, offset);
       }
+    }
+    /** Whether what is left of it does not fit through the server. */
+    isTooMuch(transfer) {
+      transfer.isTooLarge = true; // So that it does not count as reserved.
+      const left = this.relayLeft();
+      return transfer.isTooLarge = left !== null && costOf(transfer) > left;
     }
     /** What is left does not fit through the server, so it waits for a direct way. */
     waitForDirect(transfer) {
@@ -1897,14 +1909,17 @@
     onOffer({ t, files, list }) {
       if (!Number.isSafeInteger(t) || t < 1 || t > 0xffffffff || t % 2 !== (this.isHost ? 1 : 0)) throw new Error("Not a new transfer");
       if (t <= this.lastReceived && this.can("resume")) return; // Said again after the way broke.
-      if (t <= this.lastReceived || isActive(this.receiving)) throw new Error("Not a new transfer");
+      const isBusy = isActive(this.receiving);
+      if (t <= this.lastReceived || (isBusy && this.receiving.offeredOn === this.lane)) throw new Error("Not a new transfer");
+      // The other side has one at a time, so it has stopped that one, and its word got lost with the way before.
+      if (isBusy) this.finish(this.receiving, "cancelled", "them", "user");
       const folder = list === undefined ? null : readList(list);
       const known = folder ? [] : readFiles(files);
       this.lastReceived = t;
       this.receiving = {
         t, direction: "in", status: "offered", by: null, reason: null, files: known, total: folder ? folder.bytes : sizeOf(known), moved: 0,
         list: folder, count: folder ? folder.count : known.length, finished: 0, isPaused: false,
-        entries: [], parts: 0, isAgain: false, answered: 0, index: -1, left: 0, sink: null,
+        offeredOn: this.lane, entries: [], parts: 0, isAgain: false, answered: 0, index: -1, left: 0, sink: null,
       };
       this.tellTransfer(this.receiving);
     }
