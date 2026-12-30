@@ -2,6 +2,11 @@
 
 
 def run(connection, options):
+    if options is None:  # Started ahead.
+        try:
+            assert "language" in connection.recv()
+        except (EOFError, OSError):
+            return
     connection.send({"op": "list", "seq": 1})
     answer = connection.recv()
     connection.send({"op": "copy", "seq": 2, "id": answer["value"]["items"][0]["id"]})

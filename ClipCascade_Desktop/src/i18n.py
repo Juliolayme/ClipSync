@@ -270,7 +270,7 @@ STRINGS = {
             "Files sent with “Send files…” then go to ClipCascade inside your downloads."
         ),
         "help_history": (
-            "The history stays on this computer and is encrypted. Up to 200 items are kept for 30 days. "
+            "The history stays on this computer and is encrypted. Up to 1,000 items are kept for 30 days. "
             "Pinned items are not removed automatically. What you copy is also kept while sync is stopped.\n\n"
             "A password is left out only if your password manager marks it as private. "
             "Any other password you copy is kept like normal text."
@@ -699,6 +699,141 @@ STRINGS = {
             "This server cannot sign in phones with a code yet. Ask the person who runs it to update ClipCascade "
             "there. Until then, sign in on the phone with the server address and your password."
         ),
+
+        # Pausing sync, and what stays on this device (gui/tray.py, gui/history_window.py)
+        "tray_pause": "Pause",
+        "pause_minutes": "{count} minutes",
+        "pause_open_end": "Until I turn it back on",
+        "tray_resume": "Turn sync back on",
+        "tray_arrived": "Arrived while paused: {count}…",
+        "pause_status": "Paused, {left}",
+        "pause_status_open_end": "Paused until you turn it back on",
+        "pause_left.one": "{count} minute left",
+        "pause_left.other": "{count} minutes left",
+        "pause_left_short": "less than a minute left",
+        "pause_kept.one": "{count} item arrived and is in the history.",
+        "pause_kept.other": "{count} items arrived and are in the history.",
+        "pause_lost.one": "{count} item arrived but could not be kept.",
+        "pause_lost.other": "{count} items arrived but could not be kept.",
+        "pause_text": "Sync is paused, {left}.",
+        "pause_text_open_end": "Sync is paused until you turn it back on.",
+        "pause_resume": "Turn on",
+        "pause_not_saved": (
+            "Sync is paused, but this could not be saved. After a restart of the app it would run again."
+        ),
+        "pause_over_title": "Sync is on again",
+        "pause_over_text": "What you copy from now on goes to your other devices.",
+        "status_and_pause": "{status} · {pause}",
+        "tray_just_copied": "What I copy",
+        "tray_just_copied_armed": "What I copy (the next copy stays here)",
+        "tray_hold_next": "Do not send the next copy",
+        "tray_plain_text": "Remove formatting from the last copy",
+        "tray_clean_link": "Clean the last copied link…",
+        "tray_programs": "Programs that are not synced…",
+        "hold_files_title": "Files not sent",
+        "hold_files_text": "The files you just copied stay on this computer, as you asked.",
+        "plain_title": "Formatting removed",
+        "plain_text": "Only the text is left. You can paste it now.",
+        "plain_not_title": "Nothing was changed",
+        "plain_not.image": "The last copy is an image, which has no text to keep.",
+        "plain_not.files": "The last copy is files. Only text has formatting to remove.",
+        "plain_not.private": "A program marked the last copy as private, so ClipCascade does not touch it.",
+        "plain_not.busy": "Another program is using the clipboard. Try again in a moment.",
+        "plain_not.empty": "There is nothing to work with. Copy some text first.",
+        "plain_hotkey": "Remove formatting with {hotkey}",
+        "help_plain_hotkey": (
+            "Leaves only the text of what you just copied: no font, color or style. Works from any app."
+        ),
+
+        # Cleaning a link
+        "link_title_clean": "Clean link",
+        "link_old": "Before",
+        "link_new": "After",
+        "link_gone": "Taken away: {names}",
+        "link_copy_clean": "Copy clean link",
+        "link_nothing_title": "Nothing to clean",
+        "link_nothing": "No tracking part that ClipCascade knows is in this link, so it stays as it is.",
+        "link_none": "The last copy is not a single web address. Copy just the link, then try again.",
+
+        # Snippets
+        "tab_history": "History",
+        "tab_snippets": "Snippets",
+        "snippets_new": "New snippet",
+        "snippets_empty_title": "No snippets yet",
+        "snippets_empty_text": (
+            "Save texts you use often, such as an address or a reply. "
+            "They stay on this computer, also when you clear the history."
+        ),
+        "snippets_hint": "Only on this computer. Enter to copy, Tab for the history",
+        "snippets_count.one": "{count} snippet",
+        "snippets_count.other": "{count} snippets",
+        "snippets_state_title.no_store": "Snippets cannot be saved here",
+        "snippets_state_text.no_store": (
+            "This computer's password store is missing or locked, and ClipCascade does not write snippets "
+            "without protecting them. Unlock or turn on the store, then try again."
+        ),
+        "snippets_state_title.key_lost": "The old snippets cannot be opened",
+        "snippets_state_text.key_lost": (
+            "The key for them is no longer in this computer's password store. If the store was only changed or "
+            "locked, try again. You can also begin a new list; the old file is kept."
+        ),
+        "snippets_state_title.damaged": "The old snippets cannot be opened",
+        "snippets_state_text.damaged": "Their file is damaged. You can begin a new list; the old file is kept.",
+        "snippets_state_title.newer": "A newer ClipCascade saved these snippets",
+        "snippets_state_text.newer": "Install the newest version to see them. Nothing was changed.",
+        "snippets_state_title.busy": "The snippets cannot be used right now",
+        "snippets_state_text.busy": (
+            "Check that the disk is not full and that ClipCascade is not running twice, then try again."
+        ),
+        "snippets_start_again": "Begin a new list",
+        "snippet_edit": "Edit",
+        "snippet_edit_title": "Edit snippet",
+        "snippet_title_label": "Title (optional)",
+        "snippet_text_label": "Text",
+        "snippet_text_help": (
+            "{{ngày}}, {{giờ}}, {{date}} and {{time}} fill themselves in. For any other word in braces, such as "
+            "{example}, you are asked when you use the snippet. Write {{{{ for a brace."
+        ),
+        "snippet_example": "name",
+        "snippet_save": "Save",
+        "snippet_unsaved": "This is not saved yet. Press Esc once more to discard it.",
+        "snippet_error.empty": "Write some text first.",
+        "snippet_error.long": "At most 80 characters for the title and 10,000 for the text.",
+        "snippet_error.full": "There are already 500 snippets. Delete one you no longer need.",
+        "snippet_error.gone": "This snippet is no longer there.",
+        "snippet_too_long": "This text is longer than 10,000 characters, too long for a snippet.",
+        "snippet_saved": "Saved",
+        "snippet_delete_title": "Delete this snippet?",
+        "snippet_delete_text": "“{name}” is deleted from this computer. This can't be undone.",
+        "snippet_asks": "To fill in: {names}",
+        "snippet_up": "Move up",
+        "snippet_down": "Move down",
+        "snippet_fill_title": "Fill in and copy",
+        "snippet_preview": "What will be copied",
+
+        # The menu of an item
+        "item_more": "More",
+        "item_copy": "Copy",
+        "item_send": "Send to my other devices",
+        "item_clean_link": "Clean link…",
+        "item_to_snippet": "Save as snippet…",
+        "item_sent": "Sent to your other devices.",
+        "item_not_sent": "Not sent. Check that sync is connected and sending is turned on.",
+        "history_here": "Only on this device",
+        "history_while_paused": "Arrived while paused",
+
+        # Programs that are not synced (gui/programs_window.py)
+        "programs_title": "Programs that are not synced",
+        "programs_text": (
+            "What you copy in these programs never leaves this computer. The system cannot always tell which "
+            "program a copy comes from. Then it is synced as usual."
+        ),
+        "programs_empty": "No programs yet. Add one below.",
+        "programs_add": "Add",
+        "programs_type": "Choose a running program or type its name",
+        "programs_keep": "Still keep it in the history",
+        "programs_full": "The list is full. Remove a program you no longer need.",
+        "programs_remove": "Remove",
     },
     "vi": {
         # Dùng chung
@@ -955,8 +1090,8 @@ STRINGS = {
             "Khi đó, tệp gửi bằng “Gửi tệp…” nằm trong ClipCascade ở thư mục tải xuống."
         ),
         "help_history": (
-            "Lịch sử chỉ nằm trên máy này và được mã hóa. App giữ tối đa 200 mục trong 30 ngày. "
-            "Mục đã ghim không tự xóa. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép.\n\n"
+            "Lịch sử chỉ nằm trên máy này và được mã hóa. App giữ tối đa 1.000 mục trong 30 ngày. "
+            "Mục đã ghim không tự xóa. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép. Khi tạm dừng thì không lưu.\n\n"
             "App chỉ bỏ qua mật khẩu khi trình quản lý mật khẩu đánh dấu đó là nội dung riêng tư. "
             "Mật khẩu chép từ nơi khác vẫn được lưu như chữ thường."
         ),
@@ -1379,6 +1514,141 @@ STRINGS = {
             "Máy chủ này chưa cho điện thoại đăng nhập bằng mã. Bạn nhờ người quản lý cập nhật ClipCascade trên "
             "máy chủ. Trong lúc chờ, bạn đăng nhập trên điện thoại bằng địa chỉ máy chủ và mật khẩu."
         ),
+
+        # Tạm dừng, và những gì chỉ ở lại máy này
+        "tray_pause": "Tạm dừng",
+        "pause_minutes": "{count} phút",
+        "pause_open_end": "Đến khi tôi bật lại",
+        "tray_resume": "Bật lại đồng bộ",
+        "tray_arrived": "Đến lúc tạm dừng: {count} mục…",
+        "pause_status": "Tạm dừng, {left}",
+        "pause_status_open_end": "Tạm dừng đến khi bạn bật lại",
+        "pause_left.one": "còn {count} phút",
+        "pause_left.other": "còn {count} phút",
+        "pause_left_short": "còn chưa đến 1 phút",
+        "pause_kept.one": "{count} mục đã đến, đang nằm trong lịch sử.",
+        "pause_kept.other": "{count} mục đã đến, đang nằm trong lịch sử.",
+        "pause_lost.one": "{count} mục đã đến nhưng không giữ lại được.",
+        "pause_lost.other": "{count} mục đã đến nhưng không giữ lại được.",
+        "pause_text": "Đang tạm dừng đồng bộ, {left}.",
+        "pause_text_open_end": "Đang tạm dừng đồng bộ đến khi bạn bật lại.",
+        "pause_resume": "Bật lại",
+        "pause_not_saved": (
+            "Đã tạm dừng, nhưng app chưa ghi nhớ được. Nếu mở lại app, đồng bộ sẽ chạy lại."
+        ),
+        "pause_over_title": "Đồng bộ đã bật lại",
+        "pause_over_text": "Từ giờ nội dung bạn chép lại được gửi sang các máy khác.",
+        "status_and_pause": "{status} · {pause}",
+        "tray_just_copied": "Nội dung tôi chép",
+        "tray_just_copied_armed": "Nội dung tôi chép (lần tới không gửi)",
+        "tray_hold_next": "Không gửi lần chép tới",
+        "tray_plain_text": "Bỏ định dạng nội dung vừa chép",
+        "tray_clean_link": "Làm sạch link vừa chép…",
+        "tray_programs": "Chương trình không đồng bộ…",
+        "hold_files_title": "Không gửi tệp",
+        "hold_files_text": "Các tệp bạn vừa chép chỉ ở trên máy này, đúng như bạn chọn.",
+        "plain_title": "Đã bỏ định dạng",
+        "plain_text": "Chỉ còn lại chữ. Bạn dán được rồi.",
+        "plain_not_title": "Không có gì thay đổi",
+        "plain_not.image": "Nội dung vừa chép là ảnh, không có chữ để giữ lại.",
+        "plain_not.files": "Nội dung vừa chép là tệp. Chỉ chữ mới có định dạng để bỏ.",
+        "plain_not.private": "Một chương trình đánh dấu nội dung vừa chép là riêng tư, nên app không đụng tới.",
+        "plain_not.busy": "Chương trình khác đang dùng bảng nhớ tạm. Bạn đợi một chút rồi thử lại.",
+        "plain_not.empty": "Chưa có gì để xử lý. Bạn chép một đoạn chữ trước nhé.",
+        "plain_hotkey": "Bỏ định dạng bằng {hotkey}",
+        "help_plain_hotkey": (
+            "Chỉ giữ lại chữ của nội dung vừa chép, bỏ phông, màu và kiểu. Dùng được từ bất kỳ ứng dụng nào."
+        ),
+
+        # Làm sạch link
+        "link_title_clean": "Làm sạch link",
+        "link_old": "Trước",
+        "link_new": "Sau",
+        "link_gone": "Phần bỏ đi: {names}",
+        "link_copy_clean": "Chép link sạch",
+        "link_nothing_title": "Không có gì để làm sạch",
+        "link_nothing": "Link này không có phần theo dõi nào mà app biết, nên app giữ nguyên.",
+        "link_none": "Nội dung vừa chép không phải là một link. Bạn chép riêng link rồi thử lại.",
+
+        # Mẫu câu
+        "tab_history": "Lịch sử",
+        "tab_snippets": "Mẫu câu",
+        "snippets_new": "Mẫu câu mới",
+        "snippets_empty_title": "Chưa có mẫu câu nào",
+        "snippets_empty_text": (
+            "Lưu những đoạn bạn hay dùng, ví dụ địa chỉ hoặc câu trả lời. "
+            "Mẫu câu nằm trên máy này, xóa lịch sử cũng không mất."
+        ),
+        "snippets_hint": "Chỉ trên máy này. Enter để chép, Tab về lịch sử",
+        "snippets_count.one": "{count} mẫu câu",
+        "snippets_count.other": "{count} mẫu câu",
+        "snippets_state_title.no_store": "Máy này chưa lưu được mẫu câu",
+        "snippets_state_text.no_store": (
+            "Kho mật khẩu của máy không có hoặc đang khóa, và app không ghi mẫu câu khi chưa bảo vệ được. "
+            "Bạn mở khóa hoặc bật kho rồi thử lại."
+        ),
+        "snippets_state_title.key_lost": "Không mở được mẫu câu cũ",
+        "snippets_state_text.key_lost": (
+            "Khóa của chúng không còn trong kho mật khẩu của máy. Nếu kho chỉ bị đổi hoặc đang khóa, bạn thử lại. "
+            "Bạn cũng có thể tạo danh sách mới, tệp cũ vẫn được giữ."
+        ),
+        "snippets_state_title.damaged": "Không mở được mẫu câu cũ",
+        "snippets_state_text.damaged": "Tệp bị hỏng. Bạn có thể tạo danh sách mới, tệp cũ vẫn được giữ.",
+        "snippets_state_title.newer": "Mẫu câu do bản ClipCascade mới hơn lưu",
+        "snippets_state_text.newer": "Bạn cài bản mới nhất để xem. App không thay đổi gì trong đó.",
+        "snippets_state_title.busy": "Lúc này chưa dùng được mẫu câu",
+        "snippets_state_text.busy": (
+            "Bạn kiểm tra xem ổ đĩa có đầy không và ClipCascade có đang chạy hai lần không, rồi thử lại."
+        ),
+        "snippets_start_again": "Tạo danh sách mới",
+        "snippet_edit": "Sửa",
+        "snippet_edit_title": "Sửa mẫu câu",
+        "snippet_title_label": "Tên (không bắt buộc)",
+        "snippet_text_label": "Nội dung",
+        "snippet_text_help": (
+            "{{ngày}}, {{giờ}}, {{date}} và {{time}} tự điền. Với từ khác trong ngoặc nhọn, ví dụ {example}, "
+            "app hỏi bạn khi dùng. Muốn có dấu ngoặc nhọn thì gõ {{{{."
+        ),
+        "snippet_example": "tên",
+        "snippet_save": "Lưu",
+        "snippet_unsaved": "Bạn chưa lưu. Bấm Esc lần nữa để bỏ.",
+        "snippet_error.empty": "Bạn viết nội dung trước nhé.",
+        "snippet_error.long": "Tên dài tối đa 80 ký tự, nội dung tối đa 10.000 ký tự.",
+        "snippet_error.full": "Đã có 500 mẫu câu. Bạn xóa bớt một mẫu không còn dùng.",
+        "snippet_error.gone": "Mẫu câu này không còn nữa.",
+        "snippet_too_long": "Đoạn này dài hơn 10.000 ký tự nên không lưu thành mẫu câu được.",
+        "snippet_saved": "Đã lưu",
+        "snippet_delete_title": "Xóa mẫu câu này?",
+        "snippet_delete_text": "“{name}” sẽ bị xóa khỏi máy này. Bạn không lấy lại được.",
+        "snippet_asks": "Cần điền: {names}",
+        "snippet_up": "Chuyển lên",
+        "snippet_down": "Chuyển xuống",
+        "snippet_fill_title": "Điền rồi chép",
+        "snippet_preview": "Nội dung sẽ chép",
+
+        # Menu của một mục
+        "item_more": "Khác",
+        "item_copy": "Sao chép",
+        "item_send": "Gửi đi",
+        "item_clean_link": "Làm sạch link…",
+        "item_to_snippet": "Lưu thành mẫu câu…",
+        "item_sent": "Đã gửi sang các máy khác của bạn.",
+        "item_not_sent": "Chưa gửi được. Bạn kiểm tra xem đã kết nối và đã bật gửi chưa.",
+        "history_here": "Chỉ trên máy này",
+        "history_while_paused": "Đến lúc tạm dừng",
+
+        # Chương trình không đồng bộ
+        "programs_title": "Chương trình không đồng bộ",
+        "programs_text": (
+            "Nội dung bạn chép trong các chương trình này không rời khỏi máy. Hệ thống không phải lúc nào cũng "
+            "cho biết bạn chép từ chương trình nào. Khi đó nội dung vẫn được đồng bộ như thường."
+        ),
+        "programs_empty": "Chưa có chương trình nào. Bạn thêm ở dưới.",
+        "programs_add": "Thêm",
+        "programs_type": "Chọn chương trình đang chạy hoặc gõ tên",
+        "programs_keep": "Vẫn lưu trong lịch sử",
+        "programs_full": "Danh sách đã đầy. Bạn bỏ bớt một chương trình không còn cần.",
+        "programs_remove": "Bỏ",
     },
 }
 

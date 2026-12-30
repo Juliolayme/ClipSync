@@ -16,6 +16,7 @@ from cli.info import CustomDialog
 from core.config import Config
 from core.constants import *
 from clipboard.file_utils import save_download_file
+from history.present import pause_arrived, pause_status
 
 
 if PLATFORM != WINDOWS:
@@ -33,6 +34,7 @@ class TaskbarPanel:
         ws_interface=None,  # type= interfaces.ws_interface.WSInterface
         config: Config = None,
         update_checker=None,  # type= utils.update_checker.UpdateChecker
+        pause=None,  # type= utils.pause.Pause
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -44,6 +46,8 @@ class TaskbarPanel:
         self.donation_url = donation_url
         self.ws_interface = ws_interface
         self.config = config
+        self.pause = pause
+        self._shown_pause = ""
 
         self.is_disconnecting = False
         self.disconnecting_items = None
@@ -189,6 +193,16 @@ class TaskbarPanel:
             else:
                 menu_items.insert(0, ("⛓️‍💥 Disconnect", self._on_disconnect))
 
+        # Add pause options (right after connect/disconnect)
+        if self.pause is not None:
+            menu_items[1:1] = [("▶️  Turn sync back on", self.pause.end)] if self.pause.active else [
+                ("⏸️  Pause for 15 minutes", lambda: self.pause.begin(15)),
+                ("⏸️  Pause until I turn it back on", self.pause.begin),
+            ]
+            if self.pause.active:
+                pause = self.pause.snapshot()
+                menu_items.insert(0, (" ".join(filter(None, (pause_status(pause) + ".", pause_arrived(pause)))), None))
+
         # Add update option (before the last 3 items)
         if self.new_version:
             menu_items[len(menu_items) - 3:len(menu_items) - 3] = [
@@ -237,6 +251,12 @@ class TaskbarPanel:
                 self.previous_stats = current_stats
                 self.previous_stats_items = (current_stats, 0, None)
                 self.update_menu(no_dialog=True)
+            if self.pause is not None:
+                state = self.pause.snapshot()
+                pause = f"{pause_status(state)} {pause_arrived(state)}" if state["active"] else ""
+                if pause != self._shown_pause:
+                    self._shown_pause = pause
+                    self.update_menu(no_dialog=True)
             time.sleep(1)  # Sleep for 1 second
 
     def _look_at_updates(self, checker):

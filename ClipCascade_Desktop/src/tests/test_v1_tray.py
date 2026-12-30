@@ -8,6 +8,8 @@ from unittest import mock
 import v1_support
 
 import i18n
+from utils.hold_next import HoldNext
+from utils.pause import Pause
 from v1_support import MemoryConfig
 
 
@@ -61,6 +63,8 @@ class TestTrayMenu(unittest.TestCase):
             disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
             file_download_items=None, download_status="", previous_stats_items=None,
             ws_interface=self.connection, history_panel=self.history, history_hotkey="",
+            pause=None, hold=None, programs_panel=None, on_plain_text=None, on_clean_link=None, plain_text_hotkey="",
+            _shown_title="ClipCascade", _icon_paused=False,
             files_panel=self.files, files_status="", link_panel=self.link, share_page=None, share_address=None,
             signed_in_panel=self.devices, on_sign_in_again_callback=self.sign_in_again,
             _stopped=mock.Mock(is_set=lambda: False), icon=types.SimpleNamespace(menu=None, icon=None),
@@ -220,6 +224,83 @@ class TestTrayMenu(unittest.TestCase):
         self.assertEqual(self.config.data["language"], "en")
         self.assertEqual(self.texts()[:4], ["Sync: Connected", "Clipboard history…", "Send files…", "Stop sync"])
 
+    def with_pause(self):
+        self.panel.pause = Pause(self.config)
+        self.panel.hold, self.panel.programs_panel = HoldNext(), mock.Mock()
+        self.panel.on_plain_text, self.panel.on_clean_link = mock.Mock(), mock.Mock()
+        self.panel._show_icon = self.icons = mock.Mock()
+        self.panel.pause.add_listener(self.panel._pause_changed)
+        self.addCleanup(self.panel.pause.end)
+
+    def click(self, *path):
+        rows = self.rows()
+        for text in path:
+            entry = next(row for row in rows if row.text.split("\t")[0] == text)
+            rows = entry.submenu or ()
+        entry(self.panel.icon)
+
+    def test_the_menu_stays_short(self):
+        self.with_pause()
+        self.assertEqual(self.texts(), [
+            "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Gửi tệp…", "Nội dung tôi chép", "Tạm dừng", "Dừng đồng bộ",
+            "Thêm điện thoại…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
+        self.assertEqual(self.default(), ["Lịch sử sao chép…"])
+        for name in ("Nội dung tôi chép", "Tạm dừng"):
+            self.assertLessEqual(len(list(next(row for row in self.rows() if row.text == name).submenu)), 5)
+
+    def test_pausing(self):
+        self.with_pause()
+        self.click("Tạm dừng", "15 phút")
+        self.assertEqual(self.panel.pause.snapshot()["active"], True)
+        self.assertEqual(self.texts()[0], "Đồng bộ: Tạm dừng, còn 15 phút")
+        self.assertEqual(self.icons.call_count, 1, "the icon has to look different")
+        self.panel.pause.arrived()
+        self.assertEqual((self.texts()[1], self.icons.call_count), ("Đến lúc tạm dừng: 1 mục…", 1))
+        self.rows()[1](self.panel.icon)
+        self.history.open.assert_called_once_with()
+        self.assertNotIn("Tạm dừng", self.texts())
+        self.connection.is_connected = False
+        self.assertEqual(self.texts()[0], "Đồng bộ: Đang kết nối lại… · Tạm dừng, còn 15 phút")
+        self.connection.is_connected = True
+        self.click("Bật lại đồng bộ")
+        self.assertEqual((self.texts()[:2], self.icons.call_count), (["Đồng bộ: Đã kết nối", "Lịch sử sao chép…"], 2))
+
+    def test_the_icon_tells_by_its_shape(self):
+        self.with_pause()
+        looks = set()
+        for paused in (False, True):
+            for waiting in (False, True):
+                self.panel.is_file_download_enabled = waiting
+                looks.add(self.panel._current_icon().convert("L").tobytes())
+            self.panel.pause.begin()
+        self.assertEqual(len(looks), 4)
+
+    def test_a_pause_that_was_not_saved_is_said(self):
+        self.with_pause()
+        self.config.saves = False
+        self.panel._show_tray_message = said = mock.Mock()
+        self.click("Tạm dừng", "Đến khi tôi bật lại")
+        self.assertTrue(self.panel.pause.active)
+        said.assert_called_once_with(i18n.t("pause_not_saved"))
+
+    def test_what_was_just_copied(self):
+        self.with_pause()
+        self.panel.plain_text_hotkey = "Ctrl+Alt+P"
+        self.click("Nội dung tôi chép", "Bỏ định dạng nội dung vừa chép")
+        self.panel.on_plain_text.assert_called_once_with()
+        self.click("Nội dung tôi chép", "Làm sạch link vừa chép…")
+        self.panel.on_clean_link.assert_called_once_with()
+        self.click("Nội dung tôi chép", "Chương trình không đồng bộ…")
+        self.panel.programs_panel.open.assert_called_once_with()
+        self.click("Nội dung tôi chép", "Không gửi lần chép tới")
+        self.assertTrue(self.panel.hold.armed)
+        armed = next(row for row in self.rows() if row.text == "Nội dung tôi chép (lần tới không gửi)")
+        self.assertTrue(next(iter(armed.submenu)).checked)
+        self.click("Nội dung tôi chép (lần tới không gửi)", "Không gửi lần chép tới")
+        self.assertFalse(self.panel.hold.armed)
+        self.panel.programs_panel = None  # Where the system does not name the program.
+        self.assertEqual(len(list(next(row for row in self.rows() if row.text == "Nội dung tôi chép").submenu)), 3)
+
     def test_status_is_not_said_twice(self):
         self.panel.previous_stats_items = ("Đã kết nối", 0, None)
         self.assertEqual(self.texts()[1], "Lịch sử sao chép…")
@@ -227,6 +308,7 @@ class TestTrayMenu(unittest.TestCase):
         self.assertEqual(self.texts()[1], "2 thiết bị đang kết nối")
 
     def test_rows_keep_their_identity_in_every_language_and_state(self):
+        self.with_pause()
         keys = [entry._clipcascade_key for entry in self.rows()]
         self.assertEqual(len(set(keys)), len(keys))
         i18n.set_language("en")

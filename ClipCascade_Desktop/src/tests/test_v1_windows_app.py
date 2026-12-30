@@ -21,6 +21,8 @@ v1_support.ensure_crypto()
 
 import win32clipboard  # noqa: E402
 import win32con  # noqa: E402
+import win32gui  # noqa: E402
+import win32process  # noqa: E402
 from PIL import Image, ImageGrab  # noqa: E402
 
 import i18n  # noqa: E402
@@ -31,8 +33,12 @@ from gui import tk_owner  # noqa: E402
 from gui.tray import TaskbarPanel  # noqa: E402
 from history.key import SERVICE, open_history  # noqa: E402
 from history.service import HistoryService  # noqa: E402
-from utils import secret_storage  # noqa: E402
+from utils import programs, secret_storage  # noqa: E402
 from utils.global_hotkey import GlobalHotkey  # noqa: E402
+from utils.hold_next import HoldNext  # noqa: E402
+from utils.pause import Pause  # noqa: E402
+from utils.programs import ProgramRules  # noqa: E402
+from windows_clipboard_source import set_clipboard  # noqa: E402
 
 HELPER = os.path.join(os.path.dirname(__file__), "windows_clipboard_source.py")
 MARKER_SCRIPT = os.path.join(
@@ -142,6 +148,163 @@ def test_received_items_are_not_echoed_and_copying_them_again_sends_them(app):
     assert texts(app) == ["image", "đã nhận"]  # Moved to the top, not doubled.
 
 
+# Pausing, programs and formatting ------------------------------------------------
+
+OWNER = """
+import sys, tkinter
+root = tkinter.Tk()
+root.clipboard_clear()
+root.clipboard_append(sys.argv[1])
+root.update()
+print("copied", flush=True)
+root.mainloop()
+"""
+
+
+@pytest.fixture
+def notepad():
+    """A program that every Windows has, told to copy its own text."""
+    process = subprocess.Popen(["notepad.exe"])
+    found = []
+
+    def look(window, _):
+        if win32process.GetWindowThreadProcessId(window)[1] == process.pid and win32gui.IsWindowVisible(window):
+            found.append(window)
+
+    def edit():
+        found.clear()
+        win32gui.EnumWindows(look, None)
+        return next((field for window in found for field in [win32gui.FindWindowEx(window, 0, "Edit", None)] if field), None)
+
+    wait(edit, 20)
+
+    def copy(text):
+        field = edit()
+        win32gui.SendMessage(field, win32con.WM_SETTEXT, 0, text)
+        win32gui.SendMessage(field, win32con.EM_SETSEL, 0, -1)
+        win32gui.SendMessage(field, win32con.WM_COPY, 0, 0)
+
+    yield copy
+    process.kill()
+    process.wait(10)
+
+
+def test_which_program_copied(notepad):
+    assert programs.supported()
+    notepad("chép trong Notepad")
+    assert programs.clipboard_owner() == "notepad.exe"
+    assert "notepad.exe" in [program["name"].lower() for program in programs.running()]
+    print("\nrunning programs:", programs.running())
+    started = time.perf_counter()
+    for _ in range(20):
+        programs.clipboard_owner()
+    print(f"asking Windows for the owner: {(time.perf_counter() - started) * 50:.2f} ms")
+    process = subprocess.Popen([sys.executable, "-c", OWNER, "từ Python"], stdout=subprocess.PIPE)
+    try:
+        process.stdout.readline()
+        assert programs.clipboard_owner().lower() == os.path.basename(os.path.realpath(sys.executable)).lower() \
+            or programs.clipboard_owner().lower().startswith("python")
+    finally:
+        process.kill()
+        process.communicate()
+    run(HELPER, "text", "không có chủ")  # Opened without a window: Windows then names nobody.
+    assert programs.clipboard_owner() is None
+
+
+def test_copies_of_a_program_on_the_list_stay_here(app, notepad):
+    rules = app.program_rules = ProgramRules(app.config)
+    rules.set("NOTEPAD", keep=False)
+    run(HELPER, "text", "trước")
+    wait(lambda: app.sent == [("text", "trước")])
+    notepad("mật khẩu")
+    time.sleep(1.5)
+    assert texts(app) == ["trước"] and len(app.sent) == 1
+    rules.set("notepad.exe", keep=True)
+    notepad("chỉ ở đây")
+    wait(lambda: texts(app) == ["chỉ ở đây", "trước"])
+    assert app.history.list()[0]["here"] and len(app.sent) == 1
+    # Another program copies while the monitor still waits to read the copy from the list.
+    rules.set("notepad.exe", keep=False)
+    run(HELPER, "text", "sau")
+    notepad("mật khẩu hai")
+    time.sleep(1.5)
+    run(HELPER, "text", "cuối")
+    wait(lambda: ("text", "cuối") in app.sent)
+    assert not any("mật khẩu" in text for _, text in app.sent) and not any("mật khẩu" in text for text in texts(app))
+
+
+def test_pausing_with_the_real_clipboard(app):
+    pause = app.pause = Pause(app.config)
+    app.stop()
+    app.on_copy(lambda payload, kind, is_current, content_size_bytes: app.sent.append((kind, payload)))
+    wait(lambda: monitor._hwnd)
+    time.sleep(0.5)
+    run(HELPER, "text", "trước")
+    wait(lambda: len(app.sent) == 1)
+    subprocess.Popen([sys.executable, HELPER, "text", "ngay lúc bấm"]).wait(30)
+    pause.begin(5)  # The monitor waits half a second before it reads.
+    app.start_anew()
+    assert monitor._clipboard_thread is None
+    run(HELPER, "text", "trong lúc dừng")
+    time.sleep(1)
+    pause.end()
+    app.start_anew()
+    time.sleep(1.5)
+    assert app.sent == [("text", "trước")] and texts(app) == ["trước"]
+    run(HELPER, "text", "sau đó")
+    wait(lambda: app.sent[1:] == [("text", "sau đó")])
+
+
+def test_the_next_copy_stays_here(app):
+    hold = app.hold = HoldNext(monitor.position)
+    run(HELPER, "text", "đã chép rồi")
+    hold.arm()  # That copy has not been read yet, and it is not the next one.
+    wait(lambda: app.sent == [("text", "đã chép rồi")])
+    assert hold.armed
+    run(HELPER, "text", "riêng")
+    wait(lambda: texts(app)[0] == "riêng")
+    run(HELPER, "text", "chung")
+    wait(lambda: len(app.sent) == 2)
+    assert app.sent[1] == ("text", "chung") and not hold.armed
+    # Copied again from the history it still stays here.
+    item = next(item for item in app.history.list() if item["text"] == "riêng")
+    app.copy_from_history("text", "riêng", here=True)
+    time.sleep(1.5)
+    assert len(app.sent) == 2 and app.history.is_here(item["id"])
+
+
+def formats():
+    win32clipboard.OpenClipboard()
+    try:
+        found, number = [], win32clipboard.EnumClipboardFormats(0)
+        while number:
+            found.append(number)
+            number = win32clipboard.EnumClipboardFormats(number)
+        return found
+    finally:
+        win32clipboard.CloseClipboard()
+
+
+def test_removing_the_formatting(app):
+    html, rtf = map(win32clipboard.RegisterClipboardFormat, ("HTML Format", "Rich Text Format"))
+    text = "Đậm\r\n\t thụt  vào e\u0302\u0301 👍🏽 \r\n"
+    set_clipboard((win32con.CF_UNICODETEXT, text), (html, b"<b>x</b>"), (rtf, rb"{\rtf1 x}"))
+    wait(lambda: len(app.sent) == 1)
+    assert html in formats()
+    assert app.remove_formatting() == "text"
+    assert html not in formats() and rtf not in formats()
+    assert monitor.read_now() == ("text", text)
+    time.sleep(1.5)
+    assert app.sent == [("text", text)]
+    run(HELPER, "image", "9")
+    wait(lambda: len(app.sent) == 2)
+    assert app.remove_formatting() == "image" and win32con.CF_DIB in formats()
+    run(HELPER, "files", HELPER)
+    assert monitor.read_now() == ("files", None)
+    run(MARKER_SCRIPT, "--marker", "exclude", "--text", "SECRET")
+    assert app.remove_formatting() == "private"
+
+
 def test_shortcut_works_and_a_taken_one_is_only_logged(caplog):
     pressed = threading.Event()
     first = GlobalHotkey("Ctrl+Alt+F23", pressed.set)
@@ -178,7 +341,9 @@ def test_tray_menu_in_the_real_notification_area(tmp_path):
     connection = mock.Mock(is_connected=True, disconnected=False)
     connection.get_stats.return_value = "Đã kết nối"
     i18n.set_language("vi")
-    panel = TaskbarPanel(ws_interface=connection, config=config, history_panel=mock.Mock())
+    panel = TaskbarPanel(
+        ws_interface=connection, config=config, history_panel=mock.Mock(), pause=Pause(config),
+        hold=HoldNext(monitor.position), on_plain_text=mock.Mock(), on_clean_link=mock.Mock(), programs_panel=mock.Mock())
     panel.history_hotkey = "Ctrl+Alt+H"
     problems = []
 
@@ -198,6 +363,15 @@ def test_tray_menu_in_the_real_notification_area(tmp_path):
             wait(lambda: native_menu(panel.icon)[1] == "Clipboard history…\tCtrl+Alt+H")
             panel.icon()  # What a click on the icon does.
             assert panel.history_panel.open.call_count == 1
+            print(native_menu(panel.icon))
+            panel._hold_next()
+            wait(lambda: "What I copy (the next copy stays here)" in native_menu(panel.icon)[0])
+            panel.pause.begin(5)
+            wait(lambda: "Sync: Paused, 5 minutes left" in native_menu(panel.icon)[0])
+            assert "Turn sync back on" in native_menu(panel.icon)[0]
+            wait(lambda: panel.icon.title == "ClipCascade · Paused, 5 minutes left")
+            panel.pause.end()
+            wait(lambda: "Pause" in native_menu(panel.icon)[0])
             print(native_menu(panel.icon))
         except BaseException as error:
             problems.append(error)

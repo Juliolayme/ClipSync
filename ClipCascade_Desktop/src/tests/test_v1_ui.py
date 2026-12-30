@@ -3,6 +3,7 @@
 Every visible text is printed with its position, so the log shows what a user
 would see. With CLIPCASCADE_SCREENSHOTS set, pictures are saved there too.
 """
+import gc
 import multiprocessing
 import os
 import sys
@@ -69,6 +70,11 @@ def descendants(widget):
 
 class WindowCase(unittest.TestCase):
     def setUp(self):
+        # Here the window and the app's side of it share a process. What is left of a closed window must be
+        # cleared away on this thread: Tk waits for ever when another one does it.
+        gc.disable()
+        self.addCleanup(gc.enable)
+        self.addCleanup(gc.collect)
         self.addCleanup(i18n.set_language, "en")
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
