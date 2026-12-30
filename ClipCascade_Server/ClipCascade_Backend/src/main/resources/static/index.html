@@ -58,6 +58,21 @@
         </div>
       </div>
 
+      <!-- Administrators only, once a newer version is out. Filled by updates.js. -->
+      <div id="update-notice" class="notice" role="status" hidden>
+        <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#info" /></svg>
+        <div>
+          <p><strong data-update="title"></strong></p>
+          <p data-update="current"></p>
+          <p data-update="note"></p>
+          <div class="actions">
+            <a class="btn btn-primary btn-sm" href="https://github.com/Juliolayme/ClipSync/releases/latest" target="_blank" rel="noopener noreferrer" data-update-new data-i18n="updates.open">Open download page</a>
+            <button type="button" id="update-later" class="btn btn-sm" data-i18n="updates.later">Later</button>
+            <button type="button" id="update-skip" class="btn btn-sm" data-i18n="updates.skip">Skip this version</button>
+          </div>
+        </div>
+      </div>
+
       <section id="home-view" class="view" aria-labelledby="home-title">
         <h1 id="home-title" class="visually-hidden" tabindex="-1" data-i18n="home.heading">Your devices</h1>
 
@@ -326,7 +341,8 @@
     <script src="/assets/js/sync.js"></script>
     <script src="/assets/js/message-log.js"></script>
     <script src="/assets/js/data-table.js"></script>
+    <script src="/assets/js/updates.js"></script>
     <script src="/assets/js/advance.js"></script>
-    <script src="/assets/js/main.js?v=3.5.0-v1.2"></script>
+    <script src="/assets/js/main.js?v=3.5.0-v1.3"></script>
   </body>
 </html>

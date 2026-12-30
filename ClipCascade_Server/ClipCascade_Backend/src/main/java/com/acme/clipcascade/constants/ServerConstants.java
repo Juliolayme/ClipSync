@@ -6,14 +6,14 @@ public class ServerConstants {
     // App version
     public static final String APP_VERSION = "3.5.0";
 
-    // Version URL
-    public static final String VERSION_URL = "https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/version.json";
+    // This project's own versions. Never the original project's: its server is another build.
+    public static final String VERSION_URL = "https://raw.githubusercontent.com/Juliolayme/ClipSync/main/version.json";
 
-    // Metadata URL
+    // The original project's, only for the link to donate to its author (off by default)
     public static final String METADATA_URL = "https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/metadata.json";
 
     // Help URL
-    public static final String HELP_URL = "https://github.com/Sathvik-Rao/ClipCascade/blob/main/README.md";
+    public static final String HELP_URL = "https://github.com/Juliolayme/ClipSync/blob/main/README.md";
 
     // Captcha Session ID
     public static final String CAPTCHA_SESSION_ID = "captcha_answer";

@@ -23,6 +23,7 @@
   let leaving = false;
   let changingAccount = false;
   let usesDefaultPassword = false;
+  let askedForUpdates = false;
   let usersTable = null;
   let log = null;
 
@@ -72,6 +73,10 @@
     showView(false);
     devices.start();
     loadFooter();
+    if (isAdmin && !usesDefaultPassword && !askedForUpdates) {
+      askedForUpdates = true;
+      window.ClipCascadeUpdates.start();
+    }
   }
   async function goToLogin(reason) {
     if (leaving) return;

@@ -27,6 +27,7 @@
       refreshAll = initialize(tools);
       apply(tools);
       hideNotice(status);
+      window.ClipCascadeUpdates.showCard();
       refreshAll();
     } catch (error) {
       console.warn("Could not load the server page:", error);

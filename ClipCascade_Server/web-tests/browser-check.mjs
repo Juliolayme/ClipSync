@@ -296,6 +296,32 @@ async function main() {
     await shoot(admin, 'user-delete', '/#users', {wholePage: false, ready: `document.querySelector('#users-body .btn-danger')`, act: page => page.click('#users-body .btn-danger')});
     await shoot(admin, 'server', '/#advanced', {ready: `document.querySelectorAll('#user-details-body tr').length >= 3 && document.getElementById('websocket-stats-output')?.textContent && document.getElementById('relay-usage-output').textContent.includes('GB') && document.getElementById('server-time-output').textContent`});
   });
+  await step('a newer version of the server', async () => {
+    await admin.goto('/#advanced');
+    await admin.waitFor(`document.getElementById('update-check')?.disabled === false`, 'the answer about new versions', 30000);
+    // What this server found on the real page. Not checked: the network can be down.
+    console.log(`    the real answer: ${await admin.text('#update-card [data-update=title]')} / ${await admin.text('#update-card [data-update=current]')}`);
+    const view = {enabled: true, current: '3.12.0', server: '3.13.0', newer: true, result: 'new',
+      notes: {vi: 'Gửi cả thư mục. Mạng đứt thì tự gửi tiếp từ chỗ dừng.', en: 'Send whole folders. A transfer that lost the network goes on by itself.'}};
+    const answers = {new: view, failed: {...view, newer: false, result: 'failed', notes: {}, server: undefined}, off: {enabled: false, current: '3.12.0'}};
+    for (const [name, answer] of Object.entries(answers)) {
+      const {identifier} = await admin.call('Page.addScriptToEvaluateOnNewDocument', {source: `{ const real = window.fetch;
+        window.fetch = (url, options) => String(url).endsWith('/latest-server-version')
+          ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(answer))})) : real(url, options); }`});
+      const shown = `document.getElementById('update-card')?.textContent.includes('3.12.0')`;
+      await shoot(admin, `update-${name}-card`, '/#advanced', {wholePage: false, ready: shown, act: page => page.evaluate(`document.getElementById('update-card').scrollIntoView({block: 'center'})`)});
+      if (name === 'new') {
+        const notice = `!document.getElementById('update-notice').hidden`;
+        await shoot(admin, 'update-new-notice', '/', {wholePage: false, ready: notice});
+        await admin.click('#update-skip');
+        await admin.goto('/#advanced');
+        await admin.waitFor(shown);
+        same(await admin.evaluate(notice), false, 'the notice after skipping this version');
+      }
+      await admin.call('Page.removeScriptToEvaluateOnNewDocument', {identifier});
+    }
+    await admin.look(phone);
+  });
   await step('administrator edits, unlocks and deletes', async () => {
     await admin.goto('/#users');
     const row = user => `[...document.querySelectorAll('#users-body tr')].find(tr => tr.cells[0].textContent === ${JSON.stringify(user)})`;

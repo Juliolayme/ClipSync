@@ -147,7 +147,7 @@ class SecurityHardeningTests {
         P2SDeliveryService delivery = mock(P2SDeliveryService.class);
 
         ClipCascadeController controller = new ClipCascadeController(
-                props, null, null, delivery, null, null, null, null, null, null, null, null);
+                props, null, null, delivery, null, null, null, null, null, null, null, null, null);
         UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
         Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
@@ -302,7 +302,7 @@ class SecurityHardeningTests {
         P2SDeliveryService delivery = mock(P2SDeliveryService.class);
 
         ClipCascadeController controller = new ClipCascadeController(
-                props, null, null, delivery, null, null, null, null, null, null, null, null);
+                props, null, null, delivery, null, null, null, null, null, null, null, null, null);
         UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
         Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
@@ -414,7 +414,7 @@ class SecurityHardeningTests {
 
             ClipCascadeController controller = new ClipCascadeController(
                     props, facade, mockUserService, delivery, null, null, null, null, null, null, null,
-                    new com.acme.clipcascade.service.PasswordChangeRateLimiter());
+                    new com.acme.clipcascade.service.PasswordChangeRateLimiter(), null);
             UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
             Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
 

@@ -315,7 +315,7 @@ All routes here require a logged-in user, including the configuration endpoints.
 | GET, DELETE | `/device-links/{id}` | State of a link of the calling session; ends it. |
 | POST | `/device-links/{id}/approve` | JSON `{"number":"0421"}`; lets the phone in. |
 | GET | `/clipbinary/recipients` | P2S only. `{"format":"ccb1","recipients":[{"id":"<STOMP session ID>","binary":true}]}` for the authenticated username; `Cache-Control: no-store`. See [P2S capabilities](#p2s-transfer-capabilities-and-recipient-discovery). |
-| GET | `/latest-server-version` | JSON fetched from the project's version URL; fields follow that upstream document. Can return `400` if fetching/parsing fails. |
+| GET | `/latest-server-version` | `{"enabled":true,"current":"3.12.0","result":"new","newer":true,"server":"3.13.0","notes":{"vi":"…","en":"…"}}`; `Cache-Control: no-store`. Whether a newer version of this server is out. `result` is `new`, `latest`, `failed` or, while another request asks, `checking`; `server` (the newest version) and `notes` are missing until an answer could be read, and stay when a later question fails. This server asks its project's `version.json` only when somebody looks, at most once a day and once an hour after a failure. With `CC_UPDATE_CHECK_ENABLED=false`: `{"enabled":false,"current":"…"}`. |
 | PUT | `/update-password` | JSON `{"newPassword":"<SHA3-512 digest>"}`. Updates the current user's password and expires their sessions. |
 | DELETE | `/logout-session` | No body. Logs the current user out of all active sessions; returns a plain-text status. |
 
@@ -330,7 +330,7 @@ All `/admin/*` routes below require an authenticated `ADMIN`. Mutations use
 | GET | `/admin/advance/fragment` | Admin-only HTML fragment containing Advanced dashboard tools and server configuration. Non-admins receive `403`. |
 | GET | `/admin/default-password-status` | JSON booleans `usingDefaultPassword` and `showPrompt`. Reading the status consumes the prompt for the current login when the default password is active. Non-admins receive `403`. |
 | GET | `/admin/server-version` | Same response as `/server-version`. |
-| GET | `/admin/latest-server-version` | Same response as `/latest-server-version`. |
+| GET, POST | `/admin/latest-server-version` | Same response as `/latest-server-version`. POST, without a body, asks now, at most once a minute. |
 | GET | `/admin/server-time` | Plain text `Epoch time: <seconds>`. |
 | GET | `/admin/websocket-stats` | Plain-text statistics for the active WebSocket mode. |
 | GET | `/admin/relay-usage` | `{"month":"2026-12","usedBytes":N,"limitBytes":N}`: what `/filesharing` and `/sharing` have passed on this month (UTC), counted as received and as sent. `limitBytes` 0 means no limit. |
@@ -1498,6 +1498,7 @@ Client-relevant server settings (defaults from this tree):
 | `CC_EXTERNAL_BROKER_ENABLED` | `false` | P2S external STOMP broker relay |
 | `CC_BROKER_HOST` / `CC_BROKER_PORT` | `localhost` / `61613` | Backend broker connection; clients still use `/clipsocket` |
 | `CC_BROKER_USERNAME` / `CC_BROKER_PASSWORD` | `admin` / `admin` | Server-to-broker credentials, not client HTTP credentials |
+| `CC_UPDATE_CHECK_ENABLED` | `true` | Asks once a day whether a newer version is out, for the administrator to see |
 | `CC_DONATIONS_ENABLED` | `false` | Donation link behavior |
 
 Database, logging, and BFA cache settings are operator settings documented in the
