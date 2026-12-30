@@ -2471,6 +2471,9 @@ for kind in ("interactive", "non_interactive"):
     shell("settings", "put", "secure", f"accessibility_{kind}_ui_timeout_ms", "8000")
 for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
     shell("settings", "put", "global", setting, "0")
+# Google's own apps ask for the Play services that are switched off here. Such a notification can slide in right
+# below a tap. The notifications of the app are read from the list, where they still are.
+shell("settings", "put", "global", "heads_up_notifications_enabled", "0")
 # Right after the start Android may not have drawn its own bars yet.
 for _ in range(30):
     if {"status", "navigation"} <= set(system_areas()):
