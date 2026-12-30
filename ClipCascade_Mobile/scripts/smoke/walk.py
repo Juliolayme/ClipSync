@@ -1677,9 +1677,10 @@ class Walk:
             shell("input", "keyevent", "4")
             wait_for(t("settings.title"))
 
-            computer.direct, computer.pace = True, 0.05
+            computer.direct, computer.pace = True, 0.5
             sending = self.in_background(lambda: computer.send("dở dang.bin", os.urandom(60_000_000)))
             open_tab("home")
+            tap(t("tab.home"))  # Away from the screen for sending, which an earlier step left open.
             wait_for(f"{t('common.cancel')}: {t('share.titleFrom', device=computer.name)}")
             time.sleep(2)
             started = time.time()
