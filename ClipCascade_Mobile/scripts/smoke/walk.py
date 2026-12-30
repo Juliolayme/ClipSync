@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import sqlite3
 import struct
 import subprocess
@@ -20,6 +21,7 @@ import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -1860,6 +1862,177 @@ class Walk:
         shell("rm", f"{self.downloads}/{large.name}")
         large.unlink()
 
+    def drop_the_network(self, picture, seconds=6):
+        """In the middle of a transfer. Answers with the time at which it was there again."""
+        airplane_mode(True)
+        try:
+            wait_for(t("pair.waitsForNetwork"), timeout=45)
+            screen(picture, "light")
+            time.sleep(seconds)
+        finally:
+            airplane_mode(False)
+        return time.time()
+
+    def moves(self):
+        wait_until(lambda nodes: any(" trên " in n.text for n in nodes), "the progress")
+
+    def files_go_on_after_airplane_mode(self):
+        """A direct connection, which breaks in the middle and is made again, or replaced by the server."""
+        browser = self.browser
+        large, digest = self.make_file("phim đứt mạng.bin", self.LARGE)
+        waits = f"{self.newest('files')}.textContent.includes('Đang chờ mạng')"
+        open_tab("share")
+        browser.choose(large)
+        wait_for(t("pair.offerIn"))
+        time.sleep(1)
+        tap(t("pair.accept"))
+        self.moves()
+        back = self.drop_the_network("share-waits-for-network-vi")
+        browser.wait(f"!({waits})", 60)
+        print(f"RESUME from Chrome: goes on {time.time() - back:.1f} s after the network is back, {browser.text('other-way')}")
+        browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 300)
+        self.check_saved(large.name, digest)
+        reveal(t("pair.doneIn", folder=t("share.downloads")))
+        tap_node(self.share_from_the_phone(large.name))
+        browser.wait(f"{self.newest('files')}.dataset.status === 'offered'")
+        browser.click("#share-log [data-action=accept]")
+        self.moves()
+        back = self.drop_the_network("share-waits-while-sending-vi")
+        browser.wait(f"!({waits})", 60)
+        print(f"RESUME to Chrome: goes on {time.time() - back:.1f} s after the network is back, {browser.text('other-way')}")
+        browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 300)
+        self.arrived_in_the_browser(large.name, digest)
+        reveal(t("pair.doneOutReceived"))
+        shell("rm", f"{self.downloads}/{large.name}")
+        large.unlink()
+
+    FOLDER = "Ảnh Đà Lạt"
+
+    def make_folder(self, count, size):
+        """{path: sha256}, with everything in two languages and three levels."""
+        made = {}
+        for number in range(count):
+            place = Path(self.FOLDER, f"Ngày {number % 3 + 1}", *["Hồ Xuân Hương"] * (number % 2), f"ảnh số {number:03}.jpg")
+            content = os.urandom(size) if number else b""
+            (self.files / place).parent.mkdir(parents=True, exist_ok=True)
+            (self.files / place).write_bytes(content)
+            made[str(place)] = hashlib.sha256(content).hexdigest()
+        return made
+
+    def saved_folder(self, name):
+        """What the phone has in Downloads/ClipCascade/<name>, hidden files too."""
+        found = shell("find", f"{self.downloads}/{name}", "-type", "f", "-exec", "sha256sum", "{}", "+", timeout=120)
+        lines = (line.split("  ", 1) for line in found.splitlines() if "  " in line)
+        return {self.FOLDER + path.removeprefix(f"{self.downloads}/{name}"): digest for digest, path in lines}
+
+    def check_folder(self, found, wanted, where):
+        if found != wanted:
+            missing, more = wanted.keys() - found.keys(), found.keys() - wanted.keys()
+            problem(f"{where}: {len(found)} of {len(wanted)} files, missing {sorted(missing)[:3]}, too many {sorted(more)[:3]}, "
+                    f"different {[path for path in wanted.keys() & found.keys() if wanted[path] != found[path]][:3]}")
+        else:
+            print(f"ok: {where}: all {len(found)} files of the folder are the same")
+
+    def pick_folder(self, *path):
+        """In Android's own picker, from the storage of the phone down."""
+        shell("am", "force-stop", "com.google.android.documentsui")
+        tap_node(reveal(t("pair.pickFolder")))
+        wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder picker")
+        time.sleep(3)
+        screen("folder-picker", layout=False)
+        for name in path:
+            finger_tap(reveal(name))
+            time.sleep(2)
+        answer_android("android:id/button1")
+        time.sleep(1)
+        answer_android("android:id/button1")
+        wait_until(lambda nodes: any(n.package == APP for n in nodes), "the app again")
+
+    def a_folder_goes_both_ways_and_the_network_drops(self):
+        partner = self.partner
+        wanted = self.make_folder(150, 400_000)
+        open_tab("share")
+        partner.do("sendFolder", folder=str(self.files / self.FOLDER))
+        wait_for(t("pair.offerIn"))
+        screen("share-folder-offer-vi", "light")
+        time.sleep(1)
+        tap(t("pair.accept"))
+        self.moves()
+        back = self.drop_the_network("share-folder-waits-vi")
+        partner.wait(type="transfer", status="moving", paused=True)
+        partner.wait(type="transfer", status="moving", paused=False, timeout=60)
+        print(f"RESUME a folder from Node, through the server: goes on {time.time() - back:.1f} s after the network is back")
+        partner.wait(type="transfer", status="done", timeout=300)
+        reveal(t("pair.doneIn", folder=f"{t('share.downloads')}/{self.FOLDER}"))
+        screen("share-folder-saved-vi", "light")
+        self.check_folder(self.saved_folder(self.FOLDER), wanted, "received")
+
+        self.pick_folder("Download", "ClipCascade", self.FOLDER)
+        offered = partner.wait(type="transfer", direction="in", status="offered", timeout=60)
+        if offered["list"]["count"] != len(wanted) or offered["list"]["name"] != self.FOLDER:
+            problem(f"The phone offers another folder: {offered['list']}")
+        self.moves()
+        back = self.drop_the_network("share-folder-sending-waits-vi")
+        arrived, was_paused = {}, False
+        while (event := partner.next(timeout=120)).get("status") != "done":
+            if event["type"] == "saved":
+                arrived[event["path"]] = event["sha256"]
+            if event.get("status") in ("failed", "cancelled"):
+                fail(f"The folder did not arrive: {event}")
+            if event["type"] == "transfer":
+                if was_paused and not event["paused"]:
+                    print(f"RESUME a folder to Node, through the server: goes on {time.time() - back:.1f} s after the network is back")
+                was_paused = event["paused"]
+        self.check_folder(arrived, wanted, "sent")
+        reveal(t("pair.doneOutReceived"))
+
+        # The same name once more, and stopped in the middle: what is finished stays, in a folder of its own.
+        partner.do("pause", ms=300)
+        partner.do("sendFolder", folder=str(self.files / self.FOLDER))
+        wait_for(t("pair.offerIn"))
+        time.sleep(1)
+        tap(t("pair.accept"))
+        self.moves()
+        time.sleep(5)
+        tap(f"{t('pair.stop')}: {self.FOLDER}")
+        partner.wait(type="transfer", status="cancelled", timeout=20)
+        partner.do("pause", ms=0)
+        reveal(t("pair.stoppedMe"))
+        screen("share-folder-stopped-vi", "light")
+        time.sleep(2)
+        part = self.saved_folder(f"{self.FOLDER} (1)")
+        print("kept after stopping:", len(part), "files")
+        if not part or not part.items() <= wanted.items():
+            problem(f"Something else than finished files stayed: {sorted(part)[:5]}")
+        self.check_folder(self.saved_folder(self.FOLDER), wanted, "the first one after that")
+        shell("rm", "-r", f"{self.downloads}/{self.FOLDER}", f"{self.downloads}/{self.FOLDER} (1)")
+
+    def a_folder_goes_to_the_browser_as_a_zip_file(self):
+        browser = self.browser
+        wanted = self.make_folder(12, 50_000)
+        open_tab("share")
+        browser.choose_folder(self.files / self.FOLDER)
+        wait_for(t("pair.offerIn"))
+        time.sleep(1)
+        tap(t("pair.accept"))
+        browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 60)
+        self.check_folder(self.saved_folder(self.FOLDER), wanted, "received from Chrome")
+        self.pick_folder("Download", "ClipCascade", self.FOLDER)
+        browser.wait(f"{self.newest('files')}.dataset.status === 'offered'", 60)
+        browser.click("#share-log [data-action=accept]")
+        browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 60)
+        file = self.downloaded_there / f"{self.FOLDER}.zip"
+        for _ in range(60):
+            if file.exists():
+                break
+            time.sleep(0.5)
+        with zipfile.ZipFile(file) as archive:
+            found = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()}
+        self.check_folder(found, wanted, "the zip file of Chrome")
+        file.unlink()
+        shell("rm", "-r", f"{self.downloads}/{self.FOLDER}")
+        shutil.rmtree(self.files / self.FOLDER)
+
     def news_in_the_background_and_the_end(self):
         browser = self.browser
         open_tab("share")
@@ -1977,14 +2150,16 @@ class Walk:
         if not any("dừng" in name for name in self.all_downloads()):
             print("note: the part of the file cannot be seen from outside", self.all_downloads())
         shell("kill", "-9", shell("pidof", APP).strip())
-        if partner.wait(phase="ended", timeout=60)["reason"] != "left":
-            problem(f"The other side saw another end: {partner.seen[-1]}")
+        # It could come back, so the other side waits for it.
+        partner.wait(phase="ready", away=True, timeout=60)
         launch()
         wait_for(t("tab.share"), timeout=60)
         time.sleep(5)
         if any("dừng" in name for name in self.all_downloads()):
             problem(f"A part of the file is still there after a restart: {self.all_downloads()}")
         partner.do("pause", ms=0)
+        partner.do("leave")
+        partner.wait(phase="ended", reason="self")
 
     def all_downloads(self):
         """Also what Android hides because it is not finished."""
@@ -2244,9 +2419,12 @@ class Walk:
         texts_and_links_go_both_ways,
         files_go_both_ways_directly,
         a_large_file_goes_both_ways_directly,
+        files_go_on_after_airplane_mode,
+        a_folder_goes_to_the_browser_as_a_zip_file,
         news_in_the_background_and_the_end,
         typed_digits_through_the_server,
         a_large_file_goes_both_ways_through_the_server,
+        a_folder_goes_both_ways_and_the_network_drops,
         stopping_leaves_nothing_behind,
         codes_are_scanned_on_the_share_tab,
         somebody_comes_while_the_app_is_away,

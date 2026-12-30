@@ -609,7 +609,9 @@ test('a file goes on after the direct connection broke, first through the server
 
 /* ---- Folders ---- */
 
-const old = require('../../../ClipCascade_Server/web-tests/share-core-3.11.0');
+// As it is: Babel cannot work on files that are not of this app.
+const old = {exports: {}};
+new Function('module', require('fs').readFileSync(require('path').join(__dirname, '../../../ClipCascade_Server/web-tests/share-core-3.11.0.js'), 'utf8'))(old);
 
 test('a folder comes with its paths and goes with its paths', async () => {
   const other = await connect();
@@ -655,7 +657,7 @@ test('a folder that cannot go is explained', async () => {
 });
 
 test('version 3.11.0 on the other side gets files as before, and no folder', async () => {
-  const other = server.somebody('guest', {code: await myCode()}, null, old);
+  const other = server.somebody('guest', {code: await myCode()}, null, old.exports);
   await shows(say('pair.askHeading', {name: 'Chrome, Windows'}));
   await settle();
   await press(en['pair.agree']);

@@ -111,7 +111,7 @@ jobs:
           {"android": "Android 11", "api": 30, "part": "short"}
           ]') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
