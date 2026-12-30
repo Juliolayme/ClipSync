@@ -687,22 +687,18 @@ def looks(name, again):
     """One state in all the ways people look at it: dark, with the phone turned, and with large text.
     For another size of text Android opens the screens anew, so `again` leads back to that state."""
     screen(f"{name}-light", "light")
-    print_screen()
     check_names(name)
     dark(True)
     screen(f"{name}-dark", "dark")
-    print_screen()
     dark(False)
     turn(1)
     screen(f"{name}-turned")
-    print_screen()
     turn(0)
     for scale in (1.5, 1.0):
         font_scale(scale)
         again()
         if scale > 1:
             screen(f"{name}-large-text", "light")
-            print_screen()
 
 
 def add_tile():
@@ -3590,8 +3586,8 @@ class Walk:
         snippets_are_found_moved_and_changed,
         the_pause_runs_out_by_itself,
         snippets_survive_everything,
-        a_full_history_is_quick,
     ]
+    PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
                                           the_scanner_asks_for_the_camera, the_camera_is_open_only_while_scanning,

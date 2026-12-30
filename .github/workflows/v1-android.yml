@@ -135,7 +135,9 @@ jobs:
           {"android": "Android 11, pause", "api": 30, "part": "pause"},
           {"android": "Android 9, pause", "api": 28, "part": "pause"},
           {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
-          {"android": "Android 9, links and snippets", "api": 28, "part": "snippets"}
+          {"android": "Android 9, links and snippets", "api": 28, "part": "snippets"},
+          {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
+          {"android": "Android 9, a full history", "api": 28, "part": "full-history"}
           ]' || github.ref_name == 'feat/n3-updates' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"}
@@ -145,6 +147,7 @@ jobs:
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"},
           {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
+          {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
           {"android": "Android 9, pause", "api": 28, "part": "pause"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
