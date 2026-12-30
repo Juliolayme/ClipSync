@@ -3037,7 +3037,7 @@ class Walk:
         wait_for(t("pause.linked"), timeout=60)
         copy_elsewhere("In the clipboard when the pause ends")
         shell("cmd", "statusbar", "expand-notifications")
-        end = time.time() + 40
+        end = time.time() + 90
         while True:
             nodes = [n for n in read_nodes() if n.package == "com.android.systemui"]
             button = next((n for n in nodes if (n.text or n.label).lower() == t("pause.resume").lower()), None)
@@ -3046,11 +3046,13 @@ class Walk:
             if time.time() > end:
                 screen("notifications", layout=False)
                 fail("No button in the notification")
-            # Folded: the arrow beside its text opens it.
-            text_node = next((n for n in nodes if t("notify.paused") in n.text), None)
-            arrows = [n for n in nodes if n.id in ("expand_button", "expand_button_touch_container")]
-            if text_node and arrows:
-                tap_node(min(arrows, key=lambda n: abs(n.center[1] - text_node.center[1])))
+            # Below those of Google's apps, which miss their Play services here. Folded, the arrow beside it opens it.
+            ours = next((n for n in nodes if n.kind == "TextView" and t("notify.paused") in n.text), None)
+            arrows = [n for n in nodes if n.label in ("Expand", "Mở rộng") and ours and abs(n.center[1] - ours.center[1]) < 200]
+            if arrows:
+                tap_node(min(arrows, key=lambda n: abs(n.center[1] - ours.center[1])))
+            else:
+                scroll()
             time.sleep(1)
         screen("notification-paused", layout=False)
         tap_node(button)
@@ -3072,6 +3074,9 @@ class Walk:
         from peer import DirectPeer
 
         port = int(self.port) + 1
+        open_tab("home")
+        if find(read_nodes(), t("pause.resume")):  # the step before did not get that far
+            tap(t("pause.resume"))
         self.sign_out()
         subprocess.run([SERVER, "start", "direct"], check=True)
         sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90)
