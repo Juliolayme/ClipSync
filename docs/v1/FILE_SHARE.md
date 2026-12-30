@@ -117,6 +117,17 @@ hidden or `.part` file next to the target, renamed only after the hash is right;
 checked before `accept`. Cancel, error, sign-out and quit remove the part file; a leftover from a crash is removed at the next start.
 Files finished before a cancel stay. The sender opens a file only while sending it; a file that changed size meanwhile is an error.
 
+## On Android from 3.12.0
+
+The app says `"features":"resume folders"` and follows NEXT3.md, sections 1 to 3. Towards a device or through a server without these words everything above stays as it is.
+
+- **Files** (`com/clipcascade/files`): `Transfers.kt` what both directions share, `Outgoing.kt`, `Incoming.kt`, `FilePaths.kt` the rules for paths, `FolderCount.kt` what is in a folder. Only the files that start with `Android` need a phone.
+- **Network:** a default network callback closes the connections and asks the server for a new one at once, when the network goes and when it is another one. A connection that a transfer without `resume` needs is left alone.
+  While a transfer waits, the sync service with its notification, the processor and the Wi-Fi lock stay on, for ten minutes at most.
+- **Reading a folder:** one `DocumentsContract` query for each folder, on a thread of its own. The list stays on the native side; the screens get the name, the number and the size.
+- **Saving a folder:** Android 10 and later with MediaStore and `RELATIVE_PATH`, Android 8 and 9 with `File`, a chosen folder with `DocumentsContract` and remembered folder addresses. The free name of the top folder is found once.
+- **For others in the app:** `FilePaths.check(paths)`, `Storage.reserve(FilePaths.tops(paths))`, then `Storage.create("a/b/c.txt")` for each file; `folderOf("a")` is what "Mở thư mục" opens, `removeEmptyFolders()` for a transfer that ended early.
+
 ## Test vectors
 
 `docs/v1/file_share_vectors.json`, checked by the desktop and the Android tests.

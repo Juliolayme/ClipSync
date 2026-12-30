@@ -102,12 +102,19 @@ jobs:
           ${{ fromJSON(contains(fromJSON('["feat/share-android", "feat/share-hardening", "feat/share-hardening-2", "feat/n3-share"]'), github.ref_name) && '[
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 14, short", "api": 34, "part": "short"}
-          ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/n3-android", "feat/n3-updates"]'), github.ref_name) && '[
+          ]' || github.ref_name == 'feat/n3-android' && '[
+          {"android": "Android 14, short", "api": 34, "part": "short"},
+          {"android": "Android 14, breaks and folders", "api": 34, "part": "files"},
+          {"android": "Android 10, breaks and folders", "api": 29, "part": "files"},
+          {"android": "Android 9, breaks and folders", "api": 28, "part": "files"}
+          ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/n3-updates"]'), github.ref_name) && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[
           {"android": "Android 14", "api": 34, "part": "use"},
           {"android": "Android 14, screens and problems", "api": 34, "part": "screens"},
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
+          {"android": "Android 14, breaks and folders", "api": 34, "part": "files"},
+          {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
           {"android": "Android 11", "api": 30, "part": "short"}
           ]') }}
