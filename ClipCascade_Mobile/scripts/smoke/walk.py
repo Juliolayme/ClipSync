@@ -2078,8 +2078,21 @@ class Walk:
         launch()
         number = partner.wait(phase="confirming", timeout=60)["number"]
         wait_for(number)
+        # Once more, now while the person looks for the number in another app.
+        shell("input", "keyevent", "3")
+        airplane_mode(True)
+        try:
+            launch()
+            wait_for(t("pair.numberOffline"))
+            screen("share-number-offline-vi", "light")
+        finally:
+            airplane_mode(False)
+        wait_gone(t("pair.numberOffline"), timeout=50)
+        wait_for(number)
+        print("ok: the same number is still there after the line broke")
         time.sleep(1)
         tap(t("pair.refuse"))
+        # "left" would mean that the server had given up the place.
         partner.wait(phase="ended", reason="rejected")
         wait_for(t("pair.sendLink"))
         if self.code_on_screen()[1] == digits:
