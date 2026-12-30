@@ -2,6 +2,7 @@
 package com.clipcascade
 
 import android.app.Application
+import com.clipcascade.find.AndroidHomeServer
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -36,6 +37,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    AndroidHomeServer.install(this)
     ServerTls.install()
     SoLoader.init(this, OpenSourceMergedSoMapping)
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {

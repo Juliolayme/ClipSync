@@ -3169,6 +3169,104 @@ class Walk:
         if find(read_nodes(), t("tab.share")):
             problem("The tab is there without a sign-in")
 
+    # Finding the server at home. Broadcasts do not leave the emulator, so clip-helper/HomeDouble.java stands inside it
+    # for the server, at addresses of the emulator's own network, and passes everything on to the real one.
+
+    def stand_in(self, kind, address):
+        """Puts the server, or a stranger, at an address. Returns the file with what it is asked."""
+        log = f"/data/local/tmp/{kind}-{address}"
+        code = shell("pm", "path", f"{APP}.cliphelper").strip().removeprefix("package:")
+        more = f"/data/local/tmp/home-key 10.0.2.2 {self.port}" if kind == "real" else ""
+        shell("ip", "addr", "add", f"{address}/24", "dev", self.network)
+        adb("shell", f"rm -f {log} {log}.out; CLASSPATH={code} nohup app_process / com.clipcascade.cliphelper.HomeDouble "
+                     f"{kind} {address} 9080 {log} {more} >{log}.out 2>&1 </dev/null & echo $! >/data/local/tmp/{kind}.pid")
+        wait_until(lambda _: "ready" in shell("cat", f"{log}.out"), f"{kind} at {address}", 40)
+        return log
+
+    @staticmethod
+    def stop_stand_in(kind):
+        adb("shell", f"kill $(cat /data/local/tmp/{kind}.pid)")
+        time.sleep(1)
+
+    def saved(self, key):
+        with tempfile.TemporaryDirectory() as folder:
+            local = Path(folder, "db")
+            for ending in ("", "-wal"):
+                Path(f"{local}{ending}").write_bytes(adb("exec-out", f"cat {self.folder}/databases/RKStorage{ending} 2>/dev/null"))
+            connection = sqlite3.connect(local)
+            row = connection.execute("SELECT value FROM catalystLocalStorage WHERE key = ?", (key,)).fetchone()
+            connection.close()
+        return json.loads(row[0]) if row else None
+
+    def a_server_in_the_network_is_offered(self):
+        as_root()
+        addresses = shell("ip", "-o", "-4", "addr")
+        print(addresses)
+        self.network = "wlan0" if " wlan0 " in addresses else "eth0"
+        self.old, self.new = "10.0.2.77", "10.0.2.78"
+        self.stand_in("real", self.old)
+        shell("am", "force-stop", APP)
+        launch()
+        wait_for(t("login.found"), timeout=60)
+        wait_for(t("login.foundUse", name="Máy của Lan", address=f"{self.old}:9080"))
+        screen("login-found-vi-light", "light")
+        dark(True)
+        screen("login-found-vi-dark", "dark")
+        dark(False)
+        set_language("en-US")
+        wait_for(text("en", "login.found"), timeout=60)
+        screen("login-found-en-light", "light")
+        set_language("vi-VN")
+        wait_for(t("login.found"), timeout=60)
+        tap(t("login.foundUse", name="Máy của Lan", address=f"{self.old}:9080"))
+        wait_gone(t("login.found"))
+        if not any(n.kind == "EditText" and n.text == f"http://{self.old}:9080" for n in read_nodes()):
+            fail("The address was not filled in")
+        enter(t("login.username"), "admin")
+        enter(t("login.password"), self.password)
+        shell("input", "keyevent", "66")
+        wait_for(t("sync.start"), timeout=90)
+        self.peer.connect()
+        tap(t("sync.start"))
+        asked = wait_for("Allow", t("sync.connected"), timeout=40)
+        if asked.text == "Allow":
+            tap_node(asked)
+        wait_for(t("sync.connected"), timeout=60)
+        wait_until(lambda _: self.saved("server_id"), "the app to keep the server's id", 20)
+
+    def the_server_moves_and_is_found_again(self):
+        self.stop_stand_in("real")
+        shell("ip", "addr", "del", f"{self.old}/24", "dev", self.network)
+        stranger = self.stand_in("stranger", self.old)
+        real = self.stand_in("real", self.new)
+        started = time.monotonic()
+        wait_until(lambda _: self.saved("server_url") == f"http://{self.new}:9080", "the app to find the server", 150)
+        print(f"ok: found after {time.monotonic() - started:.0f} s")
+        wait_for(t("sync.serverMoved", address=f"{self.new}:9080"), t("sync.connected"), timeout=60)
+        screen("home-server-moved", layout=False)  # The line about it lies over the page for a moment.
+        wait_for(t("sync.connected"), timeout=60)
+        self.peer.send("Sau khi máy chủ đổi địa chỉ")
+        open_tab("history")
+        wait_for("Sau khi máy chủ đổi địa chỉ", timeout=40)
+        time.sleep(20)  # Files and everything else have tried again by now.
+        asked = shell("cat", stranger).split("\n")
+        print("the stranger was asked:", sorted(set(asked)), len(asked))
+        if any("SECRET" in line for line in asked) or not any("/server-identity nothing" in line for line in asked):
+            problem("The device at the old address got something it should not get, or was not even asked")
+        if not any("SECRET" in line for line in shell("cat", real).split("\n")):
+            problem("The real server got no sign-in, so the log of the other one shows nothing")
+        # And after a restart of the app.
+        shell("am", "force-stop", APP)
+        launch()
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+        open_tab("settings")
+        wait_for(t("sync.account", username="admin", server=f"{self.new}:9080"), timeout=20)
+        self.sign_out()
+        self.peer.disconnect()
+        self.stop_stand_in("real")
+        self.stop_stand_in("stranger")
+
     def clear_all_sign_out(self):
         open_tab("history")
         tap(t("history.clear"))
@@ -3904,6 +4002,7 @@ class Walk:
         the_folder_goes_back_to_the_computer,
         a_folder_goes_into_the_chosen_place,
     ]
+    PARTS["find"] = [a_server_in_the_network_is_offered, the_server_moves_and_is_found_again]
     PARTS["computer"] = [
         the_real_computer_is_there,
         breaks_on_the_way_from_the_real_computer,

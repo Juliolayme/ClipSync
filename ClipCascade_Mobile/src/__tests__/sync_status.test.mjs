@@ -37,6 +37,7 @@ test('messages of the service get the right explanation', () => {
     '❌ Server discovery failed (401); retrying…': 'signInExpired',
     '❌ Server discovery failed (502); retrying…': 'cannotReach',
     '❌ Network request failed; retrying…': 'cannotReach',
+    '❌ Another device answers at the address of the server; retrying…': 'stranger',
     '❌ WebSocket Error: Failed to connect to /10.0.0.1:8080': 'cannotReach',
     '⚠️ WebSocket Close (1006): No close reason received. Check network and server/proxy logs.': 'cannotReach',
     '⚠️ Outbound clipboard ignored: size (5 bytes) exceeds limits; Server max size (1 bytes)': 'tooLargeToSend',

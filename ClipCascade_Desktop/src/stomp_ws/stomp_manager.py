@@ -8,6 +8,7 @@ from utils.relay_recipients import RelayRecipients
 from utils.reconnect import ReconnectMixin
 from stomp_ws.client import Client
 from core.config import Config
+from finding import identity
 from utils.cipher_manager import CipherManager
 from clipboard.clipboard_manager import ClipboardManager
 from utils.clipboard_echoes import ClipboardEchoes
@@ -73,6 +74,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
                 self.client.disconnect()
             cache = self._relay_recipients = RelayRecipients()
             self._unreadable.reset()
+            identity.require(self.config)  # The connection brings the cookie.
             client = Client(
                 self.config.data["websocket_url"],
                 headers={

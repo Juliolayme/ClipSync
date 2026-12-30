@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from core.config import Config
 from core.constants import WEBSOCKET_ENDPOINT, WEBSOCKET_ENDPOINT_P2P
+from finding import identity
 
 
 class SignInNeeded(Exception):
@@ -15,7 +16,7 @@ def discover_server(config, request_manager):
 
     def fetch(path):
         response = request_manager.get(
-            url=data["server_url"].rstrip("/") + path,
+            url=identity.require(config) + path,
             headers={"Cookie": request_manager.format_cookie(data["cookie"]),
                      "Cache-Control": "no-cache"},
             verify=request_manager._verify(), timeout=10,

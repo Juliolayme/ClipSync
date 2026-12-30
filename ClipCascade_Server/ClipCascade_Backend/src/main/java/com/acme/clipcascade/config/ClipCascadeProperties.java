@@ -299,6 +299,22 @@ public class ClipCascadeProperties {
     private boolean updateCheckEnabled;
 
     /*
+     * Whether apps in the same home network can find this server by themselves
+     * (default: false). Leave it off on a server that is open to the Internet.
+     * See DiscoveryService and docs/v1/GROUP3.md.
+     */
+    @Value("${CC_DISCOVERY_ENABLED:false}")
+    private boolean discoveryEnabled;
+
+    // The UDP port on which it hears them (default: 8765). The apps ask only there.
+    @Value("${CC_DISCOVERY_PORT:8765}")
+    private int discoveryPort;
+
+    // The key by which the apps know this server again. Made once, kept with the database.
+    @Value("${CC_SERVER_KEY_FILE:database/server_key.pem}")
+    private String serverKeyFile;
+
+    /*
      * Donations enabled (default: false)
      */
     @Value("${CC_DONATIONS_ENABLED:false}")
@@ -563,6 +579,18 @@ public class ClipCascadeProperties {
     /** Nothing as well when an account gets nothing for the day, because waiting for tomorrow would not help. */
     public long getFileRelayLimitInBytes() {
         return fileRelayDailyLimitInMiB == 0 ? 0 : fileRelayLimitInMiB < 0 ? -1 : fileRelayLimitInMiB << 20;
+    }
+
+    public boolean isDiscoveryEnabled() {
+        return discoveryEnabled;
+    }
+
+    public int getDiscoveryPort() {
+        return discoveryPort;
+    }
+
+    public String getServerKeyFile() {
+        return serverKeyFile;
     }
 
     public boolean isShareEnabled() {

@@ -22,7 +22,7 @@ Trong gói có:
 
 1. Giải nén cả gói vào một thư mục riêng, ví dụ `D:\ClipCascade`.
 2. Mở thư mục `May chu`, bấm đúp **start-server.bat**. Nếu Windows hiện cảnh báo, bấm **More info** rồi **Run anyway**.
-3. Khi tường lửa hỏi, chọn mạng **Private** rồi **Allow access**.
+3. Khi tường lửa hỏi, chọn mạng **Private** rồi **Allow access**. Một lần này là đủ, kể cả cho việc app tự tìm máy chủ.
 4. Giữ cửa sổ màu đen mở. Cửa sổ này ghi các địa chỉ để dùng ở bước sau.
 
 ## 2. Đổi mật khẩu lần đầu
@@ -36,7 +36,7 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 ## 3. Cài trên Windows
 
 1. Chuyển `ClipCascade.exe` vào một thư mục riêng, ví dụ `D:\ClipCascade\App`, rồi bấm đúp để mở. Bấm **More info**, **Run anyway** nếu được hỏi.
-2. Điền địa chỉ máy chủ `http://localhost:8080`, tên `admin` và mật khẩu bạn vừa đặt, rồi bấm **Đăng nhập**.
+2. Địa chỉ máy chủ là `http://localhost:8080`, thường đã điền sẵn. Điền tên `admin` và mật khẩu bạn vừa đặt, rồi bấm **Đăng nhập**.
 3. App nằm ở khay hệ thống, cạnh đồng hồ. Bấm đúp vào biểu tượng, hoặc nhấn **Ctrl+Alt+H**, để mở lịch sử sao chép.
 
 ## 4. Cài trên Android
@@ -47,7 +47,7 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 4. Trên điện thoại, mở ClipCascade, bấm **Quét mã** rồi đưa camera vào mã đó.
 5. Hai máy hiện cùng một số. Trên máy tính, bấm **Cho vào**. Điện thoại đăng nhập và tự bật đồng bộ.
 
-Không quét được thì gõ tay: địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ máy chủ (không dùng `localhost`), tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
+Không quét được thì tự đăng nhập. Cùng Wi-Fi thì app hiện **Tìm thấy máy chủ trong mạng này**, bấm vào tên máy là điền xong địa chỉ. Trước khi bấm, so địa chỉ đó với các địa chỉ ghi trong cửa sổ máy chủ. Không thấy thì gõ tay địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ đó (không dùng `localhost`). Tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
 
 ## 5. Dùng hằng ngày
 
@@ -83,6 +83,8 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 | Chuyện gì xảy ra | Thử cách này |
 |---|---|
 | Điện thoại báo không tìm thấy máy chủ | Kiểm tra hai máy cùng Wi-Fi, cửa sổ máy chủ còn mở và tường lửa đã cho phép mạng Private |
+| App không tự thấy máy chủ | Vài bộ phát Wi-Fi và Wi-Fi dành cho khách chặn các máy hỏi nhau. Gõ tay địa chỉ là được |
+| App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt `CC_DISCOVERY_ENABLED`, thì đăng xuất rồi đăng nhập lại |
 | Đăng nhập được nhưng không nhận gì | Mục Mã hóa phải giống nhau trên mọi thiết bị, và mật khẩu phải là mật khẩu mới |
 | Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
 | Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0 trở lên, đang mở app và đăng nhập cùng tài khoản |
@@ -91,6 +93,9 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 ## Cần biết
 
 - Địa chỉ `http://` chỉ nên dùng trong mạng nhà bạn. Muốn dùng ngoài Internet thì cần HTTPS.
+- Địa chỉ của máy chủ trong Wi-Fi đôi khi đổi, hay gặp sau khi khởi động lại bộ phát. App đã đăng nhập sẽ tự tìm lại đúng máy chủ đó, thường trong vòng một phút, không phải làm gì.
+- Nếu bạn mở máy chủ ra Internet, hãy đặt `CC_DISCOVERY_ENABLED=false` trước khi chạy **start-server.bat**.
+- Tệp `May chu\database\server_key.pem` là chìa khóa để các app nhận ra máy chủ của bạn. Giữ nó cùng thư mục `database`, đừng gửi cho ai.
 - Mỗi lần bật lại máy tính, bấm đúp **start-server.bat** trước. App nào đang mở sẽ tự nối lại, không phải nhập lại mật khẩu.
 - Sau khi cập nhật app trên điện thoại, đồng bộ tự chạy lại. Với Android 11 trở xuống, bạn bấm vào thông báo **Đồng bộ đã dừng** để bật lại.
 - App báo khi có bản mới, nhưng không tự tải hay tự cài. Muốn tắt thì bỏ chọn **Báo khi có bản mới**: trên điện thoại ở **Cài đặt**, trên máy tính ở khay, vào **Trợ giúp** rồi chọn **Kiểm tra bản mới…**.

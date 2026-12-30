@@ -1,5 +1,6 @@
 package com.clipcascade
 
+import com.clipcascade.find.AndroidHomeServer
 import com.facebook.react.modules.network.CustomClientBuilder
 import com.facebook.react.modules.network.NetworkingModule
 import com.facebook.react.modules.websocket.WebSocketModule
@@ -37,7 +38,9 @@ internal object ServerTls {
         WebSocketModule.setCustomClientBuilder(customize)
     }
 
+    /** Every client of the app comes through here, so this is also where the server at home has to prove itself. */
     internal fun applyTo(builder: OkHttpClient.Builder) {
+        AndroidHomeServer.protect(builder)
         configuration?.let {
             builder.sslSocketFactory(it.factory, it.trustManager).connectionPool(it.pool)
                 // HTTP/2 can reuse one TLS connection for multiple hostnames. Force

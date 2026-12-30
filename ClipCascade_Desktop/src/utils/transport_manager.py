@@ -1,6 +1,7 @@
 """Keep tray callbacks and reconnect workers stable across transport changes."""
 import logging
 
+from finding.home_server import HomeServer
 from i18n import t
 from utils import login_errors
 from utils.notification_manager import NotificationManager
@@ -19,6 +20,7 @@ class TransportManager(ReconnectMixin):
         self.is_auto_reconnecting = False
         self.sign_in_needed = False  # The session has ended, so reconnecting cannot succeed.
         self._last_error = None
+        self.home_server = HomeServer(config, self._tell_about_server)
         self._init_reconnect()
         for manager in self.managers.values():
             manager.reconnect_handler = self._start_reconnect
@@ -55,6 +57,7 @@ class TransportManager(ReconnectMixin):
     def _connect_once(self):
         self._last_error = None
         try:
+            self.home_server.before_connecting()
             discover_server(self.config, self.request_manager)
             self.sign_in_needed = False
             if self.disconnected:
@@ -81,6 +84,7 @@ class TransportManager(ReconnectMixin):
                 selected.is_login_phase = False
                 self.is_auto_reconnecting = False
                 self._reconnect_attempts = 0
+                self.home_server.connected(save=not self.is_login_phase)
             return result
         except SignInNeeded as error:
             self._last_error = error
@@ -90,6 +94,13 @@ class TransportManager(ReconnectMixin):
             self._last_error = error
             logging.warning("Server discovery/connection failed: %s", error)
             return False, str(error)
+
+    def _tell_about_server(self, what):
+        NotificationManager(self.config).notify(
+            title=t(f"notify_server_{what}"),
+            message=t(f"notify_server_{what}_message", server=self.config.data["server_url"], menu=t("tray_logout")),
+            preference=None,
+        )
 
     def _ask_to_sign_in(self):
         # At startup the sign-in window opens by itself.
