@@ -131,6 +131,11 @@ class ShareConnection extends QueuedConnection {
         return first;
     }
 
+    /** There is a new limit, which it has not used up yet. */
+    void mayRelayAgain() {
+        relayRefused = false;
+    }
+
     boolean relayRefused() {
         return relayRefused;
     }

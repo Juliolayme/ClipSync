@@ -2498,6 +2498,67 @@ class Walk:
         shell("rm", "-r", f"/sdcard/Documents/{self.FOLDER}")
         shutil.rmtree(self.files / self.FOLDER)
 
+    def a_folder_goes_wherever_this_phone_saves(self):
+        """Into Downloads, then into a folder the person has chosen: this differs most between versions of Android."""
+        wanted = self.make_folder(40, 400_000)
+        # Two folders for the computer, one for the phone.
+        for place in ("Ngày 1/HOA/a.jpg", "Ngày 1/hoa/b.jpg"):
+            path = self.files / self.FOLDER / place
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(place.encode())
+            wanted[f"{self.FOLDER}/{place}"] = hashlib.sha256(place.encode()).hexdigest()
+        self.receive_folders(wanted, self.downloads, [t("share.downloads")])
+        chosen = "/sdcard/Download/Nhận về"
+        shell("mkdir", "-p", chosen)
+        open_tab("settings")
+        if self.picks_or_skips(self.use_the_picker, t("settings.folderChoose"), "Download", "Nhận về"):
+            time.sleep(2)
+            screen("settings-chosen-folder")
+            self.receive_folders(wanted, chosen, [f"{t('settings.folderInternal')}/Download/Nhận về", t("settings.folderChosen")])
+        self.partner.do("leave")
+
+    def receive_folders(self, wanted, home, names):
+        """The same folder twice, the second time with a break in the middle and one more that is stopped."""
+        partner, folder = self.partner, str(self.files / self.FOLDER)
+        same = {path.casefold(): digest for path, digest in wanted.items()}
+
+        def there(name):
+            found = shell("find", f"{home}/{name}", "-type", "f", "-exec", "sha256sum", "{}", "+", timeout=120)
+            lines = (line.split("  ", 1) for line in found.splitlines() if "  " in line)
+            return {(self.FOLDER + path.removeprefix(f"{home}/{name}")).casefold(): digest for digest, path in lines}
+
+        for number in ("", " (1)", " (2)"):
+            open_tab("share")
+            partner.do("pause", ms=1000 if number else 0)
+            partner.do("sendFolder", folder=folder)
+            wait_for(t("pair.offerIn"))
+            time.sleep(1)
+            tap(t("pair.accept"))
+            if SDK < 29 and home == self.downloads and not number:
+                answer_android("permission_allow_button")
+            if number == " (1)":
+                partner.wait(type="progress", tenth=2, timeout=60)
+                self.drop_the_network(f"share-{'downloads' if home == self.downloads else 'chosen'}-waits")
+            if number == " (2)":
+                partner.wait(type="progress", tenth=2, timeout=60)
+                tap(f"{t('pair.stop')}: {self.FOLDER}")
+                partner.wait(type="transfer", status="cancelled", timeout=30)
+                time.sleep(3)
+                part = there(self.FOLDER + number)
+                print("kept after stopping:", len(part), "files")
+                if not part or not part.items() <= same.items():
+                    problem(f"Something else than finished files stayed in {home}: {sorted(part)[:5]}")
+                continue
+            partner.wait(type="transfer", status="done", timeout=200)
+            self.check_folder(there(self.FOLDER + number), same, f"{home}/{self.FOLDER}{number}")
+            time.sleep(2)
+            said = [t("pair.doneIn", folder=f"{name}/{self.FOLDER}{number}") for name in names]
+            wait_for(*said)
+        partner.do("pause", ms=0)
+        screen(f"share-folder-in-{'downloads' if home == self.downloads else 'chosen'}", "light")
+        if any(".part" in name or "pending" in name for name in shell("ls", "-a", home).splitlines()):
+            problem(f"Something unfinished stayed in {home}")
+
     def news_in_the_background_and_the_end(self):
         browser = self.browser
         open_tab("share")
@@ -3004,6 +3065,7 @@ class Walk:
         the_share_tab_with_sync_on,
         no_code_in_the_log_then_sign_out,
     ]
+    PARTS["share-folders"] = [sign_in_only, typed_digits_through_the_server, a_folder_goes_wherever_this_phone_saves]
     PARTS["files"] = [
         sync_with_the_computer,
         a_large_file_arrives_although_the_network_goes,

@@ -408,6 +408,7 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
         } else {
             ShareLimits.Relay relay = limits.relay(room.host(), room.guest(), room.relayedBytes()); // Perhaps a login has ended meanwhile.
             room.allow(relay);
+            other.mayRelayAgain(); // Or everything it sends would be dropped without a word, although there is a limit again.
             Map<String, Object> back = withLimit("BACK", relay);
             if (room.stays()) { // What was on its way when a line broke counts, and the apps cannot know how much that was.
                 back.put("relayedBytes", room.relayedBytes());

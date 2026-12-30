@@ -1373,4 +1373,22 @@ class ShareWebSocketHandlerTests {
         held.host.signal(body).closedWith(1008);
         held.guest.next("LEFT");
     }
+
+    @Test
+    void aNewLimitCountsForBothAlsoForTheOneWhoseLineNeverBroke() throws Exception {
+        start(0, 10 << 20);
+        Held held = stayingPair(null);
+        held.host.relay(1_000);
+        held.host.next("RELAY_REFUSED");
+        held.guest.next("RELAY_REFUSED");
+        held.host.hangUp();
+        held.guest.next("AWAY");
+        Visitor host = staysAndReturns(true, held.hostResume, "lan"); // Signed in meanwhile. Or it is the next day.
+        assertEquals(10 << 20, host.next("BACK").get("relayLimitBytes").asLong());
+        held.guest.next("BACK");
+        held.guest.relay(1_000);
+        assertNotNull(host.records.poll(10, TimeUnit.SECONDS));
+        host.relay(1_000);
+        assertNotNull(held.guest.records.poll(10, TimeUnit.SECONDS));
+    }
 }
