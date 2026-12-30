@@ -3026,6 +3026,14 @@ class Walk:
         self.allow_log()
         wait_for(t("pause.on"), timeout=120)
         self.stays_here("Copied after the app was opened again")
+        if SDK >= 33:
+            # Sync that started with the phone may not read the log: Android asks only an app that is on the screen.
+            open_tab("home")
+            tap_node(reveal(t("sync.stop")))
+            wait_for(t("pause.waitsOpen"), timeout=60)
+            tap_node(reveal(t("sync.start")))
+            self.allow_log()
+            wait_for(t("pause.on"), timeout=60)
         self.peer.disconnect()
         self.peer.connect()
 
@@ -3313,27 +3321,6 @@ class Walk:
         tap_dialog(t("snippets.delete"))
         wait_gone("Hen gap")
 
-    def diagnose(self):
-        as_root()
-        shell("kill", "-3", shell("pidof", "system_server").strip()); time.sleep(6)
-        traces = shell("sh", "-c", "cat $(ls -t /data/anr/* | head -1)")
-        for block in traces.split("\n\n"):
-            if "lipboard" in block:
-                print("DIAG", "\n".join(block.splitlines()[:34]))
-
-    def which_size_stops(self):
-        for size in (20_000, 50_000, 100_000, 200_000):
-            for body in ("Dài " + "ấm " * (size // 3), f"DIAG sau {size}"):
-                before = len(self.times("add an item"))
-                self.peer.send(body)
-                limit = time.time() + 20
-                while len(self.times("add an item")) == before and time.time() < limit:
-                    time.sleep(0.3)
-                got = len(self.times("add an item")) > before
-                print("DIAG size", size, "letters sent", len(body), "arrived", got)
-                if not got:
-                    return self.diagnose()
-
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
 
@@ -3343,12 +3330,13 @@ class Walk:
         shell("logcat", "-G", "16M")
         open_tab("home")
         wait_for(t("sync.connected"), timeout=90)
-        self.which_size_stops()
-        fail("TEMPORARY stop")
         words = "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà rồi về nhà sớm nhé ".split()
         started = time.time()
+        # Before Android 12 an emulator also hands the clipboard to the computer it runs on (HostClipboardMonitor),
+        # and stops for good at a text of 40 kB. A phone has no such thing.
+        longest = 200_000 if SDK >= 31 else 8000
         for number in range(505):
-            size = 200_000 if number % 101 == 50 else 8000 if number % 5 == 0 else 1500 if number % 5 == 1 else 60
+            size = longest if number % 101 == 50 else 8000 if number % 5 == 0 else 1500 if number % 5 == 1 else 60
             body = f"Mục số {number}. "
             while len(body) < size:
                 body += words[(len(body) + number) % len(words)] + " "
@@ -3358,7 +3346,6 @@ class Walk:
                 limit = time.time() + 60
                 while len(self.times("add an item")) <= number:
                     if time.time() > limit:
-                        self.diagnose()
                         fail(f"{len(self.times('add an item'))} of {number + 1} items were added")
                     time.sleep(0.3)
         end = time.time() + 180
