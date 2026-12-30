@@ -234,8 +234,8 @@ out of sight it takes a new line in any case, because the old one can be dead wi
 Saving in the browser: with `showSaveFilePicker` straight to disk; elsewhere in memory, up to 1 GB on a computer and 300 MB on a phone, checked before **Nhận**, with a hint to use the app for more.
 
 **Folders:** the button **Chọn thư mục…** or dropping, also several folders and files together. `.DS_Store`, `Thumbs.db` and `desktop.ini` stay behind, and what cannot be read is counted and said. A folder that comes is made with `showDirectoryPicker` where the browser
-has it, under a free name, and files that were finished before a stop stay. Elsewhere it becomes one zip file, made by `share-zip.js` in the page (stored, CRC-32, names in UTF-8, ZIP64 above 4 GB) within the limits
-for memory. A zip is only there when all of it has come. The page says before **Nhận** which of the two it will be.
+has it, under a free name, and files that were finished before a stop stay. Elsewhere it becomes one zip file, made by `share-zip.js` in the page (stored, CRC-32, names in UTF-8) within the limits
+for memory. It has no ZIP64, so nothing above 4 GB would be taken either, and that is said before **Nhận** as well. A zip is only there when all of it has come. The page says before **Nhận** which of the two it will be.
 
 The protocol lives in one file without any page code, `share-core.js`, which the Android app uses unchanged. Test vectors: `docs/v1/share_vectors.json`.
 
