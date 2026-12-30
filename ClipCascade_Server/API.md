@@ -22,6 +22,7 @@ a version number. Legacy JSON transfers remain supported.
 - [Authenticated HTTP endpoints](#authenticated-http-endpoints)
 - [Admin HTTP endpoints](#admin-http-endpoints)
 - [Signing in a phone with a code](#signing-in-a-phone-with-a-code)
+- [Signed-in devices](#signed-in-devices)
 - [Clipboard WebSocket protocols](#clipboard-websocket-protocols)
 - [Sending files between two devices](#sending-files-between-two-devices)
 - [Sharing with someone without an account](#sharing-with-someone-without-an-account)
@@ -187,7 +188,8 @@ on every client because both inputs participate in key derivation.
   signaling, and file sharing WebSockets. Other logins stay connected. Clients should still
   clean up their local connections, including direct WebRTC peer connections.
 - `DELETE /logout-session` revokes every session for the current username, not
-  merely the calling device. Admin per-user/global logout does the analogous
+  merely the calling device. `DELETE /my-devices/{id}` revokes a single one, see
+  [Signed-in devices](#signed-in-devices). Admin per-user/global logout does the analogous
   operation. Account password/status/name changes and deletion also revoke the
   affected user's sessions and close tracked local sockets with code `1008`,
   reason `Session revoked`.
@@ -314,6 +316,8 @@ All routes here require a logged-in user, including the configuration endpoints.
 | POST | `/device-links` | JSON `{"verifier":"…","box":"…"}`; `201` with the id of a new link. |
 | GET, DELETE | `/device-links/{id}` | State of a link of the calling session; ends it. |
 | POST | `/device-links/{id}/approve` | JSON `{"number":"0421"}`; lets the phone in. |
+| GET | `/my-devices` | The devices that are signed in to the caller's account. Older servers answer `404`. See [Signed-in devices](#signed-in-devices). |
+| DELETE | `/my-devices`, `/my-devices/{id}` | Signs out all devices but the calling one, or this one. |
 | GET | `/clipbinary/recipients` | P2S only. `{"format":"ccb1","recipients":[{"id":"<STOMP session ID>","binary":true}]}` for the authenticated username; `Cache-Control: no-store`. See [P2S capabilities](#p2s-transfer-capabilities-and-recipient-discovery). |
 | GET | `/latest-server-version` | `{"enabled":true,"current":"3.12.0","result":"new","newer":true,"server":"3.13.0","notes":{"vi":"…","en":"…"}}`; `Cache-Control: no-store`. Whether a newer version of this server is out. `result` is `new`, `latest`, `failed` or, while another request asks, `checking`; `server` (the newest version) and `notes` are missing until an answer could be read, and stay when a later question fails. This server asks its project's `version.json` only when somebody looks, at most once a day and once an hour after a failure. With `CC_UPDATE_CHECK_ENABLED=false`: `{"enabled":false,"current":"…"}`. |
 | PUT | `/update-password` | JSON `{"newPassword":"<SHA3-512 digest>"}`. Updates the current user's password and expires their sessions. |
@@ -529,6 +533,69 @@ it signs out or is revoked in any way described under
 [Credential and session lifecycle](#credential-and-session-lifecycle). The session
 of a phone that is already signed in is independent of it. The block after too many
 wrong passwords does not apply here, because no password is tried.
+
+## Signed-in devices
+
+One login is one device here: a browser, a desktop app, a phone. A user sees and ends only
+their own. The home page shows the list, and so do the official apps.
+
+`GET /my-devices` answers, never cached:
+
+```json
+{"version":1,"now":1767060000000,"devices":[
+  {"id":"q0Vc2Xq3m7m1l0Jb3n5V1w","name":"RMX3301","kind":"android","system":"",
+   "signedInAt":1766800000000,"lastUsedAt":1767059990000,"connected":true,"current":false}]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `now`, `signedInAt`, `lastUsedAt` | Milliseconds since 1970 by the server's clock. Show the others relative to `now`: the clock of the device may be wrong. |
+| `id` | 22 characters, see below. |
+| `name` | What the device calls itself, at most 64 characters, or empty. For a browser its product, such as `Chrome`. **It is text from another device:** never use it as markup. |
+| `kind` | `windows`, `mac`, `linux`, `android`, `computer` (a desktop app that has not said more yet), `browser`, or empty. |
+| `system` | Only for a browser: `windows`, `mac`, `linux`, `android`, `iphone`, `ipad`, `chromeos`, or empty. |
+| `connected` | Whether it has an open socket of any kind right now. |
+| `current` | The device that asks. It comes first, then those that are connected, then the last used. |
+
+`lastUsedAt` is the last request or the end of its last socket, whichever is later. The server
+keeps the second one in memory only, so after a restart it can be too early until the device
+connects again. The list shows no address and nothing of the session. Asking for it writes
+nothing beyond what every request does for the session that asks.
+
+The name comes from the sign-in with a code, or from `HELLO` on `/filesharing`, whichever was
+last. A device that has said neither is described from its `User-Agent` when it signs in, or,
+when that was before this version, at its next page or `/my-devices`. The session keeps it in
+one attribute, `clipcascade.device`.
+
+`DELETE /my-devices/{id}` answers `204`, or `404` when no such device is signed in to this
+account (any more). `DELETE /my-devices` signs out all but the caller and answers `204`. Both
+need the CSRF token (`403` without). For each device that is signed out:
+
+- its session is gone from the store before the answer, and its cookies are worth nothing;
+- its sockets on `/clipsocket`, `/p2psignaling`, `/filesharing` and `/sharing` close at once with
+  `1008`, `Session revoked`. A place it held in a sharing room is given up, and the other side hears
+  that it has left;
+- a code for a phone that it was showing ends, also one that somebody has just said yes to. A phone
+  that it let in earlier stays: it is a device of its own;
+- the user's other devices on `/filesharing` get `SIGNED_OUT`, so that files which go straight
+  between two devices stop as well.
+
+A client that is closed with `Session revoked` should ask `/validate-session` at once. When that
+is not `OK`, it should end direct connections too, say that this device was signed out, keep the
+person's history, and wait for the person: a remembered password must not sign in by itself.
+**The device still has the encryption key and its history.** Only a new password, and with it a new
+key, helps when a device was lost.
+
+### The id of a device
+
+`id` is the same for as long as the device stays signed in, across restarts of the server and
+changes of its name. Signing in again makes another one, also on the same device. It is
+`base64url(first 16 bytes of SHA-256("clipcascade signed-in device v1\n" + session id))`, without
+padding. The session id is random with 122 bits or more, so nobody can find it from this, and the
+server accepts an `id` nowhere in place of a session. On the server any request or socket gets it
+from `SignedInDevices.idOf(sessionId)`; a client finds its own in the entry with `current`. Data
+that belongs to a device, such as a key wrapped for it, can be stored under this id. It is dead
+once the id is missing from the list.
 
 ## Clipboard WebSocket protocols
 
@@ -884,6 +951,7 @@ the field when there are none or they look different.
 | `{"type":"MESSAGE","to":"<id>","body":<JSON>}` | Client → server | Passes `body` on to one device of the same user |
 | `{"type":"MESSAGE","from":"<id>","body":<JSON>}` | Server → client | `from` is set by the server; one the sender wrote is dropped |
 | `{"type":"GONE","id":"<id>"}` | Server → client | The device a message or binary frame named is not there |
+| `{"type":"SIGNED_OUT","id":"<id>"}` | Server → client | The user has [signed this device out](#signed-in-devices). It comes before the `DEVICES` without it. End every transfer with it, direct ones too, and do not wait for it to come back |
 | `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N,"usedUp":"transfer"}` | Server → client | Sent once when a transfer passes the limit; its later frames are dropped. `usedUp` is `day` or `month` when a [budget](#how-much-the-server-passes-on) is used up instead |
 
 A binary frame is `target ID (16 bytes) | transfer ID (16 bytes) | record`, at most 300 KiB in all.
