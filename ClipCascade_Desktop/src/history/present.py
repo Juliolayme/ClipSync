@@ -82,14 +82,19 @@ def item_details(item, now=None):
 
 def pause_left(pause):
     """How long it still lasts, as the second half of a sentence."""
-    if pause["left"] is None:
-        return t("pause_until_on")
     minutes = math.ceil(pause["left"] / 60)
     return tn("pause_left", minutes) if minutes > 1 else t("pause_left_short")
 
 
 def pause_status(pause):
-    return t("pause_status", left=pause_left(pause))
+    """For the tray: short, and without a full stop."""
+    return t("pause_status_open_end") if pause["left"] is None else t("pause_status", left=pause_left(pause))
+
+
+def pause_text(pause):
+    """For the history window: the state, and what came in meanwhile."""
+    state = t("pause_text_open_end") if pause["left"] is None else t("pause_text", left=pause_left(pause))
+    return " ".join(filter(None, (state, pause_arrived(pause))))
 
 
 def pause_arrived(pause):

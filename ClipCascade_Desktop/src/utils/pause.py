@@ -84,7 +84,7 @@ class Pause:
 
     @staticmethod
     def _valid(record):
-        if not isinstance(record, dict):
+        if not isinstance(record, dict) or "minutes" not in record:
             return None
         minutes, until = record.get("minutes"), record.get("until")
         if minutes is not None and (minutes not in MINUTES or not isinstance(until, (int, float))):

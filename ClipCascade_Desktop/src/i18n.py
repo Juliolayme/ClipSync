@@ -643,7 +643,7 @@ STRINGS = {
         "tray_resume": "Turn sync back on",
         "tray_arrived": "Arrived while paused: {count}…",
         "pause_status": "Paused, {left}",
-        "pause_until_on": "until you turn it back on",
+        "pause_status_open_end": "Paused until you turn it back on",
         "pause_left.one": "{count} minute left",
         "pause_left.other": "{count} minutes left",
         "pause_left_short": "less than a minute left",
@@ -652,6 +652,7 @@ STRINGS = {
         "pause_lost.one": "{count} item arrived but could not be kept.",
         "pause_lost.other": "{count} items arrived but could not be kept.",
         "pause_text": "Sync is paused, {left}.",
+        "pause_text_open_end": "Sync is paused until you turn it back on.",
         "pause_resume": "Turn on",
         "pause_not_saved": (
             "Sync is paused, but this could not be saved. After a restart of the app it would run again."
@@ -1397,7 +1398,7 @@ STRINGS = {
         "tray_resume": "Bật lại đồng bộ",
         "tray_arrived": "Đến lúc tạm dừng: {count} mục…",
         "pause_status": "Tạm dừng, {left}",
-        "pause_until_on": "đến khi bạn bật lại",
+        "pause_status_open_end": "Tạm dừng đến khi bạn bật lại",
         "pause_left.one": "còn {count} phút",
         "pause_left.other": "còn {count} phút",
         "pause_left_short": "còn chưa đến 1 phút",
@@ -1406,6 +1407,7 @@ STRINGS = {
         "pause_lost.one": "{count} mục đã đến nhưng không giữ lại được.",
         "pause_lost.other": "{count} mục đã đến nhưng không giữ lại được.",
         "pause_text": "Đang tạm dừng đồng bộ, {left}.",
+        "pause_text_open_end": "Đang tạm dừng đồng bộ đến khi bạn bật lại.",
         "pause_resume": "Bật lại",
         "pause_not_saved": (
             "Đã tạm dừng, nhưng app chưa ghi nhớ được. Nếu mở lại app, đồng bộ sẽ chạy lại."
@@ -1501,7 +1503,7 @@ STRINGS = {
         "snippet_preview": "Nội dung sẽ chép",
 
         # Menu của một mục
-        "item_more": "Thêm",
+        "item_more": "Khác",
         "item_copy": "Sao chép",
         "item_send": "Gửi đi",
         "item_clean_link": "Làm sạch link…",

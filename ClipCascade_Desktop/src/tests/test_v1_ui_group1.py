@@ -14,6 +14,8 @@ import v1_support
 v1_support.ensure_crypto()
 
 import i18n  # noqa: E402
+from PIL import ImageGrab  # noqa: E402
+
 from core.config import Config  # noqa: E402
 from history import key as history_key  # noqa: E402
 from history.panel import HistoryPanel  # noqa: E402
@@ -21,7 +23,7 @@ from history.service import HistoryService  # noqa: E402
 from history.store import HERE, PAUSED, REMOTE, HistoryStore  # noqa: E402
 from snippets.service import SnippetService  # noqa: E402
 from snippets.store import MAX_TEXT_CHARS  # noqa: E402
-from test_v1_ui import KEY, LOOKS, WindowCase, descendants, pump  # noqa: E402
+from test_v1_ui import KEY, LOOKS, SCREENSHOTS, WindowCase, descendants, pump  # noqa: E402
 from utils.pause import Pause  # noqa: E402
 from utils.programs import ProgramRules  # noqa: E402
 from utils.programs_panel import ProgramsPanel  # noqa: E402
@@ -205,6 +207,17 @@ class TestLooks(HistoryWindowCase):
             self.inspect(window.root, f"link-{name}", window.theme)
             window.close()
 
+    def photograph_menu(self, window, name):
+        """Without lifting the window over its menu."""
+        pump(window.root)
+        root = window.root
+        x, y = root.winfo_rootx(), root.winfo_rooty()
+        picture = ImageGrab.grab((x, y, x + root.winfo_width(), y + root.winfo_height()),
+                                 **({} if sys.platform in ("win32", "darwin") else {"xdisplay": ""})).convert("RGB")
+        if SCREENSHOTS:
+            picture.save(os.path.join(SCREENSHOTS, f"{name}.png"))
+        self.assertTrue(window._menu.winfo_ismapped())
+
     @unittest.skipIf(sys.platform == "win32", "Windows keeps the thread while a menu is open")
     def test_menus(self):
         for language, dark in LOOKS:
@@ -213,20 +226,17 @@ class TestLooks(HistoryWindowCase):
             del window._pop_up
             window.list.move_selection(2)
             window._menu_for_selected()
-            pump(window.root)
-            self.photograph(window.root, f"menu-item-{name}", window.theme)
+            self.photograph_menu(window, f"menu-item-{name}")
             window._menu.unpost()
             window._show_tab("snippets")
             pump(window.root, lambda: self.titles(window)[:1] == ["Địa chỉ nhận hàng"])
             window._menu_for_selected()
-            pump(window.root)
-            self.photograph(window.root, f"menu-snippet-{name}", window.theme)
+            self.photograph_menu(window, f"menu-snippet-{name}")
             window._menu.unpost()
             window._show_tab("history")
             pump(window.root, lambda: window.pause_button.winfo_viewable())
             window._show_pause_menu()
-            pump(window.root)
-            self.photograph(window.root, f"menu-pause-{name}", window.theme)
+            self.photograph_menu(window, f"menu-pause-{name}")
             window._menu.unpost()
             window.close()
 

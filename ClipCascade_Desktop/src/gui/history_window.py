@@ -7,7 +7,7 @@ from tkinter import ttk
 from gui import child_window
 from gui.item_list import ItemList
 from gui.snippet_pages import SnippetPages
-from history.present import item_details, item_title, pause_arrived, pause_left
+from history.present import item_details, item_title, pause_text
 from i18n import t, tn
 from utils.link_cleaner import is_web_address
 from utils.pause import MINUTES
@@ -302,7 +302,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         pause = dict(self.pause)
         if self._pause_ends is not None:
             pause["left"] = max(0, self._pause_ends - time.monotonic())
-        text = " ".join(filter(None, (t("pause_text", left=pause_left(pause)), pause_arrived(pause))))
+        text = pause_text(pause)
         if self.pause_label.cget("text") != text:
             self.pause_label.configure(text=text)
 
