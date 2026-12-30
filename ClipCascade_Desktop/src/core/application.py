@@ -658,6 +658,11 @@ class Application:
                 if self.plain_text_hotkey.start():
                     sys_tray.plain_text_hotkey = self.plain_text_hotkey.text
                     sys_tray.update_menu()
+            if self.history_panel is not None:
+                # When the computer has just started, others need it more.
+                prepare = threading.Timer(5, self.history_panel.stay_prepared)
+                prepare.daemon = True
+                prepare.start()
             self._get_ws_manager().set_tray_ref(sys_tray)
             sys_tray.run()
         except Exception as e:

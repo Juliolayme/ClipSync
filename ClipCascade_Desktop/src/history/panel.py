@@ -7,8 +7,13 @@ from utils.window_process import WindowProcess
 
 
 def _run_window(connection, options):
-    """Entry point of the window process."""
+    """Entry point of the window process. Without options it was started ahead, and waits until it is needed."""
     from gui.history_window import run
+    if options is None:
+        try:
+            options = connection.recv()
+        except (EOFError, OSError):  # The app has quit.
+            return
     run(connection, options)
 
 
@@ -20,6 +25,7 @@ class HistoryPanel(WindowProcess):
         self.snippets = snippets  # type= snippets.service.SnippetService
         self.pause = pause  # type= utils.pause.Pause
         self._copy, self._send_on = copy, send
+        self._stays_prepared = False
         self._view = {}  # What the window should show first, once.
         service.add_listener(self.notify_changed)
         if snippets is not None:
@@ -45,10 +51,17 @@ class HistoryPanel(WindowProcess):
         time.sleep(0.3)  # The window asks for its first list now, and should not wait for the rest.
         self.service.list(".")  # Opens the texts the search looks at too.
         if not self.is_open:
-            self._window_closed()
+            self.service.keep_ready(False)
 
     def _window_closed(self):
         self.service.keep_ready(False)
+        if self._stays_prepared:
+            self.prepare()
+
+    def stay_prepared(self):
+        """Keep the next window's process waiting: starting Python takes as long as everything else together."""
+        self._stays_prepared = True
+        self.prepare()
 
     def _take_view(self):
         view, self._view = self._view, {}

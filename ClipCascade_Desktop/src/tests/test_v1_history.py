@@ -1049,6 +1049,30 @@ class TestWindowProcess(ServiceCase):
         self.panel.open()
         self.wait(lambda: len(self.copied) == 2)
 
+    def test_a_process_started_ahead_is_the_next_window(self):
+        self.panel.stay_prepared()
+        spare = self.panel._spare[0]
+        self.assertFalse(self.panel.is_open)
+        self.panel.open()
+        self.wait(lambda: self.copied)
+        self.assertIs(self.panel._process, spare)
+        self.assertIsNone(self.panel._spare)
+        self.panel._send({"event": "close"})
+        self.wait(lambda: self.panel._spare is not None)  # Ready for the time after that.
+        second = self.panel._spare[0]
+        second.kill()
+        second.join()
+        self.panel.open()  # Dead for some reason: then as if there had been none.
+        self.wait(lambda: len(self.copied) == 2)
+        self.panel._send({"event": "close"})
+        self.wait(lambda: self.panel._spare is not None)
+        third = self.panel._spare[0]
+        self.history.begin_shutdown()
+        self.panel.close()
+        self.assertFalse(third.is_alive())
+        self.panel.prepare()
+        self.assertIsNone(self.panel._spare)
+
     def test_no_window_opens_while_quitting(self):
         self.history.begin_shutdown()
         self.panel.open()
