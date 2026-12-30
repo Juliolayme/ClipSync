@@ -2,7 +2,6 @@ package com.clipcascade.files
 
 import java.io.File
 import java.io.FileInputStream
-import java.net.InetAddress
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.WebSocket
@@ -21,7 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 // The phone's own code for sending files, on this machine. Only what needs Android is replaced: the connection to
 // the server (AndroidFileSharing.kt), the folders (AndroidFolders.kt) and the disk (AndroidStorage.kt).
-// Started by phone.py, which writes one command as JSON into each line and reads one line as the answer.
+// Started by phone_check.py, which writes one command as JSON into each line and reads one line as the answer.
 
 private class Disk(private val directory: File) : Storage {
     private val tops = HashMap<String, File>()
@@ -69,7 +68,8 @@ private class Phone(private val options: JsonObject) : FileEngine.Host {
     private val client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build()
     private val line = Executors.newSingleThreadScheduledExecutor()
     private val shared = options.text("key")?.let { Base64.getDecoder().decode(it) }
-    val engine = FileEngine(this, shared, network = Network({ listOf("127.0.0.1") }, InetAddress::isLoopbackAddress))
+    private val addresses = (options["addresses"] as JsonArray).map { (it as JsonPrimitive).content }
+    val engine = FileEngine(this, shared, network = Network(addresses = { addresses }))
     private var connection: Connection? = null
     private var hasNetwork = true
 
