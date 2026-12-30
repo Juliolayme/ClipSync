@@ -27,6 +27,7 @@ test('every shared case', () => {
 test('all that stays is byte for byte the same', () => {
   const clean = (link, after, removed) => assert.deepEqual(cleanLink(link), {result: 'clean', before: link.trim(), after, removed});
   clean('HTTPS://WWW.YouTube.com./watch?v=A%c3&Si=2&&x=%zz&=1#utm_source=a?si=3', 'HTTPS://WWW.YouTube.com./watch?v=A%c3&&x=%zz&=1#utm_source=a?si=3', ['Si=2']);
+  clean('https://example.com/?utm_id=1&&', 'https://example.com/', ['utm_id=1']);
   clean('https://example.com?utm_id=1#', 'https://example.com#', ['utm_id=1']);
   clean('https://example.com/đường?tên=Đà&utm_x=ờ\n', 'https://example.com/đường?tên=Đà', ['utm_x=ờ']);
   clean('https://m.facebook.com/p?__cft__[0]=a&__tn__=b&id=3&fbclid=c&utm_a=1&utm_a=1', 'https://m.facebook.com/p?id=3',
@@ -37,6 +38,8 @@ test('says why a link stays as it is', () => {
   assert.equal(cleanLink('https://example.com/a').result, 'nothing');
   assert.equal(cleanLink('https://example.com/a?id=1&xutm_a=1&utm=1').result, 'nothing');
   assert.equal(cleanLink('https://example.com/a?utm_source=1&X%2DAmz-Date=1').result, 'signed');
+  assert.equal(cleanLink('https://example.com/?utm_source=1#access_token=2').result, 'signed');
+  assert.equal(cleanLink('https://me:secret@example.com/?utm_source=1').result, 'signed');
   assert.equal(cleanLink('two https://a.b https://c.d').result, 'none');
 });
 

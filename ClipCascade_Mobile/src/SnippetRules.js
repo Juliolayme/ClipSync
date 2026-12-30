@@ -63,20 +63,24 @@ const AUTOMATIC = {
   date: now => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
   time: now => `${pad(now.getHours())}:${pad(now.getMinutes())}`,
 };
-const automatic = word => AUTOMATIC[word.normalize('NFC').toLowerCase()];
+const nameOf = word => word.normalize('NFC').toLowerCase();
+const automatic = word => AUTOMATIC[nameOf(word)];
 
 // The words to ask for, each once, in the order of the text.
 function wordsToFill(text) {
-  const words = [];
+  const words = new Map();
   for (const [, word] of text.matchAll(PLACE)) {
-    if (word && !automatic(word) && !words.includes(word)) words.push(word);
+    if (word && !automatic(word) && !words.has(nameOf(word))) words.set(nameOf(word), word);
   }
-  return words;
+  return [...words.values()];
 }
 
 // The finished text. Values go in as they are, also when they hold braces.
-const fillSnippet = (text, values, now) => text.replace(PLACE, (whole, word) =>
-  (!word ? '{' : automatic(word)?.(now) ?? values[word] ?? ''));
+// A word without a value stays as it is written, so that nobody overlooks it.
+function fillSnippet(text, values, now) {
+  const given = new Map(Object.entries(values).map(([word, value]) => [nameOf(word), value]));
+  return text.replace(PLACE, (whole, word) => (!word ? '{' : automatic(word)?.(now) ?? (given.get(nameOf(word)) || whole)));
+}
 
 // A damaged list is an error: starting over here would lose the good ones.
 function parseSnippets(json) {

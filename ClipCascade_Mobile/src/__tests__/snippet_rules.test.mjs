@@ -19,7 +19,9 @@ test('date and time are filled in by themselves, in any spelling of the letters'
 test('other words are asked for once each, in the order of the text', () => {
   const text = 'Chào {tên khách}, {tên khách} hẹn {địa điểm} lúc {giờ}. {foo_bar}{a-1}';
   assert.deepEqual(wordsToFill(text), ['tên khách', 'địa điểm', 'foo_bar', 'a-1']);
-  assert.equal(fillSnippet(text, {'tên khách': 'An', 'địa điểm': '$& {x} {{'}, now), 'Chào An, An hẹn $& {x} {{ lúc 09:07. ');
+  assert.equal(fillSnippet(text, {'tên khách': 'An', 'địa điểm': '$& {x} {{'}, now), 'Chào An, An hẹn $& {x} {{ lúc 09:07. {foo_bar}{a-1}');
+  assert.deepEqual(wordsToFill(`{Tên} {tên} ${'{tên}'.normalize('NFD')}`), ['Tên']);
+  assert.equal(fillSnippet('{Tên} {tên}', {Tên: 'An'}, now), 'An An');
 });
 
 test('braces of programs and doubled braces stay braces', () => {

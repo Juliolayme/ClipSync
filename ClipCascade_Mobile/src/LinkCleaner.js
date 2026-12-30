@@ -5,8 +5,8 @@
 // Pure and CommonJS so the plain `node --test` suite can load it.
 const RULES = require('./assets/link_cleaner.json');
 
-//                scheme      user, host, port  path            query           fragment
-const LINK = /^https?:\/\/([^\s/?#]+)(?:\/[^\s?#]*)?(?:\?([^\s#]*))?(?:#\S*)?$/i;
+//                scheme      user, host, port     path               query              fragment
+const LINK = /^https?:\/\/([^\s<>"/?#]+)(?:\/[^\s<>"?#]*)?(?:\?([^\s<>"#]*))?(?:#([^\s<>"]*))?$/i;
 
 const matches = (names, name) => names.some(rule => {
   const wanted = rule.toLowerCase();
@@ -36,14 +36,17 @@ function cleanLink(text, rules = RULES) {
   const query = match[2];
   if (!query) return unchanged('nothing');
 
-  const host = match[1].replace(/^.*@/, '').replace(/:\d*$/, '').replace(/\.$/, '').toLowerCase();
+  const host = match[1].replace(/:\d*$/, '').replace(/\.$/, '').toLowerCase();
   const names = [...rules.everywhere];
   for (const [site, more] of Object.entries(rules.sites)) {
     if (host === site || host.endsWith(`.${site}`)) names.push(...more);
   }
   const parts = query.split('&');
   const nameOf = part => part.split('=')[0].toLowerCase();
-  if (parts.some(part => matches(rules.leave_alone, decoded(nameOf(part)).toLowerCase()))) return unchanged('signed');
+  // Some sites put a key behind the # instead, or a password before the host.
+  const behind = match[3]?.includes('=') ? match[3].split('&') : [];
+  const isKey = part => matches(rules.leave_alone, decoded(nameOf(part)).toLowerCase());
+  if (match[1].includes('@') || [...parts, ...behind].some(isKey)) return unchanged('signed');
 
   const goes = part => matches(names, nameOf(part));
   const removed = parts.filter(goes);
@@ -53,7 +56,7 @@ function cleanLink(text, rules = RULES) {
   return {
     result: 'clean',
     before,
-    after: before.slice(0, start) + (kept && `?${kept}`) + before.slice(start + 1 + query.length),
+    after: before.slice(0, start) + (/[^&]/.test(kept) ? `?${kept}` : '') + before.slice(start + 1 + query.length),
     removed,
   };
 }

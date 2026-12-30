@@ -803,6 +803,8 @@ class Walk:
         sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
         screen("home-stopped-vi", "light")
         self.peer.connect()
+        if SDK < 29:  # here the app asks for it on the first connection
+            shell("pm", "grant", APP, "android.permission.WRITE_EXTERNAL_STORAGE")
         tap(t("sync.start"))
         asked = wait_for("Allow", t("sync.connected"), timeout=40)
         if asked.text == "Allow":
