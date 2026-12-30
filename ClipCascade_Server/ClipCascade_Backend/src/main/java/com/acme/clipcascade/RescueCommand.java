@@ -74,7 +74,8 @@ final class RescueCommand {
     }
 
     /** Answers with the exit code. */
-    static int run(String command, PrintStream out) {
+    static int run(String[] args, PrintStream out) {
+        String command = args[0];
         if (!List.of(RESET, END_LOGINS).contains(command)) {
             out.println("Không có lệnh \"" + command + "\". Các lệnh: " + RESET + ", " + END_LOGINS + ".");
             out.println("There is no command \"" + command + "\". The commands are " + RESET + " and " + END_LOGINS + ".");

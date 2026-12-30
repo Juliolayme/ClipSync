@@ -111,6 +111,19 @@ class RescueCommandTests {
     }
 
     @Test
+    void optionsAfterTheCommandAreSettingsAsForTheServer() {
+        try (ConfigurableApplicationContext server = start()) {
+            leaveALogin(server);
+        }
+        ByteArrayOutputStream shown = new ByteArrayOutputStream();
+        assertEquals(0, RescueCommand.run(new String[] { RescueCommand.END_LOGINS, "--CC_SERVER_DB_URL=" + url() },
+                new PrintStream(shown)), shown.toString());
+        try (ConfigurableApplicationContext server = start()) {
+            assertEquals(0, server.getBean(JdbcTemplate.class).queryForObject("SELECT COUNT(*) FROM SPRING_SESSION", Integer.class));
+        }
+    }
+
+    @Test
     void aWrongFolderOrPasswordIsExplainedAndNothingIsMade() {
         String elsewhere = run(RescueCommand.RESET, "jdbc:h2:file:" + folder.resolve("nowhere") + ";CIPHER=AES;MODE=PostgreSQL");
         assertTrue(elsewhere.startsWith("1 Không thấy cơ sở dữ liệu"), elsewhere);
@@ -125,7 +138,7 @@ class RescueCommandTests {
         assertFalse(RescueCommand.isCommand(new String[] { "--server.port=1" }));
         assertTrue(RescueCommand.isCommand(new String[] { RescueCommand.RESET }));
         ByteArrayOutputStream shown = new ByteArrayOutputStream();
-        assertEquals(2, RescueCommand.run("reset-admin-pasword", new PrintStream(shown)));
+        assertEquals(2, RescueCommand.run(new String[] { "reset-admin-pasword" }, new PrintStream(shown)));
         assertTrue(shown.toString().contains(RescueCommand.RESET));
     }
 }

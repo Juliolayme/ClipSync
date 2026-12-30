@@ -29,6 +29,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
@@ -626,6 +628,50 @@ class AccountKeyTests {
         }
     }
 
+    /** Checking a password takes a while. Whoever sent the old one just before the change must not stay signed in. */
+    @ParameterizedTest
+    @CsvSource({ "true,true", "true,false", "false,true", "false,false" })
+    void noLoginWithTheOldPasswordOutlivesTheChange(boolean persistent, boolean moved) throws Exception {
+        start(persistent);
+        Device owner = app("lan");
+        String old = moved ? proof() : fast(PASSWORD);
+        if (moved) {
+            done(owner.post("/account-key/move", move(old)));
+        }
+        AtomicBoolean changed = new AtomicBoolean();
+        List<CompletableFuture<List<Device>>> others = new ArrayList<>();
+        for (int index = 0; index < 4; index++) {
+            others.add(CompletableFuture.supplyAsync(() -> {
+                List<Device> letIn = new ArrayList<>();
+                while (!changed.get()) {
+                    try {
+                        Device device = new Device();
+                        if ("/".equals(device.trySignIn("lan", old))) {
+                            letIn.add(device);
+                        }
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+                return letIn;
+            }));
+        }
+        Thread.sleep(300);
+        HttpResponse<String> answer = owner.send("PUT", "/update-password", moved
+                ? Map.of("currentPassword", old, "newPassword", proof(), "salt", random(16), "rounds", ROUNDS)
+                : Map.of("currentPassword", old, "newPassword", fast("A-New-One-2026")));
+        changed.set(true);
+        assertEquals(200, answer.statusCode(), answer.body());
+        int letIn = 0;
+        for (CompletableFuture<List<Device>> other : others) {
+            for (Device device : other.get(60, TimeUnit.SECONDS)) {
+                letIn++;
+                assertFalse(device.signedIn(), "signed in with the old password after it was changed");
+            }
+        }
+        assertTrue(letIn > 0, "nobody signed in during the change");
+    }
+
     /* ---- Clipboard and files ---- */
 
     private static byte[] frame(String header, byte[] payload) {
@@ -715,9 +761,9 @@ class AccountKeyTests {
 
     @Test
     void nothingSecretGoesToTheLog() throws Exception {
-        start(true);
+        start(true, "CC_SERVER_LOGGING_LEVEL=TRACE"); // As somebody sets it who looks for a mistake.
         Logger root = (Logger) LoggerFactory.getLogger("com.acme.clipcascade");
-        Logger spring = (Logger) LoggerFactory.getLogger("org.springframework.web");
+        Logger spring = (Logger) LoggerFactory.getLogger("org.springframework");
         ListAppender<ILoggingEvent> log = new ListAppender<>();
         log.start();
         Level before = root.getLevel();
@@ -732,12 +778,16 @@ class AccountKeyTests {
             done(device.post("/account-key/move", move));
             device.post("/account-key/open", Map.of("proof", move.get("proof")));
             device.send("PUT", "/update-password", with(move, "newPassword", "SECRET-MARKER"));
+            new Device().get("/sign-in-parameters?username=nobody");
+            Map<String, Object> kept = database().queryForMap("SELECT p.verifier, p.wrapped_key, s.secret FROM account_protection p, server_secret s");
             database().update("UPDATE account_protection SET wrapped_key = 'broken'");
             assertEquals(MAPPER.valueToTree(with(Map.of("keyId", move.get("keyId")), "wrapped", null)),
                     MAPPER.readTree(device.post("/account-key/open", Map.of("proof", move.get("proof"))).body()));
+            log.stop();
             for (ILoggingEvent event : log.list) {
                 String text = event.getFormattedMessage() + (event.getThrowableProxy() == null ? "" : event.getThrowableProxy().getMessage());
-                for (Object secret : List.of(move.get("proof"), move.get("wrapped"), move.get("currentPassword"), "SECRET-MARKER")) {
+                for (Object secret : List.of(move.get("proof"), move.get("wrapped"), move.get("currentPassword"), "SECRET-MARKER",
+                        kept.get("verifier"), kept.get("wrapped_key"), kept.get("secret"))) {
                     assertFalse(text.contains(secret.toString()), text);
                 }
             }
