@@ -49,8 +49,10 @@ function listen(event) {
   } else if (event.type === 'transfer') {
     const {t, direction, status, by, reason, files, list, moved, total, finished, isPaused: paused} = event.transfer;
     const tenth = Math.floor((moved / Math.max(1, total)) * 10);
-    if (status === 'moving' && !paused && tenth !== tenths.get(t)) say({type: 'progress', t, tenth});
-    tenths.set(t, tenth);
+    if (status === 'moving' && !paused && tenth !== tenths.get(t)) {
+      tenths.set(t, tenth);
+      say({type: 'progress', t, tenth});
+    }
     const now = `${status} ${paused}`;
     if (statuses.get(t) === now) return;
     const isNew = !statuses.has(t);
