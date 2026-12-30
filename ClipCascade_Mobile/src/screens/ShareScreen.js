@@ -2,11 +2,11 @@
 // messages to each other. What happens is decided in ShareSession.js.
 import {useEffect, useRef, useState} from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Alert, Linking, Pressable, Share, StyleSheet, Text, useWindowDimensions, View,
+  AccessibilityInfo, ActivityIndicator, Alert, Linking, Share, StyleSheet, useWindowDimensions, View,
 } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import {errorCodes, isErrorWithCode, pickDirectory} from '@react-native-documents/picker';
-import {Banner, Body, Button, Card, Field, Heading, Screen, Small, TextButton} from '../components/ui';
+import {Banner, Body, Button, Card, Field, Heading, Screen, Small, Tabs, TextButton, useSpokenFirst} from '../components/ui';
 import QrPicture from '../components/QrPicture';
 import ScanScreen from './ScanScreen';
 import {folderLabel, openReceivedFolder, pickFiles} from '../FileSharing';
@@ -21,7 +21,7 @@ import {
 } from '../ShareRules';
 import core from '../share/share-core';
 import {useLanguage, useT} from '../I18n';
-import {RADIUS, TOUCH, useTheme} from '../theme';
+import {RADIUS, useTheme} from '../theme';
 
 const SHOWN_NAMES = 5;
 const SHOWN_LINES = 12;
@@ -31,15 +31,6 @@ const SETTLE_MS = 700;
 const useSettled = () => {
   const since = useRef(Date.now());
   return action => () => { if (Date.now() - since.current >= SETTLE_MS) action(); };
-};
-
-// The heading and not a button, so that nobody agrees without having heard the question.
-const useSpokenFirst = () => {
-  const heading = useRef(null);
-  useEffect(() => {
-    if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, 'focus');
-  }, []);
-  return heading;
 };
 
 function Waiting({text}) {
@@ -53,31 +44,6 @@ function Waiting({text}) {
 }
 
 /* ---- Before there is anybody ---- */
-
-function Tabs({tab, tabs, onChange}) {
-  const t = useT();
-  const theme = useTheme();
-  return (
-    <View accessibilityRole="tablist" accessibilityLabel={t('pair.tabs')} style={styles.tabs}>
-      {tabs.map(([name, label]) => {
-        const selected = name === tab;
-        return (
-          <Pressable
-            key={name}
-            accessibilityRole="tab"
-            accessibilityState={{selected}}
-            accessibilityLabel={label}
-            onPress={() => onChange(name)}
-            android_ripple={{color: theme.hover}}
-            style={[styles.tab, {borderBottomColor: selected ? theme.link : theme.border}]}
-          >
-            <Text style={[styles.tabText, {color: selected ? theme.link : theme.muted}]}>{label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 function MyCode({share, notify}) {
   const t = useT();
@@ -180,7 +146,7 @@ function Start({share, tab, onTab, canScan, plain, notify}) {
       {notice && <Banner tone={notice.tone}>{t(notice.key, notice.params)}</Banner>}
       <WaitingContent content={waiting} />
       <Card>
-        <Tabs tab={tab} tabs={tabs} onChange={onTab} />
+        <Tabs label={t('pair.tabs')} tab={tab} tabs={tabs} onChange={onTab} />
         {tab === 'enter' ? <EnterCode /> : <MyCode share={share} notify={notify} />}
       </Card>
       {plain && <Small style={styles.gap}>{t('pair.plainServer')}</Small>}
@@ -526,9 +492,6 @@ const styles = StyleSheet.create({
   strong: {fontWeight: '600'},
   waiting: {flexDirection: 'row', alignItems: 'center', minHeight: 48},
   waitingText: {flex: 1, marginLeft: 12},
-  tabs: {flexDirection: 'row'},
-  tab: {flex: 1, minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 8, borderBottomWidth: 2},
-  tabText: {fontSize: 14, lineHeight: 22, fontWeight: '600', textAlign: 'center'},
   code: {marginTop: 16, borderRadius: RADIUS},
   digits: {fontSize: 32, lineHeight: 44, fontWeight: '700', textAlign: 'center', letterSpacing: 4, marginTop: 8},
   number: {fontSize: 56, lineHeight: 72, fontWeight: '700', textAlign: 'center', letterSpacing: 8},

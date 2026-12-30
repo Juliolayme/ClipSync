@@ -134,7 +134,8 @@ class STOMPManager(ReconnectMixin, WSInterface):
         # Auto Reconnect
         if not self.is_login_phase and not self.disconnected:
             self.is_auto_reconnecting = True
-            if self.first_conn_lost:
+            # Signed out elsewhere: the network is fine, and what to do is said as soon as the server confirms it.
+            if self.first_conn_lost and getattr(client, "close_reason", None) != SESSION_ENDED:
                 self.notification_manager.notify(
                     title=t("notify_connection_lost"),
                     message=t("notify_connection_lost_message"),

@@ -67,7 +67,7 @@ class TestStrings(unittest.TestCase):
         for language, strings in i18n.STRINGS.items():
             for key, text in strings.items():
                 if key.startswith("notify_"):
-                    length = len(text.replace("{menu}", strings["tray_logout"]).encode("utf-16-le")) // 2
+                    length = len(text.replace("{menu}", strings["tray_sign_in_again"]).encode("utf-16-le")) // 2
                     is_title = f"{key}_message" in strings or key == "notify_unreadable"
                     self.assertLessEqual(length, 63 if is_title else 255, msg=f"{language} {key}")
 

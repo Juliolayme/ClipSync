@@ -38,10 +38,15 @@ internal object FileNames {
         val dot = result.indexOf('.').let { if (it < 0) result.length else it }
         val stem = result.substring(0, dot).trimEnd(' ')
         if (stem.isEmpty() || reserved.matches(stem)) result = "_" + stem.ifEmpty { "file" } + result.substring(dot)
-        if (size(result) <= MAX_BYTES) return result
-        val end = result.lastIndexOf('.')
-        val ending = if (end > 0 && size(result.substring(end)) < MAX_BYTES) result.substring(end) else ""
-        return cut(result.removeSuffix(ending), MAX_BYTES - size(ending)) + ending
+        return shortened(result)
+    }
+
+    /** Within the allowed length, with its ending. */
+    fun shortened(name: String): String {
+        if (size(name) <= MAX_BYTES) return name
+        val end = name.lastIndexOf('.')
+        val ending = if (end > 0 && size(name.substring(end)) < MAX_BYTES) name.substring(end) else ""
+        return cut(name.removeSuffix(ending), MAX_BYTES - size(ending)) + ending
     }
 
     private fun size(text: String) = text.toByteArray(Charsets.UTF_8).size

@@ -34,10 +34,12 @@ function syncDetail(message) {
 }
 
 // running: 'true' | 'false'; connection: 'true' | 'lost' | anything else.
-function syncState({running, connection, changing}) {
+function syncState({running, connection, changing, message}) {
   if (changing) return running === 'true' ? 'stopping' : 'starting';
   if (running !== 'true') return 'stopped';
   if (connection === 'true') return 'connected';
+  // It keeps trying, but only the person can change this.
+  if (syncDetail(message)?.kind === 'signInExpired') return 'signedOut';
   return connection === 'lost' ? 'reconnecting' : 'connecting';
 }
 

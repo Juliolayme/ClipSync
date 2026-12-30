@@ -43,10 +43,17 @@ def _status(app, request):
     return result
 
 
+def _entries(menu):
+    for entry in menu:
+        yield entry
+        if entry.submenu:
+            yield from _entries(entry.submenu)
+
+
 def _click(app, request):
     """Do what clicking this entry of the tray menu does."""
     tray = _tray(app)
-    for entry in tray.icon.menu:
+    for entry in _entries(tray.icon.menu):
         if getattr(entry, "_clipcascade_key", None) == request["key"]:
             if not entry.enabled:
                 raise RuntimeError("the entry is greyed out")
@@ -67,6 +74,10 @@ def _fill_history(app, request):
         app.history_service.record("text", f"mục số {number}: " + "nội dung thử " * 12)
         app.history_service.flush()
     return len(app.history_service.list())
+
+
+def _pause(app, request):
+    return app.pause.snapshot()
 
 
 def _setting(app, request):
@@ -95,7 +106,7 @@ def _found(app, request):
 
 _OPERATIONS = {
     "status": _status, "click": _click, "history": _history, "fill_history": _fill_history, "setting": _setting,
-    "files": _files, "link": _link, "found": _found,
+    "files": _files, "link": _link, "found": _found, "pause": _pause, "pid": lambda app, request: os.getpid(),
 }
 
 

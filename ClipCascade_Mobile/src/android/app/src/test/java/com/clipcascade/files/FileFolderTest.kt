@@ -2,6 +2,7 @@ package com.clipcascade.files
 
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.text.Normalizer
 import java.util.Base64
 import java.util.UUID
@@ -58,11 +59,22 @@ class FileFolderTest : TestDevices() {
             assertThrows(together.toString(), IllegalArgumentException::class.java) { FilePaths.check(together.reversed()) }
             together.forEach { FilePaths.check(listOf(it)) }
         }
-        // Names that become the same here, and one that is not in the usual form.
-        for (more in listOf(listOf("a?.txt", "a*.txt"), listOf("x/con", "x/_con"), listOf(Normalizer.normalize("Ảnh/a", Normalizer.Form.NFD)))) {
-            assertThrows(more.toString(), IllegalArgumentException::class.java) { FilePaths.check(more) }
-        }
+        val notUsual = Normalizer.normalize("Ảnh/a", Normalizer.Form.NFD)
+        assertThrows(notUsual, IllegalArgumentException::class.java) { FilePaths.check(listOf(notUsual)) }
         assertEquals(listOf("Ảnh", "b"), FilePaths.tops(listOf("Ảnh/1/a", "beside.txt", "Ảnh/2", "b/c")))
+    }
+
+    @Test fun namesThatOnlyBecomeTheSameHereGetANumber() {
+        val names = mapOf(
+            "a?.txt" to "a_.txt", "a*.txt" to "a_ (1).txt", "x/con" to "x/_con", "x/_con" to "x/_con (1)", "y?/1" to "y_/1", "y*/1" to "y_ (1)/1", "y?/2" to "y_/2",
+            // Two names in German, and what a program folder has.
+            "Straße.txt" to "Straße.txt", "Strasse.txt" to "Strasse.txt", "x/.gitignore" to "x/.gitignore", "x/.git/config" to "x/.git/config", "x/..a" to "x/..a",
+        )
+        assertEquals(names.values.toList(), FilePaths.check(names.keys.toList()))
+        val long = FilePaths.check(listOf("." + "a".repeat(300) + ".jpg")).single()
+        assertTrue(long, long.length == 255 && long.startsWith(".aaa") && long.endsWith("a.jpg"))
+        val sent = FilePaths.Names()
+        assertEquals(listOf(".gitignore", "ẞ.txt", "ß (1).txt", "_con"), listOf(".gitignore", "ẞ.txt", "ß.txt", "con").map(sent::next))
     }
 
     /* What a folder holds */
@@ -95,10 +107,19 @@ class FileFolderTest : TestDevices() {
 
     @Test fun tooDeepAndTooMany() {
         // Each folder holds one file and the next folder.
-        val content = FolderCount { listOf(file("x"), FolderEntry("$it+", "d", true, null)) }.of("a", "top")
-        assertEquals(31, content.files.size)
-        assertEquals(1, content.leftOut)
-        FilePaths.check(content.files.map { it.path })
+        fun deep(levels: Int) = FolderCount {
+            if (it.length > levels) listOf(file("x")) else listOf(file("x"), FolderEntry("$it+", "d", true, null))
+        }.of("a", "top")
+        assertEquals(31, deep(30).files.size)
+        FilePaths.check(deep(30).files.map { it.path })
+        // Left out, somebody would miss it later.
+        for (levels in listOf(31, 5000)) assertThrows(TooManyFiles::class.java) { deep(levels) }
+        val name = "đ".repeat(120)
+        assertThrows(TooManyFiles::class.java) { FolderCount { if (it.length < 5) listOf(FolderEntry("$it+", name, true, null)) else listOf(file(name)) }.of("a", "top") }
+        // More of a list than the server can keep for a slow device.
+        val wide = { files: Int -> FolderCount { List(files) { file("${"đ".repeat(120)}$it") } }.of("a", "top") }
+        assertEquals(15_000, wide(15_000).files.size)
+        assertThrows(TooManyFiles::class.java) { wide(18_000) }
         FolderCount { List(MAX_LISTED) { file("$it") } }.of("a", "top")
         assertThrows(TooManyFiles::class.java) { FolderCount { List(MAX_LISTED + 1) { file("$it") } }.of("a", "top") }
         // Whoever leaves the screen ends the counting.
@@ -154,6 +175,10 @@ class FileFolderTest : TestDevices() {
             here.ends("done", 1)
             there.ends("done", 1)
             assertEquals("folder/Ảnh Đà Lạt (1)", there.transfers()[1].text("folder"))
+            here.sendFolder(there, listOf(Memory(bytes(1), ".git/config")), ".git")
+            here.ends("done", 2)
+            assertEquals(".git", there.transfers()[2].text("name"))
+            assertTrue(there.saved.remove(".git/config") != null)
             there.saved.keys.removeAll(folder.map { it.name }.toSet())
             there.has(inside, "Ảnh Đà Lạt (1)")
             hub.clients.toList().forEach { it.leave() }
@@ -279,6 +304,32 @@ class FileFolderTest : TestDevices() {
         here.ends("unreachable")
         here.sendFolder(there, List(7) { Memory(ByteArray(0), "x/$it") }, "x")
         here.ends("done", 1)
+        // Its list goes the same way.
+        here.sendFolder(there, List(4) { Memory(ByteArray(0), "x/${"a".repeat(150)}$it") }, "x")
+        here.ends("unreachable", 2)
+    }
+
+    @Test fun aSlowDeviceDoesNotGetTooMuchAtOnce() {
+        val here = Phone("here", null, direct = false)
+        val there = Phone("there", null, direct = false)
+        val files = List(9_000) { Memory(bytes(it % 3), "Ảnh Đà Lạt/${"đ".repeat(90)}/$it") }
+        // The server counts so much for each record that waits, and closes a connection with more than 8 MiB.
+        val waiting = java.util.concurrent.atomic.AtomicLong()
+        hub.changeFrame = { _, frame ->
+            if (ByteBuffer.wrap(frame).uuid().toString() == there.client.id) waiting.addAndGet(frame.size + 256L)
+            listOf(frame)
+        }
+        val go = java.util.concurrent.CountDownLatch(1)
+        there.keeping = { go.await() }
+        here.sendFolder(there, files)
+        until("the first file") { there.saved.isNotEmpty() }
+        Thread.sleep(700)
+        assertTrue("${waiting.get()} bytes wait", waiting.get() < 6_000_000)
+        assertEquals("what the other one has", 0L, here.transfers().single().number("finishedFiles"))
+        go.countDown()
+        here.ends("done")
+        there.has(files)
+        assertEquals(9_000L, here.transfers().single().number("finishedFiles"))
     }
 
     @Test fun whatIsFinishedStaysWhenAFolderEndsEarly() {

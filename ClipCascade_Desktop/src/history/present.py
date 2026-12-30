@@ -1,4 +1,5 @@
 """How history items read on screen. Plain functions, so they can be tested without a window."""
+import math
 import time
 
 from i18n import t, tn
@@ -67,6 +68,36 @@ def item_title(item):
 
 def item_details(item, now=None):
     parts = [t("history_pinned")] if item["pinned"] else []
-    parts.append(t("history_from_remote" if item["source"] == "remote" else "history_from_local"))
+    if item.get("here"):
+        parts.append(t("history_here"))
+    elif item.get("paused"):
+        parts.append(t("history_while_paused"))
+    else:
+        parts.append(t("history_from_remote" if item["source"] == "remote" else "history_from_local"))
     parts.append(relative_time(item["used_at"], now))
     return " · ".join(parts)
+
+
+# Pausing sync --------------------------------------------------------------------
+
+def pause_left(pause):
+    """How long it still lasts, as the second half of a sentence."""
+    minutes = math.ceil(pause["left"] / 60)
+    return tn("pause_left", minutes) if minutes > 1 else t("pause_left_short")
+
+
+def pause_status(pause):
+    """For the tray: short, and without a full stop."""
+    return t("pause_status_open_end") if pause["left"] is None else t("pause_status", left=pause_left(pause))
+
+
+def pause_text(pause):
+    """For the history window: the state, and what came in meanwhile."""
+    state = t("pause_text_open_end") if pause["left"] is None else t("pause_text", left=pause_left(pause))
+    return " ".join(filter(None, (state, pause_arrived(pause))))
+
+
+def pause_arrived(pause):
+    """What came in meanwhile, or ""."""
+    kept, lost = pause["arrived"] - pause["lost"], pause["lost"]
+    return " ".join(tn(key, count) for key, count in (("pause_kept", kept), ("pause_lost", lost)) if count > 0)

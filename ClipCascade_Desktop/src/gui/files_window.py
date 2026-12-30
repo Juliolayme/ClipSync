@@ -303,7 +303,7 @@ class FilesWindow(child_window.ChildWindow):
             name = "no_devices" if state == "ready" else state
             self.notice_title.configure(text=t(f"files_{name}_title"))
             self.notice_text.configure(
-                text=t(f"files_{name}_text", **({"menu": t("tray_logout")} if name == "sign_in" else {})))
+                text=t(f"files_{name}_text", **({"menu": t("tray_sign_in_again")} if name == "sign_in" else {})))
             self.sending.pack_forget()
             self.notice.pack(fill="x")
             return

@@ -8,7 +8,9 @@ import {useT} from '../I18n';
 import {RADIUS, useTheme} from '../theme';
 
 // onScan is missing where there is no camera.
-export default function SignInScreen({form, onChange, password, onPassword, busy, failure, onSubmit, onScan, settings, nearby = []}) {
+export default function SignInScreen({
+  form, onChange, password, onPassword, remembered, busy, failure, onSubmit, onScan, settings, nearby = [],
+}) {
   const t = useT();
   const theme = useTheme();
   const [advanced, setAdvanced] = useState(false);
@@ -69,8 +71,9 @@ export default function SignInScreen({form, onChange, password, onPassword, busy
                 onPress={() => onChange('server_url', url)}
                 style={[styles.server, {borderColor: theme.border}]}
               >
-                <Body>{known ? t('login.foundKnown', {name: title}) : title}</Body>
-                <Small>{address}</Small>
+                <Body>{title}</Body>
+                {/* Not beside the name: a stranger's server can call itself "Home (you used it before)". */}
+                <Small>{known ? t('login.foundKnown', {address}) : address}</Small>
               </Pressable>
             );
           })}
@@ -97,6 +100,7 @@ export default function SignInScreen({form, onChange, password, onPassword, busy
         onChangeText={onPassword}
         onLayout={applyVisibility}
         editable={!busy}
+        placeholder={remembered ? t('login.remembered') : undefined}
         // Keep password keyboard semantics even when native code reveals the text.
         secureTextEntry
         autoCapitalize="none"

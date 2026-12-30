@@ -238,7 +238,7 @@ class LinkWindow(child_window.ChildWindow):
             reason = self.view["reason"]
             again = CAN_START_AGAIN.get(reason)
             if reason == "sign_in":
-                title, text = t("files_sign_in_title"), t("files_sign_in_text", menu=t("tray_logout"))
+                title, text = t("files_sign_in_title"), t("files_sign_in_text", menu=t("tray_sign_in_again"))
             else:
                 title, text = t(f"link_end_title.{reason}"), t(f"link_end_text.{reason}")
         else:

@@ -21,7 +21,7 @@ class Config:
         "send_clipboard", "receive_clipboard",
         "hide_login_success_dialog", "use_keyring",
         "language", "history_enabled", "history_hotkey",
-        "receive_files", "device_name", "update_choice",
+        "receive_files", "device_name", "update_choice", "pause", "program_rules", "plain_text_hotkey",
         "server_id", "server_known", "server_known_at",
     })
 
@@ -61,6 +61,9 @@ class Config:
             "language": "auto",  # auto, en or vi
             "history_enabled": True,
             "history_hotkey": "Ctrl+Alt+H",  # Windows only; leave empty to turn it off
+            "plain_text_hotkey": "",  # Windows only; off unless the user turns it on
+            "pause": None,  # Until when nothing is read or sent by itself (utils/pause.py)
+            "program_rules": [],  # Programs whose copies stay here: {"name", "keep"} (utils/programs.py)
             "receive_files": True,  # Files sent straight from the user's other devices
             "update_choice": {},  # The newer version the user was told about, and what they said (utils/update_checker.py)
             "device_name": "",  # What those devices call this one; empty for the computer's name
@@ -180,7 +183,7 @@ class Config:
 
     def change_server_address(self, url):
         """The server has moved. What is saved follows, but a login that is not saved stays so."""
-        moved = {"server_url": url, "server_url_before": self.data["server_url"].rstrip("/")}
+        moved = {"server_url": url, "server_url_before": self.data["server_url"].rstrip("/"), "server_known_at": url}
         is_saved = self._saved_data["cookie"] and all(
             self._saved_data[key] == self.data[key] for key in ("cookie", "username", "server_url"))
         self.data.update(moved)

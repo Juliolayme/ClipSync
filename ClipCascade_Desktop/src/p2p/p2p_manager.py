@@ -242,14 +242,15 @@ class P2PManager(ReconnectMixin, WSInterface):
                 pass
             return False, msg
 
-    def _on_ws_close(self, ws, *args):
+    def _on_ws_close(self, ws, code=None, reason=None):
         if ws is not self.ws_client:
             return
         self.is_connected = False
         # Auto Reconnect
         if not self.is_login_phase and not self.disconnected:
             self.is_auto_reconnecting = True
-            if self.first_conn_lost:
+            # Signed out elsewhere: the network is fine, and what to do is said as soon as the server confirms it.
+            if self.first_conn_lost and reason != SESSION_ENDED:
                 self.notification_manager.notify(
                     title=t("notify_connection_lost"),
                     message=t("notify_connection_lost_message"),

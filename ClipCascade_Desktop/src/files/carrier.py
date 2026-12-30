@@ -26,6 +26,7 @@ class _Carrier:
         self._opener = crypto.RecordCipher(crypto.record_key(secret, transfer_id, self.way, back))
         self._ended = threading.Event()
         self._moved_at = time.monotonic()
+        self.idle_sec = IDLE_SEC  # How long nothing may move.
 
     def _moved(self):
         self._moved_at = time.monotonic()
@@ -34,7 +35,7 @@ class _Carrier:
         """Raises when there is no point in waiting any longer."""
         if self._ended.is_set():
             raise ConnectionError("The transfer has ended")
-        if time.monotonic() - self._moved_at > IDLE_SEC:
+        if time.monotonic() - self._moved_at > self.idle_sec:
             raise TransferError("stalled")
 
     def send(self, kind, content=b""):

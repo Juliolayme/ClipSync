@@ -13,7 +13,7 @@ import requests
 import websocket
 
 from core.config import Config
-from core.constants import RECONNECT_WS_JITTER_RATIO, RECONNECT_WS_TIMER
+from core.constants import RECONNECT_WS_JITTER_RATIO, RECONNECT_WS_TIMER, SESSION_ENDED
 from files.crypto import compact_json
 from finding import identity
 from utils.request_manager import RequestManager
@@ -198,6 +198,8 @@ class SignalConnection:
             while not self._retry_now.is_set():
                 opcode, data = web_socket.recv_data()
                 if opcode == websocket.ABNF.OPCODE_CLOSE:
+                    if data[2:] == SESSION_ENDED.encode():
+                        return 0.1  # Find out at once whether this device was signed out.
                     break
                 if self._handle(opcode, data):
                     web_socket.settimeout(None)

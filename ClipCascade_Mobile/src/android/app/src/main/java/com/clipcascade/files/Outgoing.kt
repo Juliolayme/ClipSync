@@ -26,6 +26,12 @@ internal class Outgoing(
     private val lock = Object()
     private var line: Line? = null
     private var sent = 0L
+
+    /** Files that are sent to the end. [finishedFiles] is how many of them the other device has reported. */
+    private var ended = 0
+
+    /** What may still be under way of the list. Nothing tells before the first file. */
+    private var listed = 0
     private var allSent = false
     private var saved = false
 
@@ -78,22 +84,28 @@ internal class Outgoing(
         connect(meeting, answer.addresses, answer.port)
         val direct = links.next(limits.direct)?.carrier
         meeting.choose(direct)
-        if (direct == null && !relayFits(total, count)) throw Failure(Outcome.UNREACHABLE)
+        if (direct == null && !relayFits(total, Place(if (list == null) 0 else -1, 0))) throw Failure(Outcome.UNREACHABLE)
         var carrier = direct ?: relay() ?: throw Failure(Outcome.OFFLINE)
         var place = Place(if (list == null) 0 else -1, 0)
-        while (!send(carrier, place)) {
-            pause()
-            val (next, from) = reconnect() ?: return
-            carrier = next
-            place = from
+        try {
+            while (!send(carrier, place)) {
+                pause()
+                val (next, from) = reconnect() ?: return
+                carrier = next
+                place = from
+            }
+        } finally {
+            begun?.close()
         }
     }
 
-    /** For the end of the list each file costs the server a little too. */
-    private fun relayFits(bytes: Long, files: Int): Boolean {
+    private val listBytes by lazy { if (list == null) 0 else sources.sumOf { FileList.bytes(it.name, it.size) } }
+
+    /** The records around the files of a folder cost the server a little too, and so does their list. */
+    private fun relayFits(bytes: Long, place: Place): Boolean {
         val limit = engine.relayLimit
-        val needed = bytes + if (list == null) 0 else files * LISTED_FILE_COST
-        return !relayUsedUp && (limit < 0 || (limit > 0 && needed <= limit))
+        val around = if (list == null) 0 else (count - maxOf(0, place.index)) * LISTED_FILE_COST + if (place.index < 0) listBytes else 0
+        return !relayUsedUp && (limit < 0 || (limit > 0 && bytes + around <= limit))
     }
 
     private fun relay(): Carrier? {
@@ -150,7 +162,8 @@ internal class Outgoing(
                         close(question.meeting)
                         engine.forgetWay(this)
                         open = emptyList()
-                        next = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.ask)
+                        // Once the start of the file is read, there is no reason to wait.
+                        next = System.nanoTime() + if (begun == null) TimeUnit.MILLISECONDS.toNanos(limits.ask) else 0
                     }
                     continue
                 }
@@ -189,6 +202,10 @@ internal class Outgoing(
     /** Null when there is no way to the device at the moment. */
     private fun goOn(question: Question, body: Body.Resumed): Pair<Carrier, Place>? {
         val place = placeOf(body)
+        val started = System.nanoTime()
+        begin(place)
+        // Nobody listens for that long. The next question is answered with the same place.
+        if (System.nanoTime() - started > TimeUnit.MILLISECONDS.toNanos(limits.ask)) return null
         session = question.session
         connect(question.meeting, body.addresses, body.port)
         val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.direct)
@@ -199,8 +216,41 @@ internal class Outgoing(
         }
         question.meeting.choose(direct)
         val left = total - bytesBefore(place)
-        val carrier = direct ?: (if (relayFits(left, count - maxOf(0, place.index))) relay() else null) ?: return null
+        val carrier = direct ?: if (relayFits(left, place)) relay() else null
+        if (carrier == null) {
+            begun?.close()
+            begun = null
+            return null
+        }
         return carrier to place
+    }
+
+    /** The file to go on with, read up to the place where the other device is. */
+    private class Begun(val place: Place, val input: InputStream, val digest: MessageDigest) {
+        private val since = System.nanoTime()
+
+        /** Later than this somebody may have changed what was read. */
+        fun fits(other: Place) = place.index == other.index && place.offset == other.offset &&
+            System.nanoTime() - since < TimeUnit.SECONDS.toNanos(FRESH_SECONDS)
+        fun close() = runCatching { input.close() }
+    }
+
+    private var begun: Begun? = null
+
+    /** Before the connection is made, because the other device waits for the first record only for a while. */
+    private fun begin(place: Place) {
+        if (begun?.fits(place) == true) return
+        begun?.close()
+        begun = null
+        if (place.offset == 0L) return
+        val source = sources[place.index]
+        if (place.index in versions && versions[place.index] != reading { source.version() }) throw Failure(Outcome.CHANGED)
+        val input = reading { source.open() }
+        try {
+            begun = Begun(place, input, goTo(input, place.index, place.offset))
+        } finally {
+            if (begun == null) runCatching { input.close() }
+        }
     }
 
     private val starts by lazy { sources.runningFold(0L) { sum, source -> sum + source.size } }
@@ -238,10 +288,12 @@ internal class Outgoing(
             this.line = line
             sent = bytesBefore(place)
             moved = sent
+            ended = maxOf(0, place.index)
+            finishedFiles = ended
+            listed = if (place.index < 0) listBytes else 0
         }
         // What is behind this place is made again.
         snapshots.removeAll { starts[it.index] + it.offset > sent }
-        finishedFiles = maxOf(0, place.index)
         use(carrier)
         val cipher = key(carrier.way, "data")
         val back = key(carrier.way, "back")
@@ -276,14 +328,11 @@ internal class Outgoing(
             }.toString().toByteArray()
             send(byteArrayOf(Record.FILE_START.toByte()) + start)
             var done = offset
-            var digest = MessageDigest.getInstance("SHA-256")
-            reading { source.open() }.use { input ->
-                if (offset > 0) {
-                    if (index in versions && versions[index] != reading { source.version() }) throw Failure(Outcome.CHANGED)
-                    digest = goTo(input, index, offset)
-                } else if (source.size > CHUNK) {
-                    versions[index] = reading { source.version() }
-                }
+            val begun = begun?.takeIf { offset > 0 }
+            this.begun = null
+            val digest = begun?.digest ?: MessageDigest.getInstance("SHA-256")
+            (begun?.input ?: reading { source.open() }).use { input ->
+                if (offset == 0L && source.size > CHUNK) versions[index] = reading { source.version() }
                 while (done < source.size) {
                     val count = reading { input.fill(plain, 1, minOf(CHUNK.toLong(), source.size - done).toInt()) }
                     if (count == 0) throw Failure(Outcome.CHANGED)
@@ -296,8 +345,8 @@ internal class Outgoing(
                 }
                 if (reading { input.read() } >= 0) throw Failure(Outcome.CHANGED)
             }
+            awaitFiles(line)
             send(byteArrayOf(Record.FILE_END.toByte()) + digest.digest())
-            finishedFiles = index + 1
         }
         synchronized(lock) { allSent = true }
         send(byteArrayOf(Record.ALL_SENT.toByte()))
@@ -329,17 +378,33 @@ internal class Outgoing(
             if (count <= 0) throw Failure(Outcome.CHANGED)
             if (known == null) digest.update(buffer, 0, count.toInt())
             left -= count
-            moving()
             outcome?.let { throw Failure(it) }
         }
         return digest
     }
 
     private fun awaitRoom(line: Line, count: Int) = synchronized(lock) {
-        while (outcome == null && !line.broken && sent + count - moved > line.carrier.window) lock.wait()
+        while (outcome == null && !line.broken && sent + count - moved > maxOf(count.toLong(), line.carrier.window - listed)) lock.wait()
         outcome?.let { throw Failure(it) }
         if (line.broken) throw IOException("The line broke")
         sent += count
+    }
+
+    /** The server counts each record that waits, however small it is. */
+    private fun awaitFiles(line: Line) = synchronized(lock) {
+        while (outcome == null && !line.broken && ended - finishedFiles >= MAX_OPEN_FILES) lock.wait()
+        outcome?.let { throw Failure(it) }
+        if (line.broken) throw IOException("The line broke")
+        ended++
+    }
+
+    /** How many files are written. The other device only says how many bytes, once more at the end of each file. */
+    private fun countFiles(bytes: Long) {
+        var number = finishedFiles
+        while (number < ended && starts[number + 1] < bytes) number++
+        // Only one: files of zero bytes behind it end at the same place, and each has its own report.
+        if (number < ended && starts[number + 1] == bytes) number++
+        finishedFiles = number
     }
 
     /** [moved] is what the other device has written, so the bar never runs ahead. */
@@ -355,10 +420,13 @@ internal class Outgoing(
                             val total = if (plain.size == 9) ByteBuffer.wrap(plain, 1, 8).getLong() else -1
                             if (total !in moved..sent) throw Failure(Outcome.DAMAGED)
                             moved = total
+                            listed = 0
+                            countFiles(total)
                         }
                         Record.ALL_SAVED -> {
                             if (!allSent) throw Failure(Outcome.DAMAGED)
                             moved = this.total
+                            finishedFiles = count
                             saved = true
                         }
                         else -> throw Failure(Outcome.DAMAGED)
@@ -402,6 +470,11 @@ internal class Outgoing(
     private companion object {
         /** What a file in a list costs on the way through the server beside its content. */
         const val LISTED_FILE_COST = 128L
+
+        /** Sent to the end, but not reported yet. */
+        const val MAX_OPEN_FILES = 2000
+
+        const val FRESH_SECONDS = 30L
 
         /** The longest gap between two questions, as a multiple of the first one. */
         const val MAX_SLOWER = 4

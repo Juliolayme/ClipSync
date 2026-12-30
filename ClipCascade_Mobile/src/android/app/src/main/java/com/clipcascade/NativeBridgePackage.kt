@@ -4,6 +4,7 @@ package com.clipcascade
 import com.clipcascade.files.AndroidFileSharingModule
 import com.clipcascade.find.AndroidHomeServerModule
 import com.clipcascade.link.AndroidLinkModule
+import com.clipcascade.pause.AndroidPauseModule
 import com.clipcascade.scan.AndroidScannerManager
 import com.clipcascade.scan.AndroidScannerModule
 import com.clipcascade.share.AndroidShareModule
@@ -18,7 +19,8 @@ class NativeBridgePackage : ReactPackage {
             NativeBridgeModule(reactContext), ServerTlsModule(reactContext), ShizukuPermissionsModule(reactContext),
             HistoryModule(reactContext), AppToolsModule(reactContext), AndroidFileSharingModule(reactContext),
             AndroidLinkModule(reactContext), AndroidScannerModule(reactContext),
-            AndroidShareModule(reactContext), AndroidHomeServerModule(reactContext),
+            AndroidShareModule(reactContext), AndroidHomeServerModule(reactContext), AndroidPauseModule(reactContext),
+            SnippetsModule(reactContext),
         )
     }
 

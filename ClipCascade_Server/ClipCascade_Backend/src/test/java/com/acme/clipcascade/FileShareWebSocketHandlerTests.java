@@ -29,6 +29,7 @@ import org.springframework.web.socket.WebSocketSession;
 import com.acme.clipcascade.config.ClipCascadeProperties;
 import com.acme.clipcascade.config.FileShareWebSocketHandler;
 import com.acme.clipcascade.config.TrafficBudget;
+import com.acme.clipcascade.service.SignedInDevices;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -49,7 +50,8 @@ class FileShareWebSocketHandlerTests {
         when(properties.getMaxWsGlobalConnections()).thenReturn(-1L);
         when(properties.getMaxWsConnectionsPerUser()).thenReturn(-1L);
         when(properties.getFileRelayLimitInBytes()).thenReturn(relayLimitBytes);
-        handler = new FileShareWebSocketHandler(properties, new TrafficBudget(-1, 0, Clock.systemUTC(), null));
+        handler = new FileShareWebSocketHandler(properties, new TrafficBudget(-1, 0, Clock.systemUTC(), null),
+                mock(SignedInDevices.class));
     }
 
     private class Device {

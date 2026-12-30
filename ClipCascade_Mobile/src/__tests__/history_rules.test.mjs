@@ -46,15 +46,15 @@ test('images and long texts are compared by hash', () => {
   assert.equal(rules.addEntry(list, text('c', 'start'), NOW).entries.length, 3);
 });
 
-test('keeps 200 unpinned items and never drops a pinned one', () => {
+test('keeps 500 unpinned items and never drops a pinned one', () => {
   let list = [text('pinned', 'keep me', {pinned: true, at: NOW - 400 * DAY})];
   let removed = [];
-  for (let i = 0; i < 205; i++) {
+  for (let i = 0; i < 505; i++) {
     const result = rules.addEntry(list, text(`i${i}`, `item ${i}`), NOW + i);
     list = result.entries;
     removed = removed.concat(result.removed);
   }
-  assert.equal(list.filter(entry => !entry.pinned).length, 200);
+  assert.equal(list.filter(entry => !entry.pinned).length, 500);
   assert.equal(list[0].id, 'pinned');
   assert.deepEqual(removed, ['i0', 'i1', 'i2', 'i3', 'i4']);
 });
@@ -138,4 +138,13 @@ test('ages are rounded down and never negative', () => {
   assert.deepEqual(age(60_000), {unit: 'minutes', count: 1});
   assert.deepEqual(age(3 * 3_600_000 + 1), {unit: 'hours', count: 3});
   assert.deepEqual(age(2 * DAY), {unit: 'days', count: 2});
+});
+
+test('the mark of a pause stays until the item is used or comes again', () => {
+  const list = rules.addEntry([], text('a', 'one', {whilePaused: true}), NOW).entries;
+  assert.equal(list[0].whilePaused, true);
+  assert.equal(rules.parseEntries(rules.serializeEntries(list))[0].whilePaused, true);
+  assert.ok(!rules.touchEntry(list, 'a', NOW)[0].whilePaused);
+  assert.ok(!rules.addEntry(list, text('b', 'one'), NOW).entries[0].whilePaused);
+  assert.equal(rules.addEntry(list, text('b', 'one', {whilePaused: true}), NOW).entries[0].whilePaused, true);
 });

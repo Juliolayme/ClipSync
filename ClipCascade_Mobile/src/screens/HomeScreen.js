@@ -3,12 +3,13 @@ import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {Banner, Body, Button, Card, Heading, Screen, Small, TextButton} from '../components/ui';
 import {CurrentTransfers, TransferList} from '../components/transfers';
 import {splitTransfers} from '../FileSharingRules';
+import {PAUSE_MINUTES} from '../Pause';
 import {directStatus, syncDetail, syncState} from '../SyncStatus';
 import {useLanguage, useT} from '../I18n';
 import {useTheme} from '../theme';
 
 const TONES = {
-  connected: 'ok', connecting: 'warn', reconnecting: 'warn', starting: 'warn', stopping: 'warn', stopped: 'muted',
+  connected: 'ok', connecting: 'warn', reconnecting: 'warn', signedOut: 'warn', starting: 'warn', stopping: 'warn', stopped: 'muted',
 };
 
 const noteOf = ({notes = {}}, language) => notes[language] || Object.values(notes)[0];
@@ -50,19 +51,68 @@ function DirectConnections({message}) {
   );
 }
 
-export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, files, sharing, account, update}) {
+// What came from other devices during the pause, for as long as nobody has seen it.
+function Arrivals({pause}) {
+  const t = useT();
+  const {kept, lost} = pause;
+  if (!kept && !lost) return null;
+  return (
+    <View accessibilityLiveRegion="polite" style={styles.gap}>
+      {kept > 0 && <Body>{t('pause.kept', {count: kept})}</Body>}
+      {lost > 0 && <Body>{t('pause.lost', {count: lost})}{pause.historyOff ? ` ${t('pause.lostOff')}` : ''}</Body>}
+      <TextButton label={t(kept ? 'pause.show' : 'pause.seen')} onPress={kept ? pause.onShow : pause.onSeen} />
+    </View>
+  );
+}
+
+const timeLeft = ({open, lastMinute, minutes, until}, t) =>
+  t(open ? 'pause.noEnd' : lastMinute ? 'pause.lastMinute' : 'pause.left', {count: minutes, time: until});
+
+function PauseChoices({onStart}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const choose = minutes => {
+    setOpen(false);
+    onStart(minutes);
+  };
+  return (
+    <View>
+      <TextButton
+        label={t('pause.action')}
+        icon={open ? 'down' : 'chevron'}
+        accessibilityState={{expanded: open}}
+        onPress={() => setOpen(value => !value)}
+      />
+      {open && (
+        <View>
+          <Body muted>{t('pause.choose')}</Body>
+          <View style={styles.choices}>
+            {PAUSE_MINUTES.map(minutes => (
+              <Button key={minutes} label={t('pause.minutes', {count: minutes})} onPress={() => choose(minutes)} />
+            ))}
+            <Button label={t('pause.open')} onPress={() => choose(0)} />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+export default function HomeScreen({sync, onToggle, pause, onSignIn, sending, onSend, files, sharing, account, update}) {
   const t = useT();
   const {language} = useLanguage();
   const theme = useTheme();
   const state = syncState(sync);
-  const color = theme[TONES[state]];
   const running = sync.running === 'true';
+  const paused = running && pause.paused && !sync.changing;
+  const color = theme[paused ? 'warn' : TONES[state]];
   const text = {
     connected: 'sync.connectedText',
     connecting: 'sync.connectingText',
     reconnecting: 'sync.reconnectingText',
     stopped: 'sync.stoppedText',
-  }[state] || 'sync.changingText';
+    signedOut: '', // The words below say it all.
+  }[state] ?? 'sync.changingText';
 
   const {earlier} = splitTransfers(sharing.transfers);
 
@@ -74,12 +124,17 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
       <Card>
         <View style={styles.status} accessible accessibilityLiveRegion="polite">
           <View style={[styles.dot, {backgroundColor: color}]} />
-          <Heading style={{color}}>{t(`sync.${state}`)}</Heading>
+          <Heading style={{color}}>{t(paused ? 'pause.on' : `sync.${state}`)}</Heading>
         </View>
-        <Body muted>{t(text)}</Body>
+        {paused && <Body>{timeLeft(pause, t)}</Body>}
+        {paused && <Body muted>{t('pause.text')}</Body>}
+        {(!!text || (paused && state === 'connected')) && <Body muted>{t(paused && state === 'connected' ? 'pause.linked' : text)}</Body>}
+        {!running && pause.paused && <Body>{t(pause.open ? 'pause.waitsOpen' : 'pause.waits', {time: pause.until})}</Body>}
+        <Arrivals pause={pause} />
         <Problem message={sync.message} onSignIn={onSignIn} />
         {running && <DirectConnections message={sync.direct} />}
         {running && <Problem message={directStatus(sync.direct)?.problem} onSignIn={onSignIn} />}
+        {pause.paused && <Button label={t('pause.resume')} onPress={pause.onResume} />}
         {/* Only one accent button: starting comes first, then sending. */}
         <Button
           kind={running ? 'plain' : 'accent'}
@@ -87,6 +142,7 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
           busy={sync.changing}
           onPress={onToggle}
         />
+        {running && !pause.paused && !sync.changing && <PauseChoices onStart={pause.onStart} />}
       </Card>
 
       <CurrentTransfers transfers={sharing.transfers} />
@@ -152,5 +208,5 @@ const styles = StyleSheet.create({
   status: {flexDirection: 'row', alignItems: 'center'},
   dot: {width: 10, height: 10, borderRadius: 5, marginRight: 8},
   gap: {marginTop: 8},
-  choices: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 16},
+  choices: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 12},
 });

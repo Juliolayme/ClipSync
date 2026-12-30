@@ -36,6 +36,7 @@
           <summary class="btn"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#user" /></svg><span class="visually-hidden" data-i18n="nav.account">Account</span> <span id="user-name"></span><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg></summary>
           <div class="menu-panel">
             <p class="muted small" id="account-name"></p>
+            <button type="button" id="signed-in-link" data-i18n="my.heading">Signed-in devices</button>
             <button type="button" id="change-password-link" data-i18n="nav.changePassword">Change password</button>
             <button type="button" id="change-username-link" data-i18n="nav.changeUsername" hidden>Change username</button>
             <button type="button" id="logout-all-devices-link" data-i18n="nav.signOutAll">Sign out on every device</button>
@@ -153,6 +154,23 @@
             </form>
           </section>
         </div>
+
+        <!-- Asks the server only while it is open. Filled by signed-in.js. -->
+        <details class="card" id="signed-in-details">
+          <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><h2 data-i18n="my.heading">Signed-in devices</h2></summary>
+          <div class="details-body">
+            <p class="muted" data-i18n="my.intro">If there is one you do not know or no longer use, sign it out here.</p>
+            <div id="signed-in-done" class="notice field" role="status" hidden></div>
+            <div id="signed-in-failed" class="notice field" role="alert" hidden></div>
+            <p id="signed-in-loading" class="empty" data-i18n="my.loading">Asking the server…</p>
+            <ul class="devices" id="signed-in-list"></ul>
+            <p id="signed-in-alone" class="hint" data-i18n="my.alone" hidden>No other device is signed in.</p>
+            <div class="actions field">
+              <button type="button" id="signed-in-more" class="btn" hidden></button>
+              <button type="button" id="signed-in-others" class="btn btn-danger" data-i18n="my.signOutOthers" hidden>Sign out all other devices</button>
+            </div>
+          </div>
+        </details>
 
         <details class="card" id="advanced-details">
           <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><h2 data-i18n="adv.heading">Advanced</h2></summary>
@@ -338,6 +356,7 @@
     <script src="/assets/js/ui.js"></script>
     <script src="/assets/js/api.js"></script>
     <script src="/assets/js/devices.js"></script>
+    <script src="/assets/js/signed-in.js"></script>
     <script src="/assets/js/sync.js"></script>
     <script src="/assets/js/message-log.js"></script>
     <script src="/assets/js/data-table.js"></script>

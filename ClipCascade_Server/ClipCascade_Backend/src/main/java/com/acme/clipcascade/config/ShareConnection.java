@@ -1,5 +1,7 @@
 package com.acme.clipcascade.config;
 
+import static org.springframework.web.socket.server.support.HttpSessionHandshakeInterceptor.HTTP_SESSION_ID_ATTR_NAME;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -30,6 +32,7 @@ class ShareConnection extends QueuedConnection {
 
     private final WsSession socket; // null in tests
     private final ShareLine line;
+    private final String loginId;
     private final AtomicLong heldByAll;
     private final Consumer<ShareConnection> onClose;
 
@@ -61,6 +64,8 @@ class ShareConnection extends QueuedConnection {
         socket = session instanceof NativeWebSocketSession nativeSession
                 && nativeSession.getNativeSession() instanceof WsSession wsSession ? wsSession : null;
         this.line = line;
+        this.loginId = line.username() != null
+                && session.getAttributes().get(HTTP_SESSION_ID_ATTR_NAME) instanceof String id ? id : null;
         this.heldByAll = heldByAll;
         this.onClose = onClose;
         this.withoutRoomSince = now;
@@ -89,6 +94,11 @@ class ShareConnection extends QueuedConnection {
     /** Null for guests. */
     String username() {
         return line.username();
+    }
+
+    /** Null for guests. */
+    String loginId() {
+        return loginId;
     }
 
     /** Whether its app can go on with somebody after its line has broken. */
@@ -129,6 +139,11 @@ class ShareConnection extends QueuedConnection {
         boolean first = !relayRefused;
         relayRefused = true;
         return first;
+    }
+
+    /** There is a new limit, which it has not used up yet. */
+    void mayRelayAgain() {
+        relayRefused = false;
     }
 
     boolean relayRefused() {

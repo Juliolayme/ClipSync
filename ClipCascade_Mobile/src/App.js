@@ -51,6 +51,7 @@ import {clearHistory} from './ClipboardHistory';
 import {fileErrorKey} from './FileErrors';
 import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
 import {recentTransfers} from './FileSharingRules';
+import {forgetArrivals, pauseSync, resumeSync, usePause} from './Pause';
 import {describeTransfer} from './ShareRules';
 import {canShareByCode, checkSharing, closeSharing, isSharing, sendToSomeone, takeNews, useShare} from './ShareSession';
 import {refreshLanguage, useT} from './I18n';
@@ -67,6 +68,7 @@ import HistoryScreen from './screens/HistoryScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import ShareScreen from './screens/ShareScreen';
 import BackgroundGuideScreen from './screens/BackgroundGuideScreen';
+import DevicesScreen from './screens/DevicesScreen';
 
 const isCancel = error =>
   isErrorWithCode(error) && error.code === errorCodes.OPERATION_CANCELED;
@@ -103,10 +105,12 @@ const isCancel = error =>
  * (file) HistoryRules.js
  * (file) I18n.js
  * (file) InboundFiles.js
+ * (file) LinkCleaner.js
  * (file) LinkCode.js
  * (file) LinkSession.js
  * (file) LoginErrors.js
  * (file) LoginSession.js
+ * (file) Pause.js
  * (file) RelayRecipients.js
  * (file) ServerAddress.js
  * (file) ServerDiscovery.js
@@ -115,6 +119,8 @@ const isCancel = error =>
  * (file) ShareRules.js
  * (file) ShareSession.js
  * (file) ShareTools.js
+ * (file) SnippetRules.js
+ * (file) Snippets.js
  * (file) StartForegroundService.js
  * (file) StompShutdown.js
  * (file) StompSocket.js
@@ -137,6 +143,7 @@ const isCancel = error =>
  * (file) android/app/src/main/java/com/clipcascade/ClipboardListenerModule.kt
  * (file) android/app/src/main/java/com/clipcascade/ClipboardListenerPackage.kt
  * (file) android/app/src/main/java/com/clipcascade/ClipboardObservations.kt
+ * (file) android/app/src/main/java/com/clipcascade/EncryptedFolder.kt
  * (file) android/app/src/main/java/com/clipcascade/HeadlessTaskService.kt
  * (file) android/app/src/main/java/com/clipcascade/HistoryModule.kt
  * (file) android/app/src/main/java/com/clipcascade/HistoryStore.kt
@@ -157,9 +164,11 @@ const isCancel = error =>
  * (file) android/app/src/main/java/com/clipcascade/ServerTlsModule.kt
  * (file) android/app/src/main/java/com/clipcascade/ServiceRunRegistry.kt
  * (file) android/app/src/main/java/com/clipcascade/ShizukuPermissionsModule.kt
+ * (file) android/app/src/main/java/com/clipcascade/SnippetsModule.kt
  *
  * (folder) android/app/src/main/java/com/clipcascade/files/
  * (folder) android/app/src/main/java/com/clipcascade/link/
+ * (folder) android/app/src/main/java/com/clipcascade/pause/
  * (folder) android/app/src/main/java/com/clipcascade/scan/
  * (folder) android/app/src/main/java/com/clipcascade/share/
  *
@@ -327,6 +336,7 @@ export default function App() {
   // Android can take the screens away and bring them back while two devices are connected.
   const [tab, setTab] = useState(() => (isSharing() ? 'share' : 'home'));
   const [guideOpen, setGuideOpen] = useState(false);
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -365,6 +375,7 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const scanShownRef = useRef(false);
   const shareBack = useRef(null);
+  const historyBack = useRef(null);
 
   const [data, setData] = useState(DEFAULTS);
   const [historyEnabled, setHistoryEnabled] = useState(true);
@@ -388,8 +399,16 @@ export default function App() {
         shareBack.current();
         return true;
       }
+      if (tab === 'history' && historyBack.current) {
+        historyBack.current();
+        return true;
+      }
       if (tab === 'settings' && guideOpen) {
         setGuideOpen(false);
+        return true;
+      }
+      if (tab === 'settings' && devicesOpen) {
+        setDevicesOpen(false);
         return true;
       }
       if (tab !== 'home') {
@@ -403,7 +422,7 @@ export default function App() {
       return false; // Android closes the screen; sync keeps running.
     });
     return () => subscription.remove();
-  }, [phase, tab, guideOpen, sendOpen, closeLink]);
+  }, [phase, tab, guideOpen, devicesOpen, sendOpen, closeLink]);
 
   /* Newer versions */
   const openDownloads = () => openDownloadPage().catch(() => notify(t('update.openFailed')));
@@ -584,6 +603,16 @@ export default function App() {
     }
   };
 
+  /* Pausing sync on this phone */
+  const pause = usePause();
+  const startPause = async minutes => {
+    try {
+      await pauseSync(minutes);
+    } catch {
+      notify(t('pause.notSaved'), 'warn');
+    }
+  };
+
   /* Sending files to one device */
   const sharing = useFileSharing();
   const canSendFiles = running === 'true' && sharing.support === 'yes';
@@ -706,12 +735,25 @@ export default function App() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginFailure, setLoginFailure] = useState(null);
   const refusals = useRef({account: '', count: 0});
+  // What "Remember the password" kept, after this phone was signed out. It
+  // never signs in by itself: that would undo a sign-out on another device.
+  const [remembered, setRemembered] = useState(null);
+  // Only for the account and the server it was kept for.
+  const rememberedHash = remembered && data.server_url === remembered.server_url && data.username === remembered.username
+    && data.cipher_enabled !== 'true' ? remembered.passwordHash : '';
+
+  const keptPassword = async ({server_url, username, save_password, cipher_enabled}) => {
+    if (save_password !== 'true' || cipher_enabled === 'true') return null;
+    const passwordHash = await getDataFromAsyncStorage('password');
+    return passwordHash ? {server_url, username, passwordHash} : null;
+  };
 
   // 'valid' | 'invalid' | 'unknown' (the server could not be asked)
   const checkSession = async saved => {
     if (!saved.server_url) return 'invalid';
     try {
       const response = await fetchTimeout(saved.server_url + '/validate-session', {method: 'GET'});
+      if (response.status >= 500) return 'unknown';
       return response.ok && (await response.text()) === 'OK' ? 'valid' : 'invalid';
     } catch {
       return 'unknown';
@@ -743,6 +785,7 @@ export default function App() {
     const remember = values.save_password === 'true' && values.cipher_enabled !== 'true';
     await setDataInAsyncStorage('password', remember ? passwordHash : '');
     setPassword('');
+    setRemembered(null);
     await saveData(values);
     setData(values);
     setSyncMessage('');
@@ -851,12 +894,11 @@ export default function App() {
     };
   }, [phase]);
 
-  // `saved` signs in with the remembered password, without the form.
-  const signIn = async (saved = null) => {
+  const signIn = async () => {
     if (loginInProgressRef.current) return;
-    const source = saved?.values || data;
+    const source = data;
     const username = source.username.trim();
-    if (!source.server_url || !username || (!saved && !password)) {
+    if (!source.server_url || !username || (!password && !rememberedHash)) {
       setLoginFailure({reason: 'missing'});
       return;
     }
@@ -865,7 +907,7 @@ export default function App() {
       setLoginFailure({reason: 'address'});
       return;
     }
-    if ((!saved && clipboardLimitError) || !isValidClipboardLimit(source.max_clipboard_size_local_limit_bytes)) {
+    if (clipboardLimitError || !isValidClipboardLimit(source.max_clipboard_size_local_limit_bytes)) {
       setLoginFailure({reason: 'limit'});
       return;
     }
@@ -883,25 +925,25 @@ export default function App() {
       // Nobody typed https:// here, so the app may offer http:// after it failed.
       const guessed = address.plain !== '' && address.plain !== serverUrl;
       if (address.plain === serverUrl && !(await agreesToPlain(serverUrl))) return;
-      if (!saved) {
-        const there = await NativeModules.HomeServer.checkAt(serverUrl);
-        if (there === 'unreachable') {
-          failSignIn({reason: 'network'}, '', await NativeModules.ServerTlsModule.probe(serverUrl));
-          return;
-        }
-        if (there === 'stranger' && !(await agreesToStranger(serverUrl))) return;
+      const there = await NativeModules.HomeServer.checkAt(serverUrl);
+      if (there === 'unreachable') {
+        failSignIn({reason: 'network'}, '', await NativeModules.ServerTlsModule.probe(serverUrl));
+        return;
       }
-      if (saved) {
-        // Nobody chose anything now, so the password goes only to the server that is known.
-        if (!['free', 'proven'].includes(await NativeModules.HomeServer.check())) {
-          setLoginFailure({reason: 'unreachable'});
+      if (there === 'stranger') {
+        // A remembered password is for the server it was kept for. Only one that is typed now can go to another.
+        if (!password) {
+          setLoginFailure({reason: 'stranger'});
           return;
         }
-        await NativeBridgeModule.clearCookies();
+        if (!(await agreesToStranger(serverUrl))) return;
+      }
+      if (there === 'proven') {
+        await NativeBridgeModule.clearCookies(); // Everything that follows still waits for its proof.
       } else {
         await forgetSession();
       }
-      const passwordHash = saved ? saved.passwordHash : sha3_512(password).toLowerCase();
+      const passwordHash = password ? sha3_512(password).toLowerCase() : rememberedHash;
       const values = {...source, server_url: serverUrl, username};
       setData(previous => ({...previous, username, ...(guessed ? {} : {server_url: serverUrl})}));
 
@@ -917,7 +959,10 @@ export default function App() {
       }
 
       if (result.failure) {
-        if (result.failure.reason === 'credentials') setPassword('');
+        if (result.failure.reason === 'credentials') {
+          setPassword('');
+          if (!password) setRemembered(null); // It has changed since.
+        }
         failSignIn(result.failure, `${username}@${serverUrl}`, result.probe);
         return;
       }
@@ -1052,17 +1097,21 @@ export default function App() {
 
   // Signing out always works on the phone, even when the server is gone:
   // otherwise nobody could switch to another server address.
-  const signOut = async () => {
+  // `again`: the server has ended the sign-in already, and the person is about to sign in anew.
+  const signOut = async ({again = false} = {}) => {
     if (syncChangeInProgressRef.current) return;
     syncChangeInProgressRef.current = true;
     setIsChangingSync(true);
     try {
       await stopServiceRun(NativeBridgeModule);
       setRunning('false');
-      await setDataInAsyncStorage('password', '');
+      // Sync may have found the server at another address a moment ago.
+      const saved = {...data, server_url: (await getDataFromAsyncStorage('server_url')) || data.server_url};
+      const kept = again ? await keptPassword(saved) : null;
+      if (!kept) await setDataInAsyncStorage('password', '');
       let told = false;
       try {
-        await tellSignOut(data.server_url, await getDataFromAsyncStorage('csrf_token'));
+        await tellSignOut(saved.server_url, await getDataFromAsyncStorage('csrf_token'));
         told = true;
       } catch {
         // Handled below: the phone forgets the session either way.
@@ -1071,11 +1120,13 @@ export default function App() {
       await setDataInAsyncStorage('hashed_password', '');
       await setDataInAsyncStorage('wsStatusMessage', '');
       await forgetSession();
-      setData(previous => ({...previous, csrf_token: '', hashed_password: ''}));
+      setData(previous => ({...previous, server_url: saved.server_url, csrf_token: '', hashed_password: ''}));
       setSyncMessage('');
       setLoginFailure(null);
       setNeedsRestart(false);
+      setRemembered(kept);
       setGuideOpen(false);
+      setDevicesOpen(false);
       setSendOpen(false);
       closeSharing();
       setAdvancedOpen(false);
@@ -1091,7 +1142,7 @@ export default function App() {
 
   const confirmSignOut = () => Alert.alert(t('signOut.title'), t('signOut.text'), [
     {text: t('common.cancel'), style: 'cancel'},
-    {text: t('signOut.action'), style: 'destructive', onPress: signOut},
+    {text: t('signOut.action'), style: 'destructive', onPress: () => signOut()},
   ], {cancelable: true});
 
   /* Start */
@@ -1153,10 +1204,8 @@ export default function App() {
             await setDataInAsyncStorage('wsStatusMessage', '');
             setPhase('signIn');
             if (signInLost) setLoginFailure({reason: 'signInLost'});
-            if (saved.save_password === 'true' && saved.cipher_enabled !== 'true') {
-              const passwordHash = await getDataFromAsyncStorage('password');
-              if (passwordHash) signIn({values: saved, passwordHash});
-            }
+            else if (saved.csrf_token) setLoginFailure({reason: 'signedOut'});
+            setRemembered(await keptPassword(saved));
           }
         }
 
@@ -1335,7 +1384,7 @@ export default function App() {
         account={account}
         busy={isChangingSync}
         onAgree={agreeToLink}
-        onSignOut={signOut}
+        onSignOut={() => signOut()}
         onClose={closeLink}
       />
     );
@@ -1355,6 +1404,7 @@ export default function App() {
         form={data}
         onChange={changeSetting}
         password={password}
+        remembered={!!rememberedHash}
         onPassword={value => { if (!loginInProgressRef.current) setPassword(value); }}
         busy={isLoggingIn}
         failure={loginFailure}
@@ -1379,10 +1429,13 @@ export default function App() {
         onEnable={() => changeHistory(true)}
         notify={notify}
         resend={resendFromHistory}
+        back={historyBack}
       />
     );
   } else if (tab === 'settings') {
-    content = guideOpen ? <BackgroundGuideScreen onBack={() => setGuideOpen(false)} /> : (
+    content = guideOpen ? <BackgroundGuideScreen onBack={() => setGuideOpen(false)} /> : devicesOpen ? (
+      <DevicesScreen server={data.server_url} fetchRequest={fetchTimeout} onSignIn={() => signOut({again: true})} onBack={() => setDevicesOpen(false)} />
+    ) : (
       <SettingsScreen
         settings={settings}
         account={account}
@@ -1394,6 +1447,7 @@ export default function App() {
         links={{help: HELP_URL, source: GITHUB_URL, server: data.server_url, donate: donateUrl}}
         notify={notify}
         onSignOut={confirmSignOut}
+        onOpenDevices={() => setDevicesOpen(true)}
         onOpenGuide={() => setGuideOpen(true)}
         advancedOpen={advancedOpen}
         onAdvanced={setAdvancedOpen}
@@ -1423,7 +1477,18 @@ export default function App() {
       <HomeScreen
         sync={{running, connection, message: syncMessage, direct: directMessage, changing: isChangingSync}}
         onToggle={() => changeSync(running !== 'true')}
-        onSignIn={signOut}
+        pause={{
+          ...pause,
+          historyOff: !historyEnabled,
+          onStart: startPause,
+          onResume: () => resumeSync().catch(() => {}),
+          onShow: () => {
+            forgetArrivals();
+            setTab('history');
+          },
+          onSeen: forgetArrivals,
+        }}
+        onSignIn={() => signOut({again: true})}
         sending={isSending}
         onSend={() => sendClipboard()}
         files={{

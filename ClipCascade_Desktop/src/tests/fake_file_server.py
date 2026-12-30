@@ -1,6 +1,7 @@
 """A small stand-in for the server's file sharing, following docs/v1/FILE_SHARE.md. Standard library only.
 
-The session cookie is the user: everyone with the same JSESSIONID is one user.
+The session cookie is the user: everyone with the same JSESSIONID is one user, and "lan.phone" is a device
+of "lan" with a session of its own.
 Tests set the attributes of FakeFileServer to make it misbehave. To try a
 client by hand:
 
@@ -75,6 +76,8 @@ class FakeFileServer:
         self.old = False  # A server without the feature: 404, or its sign-in page with old = "login".
         self.passes_features = True  # Whether devices hear what the others can do; not from a server before 3.12.
         self.sessions = None  # The cookies that are signed in; None accepts every one.
+        self.signed_out = set()  # Cookies. "lan.phone" is one device of the user "lan".
+        self.knows_signing_out = True  # Whether the others are told; not from a server before 3.13.
         self.messages = []  # What was passed on: (from name, to name, body).
         self.on_frame = lambda sender, sealed: [sealed]  # What the relay makes of a record.
         self.relayed = {}  # Transfer id: bytes of records.
@@ -127,6 +130,18 @@ class FakeFileServer:
             client = next(client for client in self._clients.values() if client.name == name)
         self._cut(client)
 
+    def sign_out(self, cookie):
+        """As somebody does with this device on another one."""
+        self.signed_out.add(cookie)
+        with self._lock:
+            clients = list(self._clients.values())
+        for client in clients:
+            if client.cookie == cookie:
+                for other in clients:
+                    if self.knows_signing_out and other.user == client.user and other.cookie != cookie:
+                        self._pass_on(other, TEXT, {"type": "SIGNED_OUT", "id": client.id})
+                self._pass_on(client, CLOSE, struct.pack("!H", 1008) + b"Session revoked")
+
     @staticmethod
     def _cut(client):
         try:
@@ -138,7 +153,8 @@ class FakeFileServer:
 
     def _answer(self, handler):
         user = re.search(r"JSESSIONID=([^;]*)", handler.headers.get("Cookie", ""))
-        signed_in = user is not None and user[1] and (self.sessions is None or user[1] in self.sessions)
+        signed_in = (user is not None and user[1] and user[1] not in self.signed_out
+                     and (self.sessions is None or user[1] in self.sessions))
         if handler.path.startswith("/login"):
             self._reply(handler, 200, b"<html>sign in</html>", "text/html")
         elif not signed_in or self.old == "login" and handler.path != "/server-mode":
@@ -160,7 +176,9 @@ class FakeFileServer:
             handler.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
             handler.end_headers()
             handler.close_connection = True
-            self._serve(_Client(handler, user[1]))
+            client = _Client(handler, user[1].split(".")[0])
+            client.cookie = user[1]
+            self._serve(client)
         else:
             self._reply(handler, 404, b"")
 

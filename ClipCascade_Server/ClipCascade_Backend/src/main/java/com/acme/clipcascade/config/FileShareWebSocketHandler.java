@@ -1,5 +1,7 @@
 package com.acme.clipcascade.config;
 
+import static org.springframework.web.socket.server.support.HttpSessionHandshakeInterceptor.HTTP_SESSION_ID_ATTR_NAME;
+
 import java.nio.ByteBuffer;
 import java.security.Principal;
 import java.util.List;
@@ -31,6 +33,7 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 
 import com.acme.clipcascade.constants.ServerConstants;
+import com.acme.clipcascade.service.SignedInDevices;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -72,6 +75,7 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
     private final long maxConnectionsPerUser;
     private final long relayLimitBytes;
     private final TrafficBudget budget;
+    private final SignedInDevices signedInDevices;
 
     private final Map<String, FileShareConnection> connections = new ConcurrentHashMap<>(); // By session id.
     private final Map<String, Map<UUID, FileShareConnection>> rooms = new ConcurrentHashMap<>(); // By username.
@@ -80,8 +84,10 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS,
             new SynchronousQueue<>(), workerThreads(), new ThreadPoolExecutor.DiscardPolicy());
 
-    public FileShareWebSocketHandler(ClipCascadeProperties clipCascadeProperties, TrafficBudget budget) {
+    public FileShareWebSocketHandler(ClipCascadeProperties clipCascadeProperties, TrafficBudget budget,
+            SignedInDevices signedInDevices) {
         this.budget = budget;
+        this.signedInDevices = signedInDevices;
         this.maxGlobalConnections = clipCascadeProperties.getMaxWsGlobalConnections();
         this.maxConnectionsPerUser = clipCascadeProperties.getMaxWsConnectionsPerUser();
         this.relayLimitBytes = clipCascadeProperties.getFileRelayLimitInBytes();
@@ -107,7 +113,8 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
             jakartaSession.getUserProperties().put(Constants.BLOCKING_SEND_TIMEOUT_PROPERTY, SEND_STALL_TIMEOUT_MS);
         }
 
-        FileShareConnection connection = new FileShareConnection(session, principal.getName(), workers, this::leave);
+        FileShareConnection connection = new FileShareConnection(session, principal.getName(),
+                (String) session.getAttributes().get(HTTP_SESSION_ID_ATTR_NAME), workers, this::leave);
         connections.put(session.getId(), connection);
         if (!join(connection)) {
             logger.warn("Too many file sharing connections, closing {}", session.getId());
@@ -146,6 +153,27 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
             session.close(status);
         } catch (Exception e) {
             logger.debug("Could not close file sharing connection {}", session.getId());
+        }
+    }
+
+    /**
+     * Someone has signed this device out on another one. The others are told, because a file can be on its
+     * way between two of them without the server, and otherwise they would wait for the device to come back.
+     */
+    public void endLogin(String loginId, CloseStatus status) {
+        for (FileShareConnection connection : connections.values()) {
+            if (!loginId.equals(connection.loginId())) {
+                continue;
+            }
+            rooms.computeIfPresent(connection.username(), (username, room) -> {
+                if (room.containsKey(connection.id()) && connection.device() != null) {
+                    TextMessage message = json(Map.of("type", "SIGNED_OUT", "id", connection.id()));
+                    room.values().stream().filter(other -> other.device() != null && !loginId.equals(other.loginId()))
+                            .forEach(other -> other.send(message));
+                }
+                return room;
+            });
+            connection.close(status);
         }
     }
 
@@ -209,6 +237,9 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
             }
             return room;
         });
+        if (connection.device() != null && connection.loginId() != null) {
+            signedInDevices.introduced(connection.loginId(), name, kind);
+        }
     }
 
     /** Without control characters and not too long. Can be empty. */

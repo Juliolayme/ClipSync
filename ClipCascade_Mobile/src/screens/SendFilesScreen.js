@@ -3,7 +3,7 @@
 import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
-import {Body, Button, Card, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
+import {Body, Button, Card, PageHeader, Screen, Small, TextButton} from '../components/ui';
 import {CurrentTransfers, TransferList} from '../components/transfers';
 import {
   describeFiles, forgetFiles, pickFiles, pickFolder, sendFiles, sendFolder, stopCounting, takeShared,
@@ -151,10 +151,7 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
   const {earlier} = splitTransfers(sharing.transfers);
   return (
     <Screen view={view}>
-      <View style={styles.header}>
-        <IconButton icon="back" label={t('common.back')} color={theme.text} onPress={onBack} />
-        <Heading style={styles.title}>{t(text === null ? 'share.title' : 'pair.sendText')}</Heading>
-      </View>
+      <PageHeader title={t(text === null ? 'share.title' : 'pair.sendText')} onBack={onBack} />
 
       <CurrentTransfers transfers={sharing.transfers} />
 
@@ -233,8 +230,6 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
 }
 
 const styles = StyleSheet.create({
-  header: {flexDirection: 'row', alignItems: 'center', marginLeft: -12},
-  title: {flex: 1},
   help: {marginTop: 4},
   waiting: {flexDirection: 'row', alignItems: 'center', minHeight: 48},
   waitingText: {flex: 1, marginLeft: 12},

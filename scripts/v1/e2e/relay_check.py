@@ -112,8 +112,87 @@ def copy_again_from_history():
     return "searched, pressed Enter; it was sent on"
 
 
-def history_window_with_200():
-    assert an.ask("fill_history", count=200) >= 200
+def paused():
+    try:
+        return copies_while_paused()
+    finally:
+        if an.ask("pause")["active"]:
+            an.ask("click", key="resume")  # Or every later check would find nothing arriving.
+            time.sleep(1)
+
+
+def copies_while_paused():
+    """Copies made while paused stay here, also after a lost connection, a restart and the end of the pause."""
+    checks.arrives(an, binh, "trước khi tạm dừng")
+    checks.settle(an.screen, binh.screen)
+    an.ask("click", key="pause_15")
+    wait(lambda: an.ask("status")["state"] == "Tạm dừng, còn 15 phút", "the menu to say so", 5)
+    time.sleep(1)
+    changes, sent = len(binh.screen.changes), networks["an"].sent
+    an.screen.copy("chép khi tạm dừng 1")
+    time.sleep(2)
+    assert networks["an"].sent - sent < 300, f"{networks['an'].sent - sent} bytes went to the server"
+
+    binh.screen.copy("đến khi tạm dừng")
+    wait(lambda: any(item.get("text") == "đến khi tạm dừng" for item in an.history()), "the arrival in the history", 15)
+    assert an.screen.text() == "chép khi tạm dừng 1", "what arrived replaced what was being copied"
+    newest = an.history()[0]
+    assert newest["source"] == "remote" and newest.get("paused"), newest
+    wait(lambda: "Đến lúc tạm dừng: 1 mục…" in an.ask("status")["menu"], "the number in the menu", 5)
+
+    networks["an"].cut()
+    wait(lambda: not an.ask("status")["connected"], "noticing the loss", 10)
+    an.wait_ready(40)
+    an.screen.copy("chép khi tạm dừng 2")
+    time.sleep(1)
+    an.quit()
+    an.start()
+    an.wait_ready(20)
+    assert an.ask("pause")["active"], "a restart ended the pause"
+    an.screen.copy("chép khi tạm dừng 3")
+    time.sleep(1.5)
+    assert len(binh.screen.changes) == changes + 1, "something else than its own copy reached the other computer"
+
+    an.ask("click", key="resume")
+    time.sleep(3)
+    assert len(binh.screen.changes) == changes + 1, "the end of the pause sent what was copied during it"
+    assert not [item for item in an.history() if "chép khi tạm dừng" in item.get("text", "")]
+    checks.arrives(an, binh, "sau khi tạm dừng")
+    checks.settle(an.screen, binh.screen)
+    checks.arrives(binh, an, "đi về bình thường")
+    return f"kept over a lost connection and a restart; {an.notifications()[-1:]}"
+
+
+def next_copy_stays():
+    checks.settle(an.screen, binh.screen)
+    changes = len(binh.screen.changes)
+    an.ask("click", key="hold_next")
+    an.screen.copy("chỉ ở máy này")
+    wait(lambda: any(item.get("text") == "chỉ ở máy này" and item.get("here") for item in an.history()),
+         "the mark in the history", 10)
+    time.sleep(1.5)
+    assert len(binh.screen.changes) == changes, "it was sent"
+    an.screen.copy("<b>đậm</b>, giữ nguyên  mọi ký tự\t")
+    wait(lambda: binh.screen.text() == "<b>đậm</b>, giữ nguyên  mọi ký tự\t", "the copy after it", 15)
+    checks.settle(an.screen, binh.screen)
+    changes = len(binh.screen.changes)
+    an.ask("click", key="plain_text")
+    wait(lambda: any("Đã bỏ định dạng" in line for line in an.notifications()), "the word that it is done", 10)
+    time.sleep(1.5)
+    assert an.screen.text() == "<b>đậm</b>, giữ nguyên  mọi ký tự\t" and len(binh.screen.changes) == changes
+    an.screen.copy("https://example.com/?id=1&utm_source=x")
+    wait(lambda: binh.screen.text() == "https://example.com/?id=1&utm_source=x", "the link", 15)
+    an.ask("click", key="clean_link")
+    window = wait(lambda: an.screen.window("Lịch sử sao chép"), "the window for the link", 20)
+    wait(lambda: an.screen.colors(window, 20, 70, 300, 200) > 6, "its text", 20)
+    time.sleep(0.4)
+    an.screen.key("Return")
+    wait(lambda: binh.screen.text() == "https://example.com/?id=1", "the clean link on the other computer", 15)
+    return "kept here, plain text not sent twice, a clean link sent as a new copy"
+
+
+def history_window_with_1000():
+    assert an.ask("fill_history", count=1000) >= 1000
     times = []
     for _ in range(3):
         times.append(open_history(an))
@@ -386,10 +465,12 @@ def main():
         report.note("Two copies at the same moment", checks.at_the_same_moment(*pair))
     check("History on both computers", histories)
     check("Copy again from the history window", copy_again_from_history)
+    check("Paused", paused)
+    check("The next copy stays here, plain text, a clean link", next_copy_stays)
     check("Text at the server's limit", lambda: checks.limits(*pair))
     check("Text over the server's limit", lambda: checks.over_the_limit(*pair))
     check("Text over the limit: the user is told", lambda: checks.over_the_limit_message(*pair))
-    check("History window with 200 items", history_window_with_200)
+    check("History window with 1,000 items", history_window_with_1000)
     check("Idle cost", idle_while_the_other_is_cut_off)
     check("Connection dies silently", silent_loss)
     check("Another account sees nothing", another_account)

@@ -15,9 +15,11 @@ from utils.notification_manager import NotificationManager
 from utils.open_location import open_location
 from core.config import Config
 from files import present
+from history.present import pause_status
 from gui.info import CustomDialog
 from gui.tk_owner import get_gui_root
 from clipboard.file_utils import save_download_file
+from utils.pause import MINUTES
 from core.constants import *
 
 if PLATFORM == MACOS:
@@ -58,6 +60,13 @@ class TaskbarPanel:
         link_panel=None,  # type= link.panel.LinkPanel
         share_page=None,  # type= utils.share_page.SharePage
         update_panel=None,  # type= utils.update_panel.UpdatePanel
+        signed_in_panel=None,  # type= utils.signed_in.SignedInPanel
+        on_sign_in_again_callback: callable = None,
+        pause=None,  # type= utils.pause.Pause
+        hold=None,  # type= utils.hold_next.HoldNext
+        programs_panel=None,  # type= utils.programs_panel.ProgramsPanel
+        on_plain_text: callable = None,
+        on_clean_link: callable = None,
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -72,11 +81,17 @@ class TaskbarPanel:
         self.link_panel = link_panel
         self.share_page = share_page
         self.update_panel = update_panel
+        self.signed_in_panel = signed_in_panel
+        self.on_sign_in_again_callback = on_sign_in_again_callback
+        self.pause, self.hold = pause, hold
+        self.programs_panel = programs_panel
+        self.on_plain_text, self.on_clean_link = on_plain_text, on_clean_link
         self.version_is_latest = False
         self.new_version = ""  # What the menu offers to look at.
         self.share_address = None  # What the menu shows an entry for.
         self.files_status = ""  # What is being sent or received now.
         self.history_hotkey = ""  # Shown next to the menu entry once registered.
+        self.plain_text_hotkey = ""
         self._shutdown_done = threading.Event()
         self._shutdown_watchdog = None
 
@@ -112,10 +127,13 @@ class TaskbarPanel:
 
         # Create the tray icon
         self.icon = TrayIcon(
-            "ClipCascade", self.create_clipboard_icon(), menu=self.create_menu()
+            "ClipCascade", self._current_icon(), menu=self.create_menu()
         )
 
-        self.icon.title = "ClipCascade"
+        self.icon.title = self._shown_title = self._title()
+        self._icon_paused = self._paused
+        if self.pause is not None:
+            self.pause.add_listener(self._pause_changed)
 
         self.update_stats()  # Start the stats update thread
 
@@ -142,7 +160,7 @@ class TaskbarPanel:
             self._stopped.set()
             self.icon.stop()
 
-    def _begin_macos_shutdown(self, logoff=False):
+    def _begin_macos_shutdown(self, logoff=False, sign_in_again=False):
         with self._download_lock:
             if self._stopped.is_set():
                 return
@@ -165,7 +183,7 @@ class TaskbarPanel:
             try:
                 self._wait_for_file_save()
                 if self.on_shutdown_callback:
-                    self.on_shutdown_callback(logoff)
+                    self.on_shutdown_callback(logoff, sign_in_again)
             except Exception:
                 logging.exception("macOS shutdown cleanup failed")
             finally:
@@ -222,6 +240,49 @@ class TaskbarPanel:
 
         return image
 
+    @property
+    def _paused(self):
+        return self.pause is not None and self.pause.active
+
+    def _current_icon(self):
+        image = self.create_clipboard_icon_with_dot() if self.is_file_download_enabled else self.create_clipboard_icon()
+        return self._with_pause_bars(image) if self._paused else image
+
+    @staticmethod
+    def _with_pause_bars(image):
+        """The clipboard, fainter, with two bars over it: told apart by its shape and not by a colour."""
+        image = image.copy()
+        image.putalpha(image.getchannel("A").point(lambda alpha: alpha * 3 // 5))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((22, 24, 62, 64), fill=(240, 180, 41, 255))
+        for left in (34, 45):
+            draw.rectangle((left, 35, left + 5, 53), fill=(38, 32, 10, 255))
+        return image
+
+    def _title(self):
+        return "ClipCascade" + (f" · {pause_status(self.pause.snapshot())}" if self._paused else "")
+
+    @on_main_thread
+    def _pause_changed(self):
+        """It began or ended, or something arrived meanwhile."""
+        if self._stopped.is_set():
+            return
+        if self._icon_paused != self._paused:
+            self._icon_paused = self._paused
+            self._show_icon(self._current_icon())
+        self.update_menu()
+
+    def _show_title(self):
+        # The plain X11 icon could keep this request to itself, see _show_icon. Its title is hardly shown anyway.
+        title = self._title()
+        if title != self._shown_title and not PLATFORM.startswith(LINUX):
+            self._shown_title = title
+            self._set_title(title)
+
+    @on_main_thread
+    def _set_title(self, title):
+        self.icon.title = title
+
     def create_clipboard_icon(self):
         return self._create_clipboard_base_image()
 
@@ -272,6 +333,8 @@ class TaskbarPanel:
               if self.link_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("share", t("tray_share"), self._open_share)]
               if self.share_address and not getattr(self.ws_interface, "sign_in_needed", False) else []),
+            *([item("devices", t("tray_devices"), self._open_devices)]
+              if self.signed_in_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             item("language", t("tray_language"), self._create_language_menu()),
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
@@ -312,6 +375,11 @@ class TaskbarPanel:
             menu_items.insert(
                 len(menu_items) - 3, item("update", t("tray_update", latest=self.new_version), self._on_update))
 
+        if self.pause is not None:
+            menu_items.insert(0, self._pause_entry())
+        if self.on_plain_text is not None:
+            menu_items.insert(0, self._just_copied_entry())
+
         # A waiting file is what a double-click should handle first.
         file_waiting = self.is_file_download_enabled and self.file_download_items is not None
 
@@ -343,6 +411,10 @@ class TaskbarPanel:
         if self.files_status:
             menu_items.insert(0, item("files_status", self.files_status, self._open_files))
 
+        arrived = self.pause.snapshot()["arrived"] if self._paused else 0
+        if arrived and self.history_panel is not None:
+            menu_items.insert(0, item("arrived", t("tray_arrived", count=arrived), self._open_history))
+
         # Add stats option (top of the menu - 0 index)
         status = self._connection_status()
         plain = [t(f"status_{name}") for name in ("connected", "reconnecting", "disconnected")]
@@ -357,8 +429,42 @@ class TaskbarPanel:
                 ),
             )
 
+        if self.on_sign_in_again_callback is not None and getattr(self.ws_interface, "sign_in_needed", False):
+            menu_items.insert(0, item("sign_in_again", t("tray_sign_in_again"), self._on_sign_in_again))
         menu_items.insert(0, item("connection_status", t("tray_status", status=status), None, enabled=False))
         return Menu(*menu_items)
+
+    def _pause_entry(self):
+        if self._paused:
+            return item("resume", t("tray_resume"), lambda icon, entry: self.pause.end())
+
+        def choice(minutes):
+            text = t("pause_open_end") if minutes is None else t("pause_minutes", count=minutes)
+            return item(f"pause_{minutes or 'open_end'}", text, lambda icon, entry: self._begin_pause(minutes))
+
+        return item("pause", t("tray_pause"), Menu(*map(choice, (*MINUTES, None))))
+
+    def _begin_pause(self, minutes):
+        if not self.pause.begin(minutes):
+            self._show_tray_message(t("pause_not_saved"))
+
+    def _just_copied_entry(self):
+        """One entry for all that has to do with single copies, so that the menu itself stays short."""
+        armed = self.hold.armed
+        plain = t("tray_plain_text")
+        if self.plain_text_hotkey:
+            plain += f"\t{self.plain_text_hotkey}"
+        return item("just_copied", t("tray_just_copied_armed" if armed else "tray_just_copied"), Menu(
+            item("hold_next", t("tray_hold_next"), self._hold_next, checked=lambda entry: armed),
+            item("plain_text", plain, lambda icon, entry: self.on_plain_text()),
+            item("clean_link", t("tray_clean_link"), lambda icon, entry: self.on_clean_link()),
+            *([Menu.SEPARATOR, item("programs", t("tray_programs"), lambda icon, entry: self.programs_panel.open())]
+              if self.programs_panel is not None else []),
+        ))
+
+    def _hold_next(self, icon=None, item=None):
+        self.hold.disarm() if self.hold.armed else self.hold.arm()
+        self.update_menu()
 
     def _create_language_menu(self):
         choices = {i18n.AUTO: t("language_auto"), **i18n.LANGUAGES}
@@ -391,11 +497,22 @@ class TaskbarPanel:
     def _open_link(self, icon=None, item=None):
         self.link_panel.open()
 
+    def _open_devices(self, icon=None, item=None):
+        self.signed_in_panel.open()
+
     def _open_share(self, icon=None, item=None):
         # Starting a browser can take a while, and the menu has to go on working.
         threading.Thread(target=self.open_webbrowser, args=(self.share_address,), daemon=True).start()
 
     def _connection_status(self):
+        status = self._status_of_connection()
+        if not self._paused:
+            return status
+        paused = pause_status(self.pause.snapshot())
+        # While all is well, the pause is what there is to say.
+        return paused if status == t("status_connected") else t("status_and_pause", status=status, pause=paused)
+
+    def _status_of_connection(self):
         if self.is_disconnecting:
             return t("status_stopping")
         if not self.is_connected:
@@ -417,7 +534,7 @@ class TaskbarPanel:
         threading.Thread(target=self._update_stats_thread, daemon=True).start()
 
     def _update_stats_thread(self):
-        was_connected = False
+        was_connected = was_armed = False
         while not self._stopped.is_set():
             if self.update_panel is not None:
                 self._look_at_updates(self.update_panel.checker)
@@ -438,8 +555,11 @@ class TaskbarPanel:
                     self.share_page.ask()
                 was_connected = connected
                 share_address = self.share_page.address
-            if (stats_changed or connection_status != self.previous_connection_status
+            armed = self.hold is not None and self.hold.armed
+            self._show_title()
+            if (stats_changed or armed != was_armed or connection_status != self.previous_connection_status
                     or files_status != self.files_status or share_address != self.share_address):
+                was_armed = armed
                 self.previous_connection_status = connection_status
                 self.files_status = files_status
                 self.share_address = share_address
@@ -574,7 +694,7 @@ class TaskbarPanel:
         if not self._download_in_progress:
             self.download_status = ""
         self.is_file_download_enabled = True
-        self._show_icon(self.create_clipboard_icon_with_dot())
+        self._show_icon(self._current_icon())
         self._waiting_files = len(files)
         self.file_download_items = (
             tn("tray_download", len(files)),
@@ -596,7 +716,7 @@ class TaskbarPanel:
         self.is_file_download_enabled = False
         self.file_download_items = None
         if waiting:
-            self._show_icon(self.create_clipboard_icon())
+            self._show_icon(self._current_icon())
         self.update_menu()
 
     def _show_icon(self, image):
@@ -800,7 +920,7 @@ class TaskbarPanel:
             logging.info("Waiting for file saving to finish before quitting")
             save_thread.join()
 
-    def _begin_threaded_shutdown(self, logoff=False):
+    def _begin_threaded_shutdown(self, callback=None):
         with self._download_lock:
             if self._stopped.is_set():
                 return
@@ -810,8 +930,8 @@ class TaskbarPanel:
         def finish_shutdown():
             try:
                 self._wait_for_file_save()
-                if logoff and self.on_logoff_callback:
-                    self.on_logoff_callback()
+                if callback is not None:
+                    callback()
             except Exception as error:
                 logging.exception("Tray shutdown cleanup failed")
                 self._show_tray_message(t("tray_logout_failed", error=error))
@@ -839,7 +959,13 @@ class TaskbarPanel:
         if PLATFORM == MACOS:
             self._begin_macos_shutdown(logoff=True)
             return
-        self._begin_threaded_shutdown(logoff=True)
+        self._begin_threaded_shutdown(self.on_logoff_callback)
+
+    def _on_sign_in_again(self, icon, item):
+        if PLATFORM == MACOS:
+            self._begin_macos_shutdown(sign_in_again=True)
+            return
+        self._begin_threaded_shutdown(self.on_sign_in_again_callback)
 
     def _on_quit(self, icon, item):
         if PLATFORM == MACOS:

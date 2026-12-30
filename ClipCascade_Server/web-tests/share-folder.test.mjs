@@ -154,3 +154,25 @@ test('what does not fit through the server is known before the folder is offered
   assert.throws(() => lan.session.offer(many, {name: 'x', folders: 1}), {reason: 'overLimit'}, 'each file costs something of its own');
   lan.session.offer(many.slice(0, 1000), {name: 'x', folders: 1});
 });
+
+test('thousands of names that become the same are told apart at once', () => {
+  const signs = '<>:"|?*';
+  const deep = `${'ă'.repeat(100)}/`.repeat(4);
+  const paths = Array.from({length: share.MAX_FOLDER_FILES}, (_, index) => `${deep}${[1, 7, 49, 343, 2401].map(part => signs[Math.floor(index / part) % 7]).join('')}`);
+  assert.equal(share.arePaths(paths), true);
+  const started = performance.now();
+  const clean = share.cleanPaths(paths);
+  assert.ok(performance.now() - started < 3000, `${performance.now() - started} ms`); // Each one counted from 1 took half a minute.
+  assert.deepEqual([clean[0], clean[1], clean.at(-1)], [`${deep}_____`, `${deep}_____ (1)`, `${deep}_____ (4999)`]);
+  assert.equal(new Set(clean).size, paths.length);
+  assert.deepEqual(share.cleanPaths(['a/?', 'a/_ (1)', 'a/*', 'a/|', 'a/_ (3)']), ['a/_', 'a/_ (1)', 'a/_ (2)', 'a/_ (3)', 'a/_ (3) (1)']);
+});
+
+test('an entry of a list that is far too long ends the transfer before thousands of them fill the memory', async () => {
+  const {lan, minh} = await pair(world());
+  minh.takesEverything();
+  const t = lan.session.offer([inFolder('x/a', 'a'), inFolder('x/b', 'b')], {name: 'x', folders: 1});
+  lan.session.sending.listed = [internals.jsonRecord({op: 'list', t, part: 0, files: [[`x/${'a'.repeat(50000)}`, 1]]})];
+  await minh.transfer(t, 'failed');
+  assert.equal(minh.session.receiving.entries.length, 0);
+});

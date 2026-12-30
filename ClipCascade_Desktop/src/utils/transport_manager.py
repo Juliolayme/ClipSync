@@ -37,12 +37,17 @@ class TransportManager(ReconnectMixin):
         computer is unusable. Both need the sign-in window.
         """
         error = self._last_error
-        if isinstance(error, SignInNeeded):
+        if self.was_signed_out:
             return False
         if getattr(getattr(error, "response", None), "status_code", None) in (401, 403):
             return False
         return error is None or login_errors.classify_exception(error, self.config.data["server_url"]) not in (
             login_errors.INVALID_ADDRESS, login_errors.CA_FILE)
+
+    @property
+    def was_signed_out(self):
+        """After a failed connection: whether the server no longer knows the saved sign-in."""
+        return isinstance(self._last_error, SignInNeeded)
 
     def keep_trying(self):
         """Go on in the background as after a lost connection, without the sign-in window."""
@@ -105,7 +110,7 @@ class TransportManager(ReconnectMixin):
         self.sign_in_needed = True
         NotificationManager(self.config).notify(
             title=t("notify_sign_in_needed"),
-            message=t("notify_sign_in_needed_message", menu=t("tray_logout")),
+            message=t("notify_sign_in_needed_message", menu=t("tray_sign_in_again")),
             preference=None,
         )
 

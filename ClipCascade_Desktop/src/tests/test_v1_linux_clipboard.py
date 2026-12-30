@@ -87,8 +87,8 @@ class TestCells(unittest.TestCase):
                 return True, picture
             return (True, text.encode()) if text is not None else (False, "Error: target UTF8_STRING not available")
 
-        looks = iter([True, True, False])
-        process = mock.Mock(**{"poll.return_value": None, "stdout.readline.side_effect": [b"\n", b""]})
+        looks = iter([True] * 4 + [False])
+        process = mock.Mock(**{"poll.return_value": None, "stdout.readline.side_effect": [b"\n", b"\n", b""]})
         with mock.patch.object(monitor, "execute_command", side_effect=execute), \
                 mock.patch.object(monitor, "_run_poll", mock.Mock(is_set=lambda: next(looks, False))), \
                 mock.patch.object(monitor.time, "sleep"), \

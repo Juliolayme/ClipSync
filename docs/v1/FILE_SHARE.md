@@ -44,6 +44,8 @@ Server → client:
 - `{"type":"DEVICES","devices":[{"id","name","kind","features"}]}`: full snapshot of this user's devices, itself included, after each change.
 - `{"type":"MESSAGE","from":"<device id>","body":...}`. `from` is set by the server.
 - `{"type":"GONE","id":"<device id>"}` when a MESSAGE or a relay frame names a device that is not there.
+- `{"type":"SIGNED_OUT","id":"<device id>"}` when the user has signed this device out from another one ([API.md](../../ClipCascade_Server/API.md), "Signed-in devices"). It comes before the DEVICES
+  without it. Every transfer with that device ends at once, also a direct or a paused one. Older clients ignore it: they notice when the other side closes.
 - `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N,"usedUp":"transfer|day|month"}` once, when a transfer passes the limit, or the budget of the account's day or of the server's month is used up. Its later frames are dropped.
 
 Binary frames (relay): `target id (16 raw bytes) | transfer id (16 raw bytes) | sealed record`, at most 300 KiB. The server swaps
@@ -121,6 +123,7 @@ More bytes than the offered size, a wrong hash or a wrong order ends it as an er
 When both devices have the word `resume`, a transfer that is moving outlives its connection. Both sides close it and keep what they have for 10 minutes. The sender asks
 `resume` with a fresh id for each try, the receiver answers `resumed` with the file and the bytes it has written, each with a proof from `secret`. The new connection, direct or through the server, uses the id of the try wherever the
 first one used the transfer's id, so no key is used twice. The first record is `{"index":i,"offset":n}`. The hash at the end is still that of the whole file.
+A device that is signed out does not come back: its own app ends everything, also what goes straight to another device, as soon as the server answers with its sign-in page, and the others end what they had with it on SIGNED_OUT.
 A file that changed in between, a damaged record, no space, a cancel and quitting still end the transfer. Without the word everything is as described above. Every detail: [NEXT3.md](NEXT3.md), section 2.
 
 ## Folders
@@ -145,7 +148,7 @@ The app says `"features":"resume folders"` and follows NEXT3.md, sections 1 to 3
   While a transfer waits, the sync service with its notification, the processor and the Wi-Fi lock stay on, for ten minutes at most.
 - **Reading a folder:** one `DocumentsContract` query for each folder, on a thread of its own. The list stays on the native side; the screens get the name, the number and the size.
 - **Saving a folder:** Android 10 and later with MediaStore and `RELATIVE_PATH`, Android 8 and 9 with `File`, a chosen folder with `DocumentsContract` and remembered folder addresses. The free name of the top folder is found once.
-- **For others in the app:** `FilePaths.check(paths)`, `Storage.reserve(FilePaths.tops(paths))`, then `Storage.create("a/b/c.txt")` for each file; `folderOf("a")` is what "Mở thư mục" opens, `removeEmptyFolders()` for a transfer that ended early.
+- **For others in the app:** `FilePaths.check(paths)` (names to save them under, numbered where two become the same here), `Storage.reserve(FilePaths.tops(paths))`, then `Storage.create("a/b/c.txt")` for each file; `folderOf("a")` is what "Mở thư mục" opens, `removeEmptyFolders()` for a transfer that ended early.
 
 ## Test vectors
 

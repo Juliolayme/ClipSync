@@ -307,6 +307,28 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
         }
     }
 
+    /**
+     * Someone has signed this device out on another one. Unlike after signing out by oneself, it does not
+     * come back to its partner as a guest, neither from a line that is open nor to a place that is kept.
+     */
+    public void endLogin(String loginId, CloseStatus status) {
+        synchronized (lock) {
+            for (ShareConnection connection : connections.values()) {
+                if (loginId.equals(connection.loginId())) {
+                    expel(connection, status);
+                }
+            }
+            for (Room<ShareConnection> room : rooms.keptFor(loginId)) {
+                ShareConnection other = room.host() != null ? room.host() : room.guest();
+                rooms.close(room);
+                if (other != null) {
+                    exit(other);
+                    other.send(json(Map.of("type", "LEFT")));
+                }
+            }
+        }
+    }
+
     /** Its line has broken. The place it takes up is free only when Tomcat has let go of it, see isGone(). */
     private void leave(ShareConnection connection) {
         synchronized (lock) {
@@ -377,6 +399,7 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
         } else {
             rooms.guestLeaves(room, connection.address());
         }
+        room.isKeptFor(isHost, connection.loginId());
         if (other != null) {
             other.letSenderGoOn();
             tellToWait(other, room.holdTime());
@@ -408,6 +431,7 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
         } else {
             ShareLimits.Relay relay = limits.relay(room.host(), room.guest(), room.relayedBytes()); // Perhaps a login has ended meanwhile.
             room.allow(relay);
+            other.mayRelayAgain(); // Or everything it sends would be dropped without a word, although there is a limit again.
             Map<String, Object> back = withLimit("BACK", relay);
             if (room.stays()) { // What was on its way when a line broke counts, and the apps cannot know how much that was.
                 back.put("relayedBytes", room.relayedBytes());
@@ -427,6 +451,7 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
         ShareConnection host = room.host();
         exit(host);
         rooms.hostLeaves(room, host.address());
+        room.isKeptFor(true, host.loginId());
         if (room.guest() != null) {
             setPlaces(room.guest(), ShareGuard.FULL);
             tellToWait(room.guest(), WAIT_FOR_HOST);

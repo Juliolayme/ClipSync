@@ -177,6 +177,7 @@ elif PLATFORM.startswith(LINUX):
 
 # core constants
 RECONNECT_WS_TIMER = 10  # seconds between failed attempts, before jitter
+SESSION_ENDED = "Session revoked"  # Why the server closes every connection of a device that is signed out.
 RECONNECT_WS_JITTER_RATIO = 0.25  # +/-25% jitter to avoid thundering herd
 WEBSOCKET_TIMEOUT = 3000  # milliseconds
 
@@ -200,6 +201,7 @@ LOG_FILE_NAME = "clipcascade_log.log"
 LOG_LEVEL = logging.INFO  # Use valid levels: DEBUG, INFO, WARNING, ERROR, CRITICAL
 DATA_FILE_NAME = "DATA"
 HISTORY_FILE_NAME = "CLIPBOARD_HISTORY"
+SNIPPETS_FILE_NAME = "SNIPPETS"
 MAX_SIZE = 1048576  # 1 MiB
 FRAGMENT_SIZE = 15360  # 15 KiB
 SUBSCRIPTION_DESTINATION = "/user/queue/cliptext"

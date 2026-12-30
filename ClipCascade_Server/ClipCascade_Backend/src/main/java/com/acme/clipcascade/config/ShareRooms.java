@@ -47,6 +47,8 @@ class ShareRooms<M> {
         private boolean hasRelayed;
         private String awayFrom;
         private String guestAwayFrom;
+        private String hostLogin; // of the one who is away, null for a guest of the server
+        private String guestLogin;
         private String code;
         private String id;
         private String resume;
@@ -126,6 +128,15 @@ class ShareRooms<M> {
         /** The one on the other side, null when nobody is there. */
         M other(M member) {
             return member == host ? guest : host;
+        }
+
+        /** Says whose place is kept, so that it does not outlive that login. */
+        void isKeptFor(boolean isHost, String loginId) {
+            if (isHost) {
+                hostLogin = loginId;
+            } else {
+                guestLogin = loginId;
+            }
         }
 
         ShareLimits.Relay relay() {
@@ -343,6 +354,12 @@ class ShareRooms<M> {
         long now = nanoTime.getAsLong();
         return rooms.stream().filter(room -> room.host == null && !room.hostSpoke && room.guest != null
                 && now - room.guestSince >= time.toNanos()).toList();
+    }
+
+    /** The rooms in which somebody with this login has a place but no line at the moment. */
+    List<Room<M>> keptFor(String loginId) {
+        return rooms.stream().filter(room -> room.host == null && loginId.equals(room.hostLogin)
+                || room.waitsForGuest() && loginId.equals(room.guestLogin)).toList();
     }
 
     /* ---- The end ---- */

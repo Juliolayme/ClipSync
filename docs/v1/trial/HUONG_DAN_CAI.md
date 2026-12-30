@@ -1,4 +1,4 @@
-# Cài ClipCascade bản dùng thử 3.11.0
+# Cài ClipCascade bản dùng thử 3.12.0
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử, chưa ký số, nên Windows và Android sẽ cảnh báo khi cài.
 
@@ -57,8 +57,22 @@ Không quét được thì tự đăng nhập. Cùng Wi-Fi thì app hiện **Tì
 - **Trên máy tính:** bấm chuột phải vào biểu tượng ở khay, chọn **Gửi tệp…**, chọn máy nhận, chọn tệp rồi bấm **Gửi**.
 - **Trên điện thoại:** ở màn hình chính, bấm **Gửi tệp**. Bạn cũng có thể bấm **Chia sẻ** trong app khác rồi chọn ClipCascade.
 - Tệp tự lưu vào thư mục `ClipCascade` trong thư mục tải xuống của máy nhận.
+- **Cả thư mục:** bấm **Chọn thư mục…**. Máy nhận có đúng thư mục đó, không cần nén. Hai máy đều phải dùng bản 3.12.0.
+- **Mạng đứt giữa chừng:** hai máy chờ tối đa 10 phút rồi tự gửi tiếp từ chỗ dừng. Tắt app thì phải gửi lại.
 - Cùng Wi-Fi thì tệp đi thẳng, không giới hạn dung lượng. Khác mạng thì tệp đi qua máy chủ, tối đa 100 MB mỗi lần gửi.
 - Gửi giữa hai máy Windows, tường lửa có thể hỏi một lần. Chọn mạng **Private** rồi **Allow access**.
+
+## Tạm dừng, mẫu câu và làm sạch link
+
+- **Tạm dừng:** ở khay trên máy tính, hoặc ở màn hình chính trên điện thoại. Chọn 5, 15, 30 phút hoặc đến khi bật lại. Trong lúc đó app không đọc và không gửi gì. Đồ từ máy khác tới nằm trong lịch sử.
+- **Chỉ giữ trên máy này:** ở khay chọn **Không gửi lần chép tới**, hoặc thêm chương trình vào **Chương trình không đồng bộ** trong cài đặt.
+- **Bỏ định dạng:** ở khay, giữ lại chữ và bỏ phông, màu.
+- **Làm sạch link:** mở menu của một link trong lịch sử, xem link mới rồi bấm **Chép link sạch**.
+- **Mẫu câu:** nằm cạnh lịch sử. Viết `{ngày}`, `{giờ}` để tự điền, hoặc `{tên}` để app hỏi khi chép.
+
+## Thiết bị đang đăng nhập
+
+Trong cài đặt của app và trên trang web có danh sách các máy đang đăng nhập. Bấm **Đăng xuất máy này** để cắt một máy ngay. Mất máy thì hãy đổi mật khẩu nữa.
 
 ## Khi gặp trục trặc
 

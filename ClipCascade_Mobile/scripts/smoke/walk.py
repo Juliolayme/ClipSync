@@ -36,6 +36,7 @@ for language, folder in (("en", "values"), ("vi", "values-vi")):
     for item in ET.parse(SOURCES / "android/app/src/main/res" / folder / "strings.xml").iter("string"):
         STRINGS[language][item.get("name")] = item.text
 problems = []
+UI_FOLDER = "/data/local/tmp"  # where Android writes down what is on the screen
 # A photo, small enough to keep here: 64 x 48 pixels.
 PHOTO = base64.b64decode(
     "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5mo"
@@ -93,7 +94,7 @@ def read_nodes():
     for attempt in range(8):
         # Android's own tool ends itself over some lists. Leaving out what is not important for a person helps.
         less = "--compressed" if attempt % 4 == 3 else ""
-        raw = adb("exec-out", f"f=/data/local/tmp/ui.xml; rm -f $f; uiautomator dump {less} $f >/data/local/tmp/ui.txt 2>&1; cat $f")
+        raw = adb("exec-out", f"f={UI_FOLDER}/ui.xml; rm -f $f; uiautomator dump {less} $f >{UI_FOLDER}/ui.txt 2>&1; cat $f")
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
@@ -115,7 +116,7 @@ def read_nodes():
             time.sleep(1)
             continue
         return nodes
-    print("uiautomator:", shell("cat", "/data/local/tmp/ui.txt").strip())
+    print("uiautomator:", shell("cat", f"{UI_FOLDER}/ui.txt").strip())
     print_screen()
     raise RuntimeError("The screen could not be read")
 
@@ -654,6 +655,61 @@ def copy_elsewhere(value, sensitive=False):
         time.sleep(0.8)
 
 
+def clipboard():
+    """What another app would paste now."""
+    tag = str(int(time.time() * 1000))
+    shell("am", "start", "-n", f"{APP}.cliphelper/.ClipHelper", "--ez", "show", "true", "--es", "tag", tag)
+    start = f"clipboard {tag}: "
+    wait_until(lambda nodes: any(n.text.startswith(start) for n in nodes), "the clipboard in another app")
+    return next(n.text[len(start):] for n in read_nodes() if n.text.startswith(start))
+
+
+def turn(turned):
+    shell("settings", "put", "system", "accelerometer_rotation", "0")
+    shell("settings", "put", "system", "user_rotation", str(turned))
+    time.sleep(3)
+
+
+def check_names(name):
+    """Everything that can be tapped has something for the screen reader to say."""
+    nodes = read_nodes()
+    named = {id(node) for node in nodes if node.text or node.label}
+    for node in nodes:
+        if node.text or node.label:
+            named |= {id(holder) for holder in ancestors(node)}
+    for node in nodes:
+        if node.package == APP and node.clickable and node.kind != "ScrollView" and id(node) not in named \
+                and not any(n.clickable and n.label for n in ancestors(node)):
+            problem(f"{name}: a button without a name: {node.kind} {node.box}")
+
+
+def looks(name, again):
+    """One state in all the ways people look at it: dark, with the phone turned, and with large text.
+    For another size of text Android opens the screens anew, so `again` leads back to that state."""
+    screen(f"{name}-light", "light")
+    check_names(name)
+    dark(True)
+    screen(f"{name}-dark", "dark")
+    dark(False)
+    turn(1)
+    screen(f"{name}-turned")
+    turn(0)
+    for scale in (1.5, 1.0):
+        font_scale(scale)
+        again()
+        if scale > 1:
+            screen(f"{name}-large-text", "light")
+
+
+def add_tile():
+    """A short panel: ours beside two of Android's own, all on one page."""
+    shell("settings", "put", "secure", "sysui_qs_tiles",
+          f"{'internet' if SDK >= 31 else 'wifi'},custom({APP}/.QuickSendTileService),flashlight")
+    if SDK >= 35:  # here the panel no longer follows that setting
+        shell("cmd", "statusbar", "add-tile", f"{APP}/.QuickSendTileService")
+    time.sleep(2)
+
+
 def tile(status):
     """Opens Quick Settings and taps the tile there. Android ignores a tap that
     a tile gets while the panel is closed and its process is gone."""
@@ -755,6 +811,9 @@ class Walk:
         sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
         screen("home-stopped-vi", "light")
         self.peer.connect()
+        if SDK < 29:  # here the app asks for it on the first connection
+            for permission in ("WRITE", "READ"):
+                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
         tap(t("sync.start"))
         asked = wait_for("Allow", t("sync.connected"), timeout=40)
         if asked.text == "Allow":
@@ -865,12 +924,7 @@ class Walk:
         screen("home-sent", layout=False)
 
     def send_with_the_quick_settings_tile_from_another_app(self):
-        # A short panel: ours beside two of Android's own, all on one page.
-        shell("settings", "put", "secure", "sysui_qs_tiles",
-              f"{'internet' if SDK >= 31 else 'wifi'},custom({APP}/.QuickSendTileService),flashlight")
-        if SDK >= 35:  # here the panel no longer follows that setting
-            shell("cmd", "statusbar", "add-tile", f"{APP}/.QuickSendTileService")
-        time.sleep(2)
+        add_tile()
         copy_elsewhere("Sent with the tile")
         tile("tile_ready")
         notice = wait_for(t("quick_send_sent"), timeout=20)
@@ -1646,6 +1700,97 @@ class Walk:
         wait_for(t("share.sent.one"))
         screen(f"sent-to-the-real-computer-{way}", "light")
 
+    def signed_out_on_another_device(self):
+        """At the real server: while the phone syncs and takes a file. Then the phone signs the computer out."""
+        from link.client import LinkError
+        from real_computer import RealComputer
+        from utils.signed_in import SignedInClient
+
+        computer = RealComputer(f"http://localhost:{self.port}", "admin", self.password, "Máy tính thật", ADB)
+        account = SignedInClient(computer.config)
+
+        def sign_the_phone_out():
+            phones = [device for device in account.devices() if device["kind"] == "android" and device["connected"]]
+            if len(phones) != 1 or not phones[0]["name"]:
+                fail(f"The computer sees {phones}")
+            account.sign_out(phones[0]["id"])
+
+        def open_the_list():
+            open_tab("settings")
+            tap_node(reveal(t("devices.open")))
+            wait_for(computer.name)
+
+        try:
+            computer.phone()
+            open_the_list()
+            wait_for(t("devices.this"))
+            screen("devices-vi-light", "light")
+            print_screen()
+            dark(True)
+            screen("devices-vi-dark", "dark")
+            dark(False)
+            shell("input", "keyevent", "4")
+            wait_for(t("settings.title"))
+
+            computer.direct, computer.slow_after = True, 9_000_000
+            sending = self.in_background(lambda: computer.send("dở dang.bin", os.urandom(60_000_000)))
+            open_tab("home")
+            tap(t("tab.home"))  # Away from the screen for sending, which an earlier step left open.
+            wait_for(f"{t('common.cancel')}: {t('share.titleFrom', device=computer.name)}")
+            time.sleep(2)
+            started = time.time()
+            sign_the_phone_out()
+            ended = sending.join(30)
+            print(f"the computer after {time.time() - started:.1f} s:", ended)
+            if not isinstance(ended, dict) or (ended["reason"], ended["way"]) != ("signed_out_there", "tcp"):
+                problem("The computer went on sending to a phone that is signed out")
+            wait_for(t("share.end.signedOut"), timeout=15)
+            wait_for(t("sync.detail.signInExpired"), timeout=60)
+            if not find(read_nodes(), t("sync.signedOut")) or find(read_nodes(), t("sync.reconnectingText")):
+                problem("The phone still talks about its connection")
+            print(f"the phone says so after {time.time() - started:.1f} s")
+            screen("home-signed-out", "light")
+            print_screen()
+            if "dở dang" in shell("ls", self.downloads):
+                problem("Half a file stayed in Downloads")
+            open_tab("history")
+            wait_for("Từ máy tính thật")  # From an earlier step.
+            open_tab("home")
+            tap(t("sync.signInAgain"))
+            wait_for(t("login.title"), timeout=40)
+            sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90)
+
+            # The same while the app is closed: it says so when it is opened, and does not come back by itself.
+            shell("am", "force-stop", APP)
+            for device in account.devices():
+                if device["kind"] == "android":
+                    account.sign_out(device["id"])
+            launch()
+            wait_for(t("login.error.signedOut"), timeout=60)
+            screen("login-signed-out", "light")
+            sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90)
+
+            open_the_list()
+            tap_node(reveal(t("devices.signOutNamed", name=computer.name)))
+            wait_for(t("devices.ask", name=computer.name))
+            screen("devices-question-vi", layout=False)
+            tap_dialog(t("devices.signOut"))
+            wait_for(t("devices.done", name=computer.name))
+            screen("devices-done-vi", "light")
+            print_screen()
+            # The one of an earlier step has the same name, but is not connected.
+            if find(read_nodes(), f"{t('devices.kind.linux')} · {t('devices.connected')}"):
+                problem("The computer is still in the list")
+            try:
+                problem(f"The computer still sees {account.devices()}")
+            except LinkError as error:
+                if error.reason != "sign_in":
+                    problem(f"The computer thinks that it is about {error.reason}")
+            shell("input", "keyevent", "4")
+            wait_for(t("settings.title"))
+        finally:
+            computer.stop()
+
     # What goes on after a break, and folders. The computer on the other side is file_peer.py.
 
     def sync_with_the_computer(self):
@@ -1760,14 +1905,14 @@ class Walk:
         open_tab("home")
         reveal(t("files.saved.one", folder=t("share.downloads")))
 
-    def share_saved(self, name):
+    def share_saved(self, name, computer=computer_name, kind="Windows"):
         """As if it was picked in another app."""
         rows = shell("content", "query", "--uri", "content://media/external/downloads", "--projection", "_id:_display_name")
         found = re.search(rf"_id=(\d+), _display_name={re.escape(name)}", rows)
         address = f"content://media/external/downloads/{found.group(1)}" if found else self.media_address(name)
         shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "application/octet-stream",
               "--eu", "android.intent.extra.STREAM", address)
-        tap(t("share.sendTo", device=f"{self.computer_name} (Windows)"))
+        tap(t("share.sendTo", device=f"{computer} ({kind})"))
 
     def media_address(self, name):
         """Before Android 10 there is no table of downloads."""
@@ -2078,6 +2223,160 @@ class Walk:
         open_tab("home")
         wait_for(*(t("files.saved.other", count=len(files), folder=place) for place in places))
         screen("folder-in-chosen-place", "light")
+
+    def names_that_mean_something_to_a_computer(self):
+        """Hidden files, and names that some systems take for the same."""
+        files = [(".dự án/.gitignore", b"1"), (".dự án/.git/config", b"2"), (".dự án/Straße.txt", b"3"), (".dự án/Strasse.txt", b"4"), (".dự án/.nomedia", b""),
+                 (".dự án/ảnh.png", gradient_png(64, 48)), (".dự án/..hai chấm.txt", b"5"), (".dự án/src/.env.local", b"6"), (".dự án/không đuôi", b"7")]
+        # From Android 10 on nothing hidden can be saved. Android itself puts "_" before it.
+        hidden = "_" if SDK >= 29 else ""
+        for again in ("", " (1)"):
+            if (result := self.computer.send(files, folder=".dự án")) != "saved":
+                fail(f"The phone did not take the folder: {result}")
+            top = f"{hidden}.dự án{again}"
+            wanted = {re.sub(r"(^|/)(?=\.)", rf"\1{hidden}", name).replace(f"{hidden}.dự án", top): data for name, data in files}
+            there = {name: adb("exec-out", f"cat '{self.downloads}/{name}'") for name in self.in_folder(top)}
+            # To the storage of newer phones these two are the same name. Then one of them has a number.
+            same = [{name: data for name, data in found.items() if "/Stra" in name} for found in (wanted, there)]
+            print("two names that are nearly the same:", same[1])
+            if sorted(same[0].values()) != sorted(same[1].values()):
+                problem(f"One of two files with nearly the same name is lost: {same[1]}")
+            if wanted.keys() - same[0].keys() != there.keys() - same[1].keys():
+                problem(f"Other names on the phone: {sorted(wanted.keys() ^ there.keys())}")
+            if any(there.get(name, data) != data for name, data in wanted.items() if name not in same[0]):
+                problem("A file is not what was sent")
+        reveal(t("files.saved.other", count=len(files), folder=f"{t('share.downloads')}/{hidden}.dự án (1)"))
+
+    # The app and the desktop app's own code, over the real server. Breaks and folders once more, without any stand-in.
+
+    def the_real_computer_is_there(self):
+        from real_computer import RealComputer
+
+        sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
+        tap(t("sync.start"))
+        asked = wait_for("Allow", t("sync.connected"), timeout=40)
+        if asked.text == "Allow":
+            tap_node(asked)
+        wait_for(t("sync.connected"), timeout=60)
+        self.real = RealComputer(f"http://localhost:{self.port}", "admin", self.password, "Máy tính thật", ADB)
+        found = self.real.phone()
+        print("the computer sees", found)
+        if set(found["features"]) != {"resume", "folders"}:
+            problem(f"The phone says that it can do: {found['features']}")
+        self.film = os.urandom(1024 * 1024) * 24
+
+    def all_is_quiet(self):
+        """Back in the network, a phone uses mobile data first and its Wi-Fi a moment later: a new connection each time."""
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+        end = time.time() + 60
+        while time.time() < end:
+            before = self.real.phone()["id"]
+            time.sleep(6)
+            if self.real.phone()["id"] == before:
+                return
+        fail("The phone connects again and again")
+
+    def goes_on_with_the_real_computer(self, direction, before, break_it, way=None):
+        """Something happens in the middle, and then it arrives all the same."""
+        self.real.moving(direction, before, 4_000_000)
+        break_it()
+        started = time.time()
+        self.real.pace = 0
+        found = self.real.ended(direction, before, 120)
+        print(f"{direction}: {found['reason']} by {found['way']}, {time.time() - started:.1f} s after the break")
+        if found["reason"] != "done" or way and found["way"] != way:
+            fail(f"It did not go on: {found}")
+
+    def the_phone_has_no_network(self, direction, before):
+        def happens():
+            airplane_mode(True)
+            self.real.paused(direction, before)
+            wait_for(t("share.phase.paused"), timeout=30)
+            airplane_mode(False)
+        return happens
+
+    def the_server_restarts(self):
+        stop_server()
+        start_server()
+
+    def breaks_on_the_way_from_the_real_computer(self):
+        path = self.real.write({"phim về.bin": self.film})
+        expected = hashlib.sha256(self.film).hexdigest()
+        for direct, name in ((True, "phim về.bin"), (False, "phim về (1).bin")):
+            self.all_is_quiet()
+            self.real.direct, self.real.pace = direct, 0.05
+            before = self.real.begin(path)
+            self.goes_on_with_the_real_computer(
+                "send", before, self.the_phone_has_no_network("send", before) if direct else self.the_server_restarts, "tcp" if direct else "relay")
+            if self.digest(name) != expected:
+                problem(f"{name} is not what was sent")
+        if len(self.all_downloads()) != 2:
+            problem(f"Something stayed: {self.all_downloads()}")
+
+    def breaks_on_the_way_to_the_real_computer(self):
+        for direct, name in ((True, "phim về.bin"), (False, "phim về (1).bin")):
+            self.all_is_quiet()
+            self.real.direct, self.real.pace = direct, 0.05
+            before = self.real.known()
+            self.share_saved("phim về.bin", self.real.name, "Linux")
+            self.goes_on_with_the_real_computer(
+                "receive", before, self.the_phone_has_no_network("receive", before) if direct else self.the_server_restarts, "tcp" if direct else "relay")
+            if self.real.has("")[name] != self.film:
+                problem(f"{name} is not what was sent")
+        reveal(t("share.sent.one"))
+
+    def cancelled_while_the_real_computer_waits(self):
+        """Whoever is away hears of it when it is there again."""
+        path = self.real.write({"bỏ.bin": self.film})
+        self.real.direct = True
+        for who in ("phone", "computer"):
+            self.all_is_quiet()
+            self.real.pace = 0.05
+            before = self.real.begin(path)
+            self.real.moving("send", before, 4_000_000)
+            airplane_mode(True)
+            waiting = self.real.paused("send", before)
+            wait_for(t("share.phase.paused"), timeout=30)
+            if who == "phone":
+                tap(f"{t('common.cancel')}: {t('share.titleFrom', device=self.real.name)}")
+                wait_for(t("share.end.cancelled"))
+            else:
+                self.real.service.cancel(waiting["id"])
+            airplane_mode(False)
+            found = self.real.ended("send", before)
+            if found["reason"] != ("cancelled_there" if who == "phone" else "cancelled_here"):
+                problem(f"Cancelled on the {who}, and the computer says {found['reason']}")
+            if who == "computer":
+                wait_for(t("share.end.cancelledThere"), timeout=60)
+            if any("bỏ" in name or ".part" in name or "pending" in name for name in self.all_downloads()):
+                problem(f"Something stayed: {self.all_downloads()}")
+        self.real.pace = 0
+
+    def a_folder_goes_both_ways_with_the_real_computer(self):
+        nfc, nfd = "Đường Nguyễn Huệ", unicodedata.normalize("NFD", "Đường Lê Lợi")
+        files = {f"Ảnh Đà Lạt/{(nfd if number % 2 else nfc)}/ảnh {number}.txt": b"%d " % number * (number % 90) for number in range(300)}
+        files |= {"Ảnh Đà Lạt/trống.txt": b"", "Ảnh Đà Lạt/" + "/".join(["sâu"] * 12) + "/đáy.txt": b"deep", "Ảnh Đà Lạt/phim.bin": self.film[:8_000_000]}
+        wanted = {unicodedata.normalize("NFC", name): data for name, data in files.items()}
+        top = self.real.write(files)
+        self.all_is_quiet()
+        self.real.direct, self.real.pace = True, 0.1
+        before = self.real.begin(top)
+        self.goes_on_with_the_real_computer("send", before, self.the_phone_has_no_network("send", before))
+        if (there := self.in_folder("Ảnh Đà Lạt")) != set(wanted):
+            problem(f"Not the same files: {len(there)}, for example {sorted(there ^ set(wanted))[:5]}")
+        shutil.rmtree(top[0])
+        # And back, through the server.
+        self.all_is_quiet()
+        self.real.direct, self.real.pace = False, 0.03
+        self.pick_the_folder("Download", "ClipCascade", "Ảnh Đà Lạt")
+        wait_until(lambda nodes: any(f"{len(wanted)} tệp" in n.text for n in nodes), "the number of files", 60)
+        before = self.real.known()
+        tap_node(reveal(t("share.sendTo", device=f"{self.real.name} (Linux)")))
+        self.goes_on_with_the_real_computer("receive", before, self.the_server_restarts, "relay")
+        if (there := self.real.has("Ảnh Đà Lạt")) != wanted:
+            problem(f"The computer got another folder: {len(there)}, for example {sorted(set(there) ^ set(wanted))[:5]}")
+        self.real.stop()
 
     # The Share tab, with a server that offers it: a real page in Chrome on the
     # other side (directly) and the page's protocol under Node (through the server).
@@ -2497,6 +2796,67 @@ class Walk:
         file.unlink()
         shell("rm", "-r", f"/sdcard/Documents/{self.FOLDER}")
         shutil.rmtree(self.files / self.FOLDER)
+
+    def a_folder_goes_wherever_this_phone_saves(self):
+        """Into Downloads, then into a folder the person has chosen: this differs most between versions of Android."""
+        wanted = self.make_folder(40, 400_000)
+        # Two folders for the computer, one for the phone.
+        for place in ("Ngày 1/HOA/a.jpg", "Ngày 1/hoa/b.jpg"):
+            path = self.files / self.FOLDER / place
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(place.encode())
+            wanted[f"{self.FOLDER}/{place}"] = hashlib.sha256(place.encode()).hexdigest()
+        self.receive_folders(wanted, self.downloads, [t("share.downloads")])
+        chosen = "/sdcard/Download/Nhận về"
+        shell("mkdir", "-p", chosen)
+        open_tab("settings")
+        if self.picks_or_skips(self.use_the_picker, t("settings.folderChoose"), "Download", "Nhận về"):
+            time.sleep(2)
+            screen("settings-chosen-folder")
+            self.receive_folders(wanted, chosen, [f"{t('settings.folderInternal')}/Download/Nhận về", t("settings.folderChosen")])
+        self.partner.do("leave")
+
+    def receive_folders(self, wanted, home, names):
+        """The same folder twice, the second time with a break in the middle and one more that is stopped."""
+        partner, folder = self.partner, str(self.files / self.FOLDER)
+        same = {path.casefold(): digest for path, digest in wanted.items()}
+
+        def there(name):
+            found = shell("find", f"{home}/{name}", "-type", "f", "-exec", "sha256sum", "{}", "+", timeout=120)
+            lines = (line.split("  ", 1) for line in found.splitlines() if "  " in line)
+            return {(self.FOLDER + path.removeprefix(f"{home}/{name}")).casefold(): digest for digest, path in lines}
+
+        for number in ("", " (1)", " (2)"):
+            open_tab("share")
+            partner.do("pause", ms=1000 if number else 0)
+            partner.do("sendFolder", folder=folder)
+            wait_for(t("pair.offerIn"))
+            time.sleep(1)
+            tap(t("pair.accept"))
+            if SDK < 29 and home == self.downloads and not number:
+                answer_android("permission_allow_button")
+            if number == " (1)":
+                partner.wait(type="progress", tenth=2, timeout=60)
+                self.drop_the_network(f"share-{'downloads' if home == self.downloads else 'chosen'}-waits")
+            if number == " (2)":
+                partner.wait(type="progress", tenth=2, timeout=60)
+                tap(f"{t('pair.stop')}: {self.FOLDER}")
+                partner.wait(type="transfer", status="cancelled", timeout=30)
+                time.sleep(3)
+                part = there(self.FOLDER + number)
+                print("kept after stopping:", len(part), "files")
+                if not part or not part.items() <= same.items():
+                    problem(f"Something else than finished files stayed in {home}: {sorted(part)[:5]}")
+                continue
+            partner.wait(type="transfer", status="done", timeout=200)
+            self.check_folder(there(self.FOLDER + number), same, f"{home}/{self.FOLDER}{number}")
+            time.sleep(2)
+            said = [t("pair.doneIn", folder=f"{name}/{self.FOLDER}{number}") for name in names]
+            wait_for(*said)
+        partner.do("pause", ms=0)
+        screen(f"share-folder-in-{'downloads' if home == self.downloads else 'chosen'}", "light")
+        if any(".part" in name or "pending" in name for name in shell("ls", "-a", home).splitlines()):
+            problem(f"Something unfinished stayed in {home}")
 
     def news_in_the_background_and_the_end(self):
         browser = self.browser
@@ -2920,6 +3280,516 @@ class Walk:
         tap_dialog(t("signOut.action"))
         wait_for(t("login.title"), timeout=40)
 
+    # Pausing, clean links, snippets and a full history (docs/v1/GROUP1.md).
+
+    def sending_by_itself(self):
+        """The way this version has for it: the clipboard listener up to Android 9, from then on Android's log and the overlay."""
+        if SDK >= 29 and "granted=true" not in "".join(re.findall(r"READ_LOGS: .*", shell("dumpsys", "package", APP))):
+            open_tab("home")
+            tap(t("sync.stop"))
+            wait_for(t("sync.start"), timeout=60)
+            shell("pm", "grant", APP, "android.permission.READ_LOGS")
+            shell("am", "force-stop", APP)  # it counts from the next start of the app
+            shell("appops", "set", APP, "SYSTEM_ALERT_WINDOW", "allow")
+            launch()
+            if not find(read_nodes(), t("sync.stop")):
+                tap(t("sync.start"), timeout=60)
+        self.allow_log()
+        wait_for(t("sync.connected"), t("pause.on"), timeout=90)
+
+    def allow_log(self):
+        """From Android 13 on the person is asked on each start of sync."""
+        if SDK >= 33:
+            try:
+                answer_android("log_access_dialog_allow_button", timeout=15)
+            except StepFailed:
+                print("note: Android did not ask about its log")
+
+    def goes_by_itself(self, value):
+        copy_elsewhere(value)
+        expect_peer(self.peer, value, "copied, and sent by itself")
+
+    def stays_here(self, value, seconds=6):
+        copy_elsewhere(value)
+        time.sleep(seconds)
+        if self.peer.has(value):
+            problem(f"Sent although sync is paused: {value}")
+
+    def notification_of_sync(self):
+        records = shell("dumpsys", "notification", "--noredact").split("NotificationRecord(")
+        return next((record for record in records if f"pkg={APP} " in record and re.search(r"channel=ClipCascade\b(?!_)", record)), "")
+
+    def wait_notification(self, wanted, timeout=20):
+        end = time.time() + timeout
+        while wanted not in self.notification_of_sync():
+            if time.time() > end:
+                print(self.notification_of_sync()[:3000])
+                fail(f"The notification does not say: {wanted}")
+            time.sleep(1)
+        print("ok: the notification says", repr(wanted))
+
+    def pause_choices(self):
+        open_tab("home")
+        tap(t("pause.action"))
+        wait_for(t("pause.choose"))
+
+    def choose_pause(self, choice):
+        self.pause_choices()
+        tap_node(reveal(choice))
+        wait_for(t("pause.on"))
+
+    def paused_nothing_is_read_or_sent(self):
+        self.sending_by_itself()
+        self.goes_by_itself("Before the pause")
+        self.pause_choices()
+        looks("pause-choices", self.pause_choices)
+        tap_node(reveal(t("pause.open")))
+        wait_for(t("pause.on"))
+        wait_for(t("pause.noEnd"))
+        self.wait_notification(t("notify.paused"))
+        self.peer.forget()
+        for number in range(3):
+            self.stays_here(f"Copied while paused {number}")
+        open_tab("history")
+        wait_for("Before the pause")
+        if any(n.text.startswith("Copied while paused") for n in read_nodes()):
+            problem("Something copied while paused is in the history")
+
+    def what_arrives_waits_in_the_history(self):
+        self.peer.send(self.first)
+        self.peer.send(self.second)
+        self.peer.send(gradient_png(320, 200), "image")
+        open_tab("history")
+        wait_for(t("history.imageSize", width=320, height=200))
+        marked = [n for n in read_nodes() if n.text.endswith(t("history.whilePaused"))]
+        if len(marked) != 3:
+            problem(f"{len(marked)} of 3 items carry the mark of the pause")
+        screen("history-while-paused", "light")
+        if clipboard() != "Copied while paused 2":
+            problem("Something that arrived has replaced the clipboard")
+        open_tab("home")
+        wait_for(t("pause.kept.other", count=3))
+        self.wait_notification(t("notify.cameWhilePaused.other", count=3))
+        looks("home-paused", lambda: open_tab("home"))
+
+    def a_tap_still_sends(self):
+        copy_elsewhere("Sent with a tap while paused")
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("send.result.sent"))
+        expect_peer(self.peer, "Sent with a tap while paused", "Send button while paused")
+        add_tile()
+        copy_elsewhere("Sent with the tile while paused")
+        tile("tile_ready")
+        expect_peer(self.peer, "Sent with the tile while paused", "tile while paused")
+        wait_gone(t("quick_send_sent"))
+        open_tab("history")
+        self.peer.forget()
+        tap_node(reveal(self.first))
+        expect_peer(self.peer, self.first, "copied from the history while paused")
+
+    def the_pause_outlives_the_app_and_the_phone(self):
+        self.peer.forget()
+        as_root()
+        shell("input", "keyevent", "3")
+        shell("kill", "-9", shell("pidof", APP).strip())
+        time.sleep(3)
+        launch()
+        self.allow_log()
+        wait_for(t("pause.on"), timeout=90)
+        self.stays_here("Copied after the app was ended")
+        open_tab("home")
+        tap_node(reveal(t("sync.stop")))
+        wait_for(t("pause.waitsOpen"), timeout=60)
+        screen("home-stopped-while-paused", "light")
+        tap_node(reveal(t("sync.start")))
+        self.allow_log()
+        wait_for(t("pause.on"), timeout=60)
+        self.stays_here("Copied after sync was started again")
+        # The phone itself, with sync starting by itself where Android lets it.
+        open_tab("settings")
+        tap_node(reveal(t("settings.advanced")))
+        tap_node(reveal(t("settings.boot")))
+        time.sleep(2)
+        shell("cmd", "appops", "write-settings")  # Android keeps them for a while before it writes them down
+        adb("reboot")
+        time.sleep(15)
+        adb("wait-for-device", timeout=180)
+        end = time.time() + 240
+        while shell("getprop", "sys.boot_completed").strip() != "1":
+            if time.time() > end:
+                fail("The phone did not start again")
+            time.sleep(3)
+        time.sleep(25)
+        for key in ("224", "82"):  # wake up, unlock
+            shell("input", "keyevent", key)
+        time.sleep(3)
+        print("sync started with the phone:", "notifee.core.ForegroundService" in services())
+        self.stays_here("Copied after the phone was started again")
+        launch()
+        self.allow_log()
+        wait_for(t("pause.on"), timeout=120)
+        self.stays_here("Copied after the app was opened again")
+        if SDK >= 33:
+            # Sync that started with the phone may not read the log: Android asks only an app that is on the screen.
+            open_tab("home")
+            tap_node(reveal(t("sync.stop")))
+            wait_for(t("pause.waitsOpen"), timeout=60)
+            tap_node(reveal(t("sync.start")))
+            self.allow_log()
+            wait_for(t("pause.on"), timeout=60)
+        self.peer.disconnect()
+        self.peer.connect()
+
+    def the_notification_ends_it(self):
+        open_tab("home")
+        wait_for(t("pause.linked"), timeout=60)
+        copy_elsewhere("In the clipboard when the pause ends")
+        shell("cmd", "statusbar", "expand-notifications")
+        end = time.time() + 90
+        while True:
+            nodes = [n for n in read_nodes() if n.package == "com.android.systemui"]
+            button = next((n for n in nodes if (n.text or n.label).lower() == t("pause.resume").lower()), None)
+            if button:
+                break
+            if time.time() > end:
+                screen("notifications", layout=False)
+                fail("No button in the notification")
+            # Below those of Google's apps, which miss their Play services here. Folded, the arrow beside it opens it.
+            ours = next((n for n in nodes if n.kind == "TextView" and t("notify.paused") in n.text), None)
+            arrows = [n for n in nodes if n.label in ("Expand", "Mở rộng") and ours and abs(n.center[1] - ours.center[1]) < 200]
+            if arrows:
+                tap_node(min(arrows, key=lambda n: abs(n.center[1] - ours.center[1])))
+            else:
+                scroll()
+            time.sleep(1)
+        screen("notification-paused", layout=False)
+        tap_node(button)
+        shell("cmd", "statusbar", "collapse")
+        self.wait_notification(t("notify.syncOn"))
+        time.sleep(5)
+        if self.peer.has("In the clipboard when the pause ends"):
+            problem("What was in the clipboard at the end of the pause was sent")
+        self.goes_by_itself("Copied after the pause")
+        self.peer.send("Back in the clipboard")
+        time.sleep(3)
+        if clipboard() != "Back in the clipboard":
+            problem("After the pause nothing reaches the clipboard")
+        open_tab("home")
+        wait_for(t("sync.connected"))
+
+    def a_pause_in_direct_mode(self):
+        """The same without the server in between."""
+        from peer import DirectPeer
+
+        port = int(self.port) + 1
+        open_tab("home")
+        if find(read_nodes(), t("pause.resume")):  # the step before did not get that far
+            tap(t("pause.resume"))
+        self.sign_out()
+        subprocess.run([SERVER, "start", "direct"], check=True)
+        sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90)
+        computer = DirectPeer(f"http://localhost:{port}", "admin", self.password)
+        computer.connect()
+        try:
+            tap(t("sync.start"))
+            self.allow_log()
+            wait_for(t("sync.directPeers.one"), timeout=90)
+            if not computer.linked(20):
+                fail("The computer has no direct connection to the phone")
+            copy_elsewhere("Straight, before the pause")
+            expect_peer(computer, "Straight, before the pause", "direct mode, by itself")
+            self.choose_pause(t("pause.open"))
+            copy_elsewhere("Straight, while paused")
+            time.sleep(6)
+            computer.send("Thẳng lúc tạm dừng")
+            open_tab("history")
+            wait_for("Thẳng lúc tạm dừng")
+            if not any(n.text.endswith(t("history.whilePaused")) for n in read_nodes()):
+                problem("No mark of the pause in direct mode")
+            if clipboard() != "Straight, while paused":
+                problem("Something that arrived straight has replaced the clipboard")
+            if computer.has("Straight, while paused"):
+                problem("Sent straight although sync is paused")
+            open_tab("home")
+            tap_node(reveal(t("send.action")))
+            expect_peer(computer, "Straight, while paused", "a tap in direct mode while paused")
+            tap_node(reveal(t("pause.resume")))
+            wait_for(t("sync.connected"))
+        finally:
+            computer.disconnect()
+
+    def more_of(self, text_of_item):
+        """Unfolds what else can be done with an item."""
+        row = reveal(text_of_item)
+        dots = [n for n in read_nodes() if n.label == t("history.more")]
+        tap_node(min(dots, key=lambda n: abs(n.center[1] - row.center[1])))
+
+    link, clean = "https://example.com/bai?id=5&utm_source=zalo&fbclid=abc#cuoi", "https://example.com/bai?id=5#cuoi"
+
+    def a_pause_of_five_minutes_begins(self):
+        self.choose_pause(t("pause.minutes", count=5))
+        self.pause_ends = time.time() + 300
+        nodes = read_nodes()
+        if not any(re.fullmatch(re.escape(t("pause.left", count=5)).replace(r"\{time\}", r"\d+:\d+.*"), n.text) for n in nodes):
+            problem(f"The time that is left is not on the first tab: {[n.text for n in nodes if n.text]}")
+        self.peer.forget()
+
+    def a_link_is_cleaned(self):
+        self.peer.send(self.link)
+        open_tab("history")
+        wait_for(self.link)
+
+        def open_more():
+            open_tab("history")
+            self.more_of(self.link)
+            reveal(t("history.cleanLink"))
+
+        def open_cleaning():
+            open_more()
+            tap_node(reveal(t("history.cleanLink")))
+            wait_for(t("clean.title"))
+
+        open_more()
+        looks("history-more", open_more)
+        tap_node(reveal(t("history.cleanLink")))
+        wait_for(t("clean.title"))
+        for wanted in (self.link, "utm_source=zalo", "fbclid=abc", self.clean):
+            if not find(read_nodes(), wanted):
+                problem(f"Not shown before copying: {wanted}")
+        looks("clean-link", open_cleaning)
+        tap_node(reveal(t("clean.copy")))
+        expect_peer(self.peer, self.clean, "the clean link")
+        reveal(self.link)
+        if clipboard() != self.clean:
+            problem("The clean link is not in the clipboard")
+
+    def snippets_are_written_and_copied(self):
+        def open_draft():
+            open_tab("history")  # leads back to what was being written
+            wait_for("Loi chao")
+
+        def fill_in():
+            self.open_snippets()
+            tap("Hen gap")
+            enter("XYZ", "ABC-7")
+            hide_keyboard()
+
+        self.peer.send(self.first)
+        open_tab("history")
+        self.more_of(self.first)
+        tap_node(reveal(t("history.toSnippet")))
+        wait_for(t("snippets.newTitle"))
+        enter(t("snippets.fieldTitle"), "Loi chao")
+        check_keyboard()
+        hide_keyboard()
+        looks("snippet-editor", open_draft)
+        tap_node(reveal(t("snippets.save")))
+        wait_gone(t("snippets.newTitle"))
+        tap(t("history.partSnippets"))
+        wait_for("Loi chao")
+        for title, value in (("Hen gap", "HG {XYZ} {time}, {{KHI}"), ("Dia chi", "05 DL")):
+            tap(t("snippets.add"))
+            enter(t("snippets.fieldTitle"), title)
+            enter(t("snippets.fieldText"), value)
+            check_keyboard()
+            hide_keyboard()
+            tap_node(reveal(t("snippets.save")))
+            wait_for(title)
+        looks("snippets", self.open_snippets)
+        self.peer.forget()
+        tap("Dia chi")
+        expect_peer(self.peer, "05 DL", "a snippet")
+        fill_in()
+        wait_until(lambda nodes: any(re.fullmatch(r"HG ABC-7 \d\d:\d\d, \{KHI\}", n.text) for n in nodes), "the finished text")
+        looks("snippet-fill", fill_in)
+        tap_node(reveal(t("snippets.copyResult")))
+        wait_gone(t("snippets.result"))
+        if not re.fullmatch(r"HG ABC-7 \d\d:\d\d, \{KHI\}", clipboard()):
+            problem("The finished text is not in the clipboard")
+
+    def snippets(self):
+        """Their titles from the top."""
+        titles = {"Loi chao", "Hen gap", "Dia chi", "Dia chi moi"}
+        return [n.text for n in sorted(read_nodes(), key=lambda n: n.box[1]) if n.text in titles]
+
+    def open_snippets(self):
+        open_tab("history")
+        tap(t("history.partSnippets"))
+        wait_for(t("snippets.add"))
+        time.sleep(1)
+
+    def snippets_are_found_moved_and_changed(self):
+        self.open_snippets()
+        enter(t("history.search"), "duong nguyen")
+        hide_keyboard()
+        if self.snippets() != ["Loi chao"]:
+            problem(f"Search without accents found {self.snippets()}")
+        tap(t("history.clearSearch"))
+        hide_keyboard()
+        self.more_of("Dia chi")
+        tap(t("snippets.down"))
+        time.sleep(1)
+        if self.snippets() != ["Hen gap", "Dia chi", "Loi chao"]:
+            problem(f"Not in the new order: {self.snippets()}")
+        tap(t("snippets.edit"))
+        enter(t("snippets.fieldTitle"), "Dia chi moi")
+        shell("input", "keyevent", "4")  # the keyboard
+        shell("input", "keyevent", "4")
+        wait_for(t("snippets.leaveTitle"))
+        tap_dialog(t("snippets.stay"))
+        tap(t("tab.home"))
+        tap(t("tab.history"))
+        wait_for("Dia chi moi")
+        tap_node(reveal(t("snippets.save")))
+        wait_for(t("snippets.saved"))
+
+    def the_pause_runs_out_by_itself(self):
+        self.stays_here("Copied late in the pause", 2)
+        shell("input", "keyevent", "3")
+        left = self.pause_ends - time.time()
+        print(f"{left:.0f} seconds of the pause are left")
+        if left < 0:
+            problem("The steps took longer than the pause")
+        time.sleep(max(0, left - 8))
+        self.wait_notification(t("notify.pausedUntil").split("{")[0], 1)
+        time.sleep(12)
+        self.wait_notification(t("notify.syncOn"), 10)
+        if self.peer.has("Copied late in the pause"):
+            problem("What was copied during the pause was sent after it")
+        self.goes_by_itself("Copied after five minutes")
+
+    def snippets_survive_everything(self):
+        as_root()
+        kept = ["Hen gap", "Dia chi moi", "Loi chao"]
+        self.open_snippets()
+        if self.snippets() != kept:
+            problem(f"Before: {self.snippets()}")
+        # Not readable on the disk, and in a place of their own.
+        print(shell("ls", "-l", f"{self.folder}/no_backup", f"{self.folder}/no_backup/snippets"))
+        for needle in ("05 DL", "Loi chao", "{XYZ}", "ABC-7"):
+            found = shell("grep", "-rlF", needle, self.folder).strip()
+            if found:
+                problem(f"Readable on the disk: {found}")
+            if needle in check_log():
+                problem("A snippet is in the log")
+        tap(t("history.partHistory"))
+        tap(t("history.clear"))
+        wait_for(t("history.clearTitle"))
+        tap_dialog(t("history.clear"))
+        wait_for(t("history.emptyTitle"))
+        self.open_snippets()
+        if self.snippets() != kept:
+            problem(f"After clearing the history: {self.snippets()}")
+        # Without any room on the disk.
+        tap(t("snippets.add"))
+        enter(t("snippets.fieldText"), "KCC 123")
+        hide_keyboard()
+        # What is on the screen goes into memory meanwhile, which only root may do.
+        global UI_FOLDER
+        UI_FOLDER = "/dev"
+        print("filling the disk:", shell("sh", "-c",
+              "f=/data/local/tmp/fill; n=0; for size in 1048576 65536 4096 1024; do "
+              "while dd if=/dev/zero of=$f.$n bs=$size count=1024 2>/dev/null; do n=$((n+1)); done; n=$((n+1)); done; df -k /data | tail -1", timeout=400).strip())
+        try:
+            tap_node(reveal(t("snippets.save")))
+            wait_for(t("snippets.saveFailed"), t("snippets.saved"))
+            screen("snippet-no-room", layout=False)
+            if find(read_nodes(), t("snippets.saved")):
+                print("note: there was still room for it")
+            elif not find(read_nodes(), "KCC 123"):
+                problem("The text that could not be saved is gone")
+            shell("kill", "-9", shell("pidof", APP).strip())
+        finally:
+            shell("sh", "-c", "rm -f /data/local/tmp/fill.* /dev/ui.xml /dev/ui.txt")
+            UI_FOLDER = "/data/local/tmp"
+        time.sleep(3)
+        launch()
+        self.allow_log()
+        wait_for(t("tab.history"), timeout=90)
+        self.open_snippets()
+        if self.snippets() != kept:
+            problem(f"After a full disk: {self.snippets()}")
+        installed = shell("pm", "path", APP).strip().split(":", 1)[1]
+        shell("cp", installed, "/data/local/tmp/same.apk")
+        shell("pm", "install", "-r", "/data/local/tmp/same.apk", timeout=120)
+        launch()
+        self.allow_log()
+        wait_for(t("tab.history"), timeout=90)
+        self.open_snippets()
+        if self.snippets() != kept:
+            problem(f"After an update: {self.snippets()}")
+        self.more_of("Hen gap")
+        tap(t("snippets.delete"))
+        wait_for(t("snippets.deleteTitle"))
+        tap_dialog(t("snippets.delete"))
+        wait_gone("Hen gap")
+
+    def times(self, what):
+        return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
+
+    def a_full_history_is_quick(self):
+        """500 items: most short, a fifth of 1,500 and a fifth of 8,000 letters, and five very long ones."""
+        shell("setprop", "log.tag.ClipCascadeTime", "DEBUG")
+        shell("logcat", "-G", "16M")
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+        words = "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà rồi về nhà sớm nhé ".split()
+        started = time.time()
+        # Before Android 12 an emulator also hands the clipboard to the computer it runs on (HostClipboardMonitor),
+        # and stops for good at a text of 40 kB. A phone has no such thing.
+        longest = 200_000 if SDK >= 31 else 8000
+        for number in range(505):
+            size = longest if number % 101 == 50 else 8000 if number % 5 == 0 else 1500 if number % 5 == 1 else 60
+            body = f"Mục số {number}. "
+            while len(body) < size:
+                body += words[(len(body) + number) % len(words)] + " "
+            self.peer.send(body + ("kim cương" if number % 50 == 0 else "") + f" hết {number}")
+            # The server ends a connection that takes more than 1 MiB to catch up, and nobody copies this fast.
+            if number % 10 == 9 or size > 10_000:
+                limit = time.time() + 60
+                while len(self.times("add an item")) <= number:
+                    if time.time() > limit:
+                        fail(f"{len(self.times('add an item'))} of {number + 1} items were added")
+                    time.sleep(0.3)
+        end = time.time() + 180
+        while not any(n.text.startswith("Mục số 504.") for n in read_nodes()):
+            if time.time() > end:
+                fail(f"{len(self.times('add an item'))} items were added, {len(shell('ls', self.folder + '/no_backup/history').split())} files")
+            open_tab("history")
+            time.sleep(3)
+        print(f"505 items took {time.time() - started:.0f} s")
+        added = self.times("add an item")
+        print("adding an item, the last 50:", sorted(added[-50:]))
+        for start in ("cold", "warm", "warm"):
+            if start == "cold":
+                shell("am", "force-stop", APP)
+                launch()
+                self.allow_log()
+                wait_for(t("tab.history"), timeout=90)
+                time.sleep(5)
+            open_tab("home")
+            time.sleep(1)
+            before = len(self.times("open the history"))
+            open_tab("history")
+            wait_until(lambda nodes: any(n.text.startswith("Mục số 504.") for n in nodes), "the newest item")
+            time.sleep(1)
+            print(f"opening ({start}):", self.times("open the history")[before:])
+        print(re.findall(r"open the history: .*", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))[-1:])
+        time.sleep(6)
+        for query, wanted in (("kim cuong", "Mục số 500."), ("het 77", "Mục số 77."), ("zzzz", None)):
+            before = len(self.times("search")), len(self.times("look through long texts"))
+            enter(t("history.search"), query)
+            wait_until(lambda nodes: find(nodes, t("history.noMatchTitle")) if wanted is None
+                       else any(n.text.startswith(wanted) for n in nodes), f"what was found for {query}")
+            time.sleep(1)
+            print(f"search {query!r}: letters {self.times('search')[before[0]:]}, long texts {self.times('look through long texts')[before[1]:]}")
+        hide_keyboard()
+        opened, searched, looked = (self.times(what) for what in ("open the history", "search", "look through long texts"))
+        for what, values, limit in (("opening", opened, 300), ("a search", searched, 150), ("long texts", looked, 150)):
+            if not values or sorted(values)[len(values) // 2] > limit:
+                problem(f"Too slow or not measured, {what}: {values}, limit {limit} ms")
+
     # What each part of the walk does, in this order. The first step is needed
     # for all others.
     @staticmethod
@@ -3079,6 +3949,7 @@ class Walk:
             a_transfer_through_the_server_can_be_cancelled,
             name_and_switch_for_files_then_sign_out,
             files_with_the_real_server_and_the_real_computer,
+            signed_out_on_another_device,
         ],
     }
     PARTS["share"] = [
@@ -3102,6 +3973,7 @@ class Walk:
         the_share_tab_with_sync_on,
         no_code_in_the_log_then_sign_out,
     ]
+    PARTS["share-folders"] = [sign_in_only, typed_digits_through_the_server, a_folder_goes_wherever_this_phone_saves]
     PARTS["files"] = [
         sync_with_the_computer,
         a_large_file_arrives_although_the_network_goes,
@@ -3110,11 +3982,39 @@ class Walk:
         a_break_on_the_way_through_the_server,
         cancelled_while_it_waits,
         a_folder_arrives_from_the_computer,
+        names_that_mean_something_to_a_computer,
         a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done,
         the_folder_goes_back_to_the_computer,
         a_folder_goes_into_the_chosen_place,
     ]
     PARTS["find"] = [a_server_in_the_network_is_offered, the_server_moves_and_is_found_again]
+    PARTS["computer"] = [
+        the_real_computer_is_there,
+        breaks_on_the_way_from_the_real_computer,
+        breaks_on_the_way_to_the_real_computer,
+        cancelled_while_the_real_computer_waits,
+        a_folder_goes_both_ways_with_the_real_computer,
+    ]
+    PARTS["pause"] = [
+        sign_in_and_start_sync,
+        paused_nothing_is_read_or_sent,
+        what_arrives_waits_in_the_history,
+        a_tap_still_sends,
+        the_pause_outlives_the_app_and_the_phone,
+        the_notification_ends_it,
+        a_pause_in_direct_mode,
+    ]
+    PARTS["snippets"] = [
+        sign_in_and_start_sync,
+        sending_by_itself,
+        a_link_is_cleaned,
+        snippets_are_written_and_copied,
+        a_pause_of_five_minutes_begins,
+        snippets_are_found_moved_and_changed,
+        the_pause_runs_out_by_itself,
+        snippets_survive_everything,
+    ]
+    PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
                                           the_scanner_asks_for_the_camera, the_camera_is_open_only_while_scanning,

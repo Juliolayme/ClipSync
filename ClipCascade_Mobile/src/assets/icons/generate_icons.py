@@ -111,6 +111,11 @@ def image(p):
     p.line((4.5, 17.5), (10, 12.8), (13, 15.4), (16.2, 11.6), (19.6, 15.4))
 
 
+def more(p):
+    for y in (5.5, 12, 18.5):
+        p.dot(12, y, 1.7)
+
+
 PIN = [(8.4, 3.6), (15.6, 3.6), (14.7, 9.4), (17.8, 13), (17.8, 14.4), (6.2, 14.4), (6.2, 13), (9.3, 9.4)]
 
 
@@ -139,7 +144,7 @@ def share(p):
 
 
 if __name__ == "__main__":
-    for shape in (back, chevron, clear, down, gear, hide, history, image, pin, pinned, search, share, show, sync, trash):
+    for shape in (back, chevron, clear, down, gear, hide, history, image, more, pin, pinned, search, share, show, sync, trash):
         pen = Pen()
         shape(pen)
         for density in (1, 2, 3, 4):
