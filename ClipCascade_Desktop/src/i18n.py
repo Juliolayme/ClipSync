@@ -210,6 +210,16 @@ STRINGS = {
         "limit_minimum": "The size must be at least 1 byte.",
         "limit_invalid": "This size is not valid.",
 
+        # Servers found in the network
+        "found_title": "Found in this network",
+        "found_use": "Use",
+        "found_known": "{name} (you used it before)",
+        "found_here": "{name} (this computer)",
+        "found_unnamed": "A server",
+        "found_advice": (
+            "Use this only in your own network. The address has to be one of those in the server's window."
+        ),
+
         # Login window help
         "help_server": (
             "The address of your ClipCascade server. Ask the person who runs it if you do not know.\n\n"
@@ -364,6 +374,11 @@ STRINGS = {
         "notify_more_files": "and {count} more",
         "notify_connection_lost": "Connection lost",
         "notify_connection_lost_message": "Check your network. ClipCascade keeps trying to reconnect.",
+        "notify_server_moved": "Your server was found again",
+        "notify_server_moved_message": "It has a new address: {server}. You do not need to do anything.",
+        "notify_server_stranger": "Your server is not at its address",
+        "notify_server_stranger_message": "Another device answers at {server}. ClipCascade sends it nothing and keeps looking. "
+                                          "If you set up your server anew, choose “{menu}” and sign in again.",
         "notify_sign_in_needed": "Sign in again",
         "notify_sign_in_needed_message": "The server has ended this sign-in, for example because the password changed. "
                                          "Choose “{menu}” in the tray menu, then open ClipCascade again.",
@@ -832,6 +847,16 @@ STRINGS = {
         "limit_minimum": "Dung lượng ít nhất là 1 byte.",
         "limit_invalid": "Dung lượng này không hợp lệ.",
 
+        # Máy chủ tìm thấy trong mạng
+        "found_title": "Tìm thấy máy chủ trong mạng này",
+        "found_use": "Dùng",
+        "found_known": "{name} (bạn đã dùng)",
+        "found_here": "{name} (chính máy này)",
+        "found_unnamed": "Một máy chủ",
+        "found_advice": (
+            "Chỉ dùng trong mạng của bạn. Địa chỉ phải có trong cửa sổ của máy chủ."
+        ),
+
         # Giải thích trong cửa sổ đăng nhập
         "help_server": (
             "Địa chỉ máy chủ ClipCascade của bạn. Nếu chưa biết, bạn hỏi người quản lý máy chủ.\n\n"
@@ -986,6 +1011,11 @@ STRINGS = {
         "notify_more_files": "và {count} tệp nữa",
         "notify_connection_lost": "Mất kết nối",
         "notify_connection_lost_message": "Kiểm tra mạng của bạn. ClipCascade đang tự kết nối lại.",
+        "notify_server_moved": "Đã tìm lại được máy chủ",
+        "notify_server_moved_message": "Máy chủ của bạn có địa chỉ mới: {server}. Bạn không cần làm gì.",
+        "notify_server_stranger": "Máy chủ không còn ở địa chỉ cũ",
+        "notify_server_stranger_message": "Một thiết bị khác đang trả lời ở {server}. ClipCascade không gửi gì tới đó và vẫn đang tìm. "
+                                          "Nếu bạn vừa cài lại máy chủ, hãy chọn “{menu}” rồi đăng nhập lại.",
         "notify_sign_in_needed": "Bạn cần đăng nhập lại",
         "notify_sign_in_needed_message": "Máy chủ đã kết thúc lần đăng nhập này, ví dụ vì mật khẩu vừa đổi. "
                                          "Bạn chọn “{menu}” trong menu ở khay rồi mở lại ClipCascade.",

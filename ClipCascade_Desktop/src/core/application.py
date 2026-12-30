@@ -13,12 +13,13 @@ from core.config import Config
 from files import present
 from files.panel import FilesPanel
 from files.service import FileService
+from finding import home_server, identity
 from history.panel import HistoryPanel
 from history.service import HistoryService
 from link.panel import LinkPanel
 from link.service import LinkService
 from utils.global_hotkey import GlobalHotkey
-from utils.login_errors import LoginFailure, SYNC_FAILED
+from utils.login_errors import LoginFailure, SYNC_FAILED, UNREACHABLE
 from utils.notification_manager import NotificationManager
 from utils.open_location import open_location
 from utils.request_manager import RequestManager
@@ -298,6 +299,7 @@ class Application:
                     # The form stays open while signing in and shows its errors itself.
                     login_form = LoginForm(self.config, on_submit=self._sign_in_with_form_data)
                     login_form.watch_updates(self.update_checker, self.update_panel)
+                    login_form.watch_servers(home_server.servers_nearby)
                     login_form.mainloop()  # wait until login form is closed
                     if login_form.cancelled:
                         # Exit outside Tk's callback: SystemExit inside a callback
@@ -325,6 +327,8 @@ class Application:
 
     def _sign_in_with_form_data(self):
         """Sign in with what the form left in the configuration. Runs on the form's worker thread."""
+        # A person chose this server now, also when it was set up anew and has another key.
+        home_server.forget(self.config)
         raw_password = self.config.data["password"]
         self.config.data["password"] = (
             CipherManager.string_to_sha3_512_lowercase_hex(raw_password)
@@ -333,6 +337,10 @@ class Application:
 
     def _sign_in(self, raw_password=None):
         """Sign in and connect. Returns None, or the message to show."""
+        try:
+            identity.require(self.config)
+        except ConnectionError:
+            return LoginFailure(UNREACHABLE)  # The saved password stays here.
         login_successful, msg_login, self.config.data["cookie"] = (
             self.request_manager.login()
         )
@@ -382,6 +390,7 @@ class Application:
             self.stop_files()
             self._get_ws_manager().disconnect()
             self.request_manager.logout()
+            home_server.forget(self.config)
             self.config.data["hashed_password"] = None
             self.config.data["cookie"] = None
             self.config.data["maxsize"] = None

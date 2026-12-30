@@ -100,13 +100,11 @@ class DiscoveryTests {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "none", "framework", "native" })
-    void isFoundAndProvesOnlyItsOwnAddress(String strategy) throws Exception {
+    @Test
+    void isFoundAndProvesOnlyItsOwnAddress() throws Exception {
         String own = ownAddress();
         int udp = freeUdpPort();
-        try (ConfigurableApplicationContext server = start("--CC_DISCOVERY_ENABLED=true", "--CC_DISCOVERY_PORT=" + udp,
-                "--server.forward-headers-strategy=" + strategy)) {
+        try (ConfigurableApplicationContext server = start("--CC_DISCOVERY_ENABLED=true", "--CC_DISCOVERY_PORT=" + udp)) {
             String port = port(server);
             String here = "http://" + own + ":" + port;
             JsonNode found = find(own, udp);
@@ -161,11 +159,15 @@ class DiscoveryTests {
         assertEquals(ids[0], ids[1]);
     }
 
-    @Test
-    void doesNothingUnlessItIsTurnedOn() throws Exception {
+    /** Off as always, or with settings that say that visitors can come from elsewhere or not at all. */
+    @ParameterizedTest
+    @ValueSource(strings = { "CC_DISCOVERY_ENABLED=false", "server.forward-headers-strategy=framework", "server.forward-headers-strategy=native",
+            "CC_TRUSTED_PROXIES=172.18.0.2" })
+    void doesNothingOtherwise(String setting) throws Exception {
         String own = ownAddress();
         int udp = freeUdpPort();
-        try (ConfigurableApplicationContext server = start("--CC_DISCOVERY_PORT=" + udp)) {
+        try (ConfigurableApplicationContext server = start("--" + setting,
+                setting.startsWith("CC_DISCOVERY") ? "--debug=false" : "--CC_DISCOVERY_ENABLED=true", "--CC_DISCOVERY_PORT=" + udp)) {
             refused(ask(own, port(server), "/server-identity?n=" + NONCE, "Host: " + own + ":" + port(server), ASK));
             assertNull(find(own, udp));
             assertFalse(Files.exists(folder.resolve("server_key.pem")));

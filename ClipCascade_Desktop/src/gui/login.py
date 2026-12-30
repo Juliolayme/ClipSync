@@ -21,6 +21,8 @@ from gui.tk_owner import GuiWindow
 from core.constants import *
 
 DEFAULT_HOTKEY = "Ctrl+Alt+H"
+LOOK_FOR_SERVERS_SEC = (0, 30, 60, 90, 120)  # After the window has opened.
+MAX_FOUND_SERVERS = 4
 
 
 class LoginForm(GuiWindow):
@@ -43,6 +45,76 @@ class LoginForm(GuiWindow):
             self._update_poll_id = self.after(500, look)
 
         look()
+
+    def watch_servers(self, servers_nearby):
+        """Offer the servers in this network. `servers_nearby` yields them, on a thread of its own."""
+        found, opened, times = [], time.monotonic(), list(LOOK_FOR_SERVERS_SEC)
+
+        def ask():
+            try:
+                for server in servers_nearby(self.config.data["server_known"]):
+                    found.append(server)
+            except Exception as error:  # A sign-in without this is as good as before.
+                logging.warning("Could not look for servers (%s)", type(error).__name__)
+
+        def look():
+            if times and time.monotonic() - opened >= times[0]:
+                times.pop(0)
+                threading.Thread(target=ask, name="FindServers", daemon=True).start()
+            while found:
+                server = found.pop(0)
+                self.found_servers = {**self.found_servers, server["url"]: server}
+            self._show_found_servers()
+            self._servers_poll_id = self.after(200, look)
+
+        look()
+
+    def _servers_to_offer(self):
+        """Those that are not in the field yet. One that was used before comes first."""
+        typed = normalize_server_url(self.server_url_var.get())
+        servers = sorted(self.found_servers.values(), key=lambda server: not server["known"])
+        return [server for server in servers[:MAX_FOUND_SERVERS] if server["url"] != typed]
+
+    def _show_found_servers(self):
+        servers = [] if self.busy else self._servers_to_offer()
+        shown = [server["url"] for server in servers], i18n.current_language()
+        if shown == self._shown_servers:
+            return
+        self._shown_servers = shown
+        for child in self.found_box.winfo_children():
+            child.destroy()
+        self.found_box.pack_forget()
+        if servers:
+            px = self.theme.px
+            ttk.Label(self.found_box, text=t("found_title"), style="Small.TLabel").pack(anchor="w", pady=(0, px(4)))
+            for server in servers:
+                self._found_server_row(server)
+            ttk.Label(
+                self.found_box, text=t("found_advice"), style="Muted.TLabel", wraplength=px(self.CONTENT_WIDTH),
+                justify="left",
+            ).pack(anchor="w", pady=(px(4), 0))
+            self.found_box.pack(fill="x", pady=(0, px(16)), after=self.server_url_entry)
+        self._fit_window()
+
+    def _found_server_row(self, server):
+        px = self.theme.px
+        name = server["name"] or t("found_unnamed")
+        if server["known"]:
+            name = t("found_known", name=name)
+        elif server["url"].startswith("http://localhost:"):
+            name = t("found_here", name=name)
+        row = ttk.Frame(self.found_box)
+        row.pack(fill="x", pady=(0, px(6)))
+        ttk.Button(
+            row, text=t("found_use"), style="Small.TButton", command=lambda: self._use_server(server["url"]),
+        ).pack(side="right", padx=(px(12), 0))
+        ttk.Label(row, text=name, wraplength=px(self.CONTENT_WIDTH - 90), justify="left").pack(anchor="w")
+        ttk.Label(row, text=server["url"], style="Muted.TLabel").pack(anchor="w")
+
+    def _use_server(self, url):
+        self.server_url_var.set(url)
+        self._show_found_servers()
+        self._focus_first_empty()
 
     def _show_updates(self):
         checker = self.update_checker
@@ -89,6 +161,8 @@ class LoginForm(GuiWindow):
         self.show_extra = False
         self.update_checker = self.update_panel = None
         self._shown_update = None
+        self.found_servers = {}  # By their address.
+        self._shown_servers = [], i18n.current_language()
 
         self.withdraw()  # Hide the window until it is laid out
         self.title("ClipCascade")
@@ -195,6 +269,7 @@ class LoginForm(GuiWindow):
         ttk.Label(page, text=t("app_tagline"), style="Muted.TLabel").pack(anchor="w", pady=(px(4), px(20)))
 
         self.server_url_entry = self._main_entry("server_address", self.server_url_var, "help_server")
+        self.found_box = ttk.Frame(page)  # Shown once there is something in it.
         self.username_entry = self._main_entry("username", self.username_var, "help_username")
         self.password_entry = self._main_entry("password", self.password_var, "help_password")
         self.password_button = ttk.Button(
@@ -425,6 +500,8 @@ class LoginForm(GuiWindow):
         self.main_page.destroy()
         self.advanced_page.destroy()
         self._build()
+        self._shown_servers = [], i18n.current_language()
+        self._show_found_servers()
         self._shown_update = None
         if self.update_checker is not None:
             self.update_check_button.state(["!disabled"])
@@ -765,6 +842,9 @@ class LoginForm(GuiWindow):
         if getattr(self, "_update_poll_id", None):
             self.after_cancel(self._update_poll_id)
             self._update_poll_id = None
+        if getattr(self, "_servers_poll_id", None):
+            self.after_cancel(self._servers_poll_id)
+            self._servers_poll_id = None
         self.password_var.set("")
         self.destroy()
         gc.collect()

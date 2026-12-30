@@ -15,6 +15,7 @@ import websocket
 from core.config import Config
 from core.constants import RECONNECT_WS_JITTER_RATIO, RECONNECT_WS_TIMER
 from files.crypto import compact_json
+from finding import identity
 from utils.request_manager import RequestManager
 from utils.ssl_helper import requests_verify_arg, websocket_sslopt_for_config
 from utils.watched_socket import WatchedSocket
@@ -152,7 +153,7 @@ class SignalConnection:
 
     def _get(self, path):
         """The answer as an object; None for a missing page, and SIGN_IN for the sign-in page."""
-        base = self._config.data["server_url"].rstrip("/")
+        base = identity.require(self._config)
         response = requests.get(
             base + path, headers=self._headers(), verify=requests_verify_arg(self._config),
             timeout=CONNECT_TIMEOUT_SEC)
@@ -183,7 +184,7 @@ class SignalConnection:
         """Read until the connection ends. Returns how soon to try again after one that worked."""
         # Not WebSocketApp: it cannot limit how long connecting may take.
         web_socket = websocket.create_connection(
-            Config.convert_to_websocket_url(self._config.data["server_url"], ENDPOINT),
+            Config.convert_to_websocket_url(identity.require(self._config), ENDPOINT),
             timeout=CONNECT_TIMEOUT_SEC, header=self._headers(), enable_multithread=True,
             **({"sslopt": options} if (options := websocket_sslopt_for_config(self._config)) else {}))
         try:

@@ -22,6 +22,7 @@ class Config:
         "hide_login_success_dialog", "use_keyring",
         "language", "history_enabled", "history_hotkey",
         "receive_files", "device_name", "update_choice",
+        "server_id", "server_known",
     })
 
     def __init__(self, file_name=DATA_FILE_NAME):
@@ -64,6 +65,8 @@ class Config:
             "update_choice": {},  # The newer version the user was told about, and what they said (utils/update_checker.py)
             "device_name": "",  # What those devices call this one; empty for the computer's name
         }
+        # The server at home, to find it again when its address changes (finding/home_server.py).
+        self.data.update(server_id="", server_known="", server_url_before="")
         self._saved_data = self.data.copy()
         self._secret_ref = None
         self._stale_ref = None  # An entry that an older version of the app no longer used.
@@ -174,6 +177,15 @@ class Config:
             # hold a newly typed password needed for the pending login.
             return True
         return False
+
+    def change_server_address(self, url):
+        """The server has moved. What is saved follows, but a login that is not saved stays so."""
+        moved = {"server_url": url, "server_url_before": self.data["server_url"].rstrip("/")}
+        is_saved = self._saved_data["cookie"] and all(
+            self._saved_data[key] == self.data[key] for key in ("cookie", "username", "server_url"))
+        self.data.update(moved)
+        return not is_saved or self._save_data(
+            {**self._saved_data, **moved}, use_keyring=self.credentials_use_keyring)
 
     def redacted_summary(self):
         """Return a safe copy of configuration with all secret fields redacted for logging."""

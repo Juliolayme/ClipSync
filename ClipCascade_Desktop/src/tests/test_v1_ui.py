@@ -276,6 +276,56 @@ class TestLoginWindow(WindowCase):
             pump(form, lambda: not form.update_label.winfo_viewable())
             form.close()
 
+    def test_servers_in_the_network(self):
+        """Offered with their address, never filled in by themselves, and the known one first."""
+        servers = [
+            {"name": "Máy của Lan", "url": "http://192.168.1.66:8080", "id": "b", "known": False},
+            {"name": "", "url": "https://192.168.1.7:8443", "id": "c", "known": False},
+            {"name": "W" * 40, "url": "http://192.168.100.200:18080", "id": "a", "known": True},
+            {"name": "LAN-PC", "url": "http://localhost:8080", "id": "d", "known": False},
+        ]
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            form = self.form(server_url="http://192.168.1.20:8080", username="lan", server_known="a")
+            asked = []
+
+            def nearby(known):
+                asked.append(known)
+                yield from servers
+
+            form.watch_servers(nearby)
+            pump(form, lambda: form.found_box.winfo_ismapped() and len(form.found_box.winfo_children()) == 6)
+            self.assertEqual(asked, ["a"])
+            self.assertEqual(form.server_url_var.get(), "http://192.168.1.20:8080", "nobody chose another one")
+            self.inspect(form, f"login-found-{name}", form.theme)
+            texts = [label.cget("text") for label in descendants(form.found_box) if isinstance(label, ttk.Label)]
+            self.assertEqual(texts[1], i18n.t("found_known", name="W" * 40))
+            self.assertIn(i18n.t("found_here", name="LAN-PC"), texts)
+            first = next(widget for widget in descendants(form.found_box) if isinstance(widget, ttk.Button))
+            first.invoke()
+            self.assertEqual(form.server_url_var.get(), "http://192.168.100.200:18080")
+            pump(form, lambda: form.focus_get() is form.password_entry)
+            self.assertEqual(len(form.found_box.winfo_children()), 5)
+            form._change_language("en" if language == "vi" else "vi")
+            self.assertEqual(form.found_box.winfo_children()[0].cget("text"), i18n.t("found_title"))
+            pump(form)
+            form.close()
+
+    def test_no_servers_in_the_network(self):
+        form = self.form(server_url="http://localhost:8080")
+        height = form.winfo_height()
+
+        def nearby(known):
+            # The one that is in the field already, and then a problem.
+            yield {"name": "LAN-PC", "url": "http://localhost:8080", "id": "d", "known": True}
+            raise OSError("no network")
+
+        form.watch_servers(nearby)
+        pump(form, lambda: form.found_servers)
+        pump(form)
+        self.assertFalse(form.found_box.winfo_ismapped())
+        self.assertEqual(form.winfo_height(), height)
+
     def test_a_server_that_moved_shows_the_new_address_and_waits(self):
         tries = []
 

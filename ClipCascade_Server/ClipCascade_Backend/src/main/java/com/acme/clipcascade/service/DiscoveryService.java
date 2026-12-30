@@ -17,7 +17,9 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.boot.autoconfigure.web.ServerProperties.ForwardHeadersStrategy;
 import org.springframework.boot.web.context.WebServerInitializedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -59,12 +61,20 @@ public class DiscoveryService {
     private DatagramSocket socket;
 
     @Autowired
-    public DiscoveryService(ClipCascadeProperties properties, ServerProperties server) {
+    public DiscoveryService(ClipCascadeProperties properties, ServerProperties server,
+            @Value("${CC_TRUSTED_PROXIES:}") String trustedProxies) {
         discoveryPort = properties.getDiscoveryPort();
         https = server.getSsl() != null && server.getSsl().isEnabled();
         InetAddress only = server.getAddress();
         boolean reachable = only == null || !only.isLoopbackAddress();
-        identity = properties.isDiscoveryEnabled() && reachable ? identity(Path.of(properties.getServerKeyFile())) : null;
+        // Then visitors can come from anywhere, and this server only knows what the proxy says about them.
+        boolean behindProxy = !trustedProxies.isBlank()
+                || server.getForwardHeadersStrategy() != null && server.getForwardHeadersStrategy() != ForwardHeadersStrategy.NONE;
+        if (properties.isDiscoveryEnabled() && behindProxy) {
+            log.warn("Apps cannot find this server by themselves, because it is set up for a proxy");
+        }
+        identity = properties.isDiscoveryEnabled() && reachable && !behindProxy
+                ? identity(Path.of(properties.getServerKeyFile())) : null;
         enabled = identity != null;
     }
 
@@ -109,11 +119,6 @@ public class DiscoveryService {
         Answers answers = new Answers(identity.id(), computerName(), port, https);
         Thread.ofPlatform().daemon().name("Discovery").start(() -> serve(open, answers));
         log.info("Apps in the same home network can find this server (UDP port {})", socket.getLocalPort());
-    }
-
-    /** The port on which it listens, 0 when it does not. */
-    synchronized int listeningPort() {
-        return socket == null || socket.isClosed() ? 0 : socket.getLocalPort();
     }
 
     @PreDestroy

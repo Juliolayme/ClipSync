@@ -67,7 +67,7 @@ public class ServerIdentityController {
 
     /** What comes through a proxy can come from anywhere. */
     private static boolean isPassedOn(HttpServletRequest request) {
-        return Collections.list(request.getHeaderNames()).stream().map(name -> name.toLowerCase(Locale.ROOT))
+        return request.getAttribute("org.apache.tomcat.request.forwarded") != null || Collections.list(request.getHeaderNames()).stream().map(name -> name.toLowerCase(Locale.ROOT))
                 .anyMatch(name -> name.startsWith("x-forwarded") || name.equals("forwarded") || name.equals("via") || name.equals("x-real-ip"));
     }
 }

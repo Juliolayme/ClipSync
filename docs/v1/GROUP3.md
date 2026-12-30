@@ -15,7 +15,7 @@ No new library, no new permission. IPv4 only. "Home address" means 10.0.0.0/8, 1
 
 ### The server
 
-- `CC_DISCOVERY_ENABLED`, default **false**, `CC_DISCOVERY_PORT` 8765. `start-server.bat` turns it on, the kit for a rented machine never does. In a container it stays off (broadcasts do not get in).
+- `CC_DISCOVERY_ENABLED`, default **false**, `CC_DISCOVERY_PORT` 8765. `start-server.bat` turns it on, the kit for a rented machine never does. It stays off, whatever that says, on a server that is set up for a proxy (`SERVER_FORWARD_HEADERS_STRATEGY`, `CC_TRUSTED_PROXIES`) or that listens only on its own computer. In a container leave it off (broadcasts do not get in).
 - It answers only questions from a home address in the same network as one of its own interfaces, 10 answers a second altogether and one a second for each address. One small thread. When the port is taken the server runs without it.
 - **Key.** With discovery on, the server makes a P-256 key pair once and keeps it in `database/server_key.pem` (`CC_SERVER_KEY_FILE`), readable by its owner alone. `id` is b64u(SHA-256(public key as SubjectPublicKeyInfo)). A file that cannot be read is never replaced: discovery stays off and the log says so.
 - **Proof.** `GET /server-identity?n=<nonce>` with the header `X-ClipCascade-Find: 1` → `{"id","publicKey","signature"}`, the signature SHA256withECDSA over

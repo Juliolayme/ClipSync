@@ -6,6 +6,7 @@ from core.config import Config
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
+from finding import identity
 from utils import login_errors
 from utils.login_errors import LoginFailure
 from utils.ssl_helper import requests_verify_arg
@@ -144,7 +145,7 @@ class RequestManager:
     def binary_recipients(self):
         """An authenticated, per-transfer snapshot; old servers fall back to v1."""
         try:
-            response = requests.get(self.config.data["server_url"].rstrip("/") + "/clipbinary/recipients",
+            response = requests.get(identity.require(self.config) + "/clipbinary/recipients",
                                     headers={"Cookie": self.format_cookie(self.config.data["cookie"])},
                                     verify=self._verify(), timeout=3)
             if response.status_code != 200:
@@ -159,7 +160,7 @@ class RequestManager:
                        and type(peer.get("binary")) is bool for peer in peers):
                 return None
             return {flag: [peer["id"] for peer in peers if peer["binary"] == flag] for flag in (False, True)}
-        except (requests.RequestException, ValueError, TypeError):
+        except (requests.RequestException, ConnectionError, ValueError, TypeError):
             return None
 
     def maxsize(self) -> int:
@@ -235,7 +236,7 @@ class RequestManager:
     def logout(self):
         try:
             response = RequestManager.post(
-                url=self.config.data["server_url"] + LOGOUT_URL,
+                url=identity.require(self.config) + LOGOUT_URL,
                 data={"_csrf": self.config.data["csrf_token"]},
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
