@@ -3067,6 +3067,44 @@ class Walk:
         open_tab("home")
         wait_for(t("sync.connected"))
 
+    def a_pause_in_direct_mode(self):
+        """The same without the server in between."""
+        from peer import DirectPeer
+
+        port = int(self.port) + 1
+        self.sign_out()
+        subprocess.run([SERVER, "start", "direct"], check=True)
+        sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90)
+        computer = DirectPeer(f"http://localhost:{port}", "admin", self.password)
+        computer.connect()
+        try:
+            tap(t("sync.start"))
+            self.allow_log()
+            wait_for(t("sync.directPeers.one"), timeout=90)
+            if not computer.linked(20):
+                fail("The computer has no direct connection to the phone")
+            copy_elsewhere("Straight, before the pause")
+            expect_peer(computer, "Straight, before the pause", "direct mode, by itself")
+            self.choose_pause(t("pause.open"))
+            copy_elsewhere("Straight, while paused")
+            time.sleep(6)
+            computer.send("Thẳng lúc tạm dừng")
+            open_tab("history")
+            wait_for("Thẳng lúc tạm dừng")
+            if not any(n.text.endswith(t("history.whilePaused")) for n in read_nodes()):
+                problem("No mark of the pause in direct mode")
+            if clipboard() != "Straight, while paused":
+                problem("Something that arrived straight has replaced the clipboard")
+            if computer.has("Straight, while paused"):
+                problem("Sent straight although sync is paused")
+            open_tab("home")
+            tap_node(reveal(t("send.action")))
+            expect_peer(computer, "Straight, while paused", "a tap in direct mode while paused")
+            tap_node(reveal(t("pause.resume")))
+            wait_for(t("sync.connected"))
+        finally:
+            computer.disconnect()
+
     def more_of(self, text_of_item):
         """Unfolds what else can be done with an item."""
         row = reveal(text_of_item)
@@ -3529,6 +3567,7 @@ class Walk:
         a_tap_still_sends,
         the_pause_outlives_the_app_and_the_phone,
         the_notification_ends_it,
+        a_pause_in_direct_mode,
     ]
     PARTS["snippets"] = [
         sign_in_and_start_sync,
