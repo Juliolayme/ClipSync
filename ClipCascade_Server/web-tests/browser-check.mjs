@@ -207,7 +207,8 @@ const slowAnswer = (page, method) => page.evaluate(`(() => { const real = window
   window.fetch = async (url, options) => { const answer = await real(url, options);
     if (options?.method === ${JSON.stringify(method)}) await new Promise(resolve => setTimeout(resolve, 4000));
     return answer; }; })()`);
-const focused = page => page.evaluate(`document.activeElement.closest('#account-menu') ? 'menu' : document.activeElement.closest('#users-body') ? 'users' : document.activeElement.tagName`);
+/** Where the keyboard is. Any other place as its HTML, to say what took it. */
+const focused = page => page.evaluate(`document.activeElement.closest('#account-menu') ? 'menu' : document.activeElement.closest('#users-body') ? 'users' : document.activeElement.outerHTML.slice(0, 300)`);
 const share = createShareCheck({Page, call, step, same, shoot, sleep, signIn, base, problems});
 const phone = {language: 'vi', theme: 'light', width: 390};
 
