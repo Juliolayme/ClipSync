@@ -686,15 +686,19 @@ def check_names(name):
 def looks(name):
     """One state in all the ways people look at it: dark, with large text, and with the phone turned."""
     screen(f"{name}-light", "light")
+    print_screen()
     check_names(name)
     dark(True)
     screen(f"{name}-dark", "dark")
+    print_screen()
     dark(False)
     font_scale(1.5)
     screen(f"{name}-large-text", "light")
+    print_screen()
     font_scale(1.0)
     turn(1)
     screen(f"{name}-turned")
+    print_screen()
     turn(0)
 
 
