@@ -873,6 +873,10 @@ Text frames are JSON of at most 64 KiB. `HELLO` comes first, once, within 10 sec
 `kind` is `windows`, `mac`, `linux`, or `android`. The server removes control characters from the
 name, cuts it at 64 characters, and uses the kind when nothing is left.
 
+`HELLO` may carry `"features":"resume folders"`: up to ten words of small letters and digits for what
+an app can do beyond version 1. The server passes them on in `DEVICES` as they are, and leaves out
+the field when there are none or they look different.
+
 | Frame | Direction | Meaning |
 | --- | --- | --- |
 | `{"type":"WELCOME","id":"<uuid>"}` | Server → client | Answer to `HELLO`: the connection's own device ID, new each time |

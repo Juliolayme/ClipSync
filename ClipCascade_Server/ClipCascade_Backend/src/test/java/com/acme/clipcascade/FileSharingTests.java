@@ -318,6 +318,26 @@ class FileSharingTests {
     }
 
     @Test
+    void appsHearWhatTheOthersCanDo() throws Exception {
+        start();
+        Socket old = new App().signIn("lan").open("/filesharing");
+        old.text(hello("old"));
+        old.id = old.next("WELCOME").get("id").asText();
+        Socket able = new App().signIn("lan").open("/filesharing");
+        able.text(hello("new").replace("}", ",\"features\":\"resume folders\"}"));
+        able.id = able.next("WELCOME").get("id").asText();
+        Socket odd = new App().signIn("lan").open("/filesharing");
+        odd.text(hello("odd").replace("}", ",\"features\":\"<b>Resume</b>\"}"));
+        odd.id = odd.next("WELCOME").get("id").asText();
+
+        for (JsonNode device : old.devices(old, able, odd)) {
+            boolean named = device.get("id").asText().equals(able.id);
+            assertEquals(named ? "resume folders" : "", device.path("features").asText());
+            assertEquals(named, device.has("features"));
+        }
+    }
+
+    @Test
     void clipboardAndFileConnectionsHaveTheirOwnLimits() throws Exception {
         start("CC_P2P_ENABLED=true", "CC_MAX_WS_CONNECTIONS_PER_USER=1");
         App laptop = new App().signIn("lan");

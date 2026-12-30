@@ -58,8 +58,9 @@ class FileShareConnection extends QueuedConnection {
         return device;
     }
 
-    void introduce(String name, String kind) {
-        device = Map.of("id", id.toString(), "name", name, "kind", kind);
+    void introduce(String name, String kind, String features) {
+        device = features.isEmpty() ? Map.of("id", id.toString(), "name", name, "kind", kind)
+                : Map.of("id", id.toString(), "name", name, "kind", kind, "features", features);
     }
 
     Map<UUID, Long> relayedBytes() {

@@ -1,0 +1,78 @@
+{
+ "secret": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoM=",
+ "transfer": "11111111-2222-4333-8444-555555555555",
+ "as": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+ "resume_proof": "7F/qWoOpbKymngyVWp74e1Q4kjv8zdX12a4vZm336zY=",
+ "resumed_proofs": [
+  {
+   "index": 0,
+   "offset": 0,
+   "proof": "6Q5NmlYHnPJcX+qERKlM08PqIfv9+rhpEW6+tA1om5A="
+  },
+  {
+   "index": 3,
+   "offset": 5000000000,
+   "proof": "wGDwZ6Nc41Lo1DeaN+b7ZT3NtUfDKF4V7tfC0sprNx8="
+  },
+  {
+   "index": -1,
+   "offset": 0,
+   "proof": "cvJiYSuK0OtD7v7gNFckw1NM3O/4B+qIKJniISAq1cc="
+  }
+ ],
+ "connect_proof": {
+  "sender": "YR0nUAd1MnZC1fyP5K7O8JfaoN8B/OmJYIOKoFZOYjs=",
+  "receiver": "yAWjWcD1kFBBRjHxDQYWdxZJpuDSRFbp0wjrKFlutxA="
+ },
+ "accept_proof": {
+  "sender": "nx062yvfn26LzuCcuqZOuqdR3BKeW9IbXuG5qk68bdw=",
+  "receiver": "kpGu2p2+QaazBmm9qzFCHaJg6YiXHsAAuXsPNvPp6ZA="
+ },
+ "keys": {
+  "tcp data": "4SdLt9CP185vm766uZCJyA2qLY1LHrBf9FmLY+a4HFM=",
+  "tcp back": "ygLqwM1xNuOAnKYA7NNaN6uYy5SNlfK8cieEVjG0ajc=",
+  "relay data": "l+PEy5kuMW90zoyiuKYdNe1pKZj/MrTiGoLckfJLivE=",
+  "relay back": "RTVLdimtg7lWlMbYDXNzC8BKEB0OPnIsOuoevBi0lC4="
+ },
+ "paths": {
+  "good": [
+   "a.txt",
+   "Ảnh Đà Lạt/Ngày 1/a.jpg",
+   "x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/y",
+   "Thư mục/tệp không tên",
+   "a b/.hidden"
+  ],
+  "bad": [
+   "",
+   "/a",
+   "a/",
+   "a//b",
+   "./a",
+   "a/../b",
+   "..",
+   "a\\b",
+   "C:/a",
+   "a/\u0007b",
+   "x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/y",
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "bad_together": [
+   [
+    "a.txt",
+    "a.txt"
+   ],
+   [
+    "Ảnh/a.jpg",
+    "ảnh/A.JPG"
+   ],
+   [
+    "a",
+    "a/b"
+   ],
+   [
+    "A/b",
+    "a"
+   ]
+  ]
+ }
+}

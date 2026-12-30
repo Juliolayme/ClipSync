@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import org.apache.tomcat.websocket.Constants;
 import org.slf4j.Logger;
@@ -58,6 +59,8 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
 
     private static final int MAX_NAME_LENGTH = 64;
     public static final Set<String> KINDS = Set.of("windows", "mac", "linux", "android");
+    // Words for what an app can do beyond version 1. The server passes them on without knowing them.
+    private static final Pattern FEATURES = Pattern.compile("[a-z0-9]{1,20}( [a-z0-9]{1,20}){0,9}");
     private static final long HELLO_TIMEOUT_SECONDS = 10;
     private static final long SEND_STALL_TIMEOUT_MS = 30_000L;
 
@@ -196,10 +199,11 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
             return;
         }
         String name = cleanName(hello.path("name").asText());
+        String features = FEATURES.matcher(hello.path("features").asText()).matches() ? hello.path("features").asText() : "";
         // Inside the room's turn, so that all its devices get the lists in the same order.
         rooms.computeIfPresent(connection.username(), (username, room) -> {
             if (room.containsKey(connection.id())) {
-                connection.introduce(name.isEmpty() ? kind : name, kind);
+                connection.introduce(name.isEmpty() ? kind : name, kind, features);
                 connection.send(json(Map.of("type", "WELCOME", "id", connection.id())));
                 sendDevices(room);
             }
