@@ -22,6 +22,8 @@ jest.mock('@notifee/react-native', () => ({
     cancelNotification: jest.fn(async () => {}),
     stopForegroundService: jest.fn(async () => {}),
     getInitialNotification: jest.fn(async () => null),
+    getNotificationSettings: jest.fn(async () => ({authorizationStatus: 1})),
+    getChannel: jest.fn(async () => ({blocked: false})),
   },
   AndroidImportance: {LOW: 2, DEFAULT: 3, HIGH: 4},
   EventType: {PRESS: 1, ACTION_PRESS: 2},
@@ -43,3 +45,4 @@ jest.mock('react-native-webrtc', () => ({}));
 jest.mock('@react-native-clipboard/clipboard', () => ({__esModule: true, default: {setString: jest.fn()}}));
 
 require('./phone');
+global.XMLHttpRequest = require('./version-page').Request;

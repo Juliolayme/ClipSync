@@ -4,12 +4,14 @@ import {Banner, Body, Button, Card, Heading, Screen, Small, TextButton} from '..
 import {CurrentTransfers, TransferList} from '../components/transfers';
 import {splitTransfers} from '../FileSharingRules';
 import {directStatus, syncDetail, syncState} from '../SyncStatus';
-import {useT} from '../I18n';
+import {useLanguage, useT} from '../I18n';
 import {useTheme} from '../theme';
 
 const TONES = {
   connected: 'ok', connecting: 'warn', reconnecting: 'warn', starting: 'warn', stopping: 'warn', stopped: 'muted',
 };
+
+const noteOf = ({notes = {}}, language) => notes[language] || Object.values(notes)[0];
 
 function Problem({message, onSignIn}) {
   const t = useT();
@@ -50,6 +52,7 @@ function DirectConnections({message}) {
 
 export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, files, sharing, account, update}) {
   const t = useT();
+  const {language} = useLanguage();
   const theme = useTheme();
   const state = syncState(sync);
   const color = theme[TONES[state]];
@@ -88,9 +91,15 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
 
       <CurrentTransfers transfers={sharing.transfers} />
 
-      {update.available && (
-        <Banner title={t('update.title')} action={<TextButton label={t('update.open')} onPress={update.onOpen} />}>
-          {t('update.text', update)}
+      {update.offered && (
+        <Banner title={t('update.title', update)}>
+          <Body>{t('update.text', update)}</Body>
+          {!!noteOf(update, language) && <Body muted style={styles.gap}>{noteOf(update, language)}</Body>}
+          <View style={styles.choices}>
+            <TextButton label={t('update.open')} onPress={update.onOpen} />
+            <TextButton label={t('update.later')} onPress={update.onLater} />
+            <TextButton label={t('update.skip')} onPress={update.onSkip} />
+          </View>
         </Banner>
       )}
 
@@ -143,4 +152,5 @@ const styles = StyleSheet.create({
   status: {flexDirection: 'row', alignItems: 'center'},
   dot: {width: 10, height: 10, borderRadius: 5, marginRight: 8},
   gap: {marginTop: 8},
+  choices: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 16},
 });

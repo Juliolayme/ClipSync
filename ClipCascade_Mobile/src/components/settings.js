@@ -6,7 +6,6 @@ import {Body, Card, Field, Heading, Small, SwitchRow, TextButton} from './ui';
 import {LIMIT_UNITS, NO_LOCAL_LIMIT} from '../ClipboardLimit';
 import {downloadDirectoryLabel} from '../DownloadDirectory';
 import {folderLabel} from '../FileSharing';
-import {UPDATE_CHECKS_ENABLED} from '../UpdateChecker';
 import {useT} from '../I18n';
 import {RADIUS, TOUCH, useTheme} from '../theme';
 
@@ -164,9 +163,7 @@ export function NotificationSettings({settings}) {
     <Card title={t('settings.notifications')}>
       <Preference settings={settings} field="enable_websocket_status_notification" label={t('settings.notifyConnection')} />
       <Preference settings={settings} field="download_notifications" label={t('settings.notifyDownloads')} />
-      {UPDATE_CHECKS_ENABLED && (
-        <Preference settings={settings} field="update_notifications" label={t('settings.notifyUpdates')} />
-      )}
+      <Preference settings={settings} field="update_notifications" label={t('settings.notifyUpdates')} help={t('settings.notifyUpdatesHelp')} />
     </Card>
   );
 }
