@@ -86,7 +86,7 @@ def ask_who(url, verify=True):
     except (requests.exceptions.ContentDecodingError, requests.exceptions.InvalidHeader, UnicodeError):
         body = b""
     except (requests.RequestException, OSError) as error:
-        raise Unreachable(type(error).__name__) from None
+        raise Unreachable(type(error).__name__) from error
     try:
         server_id = proven_id(json.loads(body), nonce, url)
     except (ValueError, RecursionError):

@@ -54,7 +54,11 @@ def forget(config):
 
 def is_stranger(config, url):
     """Whether another device than before answers at an address where this app was signed in. Before the
-    password goes there again, a person has to say that the server was set up anew."""
+    password goes there again, a person has to say that the server was set up anew.
+
+    Raises Unreachable. Then nothing may be sent either: a false server can keep silent when asked for a proof
+    and show its sign-in page a moment later.
+    """
     data, url = config.data, url.rstrip("/")
     if url != data["server_known_at"] or not identity.is_home_server(url):
         return False
@@ -62,8 +66,6 @@ def is_stranger(config, url):
         return identity.ask_who(url) != data["server_known"]
     except identity.NotProven:
         return True
-    except identity.Unreachable:
-        return False  # Signing in says so.
 
 
 class HomeServer:

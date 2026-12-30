@@ -883,7 +883,14 @@ export default function App() {
       // Nobody typed https:// here, so the app may offer http:// after it failed.
       const guessed = address.plain !== '' && address.plain !== serverUrl;
       if (address.plain === serverUrl && !(await agreesToPlain(serverUrl))) return;
-      if (!saved && (await NativeModules.HomeServer.isStranger(serverUrl)) && !(await agreesToStranger(serverUrl))) return;
+      if (!saved) {
+        const there = await NativeModules.HomeServer.checkAt(serverUrl);
+        if (there === 'unreachable') {
+          failSignIn({reason: 'network'}, '', await NativeModules.ServerTlsModule.probe(serverUrl));
+          return;
+        }
+        if (there === 'stranger' && !(await agreesToStranger(serverUrl))) return;
+      }
       if (saved) {
         // Nobody chose anything now, so the password goes only to the server that is known.
         if (!['free', 'proven'].includes(await NativeModules.HomeServer.check())) {

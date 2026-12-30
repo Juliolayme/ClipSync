@@ -147,7 +147,7 @@ describe('the sign-in screen', () => {
   });
 
   test('another server at the address used before is asked about first', async () => {
-    phone.home.strangerAt = OLD;
+    phone.home.at = {[OLD]: 'stranger'};
     await start();
     await shows(STRINGS.en['login.intro']);
     for (const [index, value] of ['192.168.1.10:8080', 'an', 'mật khẩu'].entries()) {
@@ -164,6 +164,14 @@ describe('the sign-in screen', () => {
     await pass(5);
     expect(requests).toEqual([]);
     expect(HomeServer.forget).not.toHaveBeenCalled();
+    await act(async () => { field(2).onSubmitEditing(); });
+    phone.home.at = {[OLD]: 'unreachable'}; // It could show its sign-in page a moment later.
+    phone.probes = {[OLD]: 'refused'};
+    await press(STRINGS.en['common.cancel']);
+    await act(async () => { field(2).onSubmitEditing(); });
+    await shows(STRINGS.en['login.error.refused']);
+    expect(requests).toEqual([]);
+    phone.home.at = {[OLD]: 'stranger'};
     await act(async () => { field(2).onSubmitEditing(); });
     await press(STRINGS.en['login.strangerAction']);
     await shows(STRINGS.en['sync.start']);

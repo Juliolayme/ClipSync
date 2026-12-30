@@ -353,8 +353,10 @@ class TestMoving(HomeCase):
             self.config.data.update(server_url=url, password="x")
             return Application._sign_in_with_form_data(app)
 
-        self.assertIsNone(sign_in(), "nobody there: signing in says so")
-        self.config.data["server_id"] = old.key.id
+        self.assertEqual(sign_in().kind, "refused")
+        with mock.patch.object(identity, "ask_who", side_effect=identity.Unreachable("HTTP 503")):
+            self.assertEqual(sign_in().kind, "server_error", "it could show its sign-in page a moment later")
+        app._sign_in.assert_not_called()
         for make in (lambda: HomeServer("127.0.0.2", Key(), old.port), lambda: Device("127.0.0.2", old.port)):
             stranger = self.add(make())
             self.config.data.update(server_id=old.key.id)

@@ -83,18 +83,19 @@ internal class HomeServer(
     }
 
     /**
-     * Whether another device than before answers at an address where this app was signed in. Before the password
-     * goes there again, a person has to say that the server was set up anew.
+     * The same for an address to which a person wants to send the password: is it still the server that was there?
+     * "unreachable" is a no as well. A false server can keep silent when asked for a proof and show its sign-in
+     * page a moment later. After "stranger" the person has to say that the server was set up anew.
      */
-    fun isStranger(url: String): Boolean {
+    fun checkAt(url: String): String {
         val (id, at) = if (saved[ID].isNotEmpty()) saved[ID] to url() else saved[KNOWN] to saved[KNOWN_AT]
-        if (id.isEmpty() || url.trimEnd('/') != at || homeHost(at) == null) return false
+        if (id.isEmpty() || url.trimEnd('/') != at || homeHost(at) == null) return "free"
         return try {
-            askWho(at) != id
+            if (askWho(at) == id) "proven" else "stranger"
         } catch (_: NotProven) {
-            true
+            "stranger"
         } catch (_: IOException) {
-            false // Signing in says so.
+            "unreachable"
         }
     }
 

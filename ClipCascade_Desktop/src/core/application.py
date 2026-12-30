@@ -19,7 +19,9 @@ from history.service import HistoryService
 from link.panel import LinkPanel
 from link.service import LinkService
 from utils.global_hotkey import GlobalHotkey
-from utils.login_errors import LoginFailure, OTHER_SERVER, SYNC_FAILED, UNREACHABLE
+from utils.login_errors import (
+    LoginFailure, OTHER_SERVER, SERVER_ERROR, SYNC_FAILED, UNKNOWN, UNREACHABLE, classify_exception,
+)
 from utils.notification_manager import NotificationManager
 from utils.open_location import open_location
 from utils.request_manager import RequestManager
@@ -329,10 +331,15 @@ class Application:
         """Sign in with what the form left in the configuration. Runs on the form's worker thread."""
         # A person chose this server now, also when it was set up anew and has another key.
         home_server.forget(self.config)
-        if home_server.is_stranger(self.config, self.config.data["server_url"]):
-            # Pressing the button once more is the yes.
-            self.config.data["server_known_at"] = ""
-            return LoginFailure(OTHER_SERVER)
+        url = self.config.data["server_url"]
+        try:
+            if home_server.is_stranger(self.config, url):
+                # Pressing the button once more is the yes.
+                self.config.data["server_known_at"] = ""
+                return LoginFailure(OTHER_SERVER)
+        except ConnectionError as error:
+            kind = classify_exception(error.__cause__, url) if error.__cause__ else SERVER_ERROR
+            return LoginFailure(UNREACHABLE if kind == UNKNOWN else kind, status=503)
         raw_password = self.config.data["password"]
         self.config.data["password"] = (
             CipherManager.string_to_sha3_512_lowercase_hex(raw_password)

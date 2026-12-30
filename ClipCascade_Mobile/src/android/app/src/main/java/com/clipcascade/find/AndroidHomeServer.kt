@@ -80,7 +80,7 @@ class AndroidHomeServerModule(context: ReactApplicationContext) : ReactContextBa
     fun forget(promise: Promise) = answer(promise) { forget(); null }
 
     @ReactMethod
-    fun isStranger(url: String, promise: Promise) = answer(promise) { isStranger(url) }
+    fun checkAt(url: String, promise: Promise) = answer(promise) { checkAt(url) }
 
     @ReactMethod
     fun findAgain(promise: Promise) = answer(promise) { findAgain() }
