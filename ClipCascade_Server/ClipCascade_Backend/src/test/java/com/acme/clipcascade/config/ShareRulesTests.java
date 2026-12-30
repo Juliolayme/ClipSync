@@ -503,7 +503,7 @@ class ShareRulesTests {
         assertEquals(0, properties.getShareGuestRelayLimitInBytes());
         ShareConnection visitor = mock(ShareConnection.class);
         when(visitor.username()).thenReturn("lan");
-        assertEquals(new ShareLimits.Relay(0, "account:lan", null), new ShareLimits(properties, budget(0, 0)).relay(visitor, visitor));
+        assertEquals(new ShareLimits.Relay(0, "account:lan", null), new ShareLimits(properties, budget(0, 0)).relay(visitor, visitor, 0));
         ReflectionTestUtils.setField(properties, "fileRelayDailyLimitInMiB", 1L);
         assertEquals(100L << 20, properties.getFileRelayLimitInBytes());
     }
