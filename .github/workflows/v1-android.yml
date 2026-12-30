@@ -125,7 +125,7 @@ jobs:
           {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
           {"android": "Android 10, the real computer", "api": 29, "part": "computer"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
-          {"android": "Android 10, breaks and folders", "api": 29, "part": "files"},
+          {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"}
           ]' || github.ref_name == 'feat/n3-android' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
