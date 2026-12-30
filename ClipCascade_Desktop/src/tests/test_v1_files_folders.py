@@ -356,6 +356,7 @@ class TestSending(TreeCase, ResumeCase):
         self.assertEqual(one.send(other.id, [top]), "folders_there")
         self.assertIn("Máy cũ", present.reason_text("folders_there", device="Máy cũ"))
         self.server.passes_features = False
+        other.socket.shutdown()
         self.server.drop_all()
         two = self.device("Máy hai")
         wait(lambda: two.signals.devices and [found["name"] for found in one.signals.devices] == ["Máy hai"], "the others")

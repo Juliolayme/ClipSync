@@ -67,7 +67,7 @@ class Wire:
         ends = one, other
         with self._lock:
             self._pairs.add(ends)
-        count = {"bytes": 0, "limit": None}
+        count = {"bytes": 0, "limit": None, "broken": False}
         for source, target in (ends, ends[::-1]):
             threading.Thread(target=self._copy, args=(ends, source, target, count), daemon=True).start()
 
@@ -85,7 +85,9 @@ class Wire:
                     data = data[:max(0, len(data) - int(records - count["limit"]))]
                     if data:
                         target.sendall(data)
-                    self.broken += 1
+                    with self._lock:
+                        self.broken += not count["broken"]  # The other direction may be just as far.
+                        count["broken"] = True
                     break
                 target.sendall(data)
         except OSError:
@@ -97,6 +99,15 @@ class Wire:
                 end.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+
+def removed(path):
+    """Windows removes no file that is open, and the sender compares it at each try."""
+    try:
+        os.remove(path)
+        return True
+    except PermissionError:
+        return False
 
 
 class ResumeCase(FilesCase):
@@ -528,9 +539,9 @@ class TestEnding(ResumeCase):
     def test_the_receiver_was_restarted(self):
         one, two = self.pair()
         self.break_it(one, two)
-        part, = os.listdir(two.test_folder)
+        self.assertEqual(len(os.listdir(two.test_folder)), 1)
         self.crash(two)
-        with open(os.path.join(two.test_folder, part), "wb"):
+        with open(os.path.join(two.test_folder, ".clipcascade-0123.part"), "wb"):
             pass  # What a killed process leaves.
         two = self.device("Máy hai")
         self.back(one)
@@ -573,7 +584,7 @@ class TestEnding(ResumeCase):
                 elif change == "size":
                     os.truncate(path, 41 * MIB)
                 else:
-                    os.remove(path)
+                    wait(lambda: removed(path), "nobody to look at it just now")
                 self.wire.closed = False
                 self.assertEqual(
                     self.finish(one, two), ("unreadable" if change == "gone" else "changed", "failed_there"))

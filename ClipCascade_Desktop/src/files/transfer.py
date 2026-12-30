@@ -826,7 +826,7 @@ class Incoming(Transfer):
             self._used.add(uuid.UUID(use))
             reason, carrier = self.reason, self._carrier
             if reason is None and self.resumes:
-                self._request = use, parse_endpoint(body), device
+                self._request, self._met = (use, parse_endpoint(body), device), True
                 self._condition.notify_all()
         if reason is None:
             if self.resumes and carrier is not None:
