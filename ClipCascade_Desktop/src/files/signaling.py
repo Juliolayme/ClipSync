@@ -26,6 +26,7 @@ RESUME, FOLDERS = "resume", "folders"  # What this app can do beyond version 1, 
 FEATURES = f"{RESUME} {FOLDERS}"
 MAX_NAME_LENGTH = 64
 CONNECT_TIMEOUT_SEC = 10
+SESSION_ENDED = b"Session revoked"  # Why the server closes every connection of a device that is signed out.
 RETRY_REFUSED_SEC = 60  # The server is too old, or the session has ended. Only a person can change that.
 _NOT_SHOWN = re.compile("[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")
 
@@ -197,6 +198,8 @@ class SignalConnection:
             while not self._retry_now.is_set():
                 opcode, data = web_socket.recv_data()
                 if opcode == websocket.ABNF.OPCODE_CLOSE:
+                    if data[2:] == SESSION_ENDED:
+                        return 0.1  # Find out at once whether this device was signed out.
                     break
                 if self._handle(opcode, data):
                     web_socket.settimeout(None)

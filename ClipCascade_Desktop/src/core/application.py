@@ -2,6 +2,7 @@ import atexit
 import errno
 import logging
 import signal
+import subprocess
 import sys
 
 
@@ -23,6 +24,7 @@ from utils.notification_manager import NotificationManager
 from utils.open_location import open_location
 from utils.request_manager import RequestManager
 from utils.share_page import SharePage
+from utils.signed_in import SignedInPanel
 from utils.transport_manager import TransportManager
 from utils.cipher_manager import CipherManager
 from utils.update_checker import UpdateChecker
@@ -67,6 +69,9 @@ class Application:
         self.link_panel = None
         self.update_checker = None
         self.update_panel = None
+        self.signed_in_panel = None
+        self._starts_again = False
+        self._mutex = None
         try:
             self.log_file_path = os.path.join(
                 get_program_files_directory(), log_file_path
@@ -163,11 +168,13 @@ class Application:
             return
         self.link_service = LinkService(self.config)
         self.link_panel = LinkPanel(self.link_service)
+        self.signed_in_panel = SignedInPanel(self.config)
 
     def stop_link(self):
         if self.link_service is not None:
             self.link_service.stop()
             self.link_panel.close()
+            self.signed_in_panel.close()
 
     def setup_logging(self):
         LOG_FORMAT = "%(asctime)s - %(levelname)s - %(message)s"
@@ -180,7 +187,9 @@ class Application:
 
     def ensure_single_instance(self):
         if PLATFORM == WINDOWS:
-            ctypes.windll.kernel32.CreateMutexW(None, False, self.mutex_identifier)
+            create_mutex = ctypes.windll.kernel32.CreateMutexW
+            create_mutex.restype = ctypes.c_void_p
+            self._mutex = create_mutex(None, False, self.mutex_identifier)
             if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
                 CustomDialog(t("already_running"), msg_type="warning").mainloop()
                 sys.exit(0)
@@ -256,6 +265,7 @@ class Application:
         self.lock_file = None
 
     def authenticate_and_connect(self):
+        was_signed_out = False
         # Attempt to connect with existing cookie
         if self.config.data.get("cookie") and (
             not self.config.data["cipher_enabled"]
@@ -272,6 +282,7 @@ class Application:
                 self.stomp_manager.clipboard_manager.watch_before_connecting()
                 self._get_ws_manager().keep_trying()
                 return False
+            was_signed_out = self._get_ws_manager().was_signed_out
 
         # enable login form
         used_saved_credentials = False
@@ -284,6 +295,8 @@ class Application:
                 and self.config.data["save_password"]
                 and self.config.data["cipher_enabled"] == False
                 and not used_saved_credentials
+                # Signed out on another device, usually. A saved password must not undo that by itself.
+                and not was_signed_out
             ):
                 # Attempt to connect with password when using saved credentials
                 used_saved_credentials = True
@@ -298,6 +311,9 @@ class Application:
                     # The form stays open while signing in and shows its errors itself.
                     login_form = LoginForm(self.config, on_submit=self._sign_in_with_form_data)
                     login_form.watch_updates(self.update_checker, self.update_panel)
+                    if was_signed_out:
+                        login_form.explain("login_signed_out")
+                        was_signed_out = False
                     login_form.mainloop()  # wait until login form is closed
                     if login_form.cancelled:
                         # Exit outside Tk's callback: SystemExit inside a callback
@@ -391,6 +407,32 @@ class Application:
         except Exception as e:
             raise Exception(f"Error during logging off: {e}")
 
+    def sign_in_again(self):
+        """After this device was signed out: forget that sign-in, quit, and open the sign-in window.
+
+        A fresh start, because everything that is running belongs to the ended sign-in. The history
+        and the settings stay.
+        """
+        self.logoff_and_exit()
+        self._starts_again = True
+
+    def _start_again(self):
+        """The very last thing before the app ends. The lock must be free for the new one."""
+        environment = dict(os.environ)
+        command = [sys.executable]
+        if getattr(sys, "frozen", False):
+            environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # Or it would use files that go away with this one.
+        else:
+            command.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main.py"))
+        self._cleanup_lock_file()
+        if self._mutex:
+            ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(self._mutex))
+            self._mutex = None
+        try:
+            subprocess.Popen(command, env=environment, cwd=os.getcwd(), close_fds=True)
+        except OSError:
+            logging.exception("Could not start again after signing out")
+
     def banner(self):
         if USE_CLI:
             Echo(pyfiglet.figlet_format(APP_NAME))
@@ -399,12 +441,14 @@ class Application:
             Echo(GITHUB_URL.center(53))
             Echo("*" * 53)
 
-    def _shutdown_macos(self, logoff=False):
+    def _shutdown_macos(self, logoff=False, sign_in_again=False):
         """Run on a worker while AppKit continues servicing native UI callbacks."""
         try:
             self.stop_link()
             self.stop_files()
-            if logoff:
+            if sign_in_again:
+                self.sign_in_again()
+            elif logoff:
                 self.logoff_and_exit()
             else:
                 self._get_ws_manager().disconnect()
@@ -532,7 +576,8 @@ class Application:
                 **({"update_checker": self.update_checker} if USE_CLI else {
                     "history_panel": self.history_panel, "files_panel": self.files_panel,
                     "link_panel": self.link_panel, "share_page": SharePage(self.config),
-                    "update_panel": self.update_panel,
+                    "update_panel": self.update_panel, "signed_in_panel": self.signed_in_panel,
+                    "on_sign_in_again_callback": self.sign_in_again,
                 }),
             )
             if PLATFORM == WINDOWS:
@@ -563,3 +608,5 @@ class Application:
                     self._cleanup_lock_file()
             if self.history_service is not None:
                 self.history_service.close()
+            if self._starts_again:
+                self._start_again()

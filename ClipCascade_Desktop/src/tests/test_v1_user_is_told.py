@@ -87,7 +87,7 @@ class TestEndedSession(unittest.TestCase):
             self.assertFalse(self.manager.connect()[0])
         self.assertEqual(self.status(), i18n.t("status_sign_in_needed"))
         self.notify.assert_called_once()
-        self.assertIn(i18n.t("tray_logout"), self.notify.call_args.kwargs["message"])
+        self.assertIn(i18n.t("tray_sign_in_again"), self.notify.call_args.kwargs["message"])
 
         self.server.signed_in = self.stomp.is_connected = True
         self.assertTrue(self.manager.connect()[0])

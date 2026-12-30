@@ -44,6 +44,10 @@ STRINGS = {
         "retry": "Try again",
         "sign_in": "Sign in",
         "exit": "Quit",
+        "login_signed_out": (
+            "This computer was signed out, on another device or because the password changed. Your clipboard "
+            "history is still here. Sign in to go on syncing."
+        ),
         "sign_in_success": (
             "You are signed in. ClipCascade now runs quietly in the taskbar or menu bar. "
             "Copy on one device, then paste on another."
@@ -234,7 +238,8 @@ STRINGS = {
             "It must be exactly the same on every device, or they cannot read each other's items."
         ),
         "help_save_password": (
-            "Signs you in automatically. Works only when encryption is off. "
+            "Signs you in automatically, unless this computer was signed out on another device. Works only when "
+            "encryption is off. "
             "Do not use it on a shared computer."
         ),
         "help_keyring": (
@@ -364,9 +369,9 @@ STRINGS = {
         "notify_more_files": "and {count} more",
         "notify_connection_lost": "Connection lost",
         "notify_connection_lost_message": "Check your network. ClipCascade keeps trying to reconnect.",
-        "notify_sign_in_needed": "Sign in again",
-        "notify_sign_in_needed_message": "The server has ended this sign-in, for example because the password changed. "
-                                         "Choose “{menu}” in the tray menu, then open ClipCascade again.",
+        "notify_sign_in_needed": "This computer is signed out",
+        "notify_sign_in_needed_message": "You signed this computer out on another device, or changed the password. Your history is "
+                                         "still here. Choose “{menu}” in the tray menu.",
         "notify_unreadable": "Could not read what another device sent",
         "notify_encryption_differs": (
             "Encryption is on for one device and off for another. Sign out on each device, open Advanced settings "
@@ -455,7 +460,7 @@ STRINGS = {
         ),
         "files_sign_in_title": "Sign in again",
         "files_sign_in_text": (
-            "The server has ended this sign-in. Choose “{menu}” in the tray menu, then open ClipCascade again."
+            "This computer is signed out, so it cannot send files. Choose “{menu}” in the tray menu."
         ),
         "files_choose": "Choose files…",
         "files_choose_title": "Choose files to send",
@@ -512,6 +517,8 @@ STRINGS = {
             "Nothing moved for 30 seconds. Check the network and that both devices are awake, then send again."
         ),
         "files_end.no_answer": "{device} did not answer. Open ClipCascade there, then send again.",
+        "files_end.signed_out": "This computer was signed out, so the transfer stopped. Sign in again, then try again.",
+        "files_end.signed_out_there": "{device} was signed out, so the transfer stopped.",
         "files_end.gone": "{device} is no longer connected. Open ClipCascade there, then send again.",
         "files_end.unreachable": (
             "The two devices could not reach each other. Put them on the same Wi-Fi, then send again."
@@ -580,6 +587,59 @@ STRINGS = {
             "For files sent with “Send files…”. They are saved by themselves in ClipCascade inside your "
             "downloads, or in the folder you chose for received files. They never replace a file and are never opened."
         ),
+
+        # The devices that are signed in (gui/signed_in_window.py)
+        "tray_devices": "Signed-in devices…",
+        "tray_sign_in_again": "Sign in again…",
+        "devices_title": "Signed-in devices",
+        "devices_intro": "If there is one you do not know or no longer use, sign it out here.",
+        "devices_loading": "Asking the server…",
+        "devices_alone": "No other device is signed in.",
+        "devices_this": "This device",
+        "devices_connected": "Connected",
+        "devices_last_used": "Last used {time}",
+        "devices_signed_in": "Signed in {time}",
+        "devices_today": "today at {time}",
+        "devices_yesterday": "yesterday at {time}",
+        "devices_on_day": "on {day} at {time}",
+        "devices_browser": "Browser",
+        "devices_browser_on": "{browser} on {system}",
+        "devices_kind.windows": "Windows computer",
+        "devices_kind.mac": "Mac",
+        "devices_kind.linux": "Linux computer",
+        "devices_kind.android": "Android device",
+        "devices_kind.computer": "Computer",
+        "devices_unnamed.windows": "Windows computer",
+        "devices_unnamed.mac": "Mac",
+        "devices_unnamed.linux": "Linux computer",
+        "devices_unnamed.android": "Android device",
+        "devices_unnamed.computer": "Computer without a name yet",
+        "devices_unnamed.unknown": "Device without a name yet",
+        "devices_show_all": "Show all {count} devices",
+        "devices_sign_out": "Sign out this device",
+        "devices_sign_out_others": "Sign out all other devices",
+        "devices_ask": "Sign out {name}?",
+        "devices_ask_text": (
+            "It stops syncing right away and has to sign in again to go on. Its clipboard history and the old "
+            "encryption key stay on it. If you have lost this device, change your password too."
+        ),
+        "devices_ask_others": "Sign out all other devices?",
+        "devices_ask_others_text": (
+            "Only this computer stays signed in. The others stop syncing right away and have to sign in again. "
+            "Their clipboard history and the old encryption key stay on them. If you have lost a device, change "
+            "your password too."
+        ),
+        "devices_done": "{name} is signed out.",
+        "devices_done_others": "All other devices are signed out.",
+        "devices_lost": (
+            "If you have lost a device, change your password too, because the old encryption key is still on it."
+        ),
+        "devices_change_password": "Change the password on the web page",
+        "devices_no_browser": "No browser opened. Open your server’s address in a browser to change the password.",
+        "devices_error.connection": "The server did not answer. Check the network, then try again.",
+        "devices_error.server": "That did not work on the server. Try again in a moment.",
+        "devices_error.needs_update": "The server is older and cannot show this list. Update the server first.",
+        "devices_error.sign_in": "This computer is signed out. Choose “{menu}” in the tray menu.",
 
         # Adding a phone with a QR code (gui/link_window.py)
         "tray_link": "Add a phone…",
@@ -666,6 +726,10 @@ STRINGS = {
         "retry": "Thử lại",
         "sign_in": "Đăng nhập",
         "exit": "Thoát",
+        "login_signed_out": (
+            "Máy này đã bị đăng xuất từ thiết bị khác, hoặc mật khẩu vừa đổi. Lịch sử sao chép vẫn còn. "
+            "Bạn đăng nhập lại để đồng bộ tiếp."
+        ),
         "sign_in_success": (
             "Bạn đã đăng nhập. ClipCascade sẽ chạy ở thanh tác vụ hoặc thanh menu. "
             "Bạn chép ở máy này rồi dán ở máy kia."
@@ -856,7 +920,7 @@ STRINGS = {
             "Phải nhập giống hệt nhau trên mọi thiết bị, nếu không các máy sẽ không đọc được nội dung của nhau."
         ),
         "help_save_password": (
-            "Tự đăng nhập khi mở app. Chỉ dùng được khi tắt mã hóa. "
+            "Tự đăng nhập khi mở app, trừ khi máy này đã bị đăng xuất từ thiết bị khác. Chỉ dùng được khi tắt mã hóa. "
             "Không nên bật trên máy dùng chung."
         ),
         "help_keyring": (
@@ -986,9 +1050,9 @@ STRINGS = {
         "notify_more_files": "và {count} tệp nữa",
         "notify_connection_lost": "Mất kết nối",
         "notify_connection_lost_message": "Kiểm tra mạng của bạn. ClipCascade đang tự kết nối lại.",
-        "notify_sign_in_needed": "Bạn cần đăng nhập lại",
-        "notify_sign_in_needed_message": "Máy chủ đã kết thúc lần đăng nhập này, ví dụ vì mật khẩu vừa đổi. "
-                                         "Bạn chọn “{menu}” trong menu ở khay rồi mở lại ClipCascade.",
+        "notify_sign_in_needed": "Máy này đã bị đăng xuất",
+        "notify_sign_in_needed_message": "Máy này đã bị đăng xuất từ thiết bị khác, hoặc mật khẩu vừa đổi. Lịch sử sao chép vẫn còn. "
+                                         "Bạn chọn “{menu}” trong menu ở khay.",
         "notify_unreadable": "Không đọc được nội dung từ thiết bị khác",
         "notify_encryption_differs": (
             "Có máy bật mã hóa, có máy tắt. Trên từng thiết bị, bạn đăng xuất, mở Cài đặt nâng cao "
@@ -1077,7 +1141,7 @@ STRINGS = {
         ),
         "files_sign_in_title": "Cần đăng nhập lại",
         "files_sign_in_text": (
-            "Máy chủ đã kết thúc phiên đăng nhập này. Bạn chọn “{menu}” trong menu ở khay rồi mở lại ClipCascade."
+            "Máy này đã bị đăng xuất nên chưa gửi tệp được. Bạn chọn “{menu}” trong menu ở khay."
         ),
         "files_choose": "Chọn tệp…",
         "files_choose_title": "Chọn tệp để gửi",
@@ -1134,6 +1198,8 @@ STRINGS = {
             "Đã 30 giây không có gì được truyền. Bạn kiểm tra mạng và xem hai máy có đang ngủ không rồi gửi lại."
         ),
         "files_end.no_answer": "{device} không trả lời. Bạn mở ClipCascade trên máy đó rồi gửi lại.",
+        "files_end.signed_out": "Máy này đã bị đăng xuất nên việc chuyển tệp dừng lại. Bạn đăng nhập lại rồi thử lại.",
+        "files_end.signed_out_there": "{device} đã bị đăng xuất nên việc chuyển tệp dừng lại.",
         "files_end.gone": "{device} không còn kết nối. Bạn mở ClipCascade trên máy đó rồi gửi lại.",
         "files_end.unreachable": (
             "Hai máy không nối được với nhau. Bạn cho cả hai vào cùng một Wi-Fi rồi gửi lại."
@@ -1199,6 +1265,56 @@ STRINGS = {
             "Dành cho tệp gửi bằng “Gửi tệp…”. Tệp tự lưu vào ClipCascade trong thư mục tải xuống, "
             "hoặc vào thư mục bạn đã chọn để lưu tệp nhận được. Tệp không đè lên tệp cũ và không tự mở."
         ),
+
+        # Các thiết bị đang đăng nhập (gui/signed_in_window.py)
+        "tray_devices": "Thiết bị đang đăng nhập…",
+        "tray_sign_in_again": "Đăng nhập lại…",
+        "devices_title": "Thiết bị đang đăng nhập",
+        "devices_intro": "Thấy máy nào lạ hoặc không còn dùng nữa thì bạn đăng xuất máy đó ở đây.",
+        "devices_loading": "Đang hỏi máy chủ…",
+        "devices_alone": "Chưa có máy nào khác đăng nhập.",
+        "devices_this": "Máy này",
+        "devices_connected": "Đang kết nối",
+        "devices_last_used": "Dùng gần nhất {time}",
+        "devices_signed_in": "Đăng nhập {time}",
+        "devices_today": "hôm nay lúc {time}",
+        "devices_yesterday": "hôm qua lúc {time}",
+        "devices_on_day": "ngày {day} lúc {time}",
+        "devices_browser": "Trình duyệt",
+        "devices_browser_on": "{browser} trên {system}",
+        "devices_kind.windows": "Máy tính Windows",
+        "devices_kind.mac": "Máy Mac",
+        "devices_kind.linux": "Máy tính Linux",
+        "devices_kind.android": "Máy Android",
+        "devices_kind.computer": "Máy tính",
+        "devices_unnamed.windows": "Máy tính Windows",
+        "devices_unnamed.mac": "Máy Mac",
+        "devices_unnamed.linux": "Máy tính Linux",
+        "devices_unnamed.android": "Máy Android",
+        "devices_unnamed.computer": "Máy tính chưa rõ tên",
+        "devices_unnamed.unknown": "Thiết bị chưa rõ tên",
+        "devices_show_all": "Hiện cả {count} thiết bị",
+        "devices_sign_out": "Đăng xuất máy này",
+        "devices_sign_out_others": "Đăng xuất mọi máy khác",
+        "devices_ask": "Đăng xuất {name}?",
+        "devices_ask_text": (
+            "Máy đó ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép và khóa mã hóa cũ "
+            "vẫn còn trên máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
+        ),
+        "devices_ask_others": "Đăng xuất mọi máy khác?",
+        "devices_ask_others_text": (
+            "Chỉ máy tính này còn đăng nhập. Các máy kia ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. "
+            "Lịch sử sao chép và khóa mã hóa cũ vẫn còn trên các máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
+        ),
+        "devices_done": "Đã đăng xuất {name}.",
+        "devices_done_others": "Đã đăng xuất mọi máy khác.",
+        "devices_lost": "Nếu bạn bị mất máy, hãy đổi mật khẩu nữa, vì khóa mã hóa cũ vẫn còn trên máy đó.",
+        "devices_change_password": "Đổi mật khẩu trên trang web",
+        "devices_no_browser": "Chưa mở được trình duyệt. Bạn mở địa chỉ máy chủ trong trình duyệt để đổi mật khẩu.",
+        "devices_error.connection": "Máy chủ không trả lời. Bạn kiểm tra mạng rồi thử lại.",
+        "devices_error.server": "Máy chủ chưa làm được việc này. Bạn thử lại sau ít phút.",
+        "devices_error.needs_update": "Máy chủ đang dùng bản cũ nên chưa có danh sách này. Bạn cập nhật máy chủ trước.",
+        "devices_error.sign_in": "Máy tính này đã bị đăng xuất. Bạn chọn “{menu}” trong menu ở khay.",
 
         # Thêm điện thoại bằng mã QR
         "tray_link": "Thêm điện thoại…",

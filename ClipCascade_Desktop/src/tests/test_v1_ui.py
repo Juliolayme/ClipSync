@@ -179,6 +179,8 @@ class TestLoginWindow(WindowCase):
             form._show_error(LoginFailure("moved", address="https://clip.example.com"))
             self.inspect(form, f"login-moved-{name}", form.theme)
             form._show_error("")
+            form.explain("login_signed_out")
+            self.inspect(form, f"login-signed-out-{name}", form.theme)
             form._toggle_extra_config()
             self.inspect(form, f"login-advanced-{name}", form.theme)
             form.extra_canvas.yview_moveto(1)
@@ -1207,6 +1209,142 @@ class TestUpdateWindow(WindowCase):
         pump(window.root)
         self.assertEqual([(r["op"], r.get("enabled")) for r in self.app.requests if r["op"] != "state"],
                          [("enable", False), ("check", None)])
+
+
+class TestSignedInWindow(WindowCase):
+    """The devices that are signed in, and what the buttons ask of the app."""
+    NOW = time.mktime((2026, 12, 30, 15, 0, 0, 0, 0, -1))
+
+    class App(TestUpdateWindow.App):
+        def send(self, request):
+            self.requests.append(request)
+            answer = self.view if request["op"] == "devices" else self.answers.get(request["op"])
+            self.inbox.append({"reply": request["seq"], "value": answer})
+
+        def asked(self, operation):
+            return [request for request in self.requests if request["op"] == operation]
+
+    def device(self, key, name="", kind="", system="", days=0, **more):
+        return {"id": key, "name": name, "kind": kind, "system": system, "signedInAt": self.NOW - 86400 * (days + 2),
+                "lastUsedAt": self.NOW - 86400 * days - 3600, "connected": False, "current": False, **more}
+
+    def view(self, *more):
+        devices = [
+            self.device("own", "Máy bàn", "windows", current=True, connected=True),
+            self.device("phone", "Điện thoại của Lan", "android", connected=True),
+            self.device("web", "Cốc Cốc", "browser", "windows"), self.device("old", days=1),
+            self.device("long", "Máy tính xách tay của phòng kế toán tầng ba " + "x" * 20, "linux", days=40), *more]
+        return {"error": None, "devices": devices, "count": len(devices)}
+
+    def open(self, view):
+        from gui import signed_in_window
+        from gui.signed_in_window import SignedInWindow
+
+        clock = mock.patch.object(signed_in_window, "time_of", side_effect=lambda at, now=None, real=(
+            signed_in_window.time_of): real(at, self.NOW))
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.app = self.App(view)
+        window = SignedInWindow(self.app, tk.Tk())
+        self.addCleanup(window.close)
+        pump(window.root, lambda: self.app.asked("devices") and not self.app.inbox)
+        pump(window.root)
+        clock.stop()
+        self.addCleanup(clock.start)
+        return window
+
+    @staticmethod
+    def texts(window):
+        return [str(widget.cget("text")) for widget in descendants(window.root)
+                if isinstance(widget, (ttk.Label, ttk.Button)) and widget.winfo_viewable()]
+
+    def press(self, window, text):
+        next(widget for widget in descendants(window.prompt or window.root) if isinstance(widget, ttk.Button)
+             and str(widget.cget("text")) == text).invoke()
+        pump(window.root, lambda: not self.app.inbox)
+        pump(window.root)
+
+    def test_looks(self):
+        for language, dark in LOOKS:
+            look = self.look(language, dark)
+            window = self.open(self.view())
+            self.inspect(window.root, f"devices-list-{look}", window.theme)
+            window._ask(self.app.view["devices"][1])
+            self.inspect(window.root, f"devices-question-{look}", window.theme)
+            window._ask_others()
+            self.inspect(window.root, f"devices-others-{look}", window.theme)
+            self.app.answers["sign_out"] = {"error": None}
+            self.press(window, i18n.t("devices_sign_out_others"))
+            self.inspect(window.root, f"devices-done-{look}", window.theme)
+            window.close()
+            window = self.open({"error": None, "devices": self.view()["devices"][:1], "count": 1})
+            self.inspect(window.root, f"devices-alone-{look}", window.theme)
+            window.close()
+            for error in ("connection", "server", "needs_update", "sign_in"):
+                window = self.open({"error": error})
+                self.inspect(window.root, f"devices-error-{error}-{look}", window.theme)
+                window.close()
+
+    def test_the_rows(self):
+        self.look("vi", False)
+        texts = self.texts(self.open(self.view()))
+        for text in ("Máy bàn", "Máy này", "Máy tính Windows\nĐăng nhập ngày 28/12/2026 lúc 15:00", "Điện thoại của Lan",
+                     "Máy Android · Đang kết nối\nĐăng nhập ngày 28/12/2026 lúc 15:00", "Cốc Cốc trên Windows",
+                     "Dùng gần nhất hôm nay lúc 14:00\nĐăng nhập ngày 28/12/2026 lúc 15:00", "Thiết bị chưa rõ tên",
+                     "Dùng gần nhất hôm qua lúc 14:00\nĐăng nhập ngày 27/12/2026 lúc 15:00"):
+            self.assertIn(text, texts)
+        self.assertEqual(texts.count("Đăng xuất máy này"), 4, "not for this computer")
+
+    def test_signing_one_out(self):
+        window = self.open(self.view())
+        window.rows["phone"].invoke()
+        pump(window.root)
+        self.assertEqual(str(window.root.focus_get().cget("text")), "Cancel", "Enter signs nobody out")
+        self.press(window, "Cancel")
+        self.assertEqual(self.app.asked("sign_out"), [])
+        window.rows["phone"].invoke()
+        self.app.answers["sign_out"] = {"error": None}
+        self.app.view = {**self.app.view, "devices": [
+            device for device in self.app.view["devices"] if device["id"] != "phone"]}
+        self.press(window, "Sign out this device")
+        self.assertEqual([request["id"] for request in self.app.asked("sign_out")], ["phone"])
+        texts = self.texts(window)
+        self.assertIn("Điện thoại của Lan is signed out.", texts)
+        self.assertNotIn("Điện thoại của Lan", texts)
+        self.app.answers["website"] = False
+        self.press(window, "Change the password on the web page")
+        self.assertIn(i18n.t("devices_no_browser"), self.texts(window))
+
+    def test_a_failure_says_so_and_a_short_break_keeps_the_list(self):
+        window = self.open(self.view())
+        self.app.answers["sign_out"] = {"error": "connection"}
+        window.rows["phone"].invoke()
+        self.app.view = {"error": "connection"}
+        self.press(window, "Sign out this device")
+        texts = self.texts(window)
+        self.assertIn("The server did not answer. Check the network, then try again.", texts)
+        self.assertIn("Điện thoại của Lan", texts)
+
+    def test_trying_again(self):
+        window = self.open({"error": "connection"})
+        self.app.view = self.view()
+        self.press(window, "Try again")
+        self.assertIn("Điện thoại của Lan", self.texts(window))
+
+    def test_a_long_list(self):
+        window = self.open(self.view(*(self.device(str(number), f"Máy {number}", "linux") for number in range(150))))
+        self.assertEqual(len(window.rows), 19)
+        window.more_button.invoke()
+        pump(window.root)
+        self.assertEqual(len(window.rows), 154)
+
+    def test_the_keyboard_stays_where_it_is_when_the_list_changes(self):
+        window = self.open(self.view())
+        window.rows["web"].focus_force()
+        self.app.view = self.view(self.device("new", "Máy mới", "mac"))
+        self.app.inbox.append({"event": "changed"})
+        pump(window.root, lambda: "new" in window.rows)
+        self.assertIs(window.root.focus_get(), window.rows["web"])
 
 
 class TestLinkWindow(WindowCase):

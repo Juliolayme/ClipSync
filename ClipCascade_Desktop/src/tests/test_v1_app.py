@@ -290,20 +290,54 @@ class TestApplication(unittest.TestCase):
         self.assertFalse(self.window.is_alive(), "the window outlived the app")
 
     def test_a_refused_saved_sign_in_opens_the_window(self):
-        app, _ = self.new_app(**self.saved_login(server_url="http://127.0.0.1:9"))
+        # Not even a saved password undoes signing this computer out on another device.
+        app, _ = self.new_app(**self.saved_login(server_url="http://127.0.0.1:9", save_password=True, password="hash"))
+        app.request_manager.login = lambda: self.fail("signed in by itself")
 
         class Closed(login.LoginForm):
             def __init__(self, *args, **options):
                 super().__init__(*args, **options)
-                opened.append(1)
-                self.after(100, self.on_quit)
+                self.after(100, lambda: (opened.append(self.explanation), self.on_quit()))
 
         opened = []
         answer = mock.Mock(status_code=200, url="http://127.0.0.1:9/login?expired")
         app.request_manager.get = lambda **options: answer
         with mock.patch.object(application, "LoginForm", Closed), self.assertRaises(SystemExit):
             app.run()
-        self.assertEqual(opened, [1])
+        self.assertEqual(opened, ["login_signed_out"])
+
+    def test_signing_in_again_after_being_signed_out_elsewhere(self):
+        """The app starts afresh with its sign-in window, and the history stays."""
+        app, folder = self.new_app(**self.saved_login(server_url="http://127.0.0.1:9"))
+        app.request_manager.get_metadata = lambda: None
+        app.transport_manager.connect = lambda: (True, "")
+        started, persistent = [], []
+
+        def use(tray):
+            copy_as_another_program("giữ lại")
+            wait(lambda: app.history_service.list(), "the history")
+            if app.history_service.persistent:
+                persistent.append(1)
+            app.transport_manager.sign_in_needed = True
+            tray.update_menu()
+            key = lambda name: next(entry for entry in tray.icon.menu.items if getattr(entry, "_clipcascade_key", "") == name)
+            wait(lambda: any(getattr(entry, "_clipcascade_key", "") == "sign_in_again" for entry in tray.icon.menu.items), "the entry")
+            self.assertEqual(key("sign_in_again").text, "Đăng nhập lại…")
+            key("sign_in_again")(tray.icon)
+            wait(lambda: not tray.icon._running, "the end of the tray")
+
+        def start(command, **options):
+            again = application.Application(mutex_identifier=os.path.basename(app.mutex_identifier))
+            again.ensure_single_instance()  # Ends the test when the first one still has the lock.
+            again.config.load()
+            started.append((command, again.config.data["cookie"], again.config.data["username"]))
+            again._cleanup_lock_file()
+
+        with mock.patch.object(application, "subprocess", mock.Mock(Popen=start)):
+            self.run_app(app, use)
+        self.assertEqual(started, [([sys.executable, os.path.join(v1_support.SRC_DIR, "main.py")], None, "lan")])
+        if persistent:  # Not on a computer without a place for its key.
+            self.assertTrue(os.path.exists(os.path.join(folder.name, application.HISTORY_FILE_NAME)))
 
     def test_from_sign_in_to_quit(self):
         copy_as_another_program("trước khi mở app")

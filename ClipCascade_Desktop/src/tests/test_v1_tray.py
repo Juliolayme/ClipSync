@@ -55,12 +55,14 @@ class TestTrayMenu(unittest.TestCase):
         self.connection = types.SimpleNamespace(is_connected=True, disconnected=False)
         panel = self.panel = tray.TaskbarPanel.__new__(tray.TaskbarPanel)
         self.history, self.files, self.link = mock.Mock(), mock.Mock(), mock.Mock()
+        self.devices, self.sign_in_again = mock.Mock(), mock.Mock()
         panel.__dict__.update(
             config=self.config, update_panel=None, version_is_latest=False, new_version="", is_connected=True, is_disconnecting=False,
             disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
             file_download_items=None, download_status="", previous_stats_items=None,
             ws_interface=self.connection, history_panel=self.history, history_hotkey="",
             files_panel=self.files, files_status="", link_panel=self.link, share_page=None, share_address=None,
+            signed_in_panel=self.devices, on_sign_in_again_callback=self.sign_in_again,
             _stopped=mock.Mock(is_set=lambda: False), icon=types.SimpleNamespace(menu=None, icon=None),
         )
 
@@ -75,8 +77,8 @@ class TestTrayMenu(unittest.TestCase):
 
     def test_order_and_default(self):
         self.assertEqual(self.texts(), [
-            "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Gửi tệp…", "Dừng đồng bộ", "Thêm điện thoại…", "Ngôn ngữ",
-            "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
+            "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Gửi tệp…", "Dừng đồng bộ", "Thêm điện thoại…",
+            "Thiết bị đang đăng nhập…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
         self.panel.is_connected = False
         self.assertEqual(self.texts()[:4], ["Đồng bộ: Đã dừng", "Lịch sử sao chép…", "Gửi tệp…", "Bật đồng bộ"])
@@ -144,6 +146,20 @@ class TestTrayMenu(unittest.TestCase):
         self.connection.is_connected, self.connection.sign_in_needed = False, True
         self.assertNotIn("Thêm điện thoại…", self.texts(), "this sign-in counts no more, so it cannot let anyone in")
         self.assertIn("Gửi tệp…", self.texts())
+
+    def test_the_devices_that_are_signed_in(self):
+        next(entry for entry in self.rows() if entry.text == "Thiết bị đang đăng nhập…")(self.panel.icon)
+        self.devices.open.assert_called_once_with()
+
+    def test_signed_out_on_another_device(self):
+        self.assertNotIn("Đăng nhập lại…", self.texts())
+        self.connection.is_connected, self.connection.sign_in_needed = False, True
+        self.assertEqual(self.texts()[:3], ["Đồng bộ: Cần đăng nhập lại", "Đăng nhập lại…", "Lịch sử sao chép…"])
+        self.assertNotIn("Thiết bị đang đăng nhập…", self.texts())
+        with mock.patch.object(tray, "PLATFORM", "linux"), \
+                mock.patch.object(self.panel, "_begin_threaded_shutdown") as shutdown:
+            self.rows()[1](self.panel.icon)
+        shutdown.assert_called_once_with(self.sign_in_again)
 
     def test_sharing_with_someone_else(self):
         """Only where the server offers it, asked anew after each connection."""
