@@ -8,6 +8,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -51,8 +52,8 @@ public class DeviceLinkService {
     public record Claim(ClaimResult result, String number) {
     }
 
-    /** What the phone is let in with, and the login it depends on. */
-    public record SignIn(String username, String loginId, String box) {
+    /** What the phone is let in with, the login it depends on, and what the phone calls itself. */
+    public record SignIn(String username, String loginId, String box, String name, String kind) {
         @Override
         public String toString() {
             return "SignIn[REDACTED]";
@@ -183,7 +184,7 @@ public class DeviceLinkService {
         if (link.state != State.APPROVED) {
             return Finish.GONE;
         }
-        SignIn signIn = new SignIn(link.username, link.loginId, link.box);
+        SignIn signIn = new SignIn(link.username, link.loginId, link.box, link.name, link.kind);
         link.box = null;
         move(link, State.SIGNING_IN, FINISH_SECONDS);
         return new Finish(State.SIGNING_IN, signIn);
@@ -224,6 +225,12 @@ public class DeviceLinkService {
 
     public synchronized void endLogin(String loginId) {
         links.values().removeIf(link -> link.loginId.equals(loginId));
+    }
+
+    /** As {@link #endUser}, for some logins only. */
+    public synchronized void endLogins(Set<String> loginIds, Runnable endLogins) {
+        links.values().removeIf(link -> loginIds.contains(link.loginId));
+        endLogins.run();
     }
 
     /**

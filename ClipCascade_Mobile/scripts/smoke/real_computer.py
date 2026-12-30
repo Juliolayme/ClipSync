@@ -14,23 +14,25 @@ from pathlib import Path
 
 from peer import Peer  # Puts the desktop app's folder on the path too.
 
-from files import carrier, network, saving
+from files import carrier, network, saving, transfer
 from files.service import FileService
 
 
 class RealComputer:
     def __init__(self, server, username, password, name, adb):
         self.adb, self.name, self.direct = adb, name, False
+        self.slow_after = None  # So many bytes of a file go at once, then one piece every 8 seconds.
         folder = Path(tempfile.mkdtemp())
         self.outbox, self.received = folder / "outbox", folder / "received"
         self.outbox.mkdir()
         self.received.mkdir()
-        config = Peer(server, username, password).config
+        config = self.config = Peer(server, username, password).config
         config.data.update(device_name=name, receive_files=True, default_file_download_location=str(self.received))
         self._through_adb()
         self.pace = 0  # Seconds for each piece of a file, so that something can happen in the middle.
         self._takes_its_time(carrier._Carrier, "send", lambda content: len(content) > 1000)
         self._takes_its_time(saving.PartFile, "write", lambda data: True)
+        self._slow_down()
         self.service = FileService(config)
         self._ids = []  # Of the phone, the newest at the end. The server may list the one before for two minutes.
         self.service.add_listener(self._look)
@@ -61,6 +63,17 @@ class RealComputer:
             dial(rendezvous, addresses, port)
 
         network.Rendezvous.dial = dial_phone
+
+    def _slow_down(self):
+        """A bar that never stands still keeps Android's tool from reading the screen."""
+        read = transfer.Outgoing._read
+
+        def slowly(outgoing, size):
+            if self.slow_after is not None and outgoing.done >= self.slow_after:
+                time.sleep(8)
+            return read(outgoing, size)
+
+        transfer.Outgoing._read = slowly
 
     @staticmethod
     def _wait(condition, what, seconds):

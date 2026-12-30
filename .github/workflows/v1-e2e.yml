@@ -71,6 +71,10 @@ jobs:
             os: ubuntu-latest
           - check: link
             os: windows-latest
+          - check: devices
+            os: ubuntu-latest
+          - check: devices
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:

@@ -1,6 +1,8 @@
 # Đề xuất: danh sách "Thiết bị đang đăng nhập"
 
-Ngày viết: 30/12/2026. Chưa làm. Người đăng nhập bằng mã QR hiện chỉ có "Đăng xuất khỏi mọi thiết bị", không bỏ riêng được một máy, ví dụ khi mất điện thoại.
+Ngày viết: 30/12/2026. **Đã làm** theo đúng T1 đến T6, thêm danh sách trong app máy tính và app Android. Quyết định khi làm: D140 đến D148. Cách dùng địa chỉ mới: `ClipCascade_Server/API.md`, mục "Signed-in devices".
+
+Lúc viết đề xuất, người đăng nhập bằng mã QR hiện chỉ có "Đăng xuất khỏi mọi thiết bị", không bỏ riêng được một máy, ví dụ khi mất điện thoại.
 
 **Máy chủ đang biết:** mỗi lần đăng nhập là một dòng trong cơ sở dữ liệu, có lúc đăng nhập, lúc dùng gần nhất và chủ tài khoản. Nó cũng biết máy nào đang kết nối, và đã có sẵn cách ngắt riêng một lần đăng nhập (`LiveWebSocketService.disconnectLogin`).
 **Chưa biết:** tên và loại máy. Lúc quét mã QR và lúc nối phần gửi tệp, máy có báo tên, nhưng máy chủ không giữ lại cùng lần đăng nhập.
@@ -16,4 +18,4 @@ Ngày viết: 30/12/2026. Chưa làm. Người đăng nhập bằng mã QR hiệ
 
 **Địa chỉ mới:** `GET /my-devices`, `DELETE /my-devices/{mã}` (kèm mã CSRF như các yêu cầu khác). Không đổi giao thức đồng bộ, không thêm thư viện.
 **Khối lượng:** máy chủ và trang web, kèm test. Hai chế độ lưu phiên (trong cơ sở dữ liệu, trong bộ nhớ) đều phải chạy.
-**Cần bạn chọn:** có làm không, và T5.
+**Bạn đã chọn:** làm cả, và T5 không hiện địa chỉ IP.

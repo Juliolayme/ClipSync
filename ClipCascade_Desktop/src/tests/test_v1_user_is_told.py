@@ -87,11 +87,26 @@ class TestEndedSession(unittest.TestCase):
             self.assertFalse(self.manager.connect()[0])
         self.assertEqual(self.status(), i18n.t("status_sign_in_needed"))
         self.notify.assert_called_once()
-        self.assertIn(i18n.t("tray_logout"), self.notify.call_args.kwargs["message"])
+        self.assertIn(i18n.t("tray_sign_in_again"), self.notify.call_args.kwargs["message"])
 
         self.server.signed_in = self.stomp.is_connected = True
         self.assertTrue(self.manager.connect()[0])
         self.assertEqual(self.status(), i18n.t("status_connected"))
+
+    def test_signed_out_elsewhere_is_no_problem_with_the_network(self):
+        """The server says why it closes the connection. Only the notice about signing in again follows then."""
+        for reason, told in (("Session revoked", 0), ("", 1), (None, 1)):
+            client = stomp_manager.Client("ws://server/clipsocket")
+            for close in (
+                lambda manager: (setattr(client, "on_close_callback", lambda: STOMPManager._on_close(manager, client)),
+                                 client._on_close(client.ws, 1008, reason)),
+                lambda manager: P2PManager._on_ws_close(manager, client, 1008, reason),
+            ):
+                manager = mock.Mock(client=client, ws_client=client, _transfer_generation=0, first_conn_lost=True,
+                                    is_login_phase=False, disconnected=False)
+                close(manager)
+                self.assertEqual(manager.notification_manager.notify.call_count, told, msg=repr(reason))
+                manager._start_reconnect.assert_called_once()
 
     def test_an_old_session_at_startup_leads_to_the_sign_in_window_without_a_notice(self):
         self.server.signed_in = False

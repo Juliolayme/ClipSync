@@ -46,7 +46,7 @@ test('every key used in the code exists', () => {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
     // Keys passed around before they are translated.
-    for (const match of source.matchAll(/'((?:common|tab|start|login|scan|link|pair|signOut|sync|send|share|files|notify|history|settings|guide|update)\.[A-Za-z.]+)'/g)) {
+    for (const match of source.matchAll(/'((?:common|tab|start|login|scan|link|pair|devices|signOut|sync|send|share|files|notify|history|settings|guide|update)\.[A-Za-z.]+)'/g)) {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
   }
@@ -58,10 +58,15 @@ test('keys built from a value exist for every value', () => {
   const expected = {
     'tab.': ['home', 'history', 'share', 'settings'],
     'history.': ['now', 'minutes', 'hours', 'days'],
-    'sync.': ['connected', 'connecting', 'reconnecting', 'stopped', 'starting', 'stopping'],
+    'sync.': ['connected', 'connecting', 'reconnecting', 'signedOut', 'stopped', 'starting', 'stopping'],
     'send.result.': ['sent', 'noDevice', 'empty', 'tooLarge', 'typeOff', 'sendOff', 'notConnected', 'notRunning',
       'superseded', 'timeout', 'failed'],
     'share.phase.': ['waiting', 'asking', 'connecting'],
+    'share.end.': ['signedOut', 'signedOutThere'],
+    'login.error.': ['signedOut'],
+    'devices.kind.': ['windows', 'mac', 'linux', 'android', 'computer'],
+    'devices.unnamed.': ['windows', 'mac', 'linux', 'android', 'computer', 'unknown'],
+    'devices.error.': ['connection', 'server', 'needsUpdate', 'signIn'],
   };
   for (const [prefix, names] of Object.entries(expected)) {
     for (const name of names) assert.ok(has(prefix + name), prefix + name);

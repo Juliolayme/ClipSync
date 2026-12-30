@@ -89,6 +89,7 @@ class LoginForm(GuiWindow):
         self.show_extra = False
         self.update_checker = self.update_panel = None
         self._shown_update = None
+        self.explanation = None
 
         self.withdraw()  # Hide the window until it is laid out
         self.title("ClipCascade")
@@ -192,7 +193,11 @@ class LoginForm(GuiWindow):
             command=lambda: self._change_language(other),
         )
         self.language_button.pack(side="right")
-        ttk.Label(page, text=t("app_tagline"), style="Muted.TLabel").pack(anchor="w", pady=(px(4), px(20)))
+        self.tagline = ttk.Label(page, text=t("app_tagline"), style="Muted.TLabel")
+        self.tagline.pack(anchor="w", pady=(px(4), px(20)))
+        self.explanation_label = ttk.Label(page, wraplength=px(self.CONTENT_WIDTH), justify="left")
+        if self.explanation:
+            self._show_explanation()
 
         self.server_url_entry = self._main_entry("server_address", self.server_url_var, "help_server")
         self.username_entry = self._main_entry("username", self.username_var, "help_username")
@@ -443,6 +448,16 @@ class LoginForm(GuiWindow):
         self.status_label.configure(text=text)
         self.status_dot.delete("all")
         self.status_dot.create_oval(1, 1, px(10) - 2, px(10) - 2, fill=color, outline=color)
+
+    def explain(self, key):
+        """Say why this window is here, when the user did not ask for it."""
+        self.explanation = key
+        self._show_explanation()
+        self._fit_window()
+
+    def _show_explanation(self):
+        self.explanation_label.configure(text=t(self.explanation))
+        self.explanation_label.pack(anchor="w", fill="x", pady=(0, self.theme.px(16)), after=self.tagline)
 
     def _show_error(self, message):
         self.error_var.set(message)

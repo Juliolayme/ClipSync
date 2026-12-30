@@ -86,7 +86,7 @@ def _link(app, request):
 
 _OPERATIONS = {
     "status": _status, "click": _click, "history": _history, "fill_history": _fill_history, "setting": _setting,
-    "files": _files, "link": _link,
+    "files": _files, "link": _link, "pid": lambda app, request: os.getpid(),
 }
 
 

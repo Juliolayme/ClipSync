@@ -13,20 +13,24 @@ import com.acme.clipcascade.constants.ServerConstants;
 import com.acme.clipcascade.model.IpAttemptDetails;
 import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.FacadeUserService;
+import com.acme.clipcascade.service.SignedInDevices;
 
 public class CustomAuthenticationSuccessHandler implements AuthenticationSuccessHandler {
 
     private final BruteForceProtectionService bruteForceProtectionService;
     private final FacadeUserService facadeUserService;
+    private final SignedInDevices signedInDevices;
     private final int sessionSeconds;
 
     public CustomAuthenticationSuccessHandler(
             BruteForceProtectionService bruteForceProtectionService,
             FacadeUserService facadeUserService,
+            SignedInDevices signedInDevices,
             Duration sessionTimeout) {
 
         this.bruteForceProtectionService = bruteForceProtectionService;
         this.facadeUserService = facadeUserService;
+        this.signedInDevices = signedInDevices;
         this.sessionSeconds = sessionSeconds(sessionTimeout);
     }
 
@@ -52,6 +56,7 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
         // Sessions in the database are short until someone signs in.
         request.getSession().setMaxInactiveInterval(sessionSeconds);
         request.getSession().removeAttribute(ServerConstants.DEFAULT_PASSWORD_PROMPT_SHOWN);
+        signedInDevices.signedIn(request);
 
         // Redirect to the home page
         response.sendRedirect("/");

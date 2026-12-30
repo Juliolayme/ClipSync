@@ -177,6 +177,7 @@ elif PLATFORM.startswith(LINUX):
 
 # core constants
 RECONNECT_WS_TIMER = 10  # seconds between failed attempts, before jitter
+SESSION_ENDED = "Session revoked"  # Why the server closes every connection of a device that is signed out.
 RECONNECT_WS_JITTER_RATIO = 0.25  # +/-25% jitter to avoid thundering herd
 WEBSOCKET_TIMEOUT = 3000  # milliseconds
 

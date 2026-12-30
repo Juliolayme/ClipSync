@@ -29,6 +29,7 @@ import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.DeviceLinkService;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.LiveWebSocketService;
+import com.acme.clipcascade.service.SignedInDevices;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -156,7 +157,7 @@ public class SecurityConfiguration {
 
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry,
-			LiveWebSocketService liveWebSockets, DeviceLinkService deviceLinks,
+			LiveWebSocketService liveWebSockets, DeviceLinkService deviceLinks, SignedInDevices signedInDevices,
 			@Value("${server.servlet.session.timeout}") Duration sessionTimeout) throws Exception {
 		var logoutRedirect = new SimpleUrlLogoutSuccessHandler();
 		logoutRedirect.setDefaultTargetUrl("/login?logout");
@@ -178,6 +179,7 @@ public class SecurityConfiguration {
 								new CustomAuthenticationSuccessHandler(
 										bruteForceProtectionService,
 										facadeUserService,
+										signedInDevices,
 										sessionTimeout))) // <- Custom authentication success handler
 				.logout(logout -> logout
 						.logoutUrl("/logout") // The URL to submit a logout request

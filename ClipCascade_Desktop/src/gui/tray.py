@@ -58,6 +58,8 @@ class TaskbarPanel:
         link_panel=None,  # type= link.panel.LinkPanel
         share_page=None,  # type= utils.share_page.SharePage
         update_panel=None,  # type= utils.update_panel.UpdatePanel
+        signed_in_panel=None,  # type= utils.signed_in.SignedInPanel
+        on_sign_in_again_callback: callable = None,
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -72,6 +74,8 @@ class TaskbarPanel:
         self.link_panel = link_panel
         self.share_page = share_page
         self.update_panel = update_panel
+        self.signed_in_panel = signed_in_panel
+        self.on_sign_in_again_callback = on_sign_in_again_callback
         self.version_is_latest = False
         self.new_version = ""  # What the menu offers to look at.
         self.share_address = None  # What the menu shows an entry for.
@@ -142,7 +146,7 @@ class TaskbarPanel:
             self._stopped.set()
             self.icon.stop()
 
-    def _begin_macos_shutdown(self, logoff=False):
+    def _begin_macos_shutdown(self, logoff=False, sign_in_again=False):
         with self._download_lock:
             if self._stopped.is_set():
                 return
@@ -165,7 +169,7 @@ class TaskbarPanel:
             try:
                 self._wait_for_file_save()
                 if self.on_shutdown_callback:
-                    self.on_shutdown_callback(logoff)
+                    self.on_shutdown_callback(logoff, sign_in_again)
             except Exception:
                 logging.exception("macOS shutdown cleanup failed")
             finally:
@@ -272,6 +276,8 @@ class TaskbarPanel:
               if self.link_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("share", t("tray_share"), self._open_share)]
               if self.share_address and not getattr(self.ws_interface, "sign_in_needed", False) else []),
+            *([item("devices", t("tray_devices"), self._open_devices)]
+              if self.signed_in_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             item("language", t("tray_language"), self._create_language_menu()),
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
@@ -357,6 +363,8 @@ class TaskbarPanel:
                 ),
             )
 
+        if self.on_sign_in_again_callback is not None and getattr(self.ws_interface, "sign_in_needed", False):
+            menu_items.insert(0, item("sign_in_again", t("tray_sign_in_again"), self._on_sign_in_again))
         menu_items.insert(0, item("connection_status", t("tray_status", status=status), None, enabled=False))
         return Menu(*menu_items)
 
@@ -390,6 +398,9 @@ class TaskbarPanel:
 
     def _open_link(self, icon=None, item=None):
         self.link_panel.open()
+
+    def _open_devices(self, icon=None, item=None):
+        self.signed_in_panel.open()
 
     def _open_share(self, icon=None, item=None):
         # Starting a browser can take a while, and the menu has to go on working.
@@ -800,7 +811,7 @@ class TaskbarPanel:
             logging.info("Waiting for file saving to finish before quitting")
             save_thread.join()
 
-    def _begin_threaded_shutdown(self, logoff=False):
+    def _begin_threaded_shutdown(self, callback=None):
         with self._download_lock:
             if self._stopped.is_set():
                 return
@@ -810,8 +821,8 @@ class TaskbarPanel:
         def finish_shutdown():
             try:
                 self._wait_for_file_save()
-                if logoff and self.on_logoff_callback:
-                    self.on_logoff_callback()
+                if callback is not None:
+                    callback()
             except Exception as error:
                 logging.exception("Tray shutdown cleanup failed")
                 self._show_tray_message(t("tray_logout_failed", error=error))
@@ -839,7 +850,13 @@ class TaskbarPanel:
         if PLATFORM == MACOS:
             self._begin_macos_shutdown(logoff=True)
             return
-        self._begin_threaded_shutdown(logoff=True)
+        self._begin_threaded_shutdown(self.on_logoff_callback)
+
+    def _on_sign_in_again(self, icon, item):
+        if PLATFORM == MACOS:
+            self._begin_macos_shutdown(sign_in_again=True)
+            return
+        self._begin_threaded_shutdown(self.on_sign_in_again_callback)
 
     def _on_quit(self, icon, item):
         if PLATFORM == MACOS:

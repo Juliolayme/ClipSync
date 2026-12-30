@@ -23,7 +23,7 @@ from core.constants import MACOS, PLATFORM, WINDOWS
 from files import crypto, folders, saving
 from files.devices import alike, find_again, is_only_one
 from files.errors import TransferError
-from files.signaling import FOLDERS, READY, RESUME, SignalConnection, clean_name, is_canonical_uuid
+from files.signaling import FOLDERS, READY, RESUME, SIGN_IN, SignalConnection, clean_name, is_canonical_uuid
 from files.transfer import ASKING, MOVING, PAUSED, Incoming, Outgoing, parse_endpoint
 from utils.binary_protocol import parse_safe_integral
 
@@ -360,6 +360,10 @@ class FileService:
         if self.signals.state == READY:
             present = {device["id"] for device in self.signals.devices}
             self._lose(lambda transfer: transfer.device["id"] not in present, "gone")
+        elif self.signals.state == SIGN_IN:
+            # Also those that go straight to the other device: this one no longer belongs to the account.
+            for transfer in self._running(lambda transfer: True):
+                transfer.end("signed_out", tell=False)
         else:
             self._lose(lambda transfer: True, "connection")
         for transfer in self._running(lambda transfer: transfer.phase in (MOVING, PAUSED)):
@@ -382,9 +386,20 @@ class FileService:
             self._on_body(message["from"], message["body"])
         elif kind == "GONE":
             self._lose(lambda transfer: transfer.device["id"] == message["id"], "gone")
+        elif kind == "SIGNED_OUT":
+            self._on_signed_out(message["id"])
         elif kind == "RELAY_REFUSED":
             for transfer in self._running(lambda transfer: transfer.use == message["transfer"]):
                 transfer.on_relay_refused("too_large" if message.get("usedUp", "transfer") == "transfer" else "used_up")
+
+    def _on_signed_out(self, device_id):
+        """The user has signed this device out. It does not come back, so nothing waits for it or goes on without the server."""
+        devices = self.signals.devices
+        device = next((found for found in devices if found["id"] == device_id), None)
+        by_name = device is not None and is_only_one(device, devices)  # It may have connected again since.
+        for transfer in self._running(lambda transfer: transfer.device["id"] == device_id
+                                      or by_name and alike(device, transfer.device)):
+            transfer.end("signed_out_there", tell=False)
 
     def _on_frame(self, device_id, transfer_id, sealed):
         transfer = self._find_connection(transfer_id, device_id)

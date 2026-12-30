@@ -16,6 +16,7 @@ class FileShareConnection extends QueuedConnection {
 
     private final UUID id = UUID.randomUUID();
     private final String username;
+    private final String loginId;
     private final Consumer<FileShareConnection> onClose;
 
     private volatile Map<String, String> device;
@@ -28,10 +29,11 @@ class FileShareConnection extends QueuedConnection {
         }
     };
 
-    FileShareConnection(WebSocketSession session, String username, Executor workers,
+    FileShareConnection(WebSocketSession session, String username, String loginId, Executor workers,
             Consumer<FileShareConnection> onClose) {
         super(session, workers);
         this.username = username;
+        this.loginId = loginId;
         this.onClose = onClose;
     }
 
@@ -51,6 +53,10 @@ class FileShareConnection extends QueuedConnection {
 
     String username() {
         return username;
+    }
+
+    String loginId() {
+        return loginId;
     }
 
     /** What the other devices are told about this one, null before its HELLO. */

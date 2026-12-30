@@ -37,6 +37,7 @@ function loginFailureReason({reason, status, probe, refusals = 0}) {
     case 'unverified':
     case 'encryptionKey':
     case 'limit':
+    case 'signedOut':
       return reason;
     default:
       return 'unknown';
