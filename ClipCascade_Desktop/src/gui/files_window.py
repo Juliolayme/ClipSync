@@ -1,19 +1,22 @@
 """The window for sending files. Runs in its own process; see files/panel.py."""
 import os
 import sys
+import threading
 import tkinter as tk
 import unicodedata
 from tkinter import filedialog, ttk
 
-from files import present
+from files import folders, present
 from files.devices import find_again, is_only_one
+from files.errors import TransferError
 from gui import child_window
 from history.present import fit_lines
-from i18n import t, tn
+from i18n import t
 
 WIDTH, HEIGHT = 480, 620
 MIN_WIDTH, MIN_HEIGHT = 420, 440
 REFRESH_MS = 1000  # While something moves: speed and time left also change without news.
+COUNT_MS = 100
 MAX_NAME_LENGTH = 64
 
 
@@ -59,6 +62,33 @@ class Scroller(ttk.Frame):
             self.canvas.yview_moveto((bottom - self.canvas.winfo_height()) / total)
 
 
+class _Count:
+    """Looks through a chosen folder on a thread of its own, because that can take seconds."""
+
+    def __init__(self, paths):
+        self.so_far = 0
+        self.result = None  # A folders.Selection, or the reason why it cannot be sent.
+        self._stopped = False
+        threading.Thread(target=self._run, args=(paths,), name="FilesCount", daemon=True).start()
+
+    def stop(self):
+        self._stopped = True
+
+    def _run(self, paths):
+        try:
+            # Without opening them. That happens when they are sent.
+            self.result = folders.collect(paths, self._counted, open_each=False)
+        except TransferError as error:
+            self.result = error
+        except InterruptedError:
+            pass
+
+    def _counted(self, number):
+        self.so_far = number
+        if self._stopped:
+            raise InterruptedError
+
+
 class TransferRow(ttk.Frame):
     """One transfer in the list. Stays the same widget while it changes, so the keyboard focus stays too."""
 
@@ -91,8 +121,10 @@ class TransferRow(ttk.Frame):
         self.status.configure(
             text=present.status_text(transfer),
             foreground=self.theme.danger if present.is_problem(transfer)
-            else self.theme.ok if transfer["reason"] == "done" else self.theme.muted)
+            else self.theme.ok if transfer["reason"] == "done"
+            else self.theme.warn if transfer["phase"] == "paused" and self.can_cancel else self.theme.muted)
         if self.can_cancel:
+            self.bar_done.configure(background=self.theme.warn if transfer["phase"] == "paused" else self.theme.accent)
             done = present.percent(transfer)
             if done:  # Tk would draw at least one pixel.
                 self.bar_done.place(relwidth=done / 100, relheight=1)
@@ -120,6 +152,8 @@ class FilesWindow(child_window.ChildWindow):
         super().__init__(connection, t("files_title"), root)
         self.state = None
         self.paths = []
+        self.choice = None  # What is in them, as text. None while it is being counted, or when it cannot be sent.
+        self._count = None
         self.rows = {}
         self._chosen = None  # The device to send to.
         self._remembered = None  # The last one chosen, also while it is away.
@@ -175,6 +209,8 @@ class FilesWindow(child_window.ChildWindow):
         buttons.pack(fill="x")
         self.choose_button = ttk.Button(buttons, text=t("files_choose"), command=self._choose_files)
         self.choose_button.pack(side="left")
+        self.folder_button = ttk.Button(buttons, text=t("files_choose_folder"), command=self._choose_folder)
+        self.folder_button.pack(side="left", padx=(px(8), 0))
         self.send_button = ttk.Button(buttons, text=t("files_send"), style="Accent.TButton", command=self._send)
         self.send_button.pack(side="left", padx=(px(8), 0))
         self.choice_label = ttk.Label(self.sending, style="Small.TLabel", justify="left")
@@ -199,8 +235,9 @@ class FilesWindow(child_window.ChildWindow):
         root.bind("<Escape>", lambda event: self._on_escape())
         for sequence in ("<Return>", "<KP_Enter>"):
             root.bind(sequence, self._on_return)
+        # With Shift, or Caps Lock, the letter is a capital one.
         for sequence in (f"<{command}-o>", f"<{command}-O>"):
-            root.bind(sequence, lambda event: self._choose_files())
+            root.bind(sequence, lambda event: self._choose_folder() if event.state & 1 else self._choose_files())
         root.bind("<FocusIn>", self._on_focus)
         if sys.platform.startswith("linux"):
             root.bind("<Button-4>", lambda event: self.scroller.scroll(-2))
@@ -326,37 +363,85 @@ class FilesWindow(child_window.ChildWindow):
     # Choosing and sending ---------------------------------------------------
 
     def _choose_files(self):
+        chosen = self._pick(filedialog.askopenfilenames, title=t("files_choose_title"))
+        if chosen:
+            self._take(list(self.root.tk.splitlist(chosen)), self.choose_button)
+
+    def _choose_folder(self):
+        chosen = self._pick(filedialog.askdirectory, title=t("files_choose_folder_title"), mustexist=True)
+        if chosen:
+            self._take([os.path.normpath(chosen)], self.folder_button)
+
+    def _pick(self, ask, **options):
+        """What was chosen in a window of the system, if anything."""
         if self.prompt is not None or not self.sending.winfo_ismapped():
-            return
+            return None
         try:
-            chosen = filedialog.askopenfilenames(parent=self.root, title=t("files_choose_title"))
+            chosen = ask(parent=self.root, **options)
         except (tk.TclError, RuntimeError, OSError) as error:
             self._show_error(t("files_picker_failed", error=error))
-            return
-        if chosen and not self._closing:
-            self.paths = list(self.root.tk.splitlist(chosen))
-            self._show_error("")
-            self._show_choice()
-            (self.send_button if self.device_var.get() else self.choose_button).focus_set()
+            return None
+        return None if self._closing else chosen
+
+    def _take(self, paths, button):
+        """These are to be sent, in place of what was chosen before."""
+        self._stop_counting()
+        self.paths = paths
+        self._show_error("")
+        if any(map(os.path.isdir, paths)):
+            self.choice = None
+            self._count = _Count(paths)
+            self._look_at_count(button)
+        else:
+            size = 0
+            for path in paths:
+                try:
+                    size += os.path.getsize(path)
+                except OSError:
+                    pass  # Sending says what is wrong with it.
+            self.choice = present.choice_text([os.path.basename(path) for path in paths], 0, len(paths), size, 0)
+        self._show_choice()
+        self._focus_send(button)
+
+    def _focus_send(self, button):
+        (self.send_button if self.send_button.instate(["!disabled"]) else button).focus_set()
+
+    def _stop_counting(self):
+        if self._count is not None:
+            self._count.stop()
+            self._count = None
+
+    def _look_at_count(self, button, count=None):
+        count = count or self._count
+        if count is not self._count:
+            return  # Something else has been chosen since.
+        found = count.result
+        if found is None:
+            self._after(COUNT_MS, lambda: self._look_at_count(button, count))
+        else:
+            self._count = None
+            if isinstance(found, TransferError):
+                self.paths = []
+                self._show_error(present.reason_text(found.reason, file=found.file))
+            else:
+                self.choice = present.choice_text(
+                    found.names or [found.files[0][0]], len(found.names), len(found.files), found.total, found.skipped)
+        self._show_choice()
+        if found is not None and self.root.focus_get() is button:
+            self._focus_send(button)
 
     def _show_choice(self):
         devices = (self.state or {}).get("devices", ())
         self._chosen = next((device for device in devices if device["id"] == self.device_var.get()), None)
         if self._chosen and (self._remembered is None or self._chosen["id"] != self._remembered["id"]):
             self._remembered, self._known_by_name = self._chosen, is_only_one(self._chosen, devices)
-        text = t("files_none_chosen")
-        if self.paths:
-            size = 0
-            for path in self.paths:
-                try:
-                    size += os.path.getsize(path)
-                except OSError:
-                    pass  # Sending says what is wrong with it.
-            names = [os.path.basename(path) for path in self.paths]
-            text = tn("files_chosen", len(names), size=present.size_text(size)) + "\n" + (
-                names[0] if len(names) == 1 else t("files_name_more", name=names[0], count=len(names) - 1))
+        if self._count is not None:
+            text = present.counting_text(self._count.so_far)
+        else:
+            text = self.choice if self.paths else t("files_none_chosen")
         self.choice_label.configure(text=text)
-        self.send_button.state(["!disabled" if self.paths and self._chosen else "disabled"])
+        ready = self.paths and self._chosen and self._count is None
+        self.send_button.state(["!disabled" if ready else "disabled"])
 
     def _show_error(self, message):
         self.error_label.configure(text=message)
@@ -366,7 +451,7 @@ class FilesWindow(child_window.ChildWindow):
             self.error_label.pack_forget()
 
     def _send(self):
-        device, paths = self._chosen, self.paths
+        device, paths, choice = self._chosen, self.paths, self.choice
         self.paths = []  # A second press must not send them twice.
         self._show_error("")
         self._show_choice()
@@ -374,9 +459,10 @@ class FilesWindow(child_window.ChildWindow):
 
         def queued(reason):
             if reason != "":
-                self.paths = self.paths or paths
+                if not self.paths:
+                    self.paths, self.choice = paths, choice
                 self._show_choice()
-                missing = next((path for path in paths if not os.path.isfile(path)), paths[0])
+                missing = next((path for path in paths if not os.path.exists(path)), paths[0])
                 self._show_error(present.reason_text(
                     reason or "connection", device=device["name"], file=os.path.basename(missing)))
 

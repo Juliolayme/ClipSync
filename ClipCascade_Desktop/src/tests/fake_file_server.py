@@ -27,6 +27,7 @@ class _Client:
         self.handler, self.user = handler, user
         self.id = str(uuid.uuid4())
         self.name = self.kind = None
+        self.features = ""
         self._lock = threading.Lock()
 
     def send(self, opcode, payload):
@@ -72,11 +73,13 @@ class FakeFileServer:
     def __init__(self, port=0, address="127.0.0.1"):
         self.relay_limit = 100 * 1024 * 1024
         self.old = False  # A server without the feature: 404, or its sign-in page with old = "login".
+        self.passes_features = True  # Whether devices hear what the others can do; not from a server before 3.12.
         self.sessions = None  # The cookies that are signed in; None accepts every one.
         self.messages = []  # What was passed on: (from name, to name, body).
         self.on_frame = lambda sender, sealed: [sealed]  # What the relay makes of a record.
         self.relayed = {}  # Transfer id: bytes of records.
-        self._refused = set()
+        self.used_up = False  # Whether the account may pass on nothing more today.
+        self.refused = set()  # Transfer ids.
         self._clients = {}
         self._lock = threading.RLock()
 
@@ -200,6 +203,7 @@ class FakeFileServer:
             client.kind = message["kind"] if message["kind"] in KINDS else "linux"
             name = "".join(char for char in message["name"] if unicodedata.category(char) != "Cc").strip()[:64]
             client.name = name or client.kind
+            client.features = message.get("features", "") if self.passes_features else ""
             client.send(TEXT, {"type": "WELCOME", "id": client.id})
             with self._lock:
                 self._clients[client.id] = client
@@ -215,12 +219,13 @@ class FakeFileServer:
     def _on_binary(self, client, data):
         target, transfer, sealed = str(uuid.UUID(bytes=data[:16])), str(uuid.UUID(bytes=data[16:32])), data[32:]
         other = self._other(client, target)
-        if other is None or transfer in self._refused:
+        if other is None or transfer in self.refused:
             return
         size = self.relayed[transfer] = self.relayed.get(transfer, 0) + len(sealed)
-        if self.relay_limit >= 0 and size > self.relay_limit + 1024 * 1024:  # Leaves room for the seals.
-            self._refused.add(transfer)
-            client.send(TEXT, {"type": "RELAY_REFUSED", "transfer": transfer, "limitBytes": self.relay_limit})
+        if self.used_up or self.relay_limit >= 0 and size > self.relay_limit + 1024 * 1024:  # Room for the seals.
+            self.refused.add(transfer)
+            client.send(TEXT, {"type": "RELAY_REFUSED", "transfer": transfer, "limitBytes": self.relay_limit,
+                               "usedUp": "day" if self.used_up else "transfer"})
             return
         for record in self.on_frame(client, sealed):
             self._pass_on(other, BINARY, uuid.UUID(client.id).bytes + data[16:32] + record)
@@ -242,7 +247,8 @@ class FakeFileServer:
     def _announce(self, user):
         with self._lock:
             clients = [client for client in self._clients.values() if client.user == user]
-            devices = [{"id": client.id, "name": client.name, "kind": client.kind} for client in clients]
+            devices = [{"id": client.id, "name": client.name, "kind": client.kind,
+                        **({"features": client.features} if client.features else {})} for client in clients]
             for client in clients:
                 self._pass_on(client, TEXT, {"type": "DEVICES", "devices": devices})
 

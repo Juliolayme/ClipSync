@@ -186,6 +186,7 @@ class Network:
         self.rate = None  # Bytes per second from the server to the app, on each connection.
         self._pairs = set()
         self._listener = None
+        self.closed = False  # New connections break at once.
         self._open = threading.Event()
         self._open.set()
         self.port = 0
@@ -204,6 +205,10 @@ class Network:
         """Every connection breaks and new ones are refused."""
         self._listener.shutdown(socket.SHUT_RDWR) if not WINDOWS else None
         self._listener.close()
+        self.cut()
+
+    def cut(self):
+        """Every connection breaks."""
         for pair in list(self._pairs):
             self._drop(pair)
 
@@ -229,16 +234,26 @@ class Network:
                 app, _ = listener.accept()
             except OSError:
                 return
-            try:
-                server = socket.create_connection(("127.0.0.1", self.target_port), timeout=5)
-            except OSError:
-                app.close()
-                continue
-            server.settimeout(None)
-            pair = (app, server)
-            self._pairs.add(pair)
-            threading.Thread(target=self._copy, args=(pair, app, server, True), daemon=True).start()
-            threading.Thread(target=self._copy, args=(pair, server, app, False), daemon=True).start()
+            threading.Thread(target=self._connect, args=(app,), daemon=True).start()
+
+    def _target(self, app):
+        return "127.0.0.1", self.target_port
+
+    def _connect(self, app):
+        try:
+            if self.closed:
+                raise ConnectionError
+            server = socket.create_connection(self._target(app), timeout=5)
+        except (OSError, ValueError):
+            app.close()
+            return
+        server.settimeout(None)
+        pair = (app, server)
+        self._pairs.add(pair)
+        if self.closed:  # Since it was asked above.
+            self._drop(pair)
+        threading.Thread(target=self._copy, args=(pair, app, server, True), daemon=True).start()
+        threading.Thread(target=self._copy, args=(pair, server, app, False), daemon=True).start()
 
     def _copy(self, pair, source, target, upstream):
         try:
@@ -252,6 +267,27 @@ class Network:
         except OSError:
             pass
         self._drop(pair)
+
+
+class Wire(Network):
+    """The path straight from one computer to the other. The probe sends their direct connections through here."""
+
+    def __init__(self):
+        super().__init__(None)
+
+    def _target(self, app):
+        app.settimeout(5)
+        line = b""
+        while not line.endswith(b"\n"):
+            if len(line) > 100 or not (byte := app.recv(1)):
+                raise ConnectionError
+            line += byte
+        app.settimeout(None)
+        address, port = line.decode().split()
+        return address, int(port)
+
+    def _copy(self, pair, source, target, upstream):
+        super()._copy(pair, source, target, False)  # Files go either way here.
 
 
 # Desktop app ----------------------------------------------------------------
@@ -389,7 +425,9 @@ class App:
 class Device(App):
     """One more computer, without a window: device.py. It signs in anew each time it starts."""
 
-    def __init__(self, name, server_url, username, password, device_name, encrypted=True, clipboard=True):
+    def __init__(self, name, server_url, username, password, device_name, encrypted=True, clipboard=True,
+                 tree=REPO):
+        """`tree` has the code of the app and of this check, for another version than the present one."""
         self.name = name
         self.folder = WORK / name / "app"
         shutil.rmtree(WORK / name, ignore_errors=True)
@@ -398,16 +436,18 @@ class Device(App):
         self.folder.mkdir()
         self.port_file = WORK / name / "probe.port"
         self.process = None
+        self.tree = tree
         self.options = {
             "server": server_url, "username": username, "password": password, "name": device_name,
             "encrypted": encrypted, "clipboard": clipboard, "folder": str(self.received)}
         self.env = {
             **os.environ, "CLIPCASCADE_E2E_PROBE": str(self.port_file), "PYTHONUTF8": "1", "PYSTRAY_BACKEND": "dummy",
-            "PYTHONPATH": os.pathsep.join((str(PROBE), str(DESKTOP_SRC))), "NO_PROXY": "127.0.0.1,localhost"}
+            "PYTHONPATH": os.pathsep.join(map(str, (
+                tree / PROBE.relative_to(REPO), tree / DESKTOP_SRC.relative_to(REPO)))), "NO_PROXY": "127.0.0.1,localhost"}
         started_here.append(self)
 
     def start(self):
-        self._run(str(Path(__file__).resolve().parent / "device.py"), json.dumps(self.options))
+        self._run(str(self.tree / "scripts" / "v1" / "e2e" / "device.py"), json.dumps(self.options))
         return self
 
     def quit(self):

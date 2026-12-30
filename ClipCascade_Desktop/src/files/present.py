@@ -28,10 +28,35 @@ def left_text(seconds):
     return t("files_left_hours", hours=minutes // 60, minutes=minutes % 60)
 
 
+def number_text(number):
+    text = f"{number:,}"
+    return text.replace(",", ".") if current_language() == "vi" else text
+
+
 def title_text(transfer):
-    if transfer["count"] == 1:
+    if transfer["folders"] > 1:
+        return tn("files_folder_more", transfer["folders"] - 1, name=transfer["name"])
+    if transfer["folders"] or transfer["count"] == 1:
         return transfer["name"]
     return t("files_name_more", name=transfer["name"], count=transfer["count"] - 1)
+
+
+def choice_text(names, folders, count, size, skipped):
+    """What was chosen to send. `names` are the folders', or without folders the files'."""
+    text = tn("files_chosen", count, number=number_text(count), size=size_text(size)) + "\n"
+    if folders:
+        text += names[0] if folders == 1 else tn("files_folder_more", folders - 1, name=names[0])
+    else:
+        text += names[0] if count == 1 else t("files_name_more", name=names[0], count=count - 1)
+    return text + ("\n" + skipped_text(skipped) if skipped else "")
+
+
+def counting_text(number):
+    return t("files_counting") + (" " + number_text(number) if number else "")
+
+
+def skipped_text(number):
+    return tn("files_skipped", number, number=number_text(number))
 
 
 def reason_text(reason, **values):
@@ -49,9 +74,14 @@ def _end_text(transfer):
     if reason == "done":
         reason = "saved" if receiving else "sent"
     text = reason_text(reason, **{key: transfer[key] for key in ("device", "folder", "file", "limit")})
+    if transfer["reason"] == "done" and transfer["folders"]:
+        text += " · " + tn("files_count", transfer["count"], number=number_text(transfer["count"]))
     if transfer["reason"] != "done" and transfer["finished"]:
         text = text.rstrip(".") + ". " + tn(
-            "files_some_saved" if receiving else "files_some_sent", transfer["finished"])
+            "files_some_saved" if receiving else "files_some_sent", transfer["finished"],
+            number=number_text(transfer["finished"]))
+    if transfer["skipped"]:
+        text = text.rstrip(".") + ". " + skipped_text(transfer["skipped"])
     return text
 
 
@@ -63,9 +93,22 @@ def status_text(transfer):
         t("files_receive_from" if transfer["direction"] == "receive" else "files_send_to", device=transfer["device"]),
         t(f"files_state.{transfer['phase']}", done=size_text(transfer["done"]), total=size_text(transfer["total"])),
     ]
+    if transfer["phase"] == "counting" and transfer["count"]:
+        parts.append(tn("files_count", transfer["count"], number=number_text(transfer["count"])))
+    if transfer["phase"] in ("moving", "paused") and transfer["folders"]:
+        parts.insert(1, t("files_state_count", finished=number_text(transfer["finished"]),
+                          count=number_text(transfer["count"])))
+    if transfer["phase"] == "paused":
+        parts.append(t("files_waits", left=_wait_text(transfer["waits"])))
     if transfer["rate"]:
         parts += [t("files_rate", size=size_text(transfer["rate"])), left_text(transfer["left"])]
     return " · ".join(parts)
+
+
+def _wait_text(seconds):
+    if seconds < 60:
+        return tn("files_seconds", max(1, round(seconds)))
+    return tn("files_minutes", round(seconds / 60))
 
 
 def is_problem(transfer):
@@ -81,10 +124,11 @@ def tray_text(transfers):
 
     Without how far it is: the menu is built anew for another text, which closes it on Windows.
     """
-    for transfer in transfers:
-        if transfer["phase"] == "moving" and transfer["reason"] is None:
-            receiving = transfer["direction"] == "receive"
-            return t("tray_files_receiving" if receiving else "tray_files_sending", device=transfer["device"])
+    for phase, word in (("moving", ""), ("paused", "paused_")):
+        for transfer in transfers:
+            if transfer["phase"] == phase and transfer["reason"] is None:
+                word += "receiving" if transfer["direction"] == "receive" else "sending"
+                return t(f"tray_files_{word}", device=transfer["device"])
     return ""
 
 
@@ -98,8 +142,9 @@ def notification(transfer):
     else:
         title = t("files_sent_title" if done else "files_not_sent_title")
     if receiving and done:
-        name = transfer["name"]
-        message = tn("files_from_to", transfer["count"], name=name if len(name) <= 80 else name[:79] + "…",
+        name = title_text(transfer) if transfer["folders"] else transfer["name"]
+        message = tn("files_from_to", 1 if transfer["folders"] else transfer["count"],
+                     name=name if len(name) <= 80 else name[:79] + "…",
                      device=transfer["device"], folder=transfer["folder"])
     else:
         message = _end_text(transfer)

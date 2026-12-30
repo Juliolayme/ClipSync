@@ -2,17 +2,20 @@
 import errno
 import glob
 import hmac
+import itertools
 import logging
 import os
 import re
 import shutil
 import time
+import unicodedata
 import uuid
 
 from core.constants import get_downloads_folder
 from files import crypto
 from files.errors import TransferError
-from utils.binary_protocol import _truncate_utf8_filename, is_dangerous_filename, sanitize_os_filename
+from utils.binary_protocol import (
+    MAX_FILENAME_BYTES, _truncate_utf8_filename, is_dangerous_filename, sanitize_os_filename)
 
 FOLDER_NAME = "ClipCascade"
 _PART_PREFIX, _PART_SUFFIX = ".clipcascade-", ".part"
@@ -30,9 +33,21 @@ def receive_folder(config):
     return chosen if chosen and os.path.isdir(chosen) else default_folder()
 
 
+def without_odd_characters(name):
+    """A name with nothing in it that another device would refuse as dangerous."""
+    return unicodedata.normalize("NFC", _NOT_IN_A_NAME.sub("_", name))
+
+
 def outgoing_name(path, used_names):
-    """The name the other device gets. What it would refuse as dangerous is replaced."""
-    return sanitize_os_filename(_NOT_IN_A_NAME.sub("_", os.path.basename(path)), used_names, for_send=True)
+    """The name the other device gets for a single file."""
+    return sanitize_os_filename(without_odd_characters(os.path.basename(path)), used_names, for_send=True)
+
+
+def numbered(name, number):
+    """a (1).txt for a.txt."""
+    stem, end = os.path.splitext(name)
+    end = f" ({number}){end}"
+    return _truncate_utf8_filename(stem + " ", max(1, MAX_FILENAME_BYTES - len(end.encode()))).rstrip(" ") + end
 
 
 def names_are_safe(names):
@@ -48,7 +63,8 @@ def remove_leftovers(folder):
             logging.warning("A part file could not be removed (%s)", type(error).__name__)
 
 
-def _reason(error):
+def reason_of(error):
+    """What an error from the disk means for the user."""
     return "space_here" if error.errno in _DISK_FULL else "folder"
 
 
@@ -58,7 +74,7 @@ def prepare_folder(folder, size):
         os.makedirs(folder, exist_ok=True)
         free = shutil.disk_usage(folder).free
     except OSError as error:
-        raise TransferError(_reason(error)) from error
+        raise TransferError(reason_of(error)) from error
     if free < size:
         raise TransferError("space_here")
 
@@ -84,17 +100,21 @@ def _move_without_replacing(source, target):
 
 
 class PartFile:
-    """One file while it arrives. Only finish() gives it its name; discard() removes it."""
+    """One file while it arrives. Only finish() gives it its name; discard() removes it.
 
-    def __init__(self, folder, name, size):
+    `find_place`, for a file in a received folder, says in the end where it goes and under which name.
+    """
+
+    def __init__(self, folder, name, size, find_place=None):
         self.folder, self.name, self.size = os.path.realpath(folder), name, size
+        self._find_place = find_place
         self.written = 0
         self._hash = crypto.file_hash()
         self._path = os.path.join(self.folder, f"{_PART_PREFIX}{uuid.uuid4().hex}{_PART_SUFFIX}")
         try:
             self._stream = open(self._path, "xb", buffering=0)
         except OSError as error:
-            raise TransferError(_reason(error)) from error
+            raise TransferError(reason_of(error)) from error
 
     def write(self, data):
         if self.written + len(data) > self.size:
@@ -104,7 +124,7 @@ class PartFile:
             while position < len(data):  # An unbuffered file may take only a part, when the disk is nearly full.
                 position += self._stream.write(data[position:])
         except OSError as error:
-            raise TransferError(_reason(error)) from error
+            raise TransferError(reason_of(error)) from error
         self._hash.update(data)
         self.written += len(data)
 
@@ -112,21 +132,23 @@ class PartFile:
         """Check the whole file and give it a free name. Returns its path."""
         if self.written != self.size or not hmac.compare_digest(self._hash.digest(), expected_hash):
             raise TransferError("damaged")
-        used_names = set()
-        name = self.name
-        if os.name == "nt":  # Room for the folder and " (1)" within 260 characters.
-            name = _truncate_utf8_filename(name, max(16, 240 - len(self.folder) - 1))
         try:
             self._stream.close()
-            while True:
-                target = os.path.join(self.folder, sanitize_os_filename(name, used_names))
+            if self._find_place is not None:
+                folder, name = self._find_place()
+            else:
+                folder, name = self.folder, self.name
+                if os.name == "nt":  # Room for the folder and " (1)" within 260 characters.
+                    name = _truncate_utf8_filename(name, max(16, 240 - len(folder) - 1))
+            for number in itertools.count():
+                target = os.path.join(folder, numbered(name, number) if number else name)
                 try:
                     _move_without_replacing(self._path, target)
                     return target
                 except FileExistsError:
-                    continue  # Asked again, the name gets the next number.
+                    pass
         except (OSError, ValueError) as error:
-            raise TransferError(_reason(error) if isinstance(error, OSError) else "folder") from error
+            raise TransferError(reason_of(error) if isinstance(error, OSError) else "folder") from error
 
     def discard(self):
         try:

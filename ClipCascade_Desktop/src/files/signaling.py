@@ -22,6 +22,8 @@ from utils.watched_socket import WatchedSocket
 INFO_URL = "/file-sharing"
 ENDPOINT = "/filesharing"
 KINDS = ("windows", "mac", "linux", "android")
+RESUME, FOLDERS = "resume", "folders"  # What this app can do beyond version 1, see docs/v1/NEXT3.md.
+FEATURES = f"{RESUME} {FOLDERS}"
 MAX_NAME_LENGTH = 64
 CONNECT_TIMEOUT_SEC = 10
 RETRY_REFUSED_SEC = 60  # The server is too old, or the session has ended. Only a person can change that.
@@ -59,8 +61,13 @@ class SignalConnection:
 
     @property
     def devices(self):
-        """The user's other devices, as {"id", "name", "kind"}."""
+        """The user's other devices, as {"id", "name", "kind", "features"}."""
         return [device for device in self._all_devices or () if device["id"] != self.own_id]
+
+    @property
+    def passes_features(self):
+        """Whether the server tells what a device can do. An older one leaves that out, also for this one."""
+        return any(device["features"] for device in self._all_devices or ())
 
     def start(self):
         self._thread.start()
@@ -182,7 +189,8 @@ class SignalConnection:
         try:
             WatchedSocket.watch(types.SimpleNamespace(sock=web_socket, keep_running=True))
             name, kind = self._describe()
-            web_socket.send(compact_json({"type": "HELLO", "version": 1, "name": name, "kind": kind}))
+            web_socket.send(compact_json(
+                {"type": "HELLO", "version": 1, "name": name, "kind": kind, "features": FEATURES}))
             web_socket.settimeout(CONNECT_TIMEOUT_SEC)  # For the WELCOME.
             self._socket = web_socket
             started = time.monotonic()
@@ -224,7 +232,8 @@ class SignalConnection:
     def _take_devices(self, devices):
         self._all_devices = [
             {"id": device["id"], "kind": device["kind"] if device["kind"] in KINDS else "",
-             "name": clean_name(device["name"]) or device["kind"]}
+             "name": clean_name(device["name"]) or device["kind"],
+             "features": features.split() if isinstance(features := device.get("features"), str) else []}
             for device in devices if is_canonical_uuid(device["id"])
         ]
         self._become_ready()

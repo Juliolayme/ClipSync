@@ -880,7 +880,7 @@ the field when there are none or they look different.
 | Frame | Direction | Meaning |
 | --- | --- | --- |
 | `{"type":"WELCOME","id":"<uuid>"}` | Server → client | Answer to `HELLO`: the connection's own device ID, new each time |
-| `{"type":"DEVICES","devices":[{"id","name","kind"}]}` | Server → client | All devices of this user, itself included, after each change; order is unspecified |
+| `{"type":"DEVICES","devices":[{"id","name","kind","features"}]}` | Server → client | All devices of this user, itself included, after each change; order is unspecified. `features` only where there are any |
 | `{"type":"MESSAGE","to":"<id>","body":<JSON>}` | Client → server | Passes `body` on to one device of the same user |
 | `{"type":"MESSAGE","from":"<id>","body":<JSON>}` | Server → client | `from` is set by the server; one the sender wrote is dropped |
 | `{"type":"GONE","id":"<id>"}` | Server → client | The device a message or binary frame named is not there |

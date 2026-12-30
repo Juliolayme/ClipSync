@@ -3,6 +3,10 @@
 `service` is the FileService of the process this runs in. The window is checked
 separately; these are the calls it makes.
 """
+import ipaddress
+import os
+import socket
+
 NOWHERE = "10.255.255.1"  # A home network address with nobody there.
 _own_addresses = None
 
@@ -32,10 +36,35 @@ def _receive(service, request):
 def _direct(service, request):
     """Whether this computer can be reached. Otherwise the others get an address that leads nowhere."""
     global _own_addresses
-    from files import transfer
+    from files import network, transfer
+    address = os.environ.get("E2E_ADDRESS")
+    if address and _own_addresses is None:  # By hand, on a machine that has no private address.
+        network._NEARBY.append(ipaddress.ip_network(address))
+        transfer.own_addresses = lambda: [address]
     _own_addresses = _own_addresses or transfer.own_addresses
     transfer.own_addresses = _own_addresses if request["enabled"] else lambda: [NOWHERE]
     return _own_addresses()
+
+
+def _wire(service, request):
+    """Direct connections go through this port of the check, which can break them. None: as always."""
+    from files import network
+    network.socket = socket if request["port"] is None else _Through(request["port"])
+
+
+class _Through:
+    """The socket module, except that connecting takes the way through the check."""
+
+    def __init__(self, port):
+        self._port = port
+
+    def __getattr__(self, name):
+        return getattr(socket, name)
+
+    def create_connection(self, address, timeout):
+        connection = socket.create_connection(("127.0.0.1", self._port), timeout=timeout)
+        connection.sendall("{} {}\n".format(*address).encode())
+        return connection
 
 
 def _believe_limit(service, request):
@@ -43,7 +72,7 @@ def _believe_limit(service, request):
     service.signals.relay_limit = request["limit"]
 
 
-_DO = {"state": _state, "send": _send, "cancel": _cancel, "receive": _receive, "direct": _direct,
+_DO = {"state": _state, "send": _send, "cancel": _cancel, "receive": _receive, "direct": _direct, "wire": _wire,
        "believe_limit": _believe_limit}
 
 

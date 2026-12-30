@@ -111,6 +111,33 @@ def window(title):
     return handle if handle and win32gui.IsWindowVisible(handle) else None
 
 
+def choose_folder(handle, path):
+    """Name a folder in the system's window for choosing one, and press its button."""
+    title = win32gui.GetWindowText(handle)
+
+    def parts():
+        found = []
+        win32gui.EnumChildWindows(handle, lambda child, _: found.append((
+            win32gui.GetDlgCtrlID(child), win32gui.GetClassName(child), win32gui.GetWindowText(child),
+            bool(win32gui.IsWindowVisible(child)), bool(win32gui.IsWindowEnabled(child)))), None)
+        return [part for part in found if part[1] in ("Edit", "Button")]
+
+    before = parts()
+    edit = win32gui.GetDlgItem(handle, 0x480)  # edt1
+    win32gui.SendMessage(edit, win32con.WM_SETTEXT, 0, str(path))
+    for _ in range(3):  # The first time it may only go to that folder.
+        time.sleep(1)
+        if window(title) is None:
+            return
+        win32gui.PostMessage(win32gui.GetDlgItem(handle, win32con.IDOK), 0x00F5, 0, 0)  # BM_CLICK
+    time.sleep(1)
+    if window(title) is not None:
+        others = []
+        win32gui.EnumWindows(lambda other, _: others.append(
+            (win32gui.GetClassName(other), win32gui.GetWindowText(other))) if win32gui.IsWindowVisible(other) else None, None)
+        raise AssertionError(f"the window for choosing a folder stays: {before} then {parts()}; windows {others}")
+
+
 def click(handle, x=12, y=60):
     """An empty spot of the window: gives it the keyboard, as for any user."""
     left, top, _, _ = win32gui.GetWindowRect(handle)

@@ -87,16 +87,17 @@ class TestVectors(unittest.TestCase):
 class RawDevice:
     """Another device whose every message the test decides."""
 
-    def __init__(self, server, name="Lạ", kind="android", user="lan"):
+    def __init__(self, server, name="Lạ", kind="android", user="lan", features=""):
         self.socket = websocket.create_connection(
             server.url.replace("http", "ws") + "/filesharing", header=[f"Cookie: JSESSIONID={user}"], timeout=10)
-        self.socket.send(json.dumps({"type": "HELLO", "version": 1, "name": name, "kind": kind}))
+        self.socket.send(json.dumps({"type": "HELLO", "version": 1, "name": name, "kind": kind,
+                                     **({"features": features} if features else {})}))
         self.id = self.read("WELCOME")["id"]
 
     def read(self, kind):
         while True:
-            message = json.loads(self.socket.recv())
-            if message["type"] == kind:
+            opcode, data = self.socket.recv_data()
+            if opcode == websocket.ABNF.OPCODE_TEXT and (message := json.loads(data))["type"] == kind:
                 return message
 
     def body(self, op=None):
@@ -306,6 +307,7 @@ class TestTransfers(FilesCase):
 
     def test_a_relayed_transfer_ends_with_the_server(self):
         """The server cuts one device after the other, so the second can hear first that the other one is gone."""
+        self.server.passes_features = False  # Devices that can go on later are in test_v1_files_resume.py.
         self.only_relay()
         self.slow_disk()
         self.patch(transfer, "GONE_GRACE_SEC", 10)  # A busy machine can take its time between the two.
@@ -322,6 +324,7 @@ class TestTransfers(FilesCase):
                 two.stop()
 
     def test_a_relayed_transfer_ends_when_one_device_is_gone(self):
+        self.server.passes_features = False
         self.only_relay()
         self.slow_disk()
         for name, reasons in (("Máy một", ("connection", "gone")), ("Máy hai", ("gone", "connection"))):
@@ -507,8 +510,9 @@ class TestRefusals(FilesCase):
 
     def test_files_that_cannot_be_read(self):
         one, two = self.pair()
-        for path in (os.path.join(self.folder, "missing"), self.folder):
-            self.assertEqual(one.send(self.id_of(one, two), [path]), "unreadable")
+        missing = os.path.join(self.folder, "missing")
+        for paths in ([missing], [self.folder, missing]):
+            self.assertEqual(one.send(self.id_of(one, two), paths), "unreadable")
         path = self.write("a.bin", b"x" * 10)
         for change, expected in (
             (lambda: os.remove(path), "unreadable"), (lambda: self.write("a.bin", b"x" * 9), "changed"),
@@ -751,6 +755,7 @@ class TestDamage(FilesCase):
                 other.socket.close()
 
     def test_silence_ends_it(self):
+        self.server.passes_features = False
         self.only_relay()
         self.patch(carrier, "IDLE_SEC", 0.6)
         self.patch(carrier, "_TICK_SEC", 0.1)
@@ -977,7 +982,7 @@ class TestSaving(FilesCase):
     def test_awkward_names(self):
         secret = base64.b64encode(bytes(32)).decode()
         for name, expected in (("CON.txt", "_CON.txt"), ("a?.txt", "a_.txt"), ("a. ", "a"), ("x" * 300 + ".txt", None)):
-            _, [(safe, _)] = FileService._parse_offer({"secret": secret, "files": [{"name": name, "size": 0}]})
+            _, [(safe, _)], _ = FileService._parse_offer({"secret": secret, "files": [{"name": name, "size": 0}]})
             self.assertTrue(safe == expected or expected is None and len(safe) == 255 and safe.endswith(".txt"), msg=safe)
 
     def test_names_this_computer_allows_and_others_do_not(self):
@@ -1109,7 +1114,7 @@ class TestPresentation(unittest.TestCase):
 
     def test_notifications(self):
         ended = {"direction": "receive", "device": "Máy Lan", "name": "a" * 200, "count": 1, "reason": "done",
-                 "folder": "/downloads" * 40, "file": "a", "limit": 0, "finished": 1}
+                 "folder": "/downloads" * 40, "file": "a", "limit": 0, "finished": 1, "folders": 0, "skipped": 0}
         for language in i18n.LANGUAGES:
             i18n.set_language(language)
             title, message = present.notification(ended)

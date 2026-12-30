@@ -4,7 +4,6 @@ On Linux two apps with a screen each, on Windows one app and a computer without
 a window (device.py). Direct connections use the private address this machine
 has, because the app refuses the loopback address.
 """
-import hashlib
 import json
 import os
 import shutil
@@ -16,22 +15,21 @@ import uuid
 
 import websocket
 
+from file_steps import (
+    MIB, NAMES, arrives_whole, come_back, digest, empty, end, ends, files, find, leave, long_file, moving, names,
+    nothing_left, random_file, saved, see_each_other, send, source)
 from harness import WINDOWS, WORK, App, Device, MemoryWatch, Network, Report, Server, print_logs, wait
 
 ACCOUNT, PASSWORD = "lan", "Mat-khau-2026"
-MIB = 1024 * 1024
 RELAY_LIMIT = 100 * MIB  # The server's default.
 AN, BINH, PLAIN, PLAIN_TOO = "Máy của An", "Máy của Bình", "Máy không mã hóa", "Máy không mã hóa nữa"
-TITLE, CHOOSE_TITLE = "Gửi tệp", "Chọn tệp để gửi"
+TITLE, CHOOSE_TITLE, CHOOSE_FOLDER_TITLE = "Gửi tệp", "Chọn tệp để gửi", "Chọn thư mục để gửi"
 
 report = Report(f"Sending files, {'Windows' if WINDOWS else 'Linux'}")
 # Little memory on purpose: the server passes files on, it must not collect them.
 # More goes through it here than one account may send in a day.
 server = Server(18100, JAVA_TOOL_OPTIONS="-Xmx256m", CC_FILE_RELAY_DAILY_MiB="-1")
 networks = {}
-source = WORK / "source"
-source.mkdir(parents=True, exist_ok=True)
-long_files = []
 
 
 def network(name):
@@ -74,116 +72,10 @@ plain, plain_too = (
     Device(name, server.url, ACCOUNT, PASSWORD, title, encrypted=False, clipboard=False)
     for name, title in (("files-plain", PLAIN), ("files-plain-too", PLAIN_TOO)))
 apps = [an, binh, plain, plain_too]
-NAMES = {an: AN, binh: BINH, plain: PLAIN, plain_too: PLAIN_TOO}
+NAMES.update({an: AN, binh: BINH, plain: PLAIN, plain_too: PLAIN_TOO})
 
 
 # What the checks do ----------------------------------------------------------
-
-def files(app, do, **values):
-    return app.ask("files", do=do, **values)
-
-
-def names(app):
-    return sorted(device["name"] for device in files(app, "state")["devices"])
-
-
-def find(app, transfer_id):
-    return next((found for found in files(app, "state")["transfers"] if found["id"] == transfer_id), None)
-
-
-def see_each_other(*group, seconds=30):
-    started = time.monotonic()
-    for app in group:
-        expected = {NAMES[other] for other in group if other is not app}
-        wait(lambda: expected <= set(names(app)), f"{app.name} to see {expected}", seconds, 0.05)
-    return time.monotonic() - started
-
-
-def send(app, target, *paths):
-    transfer_id, = files(app, "send", to=NAMES[target], paths=[str(path) for path in paths])
-    return transfer_id
-
-
-def moving(app, transfer_id, seconds=30, least=1):
-    """Until some of it is written on the other side."""
-    def look():
-        found = find(app, transfer_id)
-        assert found is None or found["reason"] is None, f"{app.name}: ended early: {found['reason']}"
-        return found is not None and found["done"] >= least and found
-
-    return wait(look, f"{app.name} to be in the middle of it", seconds, 0.005)
-
-
-def end(app, transfer_id, seconds=60):
-    def look():
-        found = find(app, transfer_id)
-        return found is not None and found["phase"] == "ended" and found
-
-    return wait(look, f"{app.name}: the end of the transfer", seconds, 0.02)
-
-
-def ends(expected, transfer_id, seconds=60):
-    """`expected` is {app: reason}."""
-    found = {app: end(app, transfer_id, seconds) for app in expected}
-    reasons = {app.name: transfer["reason"] for app, transfer in found.items()}
-    assert reasons == {app.name: reason for app, reason in expected.items()}, reasons
-    return next(iter(found.values()))
-
-
-def digest(path):
-    with open(path, "rb") as content:
-        return hashlib.file_digest(content, "sha256").digest()
-
-
-def random_file(name, size):
-    path = source / name
-    with open(path, "wb") as target:
-        for start in range(0, size, MIB):
-            target.write(os.urandom(min(MIB, size - start)))
-    return path
-
-
-def long_file(name, mib):
-    """Large, but takes no time to make. For transfers that are not meant to end. Replaces the one before."""
-    path = source / name
-    for old in long_files:
-        old.unlink(missing_ok=True)
-    long_files[:] = [path]
-    path.write_bytes(b"start")
-    if WINDOWS:
-        desktop.stretch(path, mib * MIB)  # Python's own way writes every zero, and the disk is busy for minutes.
-    else:
-        os.truncate(path, mib * MIB)
-    return path
-
-
-def saved(app):
-    return sorted(path.name for path in app.received.iterdir()) if app.received.exists() else []
-
-
-def empty(app):
-    for path in app.received.iterdir() if app.received.exists() else ():
-        path.unlink()
-
-
-def nothing_left(app):
-    """Not even a hidden part file. Windows may need a moment to let go of it."""
-    wait(lambda: not saved(app), f"{app.name} to clean up; it still has {saved(app)}", 5)
-
-
-def arrives_whole(app, target, *paths, way, seconds=60):
-    empty(target)
-    started = time.monotonic()
-    transfer_id = send(app, target, *paths)
-    found = ends({app: "done", target: "done"}, transfer_id, seconds)
-    took = time.monotonic() - started
-    assert found["way"] == way, f"it went by {found['way']}"
-    assert saved(target) == sorted(path.name for path in paths), saved(target)
-    for path in paths:
-        assert digest(target.received / path.name) == digest(path), f"{path.name} differs"
-    empty(target)
-    return took
-
 
 def both_ways_at_once(way):
     paths = {an: random_file("đi.bin", 40 * MIB), binh: random_file("về.bin", 40 * MIB)}
@@ -203,17 +95,6 @@ def direct(enabled):
         if app.process is not None and app.process.poll() is None:
             addresses = files(app, "direct", enabled=enabled)
     return addresses
-
-
-def leave(app):
-    app.quit()
-
-
-def come_back(app):
-    app.start()
-    if isinstance(app, Device):
-        return
-    app.wait_ready(40)
 
 
 # The clipboard while files move
@@ -329,14 +210,28 @@ def by_hand():
     transfer_id = files(an, "state")["transfers"][0]["id"]
     moving(an, transfer_id)
     time.sleep(0.5)
-    for _ in range(2):  # Past "Clear finished".
+    for _ in range(3):  # Past the button for a folder and "Clear finished".
         press("Tab")
     press("Return")
     ends({an: "cancelled_here", binh: "cancelled_there"}, transfer_id, 20)
     nothing_left(binh)
+    # A whole folder.
+    folder = source / "thu-muc"
+    shutil.rmtree(folder, ignore_errors=True)
+    (folder / "Ngày 1").mkdir(parents=True)
+    for number in range(20):
+        (folder / "Ngày 1" / f"ảnh {number}.jpg").write_bytes(os.urandom(1000))
+    before = files(an, "state")["transfers"][0]["id"]
+    choose_folder(folder)
+    press("Return")
+    wait(lambda: files(an, "state")["transfers"][0]["id"] != before, "the folder in the list", 10)
+    ends({an: "done", binh: "done"}, files(an, "state")["transfers"][0]["id"])
+    for path in (folder / "Ngày 1").iterdir():
+        assert digest(binh.received / "thu-muc" / "Ngày 1" / path.name) == digest(path), f"{path.name} differs"
+    empty(binh)
     press("Escape")
     wait(lambda: not find_window(TITLE), "the window to close", 10)
-    return "sent 3 MB, then cancelled a large one with its button"
+    return "sent 3 MB, cancelled a large one with its button, sent a folder with 20 files"
 
 
 def choose(path):
@@ -347,6 +242,21 @@ def choose(path):
     time.sleep(0.3)
     press("Return")
     wait(lambda: not find_window(CHOOSE_TITLE), "it to close", 10)
+    time.sleep(0.7)
+
+
+def choose_folder(path):
+    press("o", control=True, shift=True)
+    handle = wait(lambda: find_window(CHOOSE_FOLDER_TITLE), "the window for choosing a folder", 20, 0.05)
+    time.sleep(1)
+    if WINDOWS:
+        desktop.choose_folder(handle, path)
+    else:
+        type_text(str(path))
+        for _ in range(2):  # The first one goes to that folder, the second one takes it.
+            time.sleep(0.3)
+            press("Return")
+    wait(lambda: not find_window(CHOOSE_FOLDER_TITLE), "it to close", 10)
     time.sleep(0.7)
 
 
@@ -478,21 +388,22 @@ def receiver_crashes(way):
     moving(an, transfer_id)
     started = time.monotonic()
     binh.kill()
-    found = end(an, transfer_id, 40)
+    wait(lambda: find(an, transfer_id)["phase"] == "paused", "the sender to wait for it", 40, 0.02)
     seconds = time.monotonic() - started
-    assert found["reason"] == ("connection" if way == "tcp" else "gone"), found["reason"]
     left = saved(binh)
     assert len(left) == 1 and left[0].endswith(".part"), left
     come_back(binh)
     nothing_left(binh)
     direct(way == "tcp")
     see_each_other(an, binh)
+    ends({an: "forgotten"}, transfer_id)
     arrives_whole(an, binh, source / "a.bin", way=way)
-    return f"the sender says {found['reason']!r} after {seconds:.1f} s; the part file was removed at the next start"
+    return (f"the sender waits after {seconds:.1f} s and hears that the other one was started anew; "
+            "the part file was removed at that start")
 
 
 def server_restarts(way):
-    """A direct transfer goes on without the server, one through the server ends."""
+    """A direct transfer goes on without the server, one through the server as soon as it is back."""
     path = long_file("dài.bin", 4096 if way == "tcp" else 95)
     server.saved()  # The receiver has signed in again just now.
     transfer_id = send(an, binh, path)
@@ -508,11 +419,15 @@ def server_restarts(way):
         empty(binh)
         detail = f"{(without['total'] - without['done']) / MIB:.0f} MiB of it went without the server"
     else:
-        ends({an: "connection", binh: "connection"}, transfer_id, 30)
-        nothing_left(binh)
-        detail = "both sides say that the connection was lost, nothing is left"
+        for app in (an, binh):
+            wait(lambda: find(app, transfer_id)["phase"] == "paused", f"{app.name} to wait", 30, 0.02)
+        detail = f"both sides waited with {find(binh, transfer_id)['done'] / MIB:.0f} of 95 MiB"
     stopping.join()
     server.start()
+    if way == "relay":
+        ends({an: "done", binh: "done"}, transfer_id, 90)
+        assert digest(binh.received / path.name) == digest(path), "the file differs"
+        empty(binh)
     seconds = see_each_other(an, binh, seconds=60)
     if isinstance(binh, Device):
         binh.ask("reconnect")  # Its clipboard does not do that by itself.

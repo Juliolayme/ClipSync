@@ -87,6 +87,10 @@ class Rendezvous:
             except OSError as error:
                 logging.warning("Could not listen for a direct connection (%s)", type(error).__name__)
 
+    @property
+    def closed(self):
+        return self._closed.is_set()
+
     @staticmethod
     def _listen():
         if socket.has_dualstack_ipv6():

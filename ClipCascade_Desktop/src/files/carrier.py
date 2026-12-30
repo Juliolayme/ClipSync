@@ -51,6 +51,10 @@ class _Carrier:
             raise TransferError("damaged") from error
         return plain[0], plain[1:]
 
+    @property
+    def ended(self):
+        return self._ended.is_set()
+
     def abort(self):
         """Make other threads stop waiting. Safe from any thread."""
         self._ended.set()
@@ -134,6 +138,10 @@ class RelayCarrier(_Carrier):
                 self.abort()
         if not self._ended.is_set():
             self._arrived.put(sealed)
+
+    def abort(self):
+        super().abort()
+        self._arrived.put(ConnectionError("The transfer has ended"))  # Wakes receive().
 
     def hang_up(self, error):
         """Nothing more comes. receive() raises `error`, but only after the records that did arrive."""

@@ -802,7 +802,8 @@ class TestFilesWindow(WindowCase):
         return {
             "id": f"transfer-{number}", "direction": "send", "device": "Điện thoại của Lan", "name": "Báo cáo quý 4.pdf",
             "count": 1, "total": 250_000_000, "done": 0, "finished": 0, "phase": "moving", "reason": None,
-            "way": "tcp", "rate": None, "left": None, "file": "Báo cáo quý 4.pdf", "folder": None,
+            "way": "tcp", "rate": None, "left": None, "file": "Báo cáo quý 4.pdf", "folder": None, "folders": 0,
+            "skipped": 0, "waits": None,
             "limit": 104857600, **values}
 
     def open(self, **state):
@@ -828,6 +829,102 @@ class TestFilesWindow(WindowCase):
         with mock.patch("gui.files_window.filedialog.askopenfilenames", return_value=tuple(paths)):
             window.choose_button.invoke()
         pump(window.root)
+
+    def make_folder(self, count=3, name="Ảnh Đà Lạt"):
+        top = os.path.join(self.folder, name)
+        for number in range(count):
+            if number % 200 == 0:
+                folder = os.path.join(top, f"Ngày {number // 200 + 1}")
+                os.makedirs(folder)
+            with open(os.path.join(folder, f"{number}.jpg"), "wb") as target:
+                target.write(b"x" * 100)
+        return top
+
+    def choose_folder(self, window, folder):
+        with mock.patch("gui.files_window.filedialog.askdirectory", return_value=folder):
+            window.folder_button.invoke()
+
+    def test_folder_looks(self):
+        folder = self.make_folder(1234)
+        photos = {"name": "Ảnh Đà Lạt", "folders": 1, "count": 500, "total": 1_900_000_000}
+        transfers = [
+            self.transfer(1, **photos, finished=123, done=470_000_000, phase="paused", waits=560),
+            self.transfer(2, **photos, direction="receive", finished=300, done=1_100_000_000, rate=21_000_000, left=38),
+            self.transfer(3, **{**photos, "count": 8000}, phase="counting", device="LAPTOP-VAN-PHONG"),
+            self.transfer(4, done=112_000_000, phase="paused", waits=41, direction="receive"),
+            self.transfer(5, **{**photos, "folders": 3}, direction="receive", reason="done", phase="ended", finished=500,
+                          folder="C:\\Users\\Lan\\Downloads\\ClipCascade"),
+            self.transfer(6, **photos, reason="done", phase="ended", finished=500, skipped=3),
+            self.transfer(7, **photos, reason="waited", phase="ended", finished=123),
+        ]
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            window = self.open(devices=[self.PHONE, self.LAPTOP], transfers=transfers)
+            window.device_var.set(self.LAPTOP["id"])
+            self.choose_folder(window, folder)
+            pump(window.root, lambda: window.choice)
+            self.inspect(window.root, f"files-folder-{name}", window.theme)
+            window.scroller.canvas.yview_moveto(1)
+            self.inspect(window.root, f"files-folder-below-{name}", window.theme)
+            window.close()
+
+    def test_choosing_a_folder(self):
+        folder = self.make_folder()
+        window = self.open(devices=[self.PHONE, self.LAPTOP])
+        window.device_var.set(self.LAPTOP["id"])
+        self.choose_folder(window, folder)
+        pump(window.root, lambda: window.choice)
+        self.assertEqual(window.choice_label.cget("text").replace("\u00a0", " "), "3 files, 1 KB\nẢnh Đà Lạt")
+        self.assertIs(window.root.focus_get(), window.send_button)
+        window.send_button.invoke()
+        self.assertEqual([request["paths"] for request in self.app.asked("send")], [[folder]])
+        # A folder the other device cannot take stays chosen, with the reason.
+        self.app.answers["send"] = "folders_there"
+        self.choose_folder(window, folder)
+        pump(window.root, lambda: window.choice)
+        window.send_button.invoke()
+        pump(window.root, lambda: window.error_label.winfo_ismapped())
+        self.assertIn(self.LAPTOP["name"], window.error_label.cget("text"))
+        self.assertEqual(window.paths, [folder])
+        self.assertTrue(window.send_button.instate(["!disabled"]))
+        # Nothing in it, or too much: said at once.
+        empty = os.path.join(self.folder, "trống")
+        os.mkdir(empty)
+        for chosen, limit, reason in ((empty, 20_000, "empty"), (folder, 2, "too_many")):
+            with mock.patch("files.folders.MAX_FILES", limit):
+                self.choose_folder(window, chosen)
+                pump(window.root, lambda: window.error_label.cget("text") == i18n.t(f"files_end.{reason}"))
+            self.assertEqual((window.paths, window.choice_label.cget("text")), ([], i18n.t("files_none_chosen")))
+            self.assertTrue(window.send_button.instate(["disabled"]))
+
+    def test_the_window_does_not_wait_for_a_large_folder(self):
+        folder, files = self.make_folder(20_000), self.make_files("a.txt")
+        window = self.open(devices=[self.PHONE], transfers=[self.transfer(
+            folders=1, count=20_000, phase="moving", name="Ảnh Đà Lạt")])
+        gaps, last = [], [time.perf_counter()]
+
+        def tick():
+            now = time.perf_counter()
+            gaps.append(now - last[0])
+            last[0] = now
+            window.root.after(5, tick)
+
+        tick()
+        started = time.perf_counter()
+        self.choose_folder(window, folder)
+        self.assertLess(time.perf_counter() - started, 0.3)
+        self.assertTrue(window.choice_label.cget("text").startswith(i18n.t("files_counting")))
+        self.assertTrue(window.send_button.instate(["disabled"]))
+        pump(window.root, lambda: window.choice, 60)
+        print(f"\n20,000 files counted in {time.perf_counter() - started:.2f} s, "
+              f"the window stood still for at most {max(gaps) * 1000:.0f} ms")
+        self.assertLess(max(gaps), 0.3)
+        # Another choice ends the counting.
+        self.choose_folder(window, folder)
+        self.choose(window, files)
+        self.assertIn("a.txt", window.choice_label.cget("text"))
+        pump(window.root, seconds=1)
+        self.assertIn("a.txt", window.choice_label.cget("text"))
 
     def test_looks(self):
         paths = self.make_files("Ảnh chụp ở Đà Lạt.jpg", "video.mp4", "ghi chú.txt")
@@ -920,12 +1017,13 @@ class TestFilesWindow(WindowCase):
         press("<Shift-Tab>" if sys.platform != "linux" else "<ISO_Left_Tab>")
         self.assertEqual(root.focus_get().device_id, self.LAPTOP["id"])
         press("<space>")
-        for expected in (window.choose_button, window.send_button):
+        for expected in (window.choose_button, window.folder_button, window.send_button):
             press("<Tab>")
             self.assertIs(root.focus_get(), expected)
         press("<Return>")
         self.assertEqual([request["device"] for request in self.app.asked("send")], [self.LAPTOP["id"]])
-        press("<Tab>")  # The button to send is off again.
+        for expected in (window.folder_button, window.rows["transfer-1"].button):
+            press("<Tab>")  # The button to send is off again.
         self.assertIs(root.focus_get(), window.rows["transfer-1"].button)
         press("<Return>")
         self.assertEqual([request["id"] for request in self.app.asked("cancel")], ["transfer-1"])

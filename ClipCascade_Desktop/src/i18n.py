@@ -437,6 +437,8 @@ STRINGS = {
         "tray_files": "Send files…",
         "tray_files_sending": "Sending files to {device}",
         "tray_files_receiving": "Receiving files from {device}",
+        "tray_files_paused_sending": "Waiting for the network to send to {device}",
+        "tray_files_paused_receiving": "Waiting for the network to receive from {device}",
         "files_title": "Send files",
         "files_to": "Send to",
         "files_connecting_title": "Connecting to the server…",
@@ -457,10 +459,17 @@ STRINGS = {
         ),
         "files_choose": "Choose files…",
         "files_choose_title": "Choose files to send",
+        "files_choose_folder": "Choose a folder…",
+        "files_choose_folder_title": "Choose a folder to send",
         "files_picker_failed": "The file window could not be opened. Try again.\n\nDetails: {error}",
-        "files_chosen.one": "{count} file, {size}",
-        "files_chosen.other": "{count} files, {size}",
+        "files_chosen.one": "{number} file, {size}",
+        "files_chosen.other": "{number} files, {size}",
         "files_none_chosen": "No files chosen yet",
+        "files_counting": "Counting the files…",
+        "files_count.one": "{number} file",
+        "files_count.other": "{number} files",
+        "files_skipped.one": "{number} item was left out because it is a link or can't be read.",
+        "files_skipped.other": "{number} items were left out because they are links or can't be read.",
         "files_send": "Send",
         "files_transfers": "Sent and received",
         "files_no_transfers": "Files you send and receive appear here.",
@@ -473,12 +482,22 @@ STRINGS = {
         "files_rename_title": "Name of this device",
         "files_rename_text": "Your other devices show this name when they send files here.",
         "files_name_more": "{name} and {count} more",
+        "files_folder_more.one": "{name} and {count} more folder",
+        "files_folder_more.other": "{name} and {count} more folders",
         "files_send_to": "To {device}",
         "files_receive_from": "From {device}",
         "files_state.waiting": "waiting for its turn",
         "files_state.asking": "waiting for an answer…",
         "files_state.connecting": "connecting…",
+        "files_state.counting": "counting the files…",
         "files_state.moving": "{done} of {total}",
+        "files_state.paused": "waiting for the network, will go on by itself",
+        "files_state_count": "{finished} / {count} files",
+        "files_waits": "for up to {left}",
+        "files_seconds.one": "{count} second",
+        "files_seconds.other": "{count} seconds",
+        "files_minutes.one": "{count} minute",
+        "files_minutes.other": "{count} minutes",
         "files_rate": "{size}/s",
         "files_left_seconds": "{count} s left",
         "files_left_minutes": "{count} min left",
@@ -522,10 +541,32 @@ STRINGS = {
             "“{file}” could not be opened. Check that it is still there and not in use, then send again."
         ),
         "files_end.damaged": "The files did not arrive intact, so they were not kept. Send them again.",
-        "files_some_sent.one": "{count} file was sent before that.",
-        "files_some_sent.other": "{count} files were sent before that.",
-        "files_some_saved.one": "{count} file was saved before that.",
-        "files_some_saved.other": "{count} files were saved before that.",
+        "files_end.waited": (
+            "The network did not come back within 10 minutes. Check it on both devices, then send again."
+        ),
+        "files_end.forgotten": (
+            "ClipCascade was restarted on {device}, so this could not go on. Send it again from the start."
+        ),
+        "files_end.empty": "There are no files in this folder.",
+        "files_end.too_many": (
+            "There are too many files in there to send at once; 20,000 is the most. "
+            "Pack the folder into a zip file and send that."
+        ),
+        "files_end.too_deep": (
+            "Folders in there go too deep inside each other, or have very long names. "
+            "Pack everything into a zip file and send that."
+        ),
+        "files_end.folders_there": (
+            "{device} can't take folders yet. Update ClipCascade there, or pack the folder into a zip file and send that."
+        ),
+        "files_end.folders_server": (
+            "The server can't pass on folders yet. Ask whoever runs it to update ClipCascade, "
+            "or pack the folder into a zip file and send that."
+        ),
+        "files_some_sent.one": "{number} file was sent before that.",
+        "files_some_sent.other": "{number} files were sent before that.",
+        "files_some_saved.one": "{number} file was saved before that.",
+        "files_some_saved.other": "{number} files were saved before that.",
         "files_sent_title": "Files sent",
         "files_not_sent_title": "Files not sent",
         "files_from_to.one": "“{name}” from {device} is in {folder}",
@@ -1018,6 +1059,8 @@ STRINGS = {
         "tray_files": "Gửi tệp…",
         "tray_files_sending": "Đang gửi tệp đến {device}",
         "tray_files_receiving": "Đang nhận tệp từ {device}",
+        "tray_files_paused_sending": "Đang chờ mạng để gửi tiếp đến {device}",
+        "tray_files_paused_receiving": "Đang chờ mạng để nhận tiếp từ {device}",
         "files_title": "Gửi tệp",
         "files_to": "Gửi đến",
         "files_connecting_title": "Đang kết nối với máy chủ…",
@@ -1038,10 +1081,17 @@ STRINGS = {
         ),
         "files_choose": "Chọn tệp…",
         "files_choose_title": "Chọn tệp để gửi",
+        "files_choose_folder": "Chọn thư mục…",
+        "files_choose_folder_title": "Chọn thư mục để gửi",
         "files_picker_failed": "Không mở được cửa sổ chọn tệp. Bạn thử lại nhé.\n\nChi tiết: {error}",
-        "files_chosen.one": "{count} tệp, {size}",
-        "files_chosen.other": "{count} tệp, {size}",
+        "files_chosen.one": "{number} tệp, {size}",
+        "files_chosen.other": "{number} tệp, {size}",
         "files_none_chosen": "Chưa chọn tệp nào",
+        "files_counting": "Đang đếm tệp…",
+        "files_count.one": "{number} tệp",
+        "files_count.other": "{number} tệp",
+        "files_skipped.one": "Bỏ qua {number} mục vì là liên kết hoặc không đọc được.",
+        "files_skipped.other": "Bỏ qua {number} mục vì là liên kết hoặc không đọc được.",
         "files_send": "Gửi",
         "files_transfers": "Đã gửi và nhận",
         "files_no_transfers": "Tệp bạn gửi và nhận sẽ hiện ở đây.",
@@ -1054,12 +1104,22 @@ STRINGS = {
         "files_rename_title": "Tên của máy này",
         "files_rename_text": "Các thiết bị khác của bạn thấy tên này khi gửi tệp đến đây.",
         "files_name_more": "{name} và {count} tệp nữa",
+        "files_folder_more.one": "{name} và {count} thư mục nữa",
+        "files_folder_more.other": "{name} và {count} thư mục nữa",
         "files_send_to": "Gửi đến {device}",
         "files_receive_from": "Nhận từ {device}",
         "files_state.waiting": "đang chờ đến lượt",
         "files_state.asking": "đang chờ trả lời…",
         "files_state.connecting": "đang kết nối…",
+        "files_state.counting": "đang đếm tệp…",
         "files_state.moving": "{done} / {total}",
+        "files_state.paused": "đang chờ mạng, sẽ tự gửi tiếp",
+        "files_state_count": "{finished} / {count} tệp",
+        "files_waits": "chờ thêm tối đa {left}",
+        "files_seconds.one": "{count} giây",
+        "files_seconds.other": "{count} giây",
+        "files_minutes.one": "{count} phút",
+        "files_minutes.other": "{count} phút",
         "files_rate": "{size}/giây",
         "files_left_seconds": "còn {count} giây",
         "files_left_minutes": "còn {count} phút",
@@ -1103,10 +1163,29 @@ STRINGS = {
             "Không mở được “{file}”. Bạn kiểm tra tệp còn đó và không bị chương trình khác giữ rồi gửi lại."
         ),
         "files_end.damaged": "Tệp đến nơi không còn nguyên vẹn nên không được giữ lại. Bạn gửi lại nhé.",
-        "files_some_sent.one": "Trước đó đã gửi xong {count} tệp.",
-        "files_some_sent.other": "Trước đó đã gửi xong {count} tệp.",
-        "files_some_saved.one": "Trước đó đã lưu xong {count} tệp.",
-        "files_some_saved.other": "Trước đó đã lưu xong {count} tệp.",
+        "files_end.waited": "Đã chờ 10 phút mà chưa có mạng lại. Bạn kiểm tra mạng của cả hai máy rồi gửi lại.",
+        "files_end.forgotten": "ClipCascade trên {device} đã mở lại nên không gửi tiếp được. Bạn gửi lại từ đầu nhé.",
+        "files_end.empty": "Thư mục này không có tệp nào.",
+        "files_end.too_many": (
+            "Trong đó có quá nhiều tệp để gửi một lần, nhiều nhất là 20.000. "
+            "Bạn nén thư mục thành một tệp zip rồi gửi tệp đó."
+        ),
+        "files_end.too_deep": (
+            "Trong đó có thư mục con lồng nhau quá sâu hoặc tên quá dài. "
+            "Bạn nén thư mục thành một tệp zip rồi gửi tệp đó."
+        ),
+        "files_end.folders_there": (
+            "{device} chưa nhận được thư mục. Bạn cập nhật ClipCascade trên máy đó, "
+            "hoặc nén thư mục thành một tệp zip rồi gửi tệp đó."
+        ),
+        "files_end.folders_server": (
+            "Máy chủ chưa hỗ trợ gửi thư mục. Bạn nhờ người quản lý máy chủ cập nhật ClipCascade, "
+            "hoặc nén thư mục thành một tệp zip rồi gửi tệp đó."
+        ),
+        "files_some_sent.one": "Trước đó đã gửi xong {number} tệp.",
+        "files_some_sent.other": "Trước đó đã gửi xong {number} tệp.",
+        "files_some_saved.one": "Trước đó đã lưu xong {number} tệp.",
+        "files_some_saved.other": "Trước đó đã lưu xong {number} tệp.",
         "files_sent_title": "Đã gửi tệp",
         "files_not_sent_title": "Chưa gửi được tệp",
         "files_from_to.one": "“{name}” từ {device} nằm trong {folder}",
