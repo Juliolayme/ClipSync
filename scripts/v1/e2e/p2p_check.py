@@ -77,17 +77,19 @@ def restart_one():
 
 
 def signed_out():
-    """From a browser, while the other computer cannot hear of it: this one has to leave by itself."""
+    """From a browser, while neither can reach the server. This one is back first, and has to leave by itself."""
     checks.settle(an.screen, binh.screen)
     checks.arrives(binh, an, "trước khi đăng xuất")
     web = server.web(ACCOUNT, PASSWORD)
     found = {device["name"]: device["id"] for device in web.get(server.url + "/my-devices", timeout=10).json()["devices"]}
-    networks[binh].down()
-    time.sleep(1)
-    assert an.ask("status")["peers"] == 1, "it already left, so this shows nothing"
-    started = time.monotonic()
+    for app in apps:
+        networks[app].down()
     assert web.delete(f"{server.url}/my-devices/{found[an.name]}", timeout=10).status_code == 204
-    wait(lambda: an.ask("status")["peers"] == 0, "the signed-out computer to leave the direct connection", 10, 0.1)
+    time.sleep(2)
+    assert an.ask("status")["peers"] == 1, "it already left, so this shows nothing"
+    networks[an].up()
+    started = time.monotonic()
+    wait(lambda: an.ask("status")["peers"] == 0, "the signed-out computer to leave the direct connection", 20, 0.1)
     seconds = time.monotonic() - started
     binh.screen.copy("sau khi đăng xuất")
     time.sleep(4)
@@ -96,7 +98,7 @@ def signed_out():
     networks[binh].up()
     time.sleep(6)
     assert binh.screen.text() == "sau khi đăng xuất", "it still sends"
-    return f"left after {seconds:.1f} s"
+    return f"left {seconds:.1f} s after it could reach the server again"
 
 
 def main():
