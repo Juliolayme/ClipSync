@@ -107,6 +107,7 @@ class Computer:
         self.features = FEATURES  # empty for an older app
         self.passes_words = True  # False for an older server
         self.phone_features, self.log, self.sessions = "", [], []
+        self.hurry = threading.Event()
         listener = socket.create_server(("0.0.0.0", port))
         threading.Thread(target=self._serve, args=(listener,), daemon=True).start()
 
@@ -210,9 +211,9 @@ class Computer:
         assert message["op"] == op, message
         return message
 
-    def _meet(self, listener, secret, transfer, other_role):
+    def _meet(self, listener, secret, transfer, other_role, timeout=15):
         """The phone connects to this computer; the other way round the emulator is out of reach."""
-        listener.settimeout(10)
+        listener.settimeout(timeout)
         connection, _ = listener.accept()
         connection.settimeout(60)
         proof = hmac.digest(secret, b"connect" + transfer.bytes + bytes([other_role]), "sha256")
@@ -220,10 +221,10 @@ class Computer:
         connection.sendall(hmac.digest(secret, b"accept" + transfer.bytes + bytes([other_role]), "sha256"))
         return Tcp(connection)
 
-    def _accept(self, listener, secret, session, other_role):
+    def _accept(self, listener, secret, session, other_role, timeout=8):
         """A proven connection for this session, or None when none comes in time."""
         try:
-            return self._meet(listener, secret, session, other_role)
+            return self._meet(listener, secret, session, other_role, timeout)
         except (OSError, AssertionError):
             return None
 
@@ -234,8 +235,8 @@ class Computer:
 
     def send(self, files, relay=False, slow_after=None, folder=None, pace=None):
         """`files` is [(name, bytes)]; with `folder`, its name, the names are paths. Returns 'saved', or why the
-        phone did not take them. After `slow_after` bytes only one piece follows every 10 seconds, because the screen
-        of the emulator cannot be read while numbers change all the time. `pace` is the wait after each piece.
+        phone did not take them. After `slow_after` bytes only one piece follows every 10 seconds until `hurry` is set, because the
+        screen of the emulator cannot be read while numbers change all the time. `pace` is the wait after each piece.
         When the line breaks, it goes on over another one."""
         transfer, secret = uuid.uuid4(), hashlib.sha256(uuid.uuid4().bytes).digest()
         listener = socket.create_server(("0.0.0.0", 0))
@@ -256,6 +257,7 @@ class Computer:
         listener.close()
         session, index, offset = transfer, -1 if folder else 0, 0
         self.sessions, self.log = [str(transfer)], []
+        self.hurry.clear()
         try:
             while True:
                 try:
@@ -370,7 +372,7 @@ class Computer:
                         time.sleep(pace)
                     if slow_after is not None and sent >= slow_after:
                         until = time.time() + 10
-                        while time.time() < until:
+                        while time.time() < until and not self.hurry.is_set():
                             time.sleep(0.05)
                             heard[0] = time.time()
                             check()
@@ -384,9 +386,10 @@ class Computer:
         if written[0] != sent or sent != sum(sizes):
             raise RuntimeError(f"the phone wrote {written[0]} of {sent} bytes")
 
-    def receive(self, timeout=60, pace=None):
-        """Takes the next offer of the phone. Returns [(name, bytes)]. `pace` is the wait after each piece.
+    def receive(self, timeout=60, pace=None, slow_after=None):
+        """Takes the next offer of the phone. Returns [(name, bytes)]. `pace` and `slow_after` are those of send().
         When the line breaks, it goes on over another one."""
+        self.hurry.clear()
         offer = self.hear("offer", timeout)
         transfer, secret = uuid.UUID(offer["transfer"]), base64.b64decode(offer["secret"])
         listener = socket.create_server(("0.0.0.0", 0))
@@ -398,7 +401,7 @@ class Computer:
                  "files": [], "open": None, "total": 0}
         while True:
             try:
-                self._receive_over(carrier, secret, session, state, offer, pace)
+                self._receive_over(carrier, secret, session, state, offer, pace, slow_after)
                 return state["files"]
             except (Broken, OSError) as error:
                 self.log.append(f"broken: {error}")
@@ -413,13 +416,15 @@ class Computer:
     def _resume_receiving(self, transfer, secret, state):
         end = time.time() + 600
         while time.time() < end:
-            message = self.question or self._said("resume")
-            self.question = None
+            # Only the newest question still waits for an answer.
+            message, self.question = self.question, None
+            while newer := self._said("resume"):
+                message = newer
             if message is None:
                 time.sleep(0.02)
                 continue
             session = uuid.UUID(message["as"])
-            assert message["transfer"] == str(transfer) and str(session) not in self.sessions
+            assert message["transfer"] == str(transfer) and str(session) not in self.sessions, "a session was used twice"
             assert message["proof"] == self._proof(secret, b"resume", transfer, session)
             self.sessions.append(str(session))
             index = -1 if state["list"] is None else len(state["files"])
@@ -428,13 +433,13 @@ class Computer:
             self.tell(op="resumed", transfer=str(transfer), **{"as": str(session)}, index=index, offset=offset,
                       proof=self._proof(secret, b"resumed", transfer, session, index, offset),
                       addresses=[self.address], port=listener.getsockname()[1])
-            carrier = self._accept(listener, secret, session, 1)
+            carrier = self._accept(listener, secret, session, 1, timeout=3)
             listener.close()
             if carrier:
                 return carrier, session
         raise Ended("the phone did not come back")
 
-    def _receive_over(self, carrier, secret, session, state, offer, pace):
+    def _receive_over(self, carrier, secret, session, state, offer, pace, slow_after):
         records, back = (Records(secret, session, carrier.way, direction) for direction in ("data", "back"))
         arrived = queue.Queue()
 
@@ -477,6 +482,14 @@ class Computer:
                 state["total"] += len(content)
                 if pace:
                     time.sleep(pace)
+                if slow_after is not None and state["total"] >= slow_after:
+                    until = time.time() + 10
+                    while time.time() < until and not self.hurry.is_set():
+                        time.sleep(0.05)
+                        self.question = self._said("resume")
+                        if self.question:
+                            raise Broken("the phone asked")
+                    heard = time.time()
             elif kind == END:
                 name, size = state["list"][len(files)]
                 assert started and content == hashlib.sha256(state["open"]).digest() and len(state["open"]) == size

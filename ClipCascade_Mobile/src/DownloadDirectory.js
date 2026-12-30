@@ -54,7 +54,10 @@ export const downloadDirectoryLabel = uri => {
         return path ? `${root}/${path}` : root;
       }
     }
-    return documentId;
+    // The list of downloads names a folder by its path, by a number, or not at all.
+    const [, inside] = /^raw:\/storage\/emulated\/\d+\/(.+)$/.exec(documentId) || [];
+    if (inside) return `${t('settings.folderInternal')}/${inside}`;
+    return /^\w+:\d+$/.test(documentId) ? t('settings.folderChosen') : documentId;
   } catch {
     return uri;
   }

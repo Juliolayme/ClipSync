@@ -198,6 +198,23 @@ class FileFolderTest : TestDevices() {
         assertTrue(hub.messages.any { it.contains("\"index\":-1") })
     }
 
+    @Test fun aFolderGoesOnAfterADirectLineBreaks() {
+        val here = Phone("here", null)
+        val there = Phone("there", null)
+        val list = FileList.records(folder.map { OfferedFile(it.name, it.size) }).single().size
+        // Inside of the list, while files follow right behind it, then between and in them, and two breaks in a row.
+        for (cuts in listOf(listOf(0L), listOf(1), listOf(list / 2), listOf(list), listOf(list + 20), listOf(list + 30, 5, list / 3), listOf(list + 45, 0),
+            listOf(300_000, 0, 200_000), listOf(400_000 + list + 200), listOf(400_000 + list + 260))) {
+            Wires(cuts.map { it.toLong() })
+            here.sendFolder(there, folder)
+            here.ends("done")
+            there.ends("done")
+            there.has(folder)
+            there.saved.clear()
+            listOf(here, there).forEach { it.engine.dismiss(it.transfers().single().text("id")!!) }
+        }
+    }
+
     @Test fun aListThatIsNotAsItHasToBeEndsIt() {
         val here = Phone("here", key)
         val there = Phone("there", key)

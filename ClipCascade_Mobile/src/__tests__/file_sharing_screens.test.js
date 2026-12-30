@@ -237,6 +237,13 @@ test('a received folder opens itself', async () => {
   await shows('3 files saved to Phone storage/Phim/Ảnh.');
   await press(en['share.openFolder']);
   expect(native.openFolder).toHaveBeenLastCalledWith(inside);
+  // Chosen in the list of downloads, which knows its folders by path or by number.
+  const downloads = 'content://com.android.providers.downloads.documents/tree/';
+  await report({...READY, transfers: [
+    {...done, id: `h-${number}`, folder: `${downloads}raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2FPhim`}, {...done, id: `i-${number}`, folder: `${downloads}msd%3A31`},
+  ]});
+  await shows('3 files saved to Phone storage/Download/Phim.');
+  await shows(`3 files saved to ${en['settings.folderChosen']}.`);
   expect(native.openDownloads).not.toHaveBeenCalled();
 });
 

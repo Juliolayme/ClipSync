@@ -148,6 +148,7 @@ internal class Outgoing(
                         if (word.body.done) return arrivedAfterAll()
                         goOn(question, word.body)?.let { return it }
                         close(question.meeting)
+                        engine.forgetWay(this)
                         open = emptyList()
                         next = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.ask)
                     }
@@ -210,7 +211,7 @@ internal class Outgoing(
     private fun placeOf(body: Body.Resumed): Place {
         val index = body.index
         val fits = when {
-            index == -1L -> list != null && body.offset == 0L && sent == 0L
+            index == -1L -> list != null && body.offset == 0L
             index == count.toLong() -> body.offset == 0L
             index in 0 until count -> body.offset in 0..sources[index.toInt()].size
             else -> false

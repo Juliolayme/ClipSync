@@ -354,6 +354,8 @@ def missing_texts(name, nodes):
 
 
 def screen(name, theme=None, layout=True):
+    if SDK < 30:  # Nothing here can tell where these versions draw their own bars, and they have no dark mode to switch on.
+        theme, layout = None, False
     with open(OUT / f"{name}.png", "wb") as image:
         image.write(adb("exec-out", "screencap", "-p"))
     nodes = read_nodes()
@@ -1633,6 +1635,9 @@ class Walk:
     def sync_with_the_computer(self):
         from file_peer import Computer
 
+        if SDK < 29:  # The app would ask for it now, and only once.
+            for permission in ("WRITE", "READ"):
+                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
         port = int(self.port) + 2
         self.computer = Computer(port, int(self.port), self.peer.shared_key())
         sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90, with_button=True)
@@ -1642,8 +1647,6 @@ class Walk:
             tap_node(asked)
         wait_for(t("sync.connected"), timeout=60)
         self.film = os.urandom(1024 * 1024) * 40
-        if SDK < 29:  # The app asks for it when it first has something to save.
-            shell("pm", "grant", APP, "android.permission.WRITE_EXTERNAL_STORAGE")
         end = time.time() + 60
         while not self.computer.phone_id and time.time() < end:
             time.sleep(0.5)
@@ -1675,6 +1678,8 @@ class Walk:
         print("over:", result if isinstance(result, (str, Exception)) else [(one, len(data)) for one, data in result])
         for line in self.computer.log:
             print("  ", line)
+        if result == "still running" or isinstance(result, Exception):
+            print("\n".join(line for line in adb("logcat", "-d", "-s", "FileSharing").decode(errors="replace").splitlines()[-20:]))
         if not self.computer.log:
             problem("Nothing broke, so nothing was tested")
         if len(set(self.computer.sessions)) != len(self.computer.sessions):
@@ -1704,7 +1709,7 @@ class Walk:
     def a_large_file_arrives_although_the_network_goes(self):
         open_tab("home")
         self.cancel_button = f"{t('common.cancel')}: {t('share.titleFrom', device=self.computer_name)}"
-        sending = self.in_background(lambda: self.computer.send([("phim về.bin", self.film)], pace=0.05))
+        sending = self.in_background(lambda: self.computer.send([("phim về.bin", self.film)], slow_after=9_000_000))
         wait_for(self.cancel_button)
         time.sleep(2)
         airplane_mode(True)
@@ -1717,6 +1722,7 @@ class Walk:
             problem("The screen for sending does not show at the top that it waits")
         screen("send-files-waiting-vi-light", "light")
         tap(t("common.back"))
+        self.computer.hurry.set()
         airplane_mode(False)
         started = time.time()
         if self.files_go_on(sending, "phim về.bin") != "saved":
@@ -1740,7 +1746,7 @@ class Walk:
         return "content://media/external/file/" + re.search(rf"_id=(\d+), _data=\S*/ClipCascade/{re.escape(name)}", rows).group(1)
 
     def a_large_file_is_sent_although_the_network_goes(self):
-        receiving = self.in_background(lambda: self.computer.receive(pace=0.05))
+        receiving = self.in_background(lambda: self.computer.receive(slow_after=9_000_000))
         self.share_saved("phim về.bin")
         self.cancel_button = f"{t('common.cancel')}: {t('share.titleTo', device=self.computer_name)}"
         wait_for(self.cancel_button)
@@ -1750,6 +1756,7 @@ class Walk:
         screen("waiting-to-send-vi-light", "light")
         if t("share.phase.paused") not in self.notification():
             problem("The notification does not say that sending waits")
+        self.computer.hurry.set()
         airplane_mode(False)
         if self.files_go_on(receiving) != [("phim về.bin", self.film)]:
             problem("The computer did not get the file")
@@ -1770,7 +1777,7 @@ class Walk:
             print("power:", shell("cmd", "deviceidle", "get", "deep").strip(), shell("cmd", "deviceidle", "get", "light").strip())
             shell("svc", "wifi", "disable")
             time.sleep(3)
-            print("networks:", re.findall(r"NetworkAgentInfo\S* \S*network\{(\d+)\}.*?(WIFI|MOBILE)", shell("dumpsys", "connectivity"))[:4])
+            print("network now:", re.search(r"Active default network: .*", shell("dumpsys", "connectivity")))
             result = self.files_go_on(work, "phim trong túi.bin" if direction == "in" else None)
             if result != ("saved" if direction == "in" else [("phim về.bin", self.film)]):
                 problem(f"With the screen off and another network it did not go on ({direction})")
@@ -1784,11 +1791,12 @@ class Walk:
     def a_break_on_the_way_through_the_server(self):
         open_tab("home")
         self.cancel_button = f"{t('common.cancel')}: {t('share.titleFrom', device=self.computer_name)}"
-        sending = self.in_background(lambda: self.computer.send([("phim qua máy chủ.bin", self.film)], relay=True, pace=0.05))
+        sending = self.in_background(lambda: self.computer.send([("phim qua máy chủ.bin", self.film)], relay=True, slow_after=9_000_000))
         wait_for(self.cancel_button)
         time.sleep(2)
         airplane_mode(True)
         time.sleep(12)
+        self.computer.hurry.set()
         airplane_mode(False)
         if self.files_go_on(sending, "phim qua máy chủ.bin") != "saved":
             problem("The file did not arrive through the server")
@@ -1796,7 +1804,7 @@ class Walk:
     def cancelled_while_it_waits(self):
         open_tab("home")
         before = set(self.all_downloads())
-        sending = self.in_background(lambda: self.computer.send([("bỏ.bin", self.film)], pace=0.05))
+        sending = self.in_background(lambda: self.computer.send([("bỏ.bin", self.film)], slow_after=9_000_000))
         wait_for(self.cancel_button)
         time.sleep(2)
         airplane_mode(True)
@@ -1809,6 +1817,9 @@ class Walk:
         airplane_mode(False)
         if (said := sending.join(90)) != "user":
             problem(f"The computer was not told that the person cancelled: {said}")
+
+    def print_times(self):
+        print("\n".join(line for line in adb("logcat", "-d", "-s", "FileSharing").decode(errors="replace").splitlines() if "TIMES" in line))
 
     def in_folder(self, folder):
         found = shell("find", f"{self.downloads}/{folder}", "-type", "f", timeout=120).splitlines()
@@ -1842,6 +1853,7 @@ class Walk:
             problem("Another place than the folder opened")
         self.folder_files = files
         launch()
+        self.print_times()
         # The same again goes beside it, also after a break in the middle.
         sending = self.in_background(lambda: self.computer.send(files, folder="Ảnh Đà Lạt", pace=0.02))
         time.sleep(6)
@@ -1863,7 +1875,12 @@ class Walk:
         wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder picker")
         time.sleep(3)
         nodes = screen("folder-picker", layout=False)
-        if not find(nodes, path[0]):
+        # It opens where it was last, or in the downloads.
+        path = list(path)
+        shown = next((name for name in path if find(nodes, name)), None)
+        if shown:
+            path = path[path.index(shown):]
+        else:
             # The storage of the phone is in the drawer, under the name of the phone.
             opener = next((n for n in nodes if n.kind == "ImageButton" and n.center[0] < 200 and n.center[1] < 400), None)
             if opener:
@@ -1964,6 +1981,7 @@ class Walk:
             if (result := self.computer.send(files, folder="Ảnh Đà Lạt")) != "saved":
                 fail(f"The phone did not take the folder: {result}")
             seconds = time.time() - started
+            self.print_times()
             print(f"SPEED {len(files)} small files into a chosen folder: {seconds:.1f} s, {seconds / len(files) * 1000:.0f} ms each")
             there = {line.removeprefix("/sdcard/Download/Nhận về/") for line in shell("find", "/sdcard/Download/Nhận về", "-type", "f").splitlines()}
             wanted = {name.replace("Ảnh Đà Lạt/", f"Ảnh Đà Lạt{again}/").replace("cạnh", f"cạnh{again}") for name, _ in files}

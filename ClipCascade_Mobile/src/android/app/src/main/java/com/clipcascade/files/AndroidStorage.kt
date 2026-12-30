@@ -89,8 +89,8 @@ internal class AndroidStorage(
         override fun write(bytes: ByteArray, offset: Int, length: Int) = saving { output.write(bytes, offset, length) }
 
         override fun keep() = saving {
-            output.close()
-            publish()
+            timed("close") { output.close() }
+            timed("publish") { publish() }
             if (!many) forget()
         }
 
@@ -107,10 +107,25 @@ internal class AndroidStorage(
 
     @Volatile private var noted: String? = null
 
-    private fun note(place: String) {
-        if (place == noted) return
-        noted = place
-        saved.setValue(partKey, place)
+    private fun note(place: String) = timed("note") {
+        if (place != noted) {
+            noted = place
+            saved.setValue(partKey, place)
+        }
+    }
+
+    private val times = HashMap<String, Long>()
+    private fun <T> timed(what: String, action: () -> T): T {
+        val start = System.nanoTime()
+        try { return action() } finally {
+            times[what] = (times[what] ?: 0) + System.nanoTime() - start
+            val count = (times["n $what"] ?: 0) + 1
+            times["n $what"] = count
+            if (what == "publish" && count % 200 == 0L) {
+                android.util.Log.i("FileSharing", "TIMES " + times.filterKeys { !it.startsWith("n ") }.map { "${it.key} ${it.value / 1000 / count} us" })
+                times.clear()
+            }
+        }
     }
 
     /** Folders of one transfer: where each top folder went, and which folders are there already. */
@@ -201,11 +216,11 @@ internal class AndroidStorage(
         override fun create(path: String): Part = saving {
             val inFolder = FilePaths.isInFolder(path)
             val parent = if (inFolder) folders.of(path) else directory.uri
-            val file = DocumentsContract.createDocument(resolver, parent, UNKNOWN_TYPE, partName()) ?: throw IOException("No file")
+            val file = timed("insert") { DocumentsContract.createDocument(resolver, parent, UNKNOWN_TYPE, partName()) } ?: throw IOException("No file")
             val delete = { DocumentsContract.deleteDocument(resolver, file) }
             try {
                 PartFile(
-                    file, resolver.openOutputStream(file) ?: throw IOException("No access"),
+                    file, timed("open") { resolver.openOutputStream(file) } ?: throw IOException("No access"),
                     publish = {
                         // In a folder of its own no name is taken. Android itself never puts a file over another one.
                         val name = if (inFolder) path.substringAfterLast('/')
@@ -262,15 +277,15 @@ internal class AndroidStorage(
         override fun create(path: String): Part = saving {
             val inFolder = FilePaths.isInFolder(path)
             val name = path.substringAfterLast('/')
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            val uri = timed("insert") { resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, typeOf(name))
                 put(MediaStore.MediaColumns.RELATIVE_PATH, if (inFolder) folders.of(path) else base)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }) ?: throw IOException("No file")
+            }) } ?: throw IOException("No file")
             try {
                 PartFile(
-                    uri, resolver.openOutputStream(uri) ?: throw IOException("No access"),
+                    uri, timed("open") { resolver.openOutputStream(uri) } ?: throw IOException("No access"),
                     publish = {
                         val shown = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                         if (resolver.update(uri, shown, null, null) != 1) throw IOException("Not published")

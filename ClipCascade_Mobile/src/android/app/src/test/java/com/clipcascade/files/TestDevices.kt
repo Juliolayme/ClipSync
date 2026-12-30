@@ -2,15 +2,21 @@ package com.clipcascade.files
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -216,4 +222,57 @@ abstract class TestDevices {
     }
 
     protected fun bytes(size: Int, seed: Int = size) = Random(seed).nextBytes(size)
+
+    /** Between the devices when they meet directly: breaks off or falls silent after some bytes, once for each entry. */
+    internal inner class Wires(cuts: List<Long>, private val silent: Boolean = false) {
+        private val left = Collections.synchronizedList(ArrayList(cuts))
+        val passed = AtomicLong()
+        val lines = AtomicInteger()
+
+        init {
+            hub.changeBody = { body ->
+                if (body.number("port").let { it == null || it == 0L }) body
+                else JsonObject(body + ("port" to JsonPrimitive(listen(body.number("port")!!.toInt()))))
+            }
+        }
+
+        private fun daemon(run: () -> Unit) = Thread { try { run() } catch (_: IOException) {} }.apply { isDaemon = true }.start()
+
+        private fun listen(target: Int): Int {
+            val server = ServerSocket(0)
+            daemon { while (true) join(server.accept(), Socket("127.0.0.1", target)) }
+            return server.localPort
+        }
+
+        private fun join(near: Socket, far: Socket) {
+            val gone = AtomicLong()
+            // The files themselves; the greeting and the answers are the rest.
+            val cut = lazy { lines.incrementAndGet(); synchronized(left) { left.removeFirstOrNull() } ?: Long.MAX_VALUE / 2 }
+            fun copy(from: Socket, to: Socket) = daemon {
+                val buffer = ByteArray(40_000)
+                from.use {
+                    to.use {
+                        while (true) {
+                            val count = from.getInputStream().read(buffer)
+                            if (count < 0) return@daemon
+                            // Only the connection that is chosen carries more than its 54 or 32 bytes.
+                            val before = gone.getAndAdd(count.toLong())
+                            if (before + count > 54 + 32) {
+                                val rest = 54 + 32 + cut.value - before
+                                if (rest < count) {
+                                    if (rest > 0) to.getOutputStream().write(buffer, 0, rest.toInt())
+                                    if (silent) Thread.sleep(4_000)
+                                    return@daemon
+                                }
+                            }
+                            to.getOutputStream().write(buffer, 0, count)
+                            passed.addAndGet(count.toLong())
+                        }
+                    }
+                }
+            }
+            copy(near, far)
+            copy(far, near)
+        }
+    }
 }

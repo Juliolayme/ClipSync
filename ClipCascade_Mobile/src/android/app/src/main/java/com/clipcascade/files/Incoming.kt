@@ -131,6 +131,7 @@ internal class Incoming(engine: FileEngine, peer: Device, private val offer: Bod
 
     private fun answer(question: Word.Asked) {
         closeConnections()
+        engine.forgetWay(this)
         peer = question.from
         val session = question.body.session
         this.session = session
