@@ -1,0 +1,47 @@
+# A trial for docs/v1/OCR_PLAN.md: what the text recogniser of Windows can do. Installs nothing.
+# It is removed again once the results are written down.
+name: G4 OCR trial
+
+on:
+  push:
+    branches: [feat/g4-study]
+    paths:
+      - "docs/v1/ocr_trial/**"
+      - ".github/workflows/g4-ocr-trial.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which languages Windows offers for reading text
+        shell: powershell
+        continue-on-error: true
+        run: |
+          $all = Get-WindowsCapability -Online -Name 'Language.*'
+          "Offered as recogniser (OCR):"
+          ($all | Where-Object Name -like 'Language.OCR*' | ForEach-Object { "$($_.Name) $($_.State)" }) -join "`n"
+          "Everything offered for Vietnamese:"
+          ($all | Where-Object Name -like '*vi-VN*' | ForEach-Object { "$($_.Name) $($_.State)" }) -join "`n"
+      - name: What it reads, called from PowerShell
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File docs/v1/ocr_trial/windows_facts.ps1 -Out "$env:RUNNER_TEMP\ocr"
+      - name: Interfaces in the Windows headers on this machine
+        shell: bash
+        run: |
+          root=$(ls -d "/c/Program Files (x86)/Windows Kits/10/Include/"*/winrt | tail -1)
+          for one in IOcrEngineStatics:windows.media.ocr.h IOcrEngine:windows.media.ocr.h IOcrResult:windows.media.ocr.h ILanguageFactory:windows.globalization.h ICryptographicBufferStatics:windows.security.cryptography.h ISoftwareBitmapStatics:windows.graphics.imaging.h; do
+            grep -m1 -A40 -E "^ *${one%%:*} : public IInspectable" "$root/${one##*:}" | grep -E " : public|STDMETHODCALLTYPE|^ *\}" | sed '/^ *}/q'
+            grep -m1 -B2 -E "^ *${one%%:*} : public IInspectable" "$root/${one##*:}" | grep MIDL_INTERFACE
+          done
+      - name: The same without any library, called with ctypes
+        shell: bash
+        run: python docs/v1/ocr_trial/windows_ctypes.py "$RUNNER_TEMP/ocr"
