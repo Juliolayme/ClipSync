@@ -102,6 +102,7 @@ class RequestManager:
                     return self._moved(response.url)
                 login_url = self.config.data["server_url"] + LOGIN_URL
 
+            identity.require(self.config)
             # Login with the credentials
             form_data = {
                 "username": self.config.data["username"],
@@ -116,6 +117,7 @@ class RequestManager:
                 return self._moved(urljoin(login_url, response.headers.get("Location", "")))
             if response.is_redirect:
                 # The usual answer to a sign-in, right or wrong. Only this page is opened, nothing is sent.
+                identity.require(self.config)  # The new cookie goes along.
                 response = session.get(
                     urljoin(login_url, response.headers["Location"]), verify=self._verify(), timeout=LOGIN_TIMEOUT)
             if response.status_code != 200:
@@ -166,7 +168,7 @@ class RequestManager:
     def maxsize(self) -> int:
         try:
             response = RequestManager.get(
-                url=self.config.data["server_url"] + MAXSIZE_URL,
+                url=identity.require(self.config) + MAXSIZE_URL,
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
                 },
@@ -186,7 +188,7 @@ class RequestManager:
     def get_server_mode(self) -> str:
         try:
             response = RequestManager.get(
-                url=self.config.data["server_url"] + SERVER_MODE_URL,
+                url=identity.require(self.config) + SERVER_MODE_URL,
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
                 },
@@ -204,7 +206,7 @@ class RequestManager:
     def get_stun_url(self) -> str:
         try:
             response = RequestManager.get(
-                url=self.config.data["server_url"] + STUN_URL,
+                url=identity.require(self.config) + STUN_URL,
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
                 },
@@ -251,7 +253,7 @@ class RequestManager:
     def get_csrf_token(self) -> str:
         try:
             response = RequestManager.get(
-                url=self.config.data["server_url"] + CSRF_URL,
+                url=identity.require(self.config) + CSRF_URL,
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
                 },

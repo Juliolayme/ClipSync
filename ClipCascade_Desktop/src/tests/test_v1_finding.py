@@ -283,6 +283,23 @@ class TestMoving(HomeCase):
         self.assertFalse(self.manager.connect()[0])
         self.assertEqual([path for path, _, _ in old.secrets], ["/server-mode"])
 
+    def test_both_ways_of_syncing_ask_right_before_the_connection(self):
+        """Cleaning up before it can take a minute and more."""
+        from p2p.p2p_manager import P2PManager
+        from stomp_ws.stomp_manager import STOMPManager
+        old = self.add(HomeServer("127.0.0.2", Key()))
+        self.signed_in(old.url)
+        old.key = None  # As if another device were there now.
+        old.secrets.clear()
+        old.requests.clear()
+        self.config.data["websocket_url"] = old.url.replace("http", "ws") + "/clipsocket"
+        for kind in P2PManager, STOMPManager:
+            with self.subTest(kind.__name__):
+                manager = mock.Mock(is_connected=False, disconnected=False, client=None, ws_client=None,
+                                    config=self.config, _disconnect_future=None)
+                self.assertFalse(kind._connect_once(manager)[0])
+        self.assertEqual((old.secrets, set(old.requests)), ([], {"/server-identity"}))
+
     def others_try_too(self):
         """Files, signing out, adding a phone and the list of receivers."""
         signals = SignalConnection(self.config, lambda: ("a", "linux"), None, None, lambda: None)

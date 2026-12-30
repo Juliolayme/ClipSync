@@ -15,6 +15,7 @@ from utils.reconnect import ReconnectMixin
 from utils.transfer_flow import send_shared_fragments, TransferSuperseded
 from utils.transfer_limits import (SIZE_FIELD, valid_size, receive_limit, capability_message,
                                   read_capability, allows_content, metadata_size, content_size)
+from finding import identity
 from utils.cipher_manager import CipherManager
 from clipboard.clipboard_manager import ClipboardManager
 from utils.notification_manager import NotificationManager
@@ -192,6 +193,7 @@ class P2PManager(ReconnectMixin, WSInterface):
             self.schedule_task(self._prepare_reconnect_bootstrap()).result(timeout=90)
             if self.disconnected:
                 return False, "Websocket disconnected"
+            identity.require(self.config)  # The connection brings the cookie.
             self.ws_client = websocket.WebSocketApp(
                 url=self.config.data["websocket_url"],
                 header={"Cookie": RequestManager.format_cookie(self.config.data["cookie"])},
