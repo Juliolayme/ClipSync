@@ -18,6 +18,7 @@ const phone = {
   pendingShare: null,
   finishedSends: {},
   files: {}, // uri → bytes
+  folders: {}, // uri → {name, size, files, leftOut}, or why it cannot be read
   history: {index: null, texts: {}, kept: null, cleared: 0},
   probes: {}, // address → what ServerTls.probe() finds
   runId: null,
@@ -115,6 +116,14 @@ NativeModules.FileSharing = {
     uri, name: uri.split('/').pop(), size: phone.files[uri]?.length ?? -1,
   })))),
   send: jest.fn(async () => {}),
+  countFolder: jest.fn(async uri => {
+    const folder = phone.folders[uri];
+    if (folder instanceof Error) throw folder;
+    return JSON.stringify({uri, ...folder});
+  }),
+  stopCounting: jest.fn(),
+  sendFolder: jest.fn(async () => {}),
+  openFolder: jest.fn(async () => {}),
   forget: jest.fn(),
   cancel: jest.fn(),
   dismiss: jest.fn(),

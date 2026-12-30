@@ -1,10 +1,10 @@
 // Sending files as a person sees it: the real app on the stand-in phone, with
 // the native half replaced by the states it would report.
 import React from 'react';
-import {Alert, AppState, DeviceEventEmitter, NativeModules, TextInput} from 'react-native';
+import {AccessibilityInfo, Alert, AppState, DeviceEventEmitter, NativeModules, TextInput} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import notifee, {EventType} from '@notifee/react-native';
-import {pick} from '@react-native-documents/picker';
+import {pick, pickDirectory} from '@react-native-documents/picker';
 
 const {act} = ReactTestRenderer;
 const phone = require('../jest/phone');
@@ -15,9 +15,9 @@ const leaveTheApp = AppState.addEventListener.mock.calls.filter(([event]) => eve
 
 const native = NativeModules.FileSharing;
 const en = STRINGS.en;
-const PC = {id: 'pc-id', name: 'DESKTOP-1', kind: 'windows'};
+const PC = {id: 'pc-id', name: 'DESKTOP-1', kind: 'windows', folders: true};
 const LAPTOP = {id: 'laptop-id', name: '', kind: 'other'};
-const READY = {support: 'yes', connected: true, devices: [PC], transfers: []};
+const READY = {support: 'yes', connected: true, words: true, devices: [PC], transfers: []};
 const SENDING = {
   id: 'out', outgoing: true, device: 'DESKTOP-1', name: 'a.pdf', files: 2, finishedFiles: 0, total: 10_000_000, moved: 2_500_000,
   speed: 1_000_000, phase: 'moving', outcome: null, way: 'tcp', folder: null,
@@ -110,6 +110,134 @@ test('pick files, pick a device, watch, cancel', async () => {
   await press(`${en['share.hide']}: To DESKTOP-1`);
   expect(native.dismiss).toHaveBeenCalledWith('out');
   expect(texts()).not.toContain(en['share.end.cancelledThere']);
+});
+
+const PHOTOS = 'content://docs/tree/photos';
+const pickAFolder = async (label = en['share.pickFolder']) => {
+  pickDirectory.mockResolvedValueOnce({uri: PHOTOS, bookmarkStatus: 'success'});
+  await press(label);
+};
+
+test('pick a folder, watch it being counted, send it', async () => {
+  let counted;
+  phone.folders = {[PHOTOS]: {name: 'Ảnh Đà Lạt', size: 50_000_000, files: 1234, leftOut: 2}};
+  await report(READY);
+  await press(en['share.title']);
+  native.countFolder.mockImplementationOnce(uri => new Promise(resolve => {
+    counted = () => resolve(JSON.stringify({uri, ...phone.folders[uri]}));
+  }));
+  await pickAFolder();
+  await shows(en['share.counting']);
+  await act(async () => { DeviceEventEmitter.emit('FOLDER_COUNT', 800); });
+  await shows('800 files so far…');
+  expect(button(en['share.pick']).props.disabled).toBe(true);
+  await act(async () => counted());
+  await shows('Ảnh Đà Lạt');
+  await shows('1234 files, 50.0 MB');
+  await shows('2 items in this folder cannot be read and are left out.');
+  // The ways that cannot take a folder are not offered.
+  expect(button(en['pair.toSomeone'])).toBeUndefined();
+  await press('Send to DESKTOP-1 (Windows)');
+  expect(native.sendFolder).toHaveBeenCalledWith(PC.id, PHOTOS);
+  expect(native.forget).not.toHaveBeenCalledWith([PHOTOS]);
+  await shows(en['share.pickFirst']);
+  const going = {...SENDING, name: 'Ảnh Đà Lạt', folders: 1, files: 1234, finishedFiles: 100};
+  await report({...READY, transfers: [going]});
+  await shows('100 / 1234 files · 2.5 MB of 10.0 MB · 1.0 MB/s');
+  await shows('Ảnh Đà Lạt');
+});
+
+test('counting can be stopped, and what is wrong with a folder is said', async () => {
+  // The stand-in for this would take every notice away at once.
+  const patient = jest.spyOn(AccessibilityInfo, 'getRecommendedTimeoutMillis').mockResolvedValue(5000);
+  await report(READY);
+  await press(en['share.title']);
+  let stopped;
+  native.countFolder.mockImplementationOnce(() => new Promise((_, reject) => {
+    stopped = () => reject(Object.assign(new Error('stopped'), {code: 'STOPPED'}));
+  }));
+  await pickAFolder();
+  await shows(en['share.counting']);
+  await press(en['common.cancel']);
+  expect(native.stopCounting).toHaveBeenCalled();
+  await act(async () => stopped());
+  await shows(en['share.filesText']);
+  expect(native.forget).toHaveBeenLastCalledWith([PHOTOS]);
+
+  for (const [folder, sentence] of [
+    [Object.assign(new Error(), {code: 'TOO_MANY'}), 'share.folderTooMany'], [Object.assign(new Error(), {code: 'UNREADABLE'}), 'share.folderFailed'],
+    [{name: 'x', size: 0, files: 0, leftOut: 0}, 'share.folderEmpty'],
+  ]) {
+    phone.folders = {[PHOTOS]: folder};
+    await pickAFolder();
+    await shows(en[sentence]);
+    expect(button('Send to DESKTOP-1 (Windows)').props.disabled).toBe(true);
+  }
+  // Files take the place of a folder, and give the access back.
+  phone.folders = {[PHOTOS]: {name: 'x', size: 10, files: 1, leftOut: 0}};
+  await pickAFolder();
+  await shows('1 file, 1 KB');
+  pick.mockResolvedValueOnce([{uri: 'content://docs/a.pdf'}]);
+  await press(en['share.pick']);
+  await shows('a.pdf');
+  expect(native.forget).toHaveBeenLastCalledWith([PHOTOS]);
+  patient.mockImplementation(() => Promise.resolve(false));
+});
+
+test('a folder for a device or a server that is too old is explained', async () => {
+  const old = {...LAPTOP, name: 'OLD', folders: false};
+  phone.folders = {[PHOTOS]: {name: 'x', size: 10, files: 2, leftOut: 0}};
+  await report({...READY, devices: [PC, old]});
+  await press(en['share.title']);
+  await pickAFolder();
+  await shows(translate('en', 'share.folderNeedsDevice', {device: 'OLD'}));
+  expect(button('Send to OLD').props.disabled).toBe(true);
+  expect(button('Send to DESKTOP-1 (Windows)').props.disabled).toBe(false);
+  await report({...READY, words: false, devices: [{...PC, folders: false}]});
+  await shows(en['share.folderNeedsServer']);
+  expect(button('Send to DESKTOP-1 (Windows)').props.disabled).toBe(true);
+});
+
+test('without a network it stays on top, says so in both directions, and goes on', async () => {
+  AppState.currentState = 'active';
+  const out = {...SENDING, id: `out-${number}`};
+  const coming = {...COMING, id: `in-${number}`, device: 'LAPTOP'};
+  await report({...READY, transfers: [out, coming]});
+  await until(() => notifications().length === 1, 'only what comes has a notification');
+  const waits = {phase: 'paused', secondsLeft: 540, speed: 0};
+  await report({...READY, connected: false, devices: [], transfers: [{...out, ...waits}, {...coming, ...waits}]});
+  expect(texts().filter(text => text === en['share.phase.paused'])).toHaveLength(2);
+  await shows('It waits for up to 9 more minutes and keeps what has arrived.');
+  expect(app.root.findAll(node => typeof node.type === 'string' && node.props.accessibilityRole === 'progressbar')).toHaveLength(2);
+  // At once, although the last notification is less than a second old.
+  await until(() => notifications().length === 3, 'both to say it');
+  for (const notification of notifications().slice(1)) {
+    expect(notification.body).toBe(`${en['share.phase.paused']}. It waits for up to 9 more minutes and keeps what has arrived.`);
+    expect(notification.android.ongoing).toBe(true);
+  }
+  await press(en['share.title']);
+  await shows(en['share.phase.paused']);
+  await press(`${en['common.cancel']}: From LAPTOP`);
+  expect(native.cancel).toHaveBeenCalledWith(coming.id);
+  await report({...READY, transfers: [out, {...coming, outcome: 'cancelled'}]});
+  await until(() => notifications().at(-1).body === '2.5 MB of 10.0 MB · 1.0 MB/s', 'the notification to go on');
+  await report({...READY, transfers: [{...out, outcome: 'notBack'}, {...coming, outcome: 'cancelled'}]});
+  await shows(en['share.end.notBack']);
+  await until(() => notifee.cancelNotification.mock.calls.some(([id]) => id.endsWith(out.id)), 'it to go away, the screen shows it');
+});
+
+test('a received folder opens itself', async () => {
+  const done = {...COMING, name: 'Ảnh', folders: 1, files: 3, finishedFiles: 3, outcome: 'done'};
+  await report({...READY, transfers: [{...done, id: `f-${number}`, folder: 'downloads/Ảnh (1)'}]});
+  await shows('3 files saved to Downloads/ClipCascade/Ảnh (1).');
+  await press(en['share.openFolder']);
+  expect(native.openFolder).toHaveBeenLastCalledWith('downloads/Ảnh (1)');
+  const inside = 'content://com.android.externalstorage.documents/tree/primary%3APhim/document/primary%3APhim%2F%E1%BA%A2nh';
+  await report({...READY, transfers: [{...done, id: `g-${number}`, folder: inside}]});
+  await shows('3 files saved to Phone storage/Phim/Ảnh.');
+  await press(en['share.openFolder']);
+  expect(native.openFolder).toHaveBeenLastCalledWith(inside);
+  expect(native.openDownloads).not.toHaveBeenCalled();
 });
 
 test('nothing can be sent before files are chosen, and unreadable ones are named', async () => {

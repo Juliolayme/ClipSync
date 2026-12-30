@@ -1,12 +1,14 @@
-// Pick files, pick one of the person's devices, watch them go. What another app
+// Pick files or a folder, pick one of the person's devices, watch them go. What another app
 // has shared can also go to somebody else, by a code (ShareScreen.js).
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
 import {Body, Button, Card, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
 import {CurrentTransfers, TransferList} from '../components/transfers';
-import {describeFiles, forgetFiles, pickFiles, sendFiles, takeShared} from '../FileSharing';
-import {devicesState, formatBytes, splitTransfers} from '../FileSharingRules';
+import {
+  describeFiles, forgetFiles, pickFiles, pickFolder, sendFiles, sendFolder, stopCounting, takeShared,
+} from '../FileSharing';
+import {devicesState, folderProblem, formatBytes, splitTransfers} from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
 import {useTheme} from '../theme';
 
@@ -30,17 +32,34 @@ function ChosenFiles({files}) {
   );
 }
 
+function ChosenFolder({folder}) {
+  const t = useT();
+  const {language} = useLanguage();
+  return (
+    <View accessibilityLiveRegion="polite">
+      <Body numberOfLines={2} ellipsizeMode="middle">{folder.name}</Body>
+      <Small>{t('share.chosen', {count: folder.files, size: formatBytes(folder.size, language)})}</Small>
+      {folder.leftOut > 0 && <Small>{t('share.folderLeftOut', {count: folder.leftOut})}</Small>}
+    </View>
+  );
+}
+
+const FOLDER_ERRORS = {TOO_MANY: 'share.folderTooMany', UNREADABLE: 'share.folderFailed'};
+
 // toDevices  whether files can go to the person's own devices now
 // onByCode   gets {files} or {text} for somebody else; missing when the server does not offer it
 export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, notify}) {
   const t = useT();
   const theme = useTheme();
   const [files, setFiles] = useState([]);
+  const [folder, setFolder] = useState(null);
+  const [counted, setCounted] = useState(null); // files so far, while a folder is read
   const [text, setText] = useState(null);
   const [reading, setReading] = useState(false);
   const [sendAsBefore, setSendAsBefore] = useState(null);
-  const latest = useRef(files);
-  latest.current = files;
+  // What this screen has access to until it is sent.
+  const latest = useRef([]);
+  latest.current = folder ? [folder] : files;
   const view = useRef(null);
 
   // `load` answers with the described files.
@@ -53,6 +72,7 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
       if (readable.length) {
         forgetFiles(latest.current.filter(old => !readable.some(file => file.uri === old.uri)));
         setFiles(readable);
+        setFolder(null);
       }
     } catch (error) {
       if (!(isErrorWithCode(error) && error.code === errorCodes.OPERATION_CANCELED)) notify(t('share.pickFailed'), 'danger');
@@ -60,6 +80,27 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
       setReading(false);
     }
   }, [notify, t]);
+
+  const chooseFolder = async () => {
+    try {
+      const found = await pickFolder(setCounted);
+      if (!found.files) {
+        forgetFiles([found].filter(({uri}) => latest.current.every(old => old.uri !== uri)));
+        notify(t('share.folderEmpty'), 'warn');
+        return;
+      }
+      forgetFiles(latest.current.filter(old => old.uri !== found.uri));
+      setFiles([]);
+      setFolder(found);
+    } catch (error) {
+      // The same folder again: what was read before is gone too.
+      setFolder(old => (old && old.uri === error?.uri ? null : old));
+      if (['STOPPED', errorCodes.OPERATION_CANCELED].includes(error?.code)) return;
+      notify(t(FOLDER_ERRORS[error?.code] ?? 'share.folderFailed'), 'danger');
+    } finally {
+      setCounted(null);
+    }
+  };
 
   // Files that came from another app's Share menu.
   useEffect(() => {
@@ -71,13 +112,17 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
   }, [sharing.shared, choose]);
 
   // Leaving without sending gives back the access to the files.
-  useEffect(() => () => forgetFiles(latest.current), []);
+  useEffect(() => () => {
+    stopCounting();
+    forgetFiles(latest.current);
+  }, []);
 
   const send = async device => {
     try {
-      await sendFiles(device.id, files);
+      await (folder ? sendFolder(device.id, folder) : sendFiles(device.id, files));
       latest.current = [];
       setFiles([]);
+      setFolder(null);
       setSendAsBefore(null);
       // The progress shows at the top.
       view.current?.scrollTo({y: 0});
@@ -99,7 +144,10 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
 
   const state = devicesState(sharing);
   const toDevice = toDevices && text === null;
-  const ready = text !== null || files.length > 0;
+  const chosen = files.length > 0 || !!folder;
+  const ready = text !== null || chosen;
+  const busy = reading || counted !== null;
+  const problems = folder ? sharing.devices.map(device => folderProblem(sharing, device)) : [];
   const {earlier} = splitTransfers(sharing.transfers);
   return (
     <Screen view={view}>
@@ -117,13 +165,22 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
       )}
 
       {text === null && <Card title={t('share.filesTitle')}>
-        {files.length > 0 ? <ChosenFiles files={files} /> : <Body muted>{t('share.filesText')}</Body>}
+        {files.length > 0 ? <ChosenFiles files={files} /> : folder ? <ChosenFolder folder={folder} /> : <Body muted>{t('share.filesText')}</Body>}
         <Button
-          kind={files.length ? 'plain' : 'accent'}
+          kind={chosen ? 'plain' : 'accent'}
           label={reading ? t('share.reading') : files.length ? t('share.pickOthers') : t('share.pick')}
           busy={reading}
+          disabled={busy}
           onPress={() => choose(pickFiles)}
         />
+        <Button
+          label={counted === null ? t(folder ? 'share.pickOtherFolder' : 'share.pickFolder')
+            : counted > 0 ? t('share.countingSoFar', {count: counted}) : t('share.counting')}
+          busy={counted !== null}
+          disabled={busy}
+          onPress={chooseFolder}
+        />
+        {counted !== null && <TextButton label={t('common.cancel')} onPress={stopCounting} />}
       </Card>}
 
       <Card title={t('share.deviceTitle')}>
@@ -139,20 +196,26 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
             <Body muted>{t('share.aloneText')}</Body>
           </View>
         )}
-        {toDevice && state === 'ready' && !files.length && <Body muted>{t('share.pickFirst')}</Body>}
-        {toDevice && state === 'ready' && sharing.devices.map(device => (
-          <Button
-            key={device.id}
-            label={t('share.sendTo', {device: `${device.name || t('share.unnamed')}${KINDS[device.kind] ? ` (${KINDS[device.kind]})` : ''}`})}
-            disabled={!files.length || reading}
-            onPress={() => send(device)}
-          />
+        {toDevice && state === 'ready' && !chosen && <Body muted>{t('share.pickFirst')}</Body>}
+        {toDevice && state === 'ready' && problems.includes('server') && <Body>{t('share.folderNeedsServer')}</Body>}
+        {toDevice && state === 'ready' && sharing.devices.map((device, index) => (
+          <Fragment key={device.id}>
+            <Button
+              label={t('share.sendTo', {device: `${device.name || t('share.unnamed')}${KINDS[device.kind] ? ` (${KINDS[device.kind]})` : ''}`})}
+              disabled={!chosen || busy || !!problems[index]}
+              onPress={() => send(device)}
+            />
+            {problems[index] === 'device' && (
+              <Small style={styles.help}>{t('share.folderNeedsDevice', {device: device.name || t('share.unnamed')})}</Small>
+            )}
+          </Fragment>
         ))}
-        {!!sendAsBefore && ready && (
+        {/* These two ways take files and text only. */}
+        {!!sendAsBefore && ready && !folder && (
           onByCode ? <Button label={t('pair.toAll')} disabled={reading} onPress={sendTheUsualWay} />
             : <TextButton label={t('share.asBefore')} onPress={sendTheUsualWay} />
         )}
-        {!!onByCode && (
+        {!!onByCode && !folder && (
           <>
             <Button label={t('pair.toSomeone')} disabled={!ready || reading} onPress={byCode} />
             <Small style={styles.help}>{t('pair.toSomeoneHelp')}</Small>

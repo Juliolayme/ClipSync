@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const {STRINGS, translate} = require('../Strings.js');
 const {
-  formatBytes, percent, recentTransfers, splitTransfers, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  folderProblem, formatBytes, percent, waitingTime, recentTransfers, splitTransfers, transferTitle, fileNames, transferStatus, transferTone, devicesState,
 } = require('../FileSharingRules.js');
 
 const vi = (key, params) => translate('vi', key, params);
@@ -59,6 +59,32 @@ test('the end says what happened, what to do and what was kept', () => {
     `${STRINGS.vi['share.end.lost']} 2 trên 3 tệp đã đến trước đó và được giữ lại.`);
   assert.deepEqual(['done', 'cancelled', 'cancelledThere', 'lost', null].map(outcome => transferTone({...transfer, outcome})),
     ['ok', 'muted', 'muted', 'danger', 'muted']);
+});
+
+test('a transfer without a network says that it goes on, and for how long it waits', () => {
+  const waits = {...transfer, phase: 'paused', secondsLeft: 540};
+  assert.equal(status(waits), 'Đang chờ mạng, sẽ tự gửi tiếp');
+  assert.equal(waitingTime(waits, vi), 'Chờ thêm tối đa 9 phút, phần đã đến vẫn được giữ.');
+  assert.equal(waitingTime({...waits, secondsLeft: 60}, en), 'It waits for up to 1 more minute and keeps what has arrived.');
+  assert.equal(waitingTime({...waits, secondsLeft: 30}, vi), 'Chờ thêm tối đa 30 giây.');
+  assert.equal(waitingTime(transfer, vi), '');
+  assert.equal(waitingTime({...waits, outcome: 'cancelled'}, vi), '');
+  assert.equal(transferTone(waits), 'warn');
+  assert.deepEqual(splitTransfers([waits]).current, [waits]);
+});
+
+test('a folder goes by its name and counts its files', () => {
+  const sent = {...transfer, name: 'Ảnh Đà Lạt', folders: 1, files: 500, finishedFiles: 123};
+  assert.equal(fileNames(sent, vi), 'Ảnh Đà Lạt');
+  assert.equal(status(sent), '123 / 500 tệp · 12,3 MB trên 50,0 MB');
+  assert.equal(status({...sent, speed: 1_000_000}, en, 'en'), '123 / 500 files · 12.3 MB of 50.0 MB · 1.0 MB/s');
+  assert.equal(status({...sent, outcome: 'done'}), 'Đã lưu 500 tệp vào Downloads/ClipCascade.');
+});
+
+test('whoever is too old for folders is named', () => {
+  assert.equal(folderProblem({words: false}, {folders: false}), 'server');
+  assert.equal(folderProblem({words: true}, {folders: false}), 'device');
+  assert.equal(folderProblem({words: true}, {folders: true}), null);
 });
 
 test('the home screen shows everything that is going on and the last three', () => {

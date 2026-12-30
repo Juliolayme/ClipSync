@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
 import com.facebook.react.bridge.Promise
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.put
 /** What the screens may ask of file sharing. They hear about every change in a FILE_SHARING event. */
 class AndroidFileSharingModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private val files = AndroidFiles(context)
+    private val folders = AndroidFolders(context)
     private var sharing: AndroidFileSharing? = null
 
     override fun getName() = "FileSharing"
@@ -95,6 +97,61 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
         }
     }
 
+    /**
+     * What a picked folder holds: {uri, name, size, files, leftOut}. While it counts, FOLDER_COUNT events say how
+     * many files there are so far. Fails with TOO_MANY, or with STOPPED when another folder is picked or stopCounting() called.
+     */
+    @ReactMethod
+    fun countFolder(uri: String, promise: Promise) {
+        var told = 0L
+        folders.count(Uri.parse(uri), progress = { files ->
+            val now = SystemClock.elapsedRealtime()
+            if (now - told >= COUNT_EVERY && context.hasActiveReactInstance()) {
+                told = now
+                context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("FOLDER_COUNT", files)
+            }
+        }) { result ->
+            result.onSuccess { found ->
+                promise.resolve(buildJsonObject {
+                    put("uri", uri)
+                    put("name", found.name)
+                    put("size", found.bytes)
+                    put("files", found.files.size)
+                    put("leftOut", found.leftOut)
+                }.toString())
+            }.onFailure { error ->
+                val code = when (error) {
+                    is TooManyFiles -> "TOO_MANY"
+                    is AndroidFolders.Stopped -> "STOPPED"
+                    else -> "UNREADABLE"
+                }
+                promise.reject(code, "Could not read the folder", error)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun stopCounting() = folders.stop()
+
+    /** A folder that countFolder() has read, on its own. */
+    @ReactMethod
+    @Synchronized
+    fun sendFolder(deviceId: String, uri: String, promise: Promise) {
+        val running = sharing
+        if (running == null) {
+            promise.reject("NOT_RUNNING", "Sync is stopped")
+            return
+        }
+        try {
+            val tree = Uri.parse(uri)
+            val content = folders.take(tree)
+            running.sendFolders(deviceId, content.name, 1, files.sources(tree, content))
+            promise.resolve(null)
+        } catch (error: Exception) {
+            promise.reject("SEND_ERROR", "Could not send the folder", error)
+        }
+    }
+
     /** [chosen] is what describe() answered. */
     @ReactMethod
     @Synchronized
@@ -120,6 +177,7 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
     @ReactMethod
     fun forget(uris: ReadableArray) {
         val addresses = (0 until uris.size()).mapNotNull(uris::getString)
+        addresses.forEach { folders.forget(Uri.parse(it)) }
         files.background.execute { addresses.forEach { files.forget(Uri.parse(it)) } }
     }
 
@@ -136,16 +194,28 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
     }
 
     @ReactMethod
-    fun openDownloads(promise: Promise) {
+    fun openDownloads(promise: Promise) = open(inDownloads(AndroidStorage.FOLDER_NAME), promise)
+
+    /** A folder that was received: "downloads/Ảnh Đà Lạt", or its address in the folder the person chose. */
+    @ReactMethod
+    fun openFolder(folder: String, promise: Promise) = open(
+        if (folder.startsWith("${AndroidStorage.DOWNLOADS}/")) {
+            inDownloads(AndroidStorage.FOLDER_NAME + folder.removePrefix(AndroidStorage.DOWNLOADS))
+        } else {
+            Uri.parse(folder)
+        }, promise,
+    )
+
+    private fun inDownloads(path: String) = DocumentsContract.buildDocumentUri(
+        "com.android.externalstorage.documents", "primary:${Environment.DIRECTORY_DOWNLOADS}/$path",
+    )
+
+    private fun open(address: Uri, promise: Promise) {
         UiThreadUtil.runOnUiThread {
             val screen: Context = currentActivity ?: context
-            val folder = Intent(Intent.ACTION_VIEW).setDataAndType(
-                DocumentsContract.buildDocumentUri(
-                    "com.android.externalstorage.documents",
-                    "primary:${Environment.DIRECTORY_DOWNLOADS}/${AndroidStorage.FOLDER_NAME}",
-                ),
-                DocumentsContract.Document.MIME_TYPE_DIR,
-            )
+            val folder = Intent(Intent.ACTION_VIEW).setDataAndType(address, DocumentsContract.Document.MIME_TYPE_DIR)
+            // Only for a folder this app was given. Android refuses to pass on access that nobody has.
+            if (DocumentsContract.isTreeUri(address)) folder.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             try {
                 try {
                     screen.startActivity(folder.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -159,7 +229,12 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
         }
     }
 
+    private companion object {
+        const val COUNT_EVERY = 200L
+    }
+
     override fun onCatalystInstanceDestroy() {
+        folders.stop()
         files.background.shutdown()
         takeRunning()?.let { thread(name = "FileSharingStop") { it.stop() } }
     }

@@ -74,12 +74,16 @@ internal class AndroidStorage(
 
     private fun partName() = ".clipcascade-${UUID.randomUUID().toString().take(8)}$PART_ENDING"
 
-    /** [place] is where the unfinished file lies, noted down until it is finished or gone. */
+    /**
+     * [place] is where the unfinished file lies, noted down until it is finished or gone. With [many] files
+     * the note stays until the next one: removeLeftover() leaves finished files alone, and writing takes time.
+     */
     private inner class PartFile(
         private val place: Uri, private val output: OutputStream, private val publish: () -> Unit, private val delete: () -> Unit,
+        private val many: Boolean = false,
     ) : Part {
         init {
-            saved.setValue(partKey, place.toString())
+            note(place.toString())
         }
 
         override fun write(bytes: ByteArray, offset: Int, length: Int) = saving { output.write(bytes, offset, length) }
@@ -87,7 +91,7 @@ internal class AndroidStorage(
         override fun keep() = saving {
             output.close()
             publish()
-            forget()
+            if (!many) forget()
         }
 
         override fun discard() {
@@ -97,12 +101,94 @@ internal class AndroidStorage(
         }
 
         private fun forget() {
-            if (saved.getValue(partKey) == place.toString()) saved.setValue(partKey, "")
+            if (saved.getValue(partKey) == place.toString()) note("")
+        }
+    }
+
+    @Volatile private var noted: String? = null
+
+    private fun note(place: String) {
+        if (place == noted) return
+        noted = place
+        saved.setValue(partKey, place)
+    }
+
+    /** Folders of one transfer: where each top folder went, and which folders are there already. */
+    private abstract inner class Folders<T> {
+        private val tops = HashMap<String, String>()
+        private val made = HashMap<String, T>()
+
+        /** Makes a new folder in the place for received files, or null when there is something with this name. */
+        protected abstract fun makeTop(name: String): T?
+        protected abstract fun make(parent: T, path: String): T
+        protected abstract fun removeIfEmpty(folder: T)
+
+        /** The innermost ones first. */
+        fun removeEmpty() = made.entries.sortedByDescending { it.key.length }.forEach { runCatching { removeIfEmpty(it.value) } }
+
+        fun reserve(folders: List<String>) = saving {
+            for (top in folders) {
+                var name = top
+                var number = 0
+                while (true) {
+                    val folder = makeTop(name)
+                    if (folder != null) {
+                        made[name] = folder
+                        break
+                    }
+                    if (number == MOST_NAMES) throw IOException("No free name")
+                    name = FileNames.numbered(top, ++number)
+                }
+                tops[top] = name
+            }
+        }
+
+        fun nameOf(top: String) = tops[top] ?: throw Failure(Outcome.NOT_SAVED)
+
+        /** The folder for this file, made when it is the first one there. */
+        fun of(path: String): T {
+            val top = nameOf(FilePaths.top(path))
+            val inside = path.substringBeforeLast('/').split('/').drop(1)
+            var folder = made.getValue(top)
+            var place = top
+            for (name in inside) {
+                place += "/$name"
+                folder = made.getOrPut(place) { make(folder, place) }
+            }
+            return folder
         }
     }
 
     private inner class ChosenFolder(private val tree: Uri, private val directory: DocumentFile) : Storage {
         override val folder = tree.toString()
+
+        /** What is in it, asked for once: a file provider takes its time for each question. */
+        private val names by lazy {
+            val found = HashSet<String>()
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(directory.uri))
+            resolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { rows ->
+                while (rows.moveToNext()) rows.getString(0)?.let { found.add(it.lowercase(Locale.ROOT)) }
+            }
+            found
+        }
+
+        private val folders = object : Folders<Uri>() {
+            override fun makeTop(name: String) =
+                if (names.add(name.lowercase(Locale.ROOT))) makeFolder(directory.uri, name) else null
+            override fun make(parent: Uri, path: String) = makeFolder(parent, path.substringAfterLast('/'))
+            override fun removeIfEmpty(folder: Uri) {
+                val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(folder))
+                // Deleting a folder here takes everything in it along.
+                val isEmpty = resolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.count == 0 }
+                if (isEmpty == true) DocumentsContract.deleteDocument(resolver, folder)
+            }
+            private fun makeFolder(parent: Uri, name: String) =
+                DocumentsContract.createDocument(resolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, name) ?: throw IOException("No folder")
+        }
+
+        override fun reserve(folders: List<String>) = this.folders.reserve(folders)
+        override fun removeEmptyFolders() = folders.removeEmpty()
+        override fun folderOf(top: String): String = folders.of("$top/").toString()
 
         override fun freeBytes(): Long? {
             if (tree.authority != "com.android.externalstorage.documents") return null
@@ -112,18 +198,24 @@ internal class AndroidStorage(
             return root?.let(::freeAt)
         }
 
-        override fun create(name: String): Part = saving {
-            val file = directory.createFile(UNKNOWN_TYPE, partName()) ?: throw IOException("No file")
+        override fun create(path: String): Part = saving {
+            val inFolder = FilePaths.isInFolder(path)
+            val parent = if (inFolder) folders.of(path) else directory.uri
+            val file = DocumentsContract.createDocument(resolver, parent, UNKNOWN_TYPE, partName()) ?: throw IOException("No file")
+            val delete = { DocumentsContract.deleteDocument(resolver, file) }
             try {
                 PartFile(
-                    file.uri, resolver.openOutputStream(file.uri) ?: throw IOException("No access"),
+                    file, resolver.openOutputStream(file) ?: throw IOException("No access"),
                     publish = {
-                        if (!file.renameTo(unused(name) { directory.findFile(it) != null })) throw IOException("No new name")
+                        // In a folder of its own no name is taken. Android itself never puts a file over another one.
+                        val name = if (inFolder) path.substringAfterLast('/')
+                            else unused(path) { it.lowercase(Locale.ROOT) in names }.also { names.add(it.lowercase(Locale.ROOT)) }
+                        DocumentsContract.renameDocument(resolver, file, name) ?: throw IOException("No new name")
                     },
-                    delete = { file.delete() },
+                    delete = { delete() }, many = inFolder,
                 )
             } catch (error: Exception) {
-                file.delete()
+                runCatching { delete() }
                 throw error
             }
         }
@@ -135,11 +227,45 @@ internal class AndroidStorage(
         override val folder = DOWNLOADS
         override fun freeBytes() = freeAt(Environment.getExternalStorageDirectory())
 
-        override fun create(name: String): Part = saving {
+        private val base = "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER_NAME"
+
+        /** The folders themselves are only paths: Android makes them with the first file. */
+        private val folders = object : Folders<String>() {
+            override fun makeTop(name: String): String? {
+                val place = "$base/$name"
+                @Suppress("DEPRECATION") // Looking is allowed, and it also finds folders of other apps.
+                val folder = File(Environment.getExternalStorageDirectory(), place)
+                if (folder.exists() || holdsFiles(place)) return null
+                // Where Android allows it, nobody else can take the name from here on.
+                runCatching { folder.mkdirs() }
+                return place
+            }
+            override fun make(parent: String, path: String) = "$base/$path"
+
+            @Suppress("DEPRECATION")
+            override fun removeIfEmpty(folder: String) {
+                // Only an empty one can be deleted this way.
+                File(Environment.getExternalStorageDirectory(), folder).delete()
+            }
+        }
+
+        /** What this app knows of, also on Android 10, where it cannot look into the folder. "0" comes right behind "/". */
+        private fun holdsFiles(place: String): Boolean = resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} >= ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} < ?", arrayOf("$place/", "${place}0"), null,
+        )?.use { it.count > 0 } == true
+
+        override fun reserve(folders: List<String>) = this.folders.reserve(folders)
+        override fun removeEmptyFolders() = folders.removeEmpty()
+        override fun folderOf(top: String) = "$DOWNLOADS/${folders.nameOf(top)}"
+
+        override fun create(path: String): Part = saving {
+            val inFolder = FilePaths.isInFolder(path)
+            val name = path.substringAfterLast('/')
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, typeOf(name))
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER_NAME")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, if (inFolder) folders.of(path) else base)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }) ?: throw IOException("No file")
             try {
@@ -149,7 +275,7 @@ internal class AndroidStorage(
                         val shown = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                         if (resolver.update(uri, shown, null, null) != 1) throw IOException("Not published")
                     },
-                    delete = { resolver.delete(uri, null, null) },
+                    delete = { resolver.delete(uri, null, null) }, many = inFolder,
                 )
             } catch (error: Exception) {
                 resolver.delete(uri, null, null)
@@ -171,18 +297,39 @@ internal class AndroidStorage(
             }
         }
 
+        /** Each one is new, so nothing that lies there already can lead out of it. */
+        private val folders = object : Folders<File>() {
+            override fun makeTop(name: String) = File(directory, name).takeIf { it.mkdir() } ?: run {
+                if (!File(directory, name).exists()) throw IOException("No folder")
+                null
+            }
+            override fun make(parent: File, path: String) =
+                File(directory, path).also { if (!it.mkdir()) throw IOException("No folder") }
+            override fun removeIfEmpty(folder: File) {
+                folder.delete()
+            }
+        }
+
+        override fun reserve(folders: List<String>) = this.folders.reserve(folders)
+        override fun removeEmptyFolders() = folders.removeEmpty()
+        override fun folderOf(top: String) = "$DOWNLOADS/${folders.nameOf(top)}"
         override fun freeBytes() = freeAt(directory)
 
-        override fun create(name: String): Part = saving {
-            val file = File(directory, partName())
+        /** All files of a folder take turns with this one, so it is noted down once. */
+        private val sharedPart by lazy { File(directory, partName()) }
+
+        override fun create(path: String): Part = saving {
+            val inFolder = FilePaths.isInFolder(path)
+            val parent = if (inFolder) folders.of(path) else directory
+            val file = if (inFolder) sharedPart else File(directory, partName())
             PartFile(
                 Uri.fromFile(file), FileOutputStream(file),
                 publish = {
-                    val target = File(directory, unused(name) { File(directory, it).exists() })
+                    val target = File(parent, unused(path.substringAfterLast('/')) { File(parent, it).exists() })
                     if (!file.renameTo(target)) throw IOException("No new name")
                     MediaScannerConnection.scanFile(context, arrayOf(target.path), null, null)
                 },
-                delete = { file.delete() },
+                delete = { file.delete() }, many = inFolder,
             )
         }
     }
@@ -204,6 +351,9 @@ internal class AndroidStorage(
         /** Stands for Downloads/ClipCascade where a chosen folder has its address. */
         const val DOWNLOADS = "downloads"
         const val FOLDER_NAME = "ClipCascade"
+
+        /** So many folders with the same name are not there by accident. */
+        private const val MOST_NAMES = 10_000
         private const val PART_ENDING = ".part"
         private const val UNKNOWN_TYPE = "application/octet-stream"
     }

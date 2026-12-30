@@ -8,6 +8,7 @@ on:
       - "scripts/v1/android_smoke.sh"
       - "scripts/v1/android_core_tests.sh"
       - "docs/v1/file_share_vectors.json"
+      - "docs/v1/next3_vectors.json"
       - "docs/v1/link_vectors.json"
       - "docs/v1/share_vectors.json"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js"
