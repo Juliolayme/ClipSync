@@ -82,4 +82,5 @@ if __name__ == "__main__":
     check_itself(path, "history")
     check_itself(path, "files")
     check_itself(path, "link")
+    check_itself(path, "updates")
     print("The packaged app works")
