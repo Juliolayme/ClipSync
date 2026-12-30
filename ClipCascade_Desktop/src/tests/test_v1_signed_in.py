@@ -1,6 +1,7 @@
 """The devices that are signed in: asking for them, signing one out, and being the one that is signed out."""
 import http.server
 import json
+import os
 import threading
 import time
 import unittest
@@ -179,7 +180,7 @@ class TestBeingSignedOut(FilesCase):
                 wait(lambda: self.last(one)["reason"] and self.last(two)["reason"], "both ends", 5)
                 self.assertLess(time.monotonic() - began, 5)
                 self.assertEqual((self.last(one)["reason"], self.last(two)["reason"]), ("signed_out_there", "signed_out"))
-                wait(lambda: self.files(two) == {}, "removing what was half there")
+                wait(lambda: not os.listdir(two.test_folder), "removing what was half there")
                 self.assertEqual(two.signals.state, signaling.SIGN_IN)
                 self.assertEqual(one.signals.state, signaling.READY)
                 one.stop()
@@ -203,7 +204,8 @@ class TestBeingSignedOut(FilesCase):
         self.send(one, two, self.write("b.bin", b"b"))
         self.send(one, three, self.write("c.bin", b"c"))
         self.server.sign_out("lan.two")
-        wait(lambda: self.files(three) == {"c.bin": b"c"}, "the file for another device")
+        wait(lambda: self.last(one)["reason"], "the file for another device")
+        self.assertEqual(self.files(three), {"c.bin": b"c"})
         self.assertEqual([found["reason"] for found in one.snapshot()["transfers"]],
                          ["done", "signed_out_there", "signed_out_there"])
 
