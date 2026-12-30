@@ -5,6 +5,7 @@ import java.net.URISyntaxException;
 import java.util.Locale;
 import java.util.Map;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
@@ -24,31 +25,33 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
 /**
- * Looks at a request for /sharing before it becomes a socket: which page it comes from, from which
- * address, and whether its cookie still belongs to a login. A login is not needed.
+ * Looks at a request for /sharing before it becomes a socket: which page it comes from, whether its
+ * cookie still belongs to a login, and whether there is a place for it. A login is not needed. Whoever
+ * is refused can ask /share-info why, because a web page does not learn the status.
  */
 @Component
 class ShareHandshake implements HandshakeInterceptor {
 
-    static final String ADDRESS = ShareHandshake.class.getName() + ".address";
-    static final String USERNAME = ShareHandshake.class.getName() + ".username";
+    static final String LINE = ShareHandshake.class.getName() + ".line";
 
+    private final ShareWebSocketHandler handler;
     private final SessionRegistry sessionRegistry;
     private final IpAddressResolver ipAddressResolver;
 
-    ShareHandshake(SessionRegistry sessionRegistry, IpAddressResolver ipAddressResolver) {
+    ShareHandshake(ShareWebSocketHandler handler, SessionRegistry sessionRegistry, IpAddressResolver ipAddressResolver) {
+        this.handler = handler;
         this.sessionRegistry = sessionRegistry;
         this.ipAddressResolver = ipAddressResolver;
     }
 
     /** Null for guests. */
     static String username(WebSocketSession session) {
-        return (String) session.getAttributes().get(USERNAME);
+        return session.getAttributes().get(LINE) instanceof ShareLine line ? line.username() : null;
     }
 
     @Override
     public boolean beforeHandshake(@NonNull ServerHttpRequest request, @NonNull ServerHttpResponse response,
-            @NonNull WebSocketHandler handler, @NonNull Map<String, Object> attributes) {
+            @NonNull WebSocketHandler ignored, @NonNull Map<String, Object> attributes) {
         if (!(request instanceof ServletServerHttpRequest servletRequest)) {
             response.setStatusCode(HttpStatus.BAD_REQUEST);
             return false;
@@ -62,10 +65,17 @@ class ShareHandshake implements HandshakeInterceptor {
             response.setStatusCode(HttpStatus.FORBIDDEN);
             return false;
         }
-        attributes.put(ADDRESS, ipAddressResolver.limitKey(http));
-        if (http.getUserPrincipal() != null && isSignedIn(http.getSession(false))) {
-            attributes.put(USERNAME, http.getUserPrincipal().getName());
+        boolean isSignedIn = http.getUserPrincipal() != null && isSignedIn(http.getSession(false));
+        ShareWebSocketHandler.Admission admission = handler.admit(ipAddressResolver.limitKey(http),
+                isSignedIn ? http.getUserPrincipal().getName() : null);
+        if (admission.refusal() != null) {
+            response.setStatusCode(admission.refusal().reason() == ShareGuard.Reason.FULL ? HttpStatus.SERVICE_UNAVAILABLE
+                    : HttpStatus.TOO_MANY_REQUESTS);
+            response.getHeaders().set(HttpHeaders.RETRY_AFTER, String.valueOf(60 * admission.refusal().minutes()));
+            return false;
         }
+        attributes.put(LINE, admission.line());
+        http.setAttribute(LINE, admission.line());
         return true;
     }
 
@@ -111,7 +121,10 @@ class ShareHandshake implements HandshakeInterceptor {
 
     @Override
     public void afterHandshake(@NonNull ServerHttpRequest request, @NonNull ServerHttpResponse response,
-            @NonNull WebSocketHandler handler, @Nullable Exception exception) {
-        // Nothing to do.
+            @NonNull WebSocketHandler ignored, @Nullable Exception exception) {
+        if (request instanceof ServletServerHttpRequest servletRequest
+                && servletRequest.getServletRequest().getAttribute(LINE) instanceof ShareLine line && !line.isUpgraded()) {
+            handler.isGone(line);
+        }
     }
 }

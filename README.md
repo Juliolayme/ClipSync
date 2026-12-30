@@ -1153,7 +1153,7 @@ Defines the STOMP broker password for external message handling.
 <tr>
   <td>CC_FILE_RELAY_DAILY_MiB</td>
   <td>
-    How much the server passes on for one account in a day (UTC), in MiB, for sending files and the Share page together. Everything counts twice, as received and as sent, so the default is about 1 GiB of files.
+    How much the server passes on for one account in a day, in MiB, for sending files and the Share page together. Everything counts twice, as received and as sent, so the default is about 1 GiB of files.
     <br><br>
     <strong>Note:</strong><br>
     - Files that go directly from device to device do not count.<br>
@@ -1166,12 +1166,21 @@ Defines the STOMP broker password for external message handling.
 <tr>
   <td>CC_RELAY_MONTHLY_GiB</td>
   <td>
-    The same for everybody together in a calendar month (UTC), in GiB. Set it when your provider counts the traffic of your server. When it is used up, files only go directly from device to device until the month is over. Copied text and pictures do not count. The administrator sees the current month on the Server page.
+    The same for everybody together in a calendar month, in GiB. Set it when your provider counts the traffic of your server. When it is used up, files only go directly from device to device until the month is over. What devices on the Share page say to find each other counts too, but is never stopped by this. Copied text and pictures and the pages themselves do not count. The administrator sees the current month on the Server page.
     <br><br>
     <strong>Note:</strong><br>
     - <code>0</code> means unlimited.
   </td>
   <td>0</td>
+</tr>
+
+<!-- 43 -->
+<tr>
+  <td>CC_TIME_ZONE</td>
+  <td>
+    Where a day and a month begin for the two limits above, for example <code>Asia/Ho_Chi_Minh</code> or <code>Europe/Berlin</code>. Empty means the time zone of the server, which is UTC in most containers.
+  </td>
+  <td></td>
 </tr>
 
 </tbody>

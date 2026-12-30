@@ -157,6 +157,55 @@ test('both see the same number, and a no brings a new code', async () => {
   await until(() => texts().some(text => /^\d{3} \d{3}$/.test(text)), 'a new code');
 });
 
+test('a line that breaks while the number is compared in another app changes nothing', async () => {
+  const other = await meet();
+  const {number} = other.state;
+  await appState('background');
+  const mine = server.sockets.find(({url}) => url !== 'other');
+  await act(async () => { mine.drop(); });
+  await until(() => other.state.isAway, 'the other side to hear');
+  await shows(en['pair.numberOffline']);
+  await appState('active');
+  await until(() => !texts().includes(en['pair.numberOffline']) && !other.state.isAway, 'both to go on');
+  expect(texts()).toContain(number);
+  const theirs = server.sockets.find(({url}) => url === 'other');
+  await act(async () => { theirs.drop(); });
+  await shows(en['pair.numberAway']);
+  await until(() => !texts().includes(en['pair.numberAway']), 'the other one to be back');
+  await settle();
+  await press(en['pair.agree']);
+  await act(async () => { other.session.approve(); });
+  await until(() => other.state.phase === 'ready', 'the connection');
+  expect(other.state.number).toBe(number);
+  expect(other.state.tries).toBe(0);
+});
+
+test('leaving the tab does not begin the count anew, only the person does', async () => {
+  for (const [tries, notice] of [[1, 'one'], [2, 'other']]) {
+    const other = await meet();
+    await act(async () => { other.session.leave(); });
+    await shows(say(`pair.noticeTries.${notice}`, {count: tries}));
+    await pressTab('home');
+    await until(() => server.rooms.length === 0, 'the end of the code');
+  }
+  const other = await meet();
+  await act(async () => { other.session.leave(); });
+  await shows(en['pair.end.triesHeading']);
+  await pressTab('home');
+  await pressTab('share');
+  await shows(en['pair.end.triesHeading']);
+  expect(server.rooms).toHaveLength(0);
+  await press(en['pair.newCode']);
+  await until(() => texts().some(text => /^\d{3} \d{3}$/.test(text)), 'a new code');
+});
+
+test('when no line opens the reason comes from the server', async () => {
+  server.refuses = true;
+  info[HOME] = '{"version":1,"enabled":true,"stunUrl":"","refuses":"often","minutes":2}';
+  await pressTab('share');
+  await shows(say('pair.tooManyJoins.other', {count: 2}));
+});
+
 test('texts and links go both ways, and nothing opens by itself', async () => {
   const other = await connect();
   await act(async () => { other.session.sendText('https://example.org/a'); });

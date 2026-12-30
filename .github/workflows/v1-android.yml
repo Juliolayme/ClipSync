@@ -2,7 +2,7 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/v1-android, feat/files-android, feat/files-android-fixes, feat/files-e2e, feat/link-android, feat/link-scan, feat/link-check, feat/share-android, feat/share-hardening, feat/remote-qr]
+    branches: [feat/v1-app, feat/v1-android, feat/files-android, feat/files-android-fixes, feat/files-e2e, feat/link-android, feat/link-scan, feat/link-check, feat/share-android, feat/share-hardening, feat/share-hardening-2, feat/remote-qr]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
@@ -98,7 +98,7 @@ jobs:
         # no language for each app and no clipboard preview.
         # The branches for sending files try one phone only, to save time.
         include: >-
-          ${{ fromJSON(contains(fromJSON('["feat/share-android", "feat/share-hardening"]'), github.ref_name) && '[
+          ${{ fromJSON(contains(fromJSON('["feat/share-android", "feat/share-hardening", "feat/share-hardening-2"]'), github.ref_name) && '[
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan"]'), github.ref_name) && '[

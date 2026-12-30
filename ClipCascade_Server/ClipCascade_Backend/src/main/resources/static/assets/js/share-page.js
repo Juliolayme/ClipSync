@@ -23,7 +23,28 @@
   let texts = new Map(); // The items of my texts, by number.
   const SLEPT_MS = 10000; // A page that was hidden this long may have lost its line without knowing.
   let hiddenSince = 0;
-  const tries = { count: 0 }; // How often somebody broke off since the person last asked for a code.
+  // How often a connection broke off before both had said yes, since the person last asked for a code.
+  // It stays when the page is loaded again, for as long as this tab is open.
+  const TRIES = "clipcascade.share.tries";
+  const tries = {
+    known: 0,
+    get count() {
+      try {
+        this.known = Number(window.sessionStorage.getItem(TRIES)) || 0;
+      } catch (error) {
+        // This browser keeps nothing. Then it counts until the page is closed.
+      }
+      return this.known;
+    },
+    set count(count) {
+      this.known = count;
+      try {
+        window.sessionStorage.setItem(TRIES, String(count));
+      } catch (error) {
+        // As above.
+      }
+    },
+  };
 
   const log = createShareLog({
     list: byId("share-log"), empty: byId("list-empty"),
@@ -48,7 +69,7 @@
     texts = new Map();
     readyNotice = null;
     const own = new share.Session({
-      role, join, tries, device: { name: deviceName(), kind: "browser" }, crypto: share.webCrypto(window.crypto),
+      role, join, tries, askServer, device: { name: deviceName(), kind: "browser" }, crypto: share.webCrypto(window.crypto),
       openSocket: () => new WebSocket(`${server.replace(/^http/, "ws")}/sharing`),
       createPeer: () => (typeof RTCPeerConnection === "function" ? new RTCPeerConnection({ iceServers: stunUrl ? [{ urls: stunUrl }] : [] }) : null),
       listener: (event) => { if (session === own) onEvent(event); },
@@ -72,6 +93,8 @@
     return link;
   }
 
+  const askServer = async () => (await fetch("/share-info", { cache: "no-store" })).json();
+
   async function start() {
     if (!window.isSecureContext || !window.crypto?.subtle) {
       show("insecure");
@@ -80,7 +103,7 @@
     // Not waited for: some systems take long to answer.
     scanner.isAvailable().then((available) => { byId("tab-scan").hidden = !available; });
     try {
-      stunUrl = (await (await fetch("/share-info", { cache: "no-store" })).json()).stunUrl || "";
+      stunUrl = (await askServer()).stunUrl || "";
     } catch (error) {
       console.warn("Could not ask the server about sharing:", error); // The socket will say so too.
     }
@@ -107,10 +130,11 @@
 
   function onState({ phase, notice: why, ending, tries: count, isAway }) {
     if (phase === "waiting" && why) {
-      const key = { left: "share.noticeLeft", silent: "share.noticeSilent", broken: "share.noticeBroken", replaced: "share.noticeReplaced" }[why];
-      notice = { tone: "info", text: () => (count > 0 && why !== "replaced" ? tn("share.noticeTries", count) : t(key)) };
+      const key = { left: "share.noticeLeft", silent: "share.noticeSilent", broken: "share.noticeBroken", replaced: "share.noticeReplaced", late: "share.noticeLate" }[why];
+      const isOwn = why === "replaced" || why === "late"; // Nothing the other device did.
+      notice = { tone: "info", text: () => (count > 0 && !isOwn ? tn("share.noticeTries", count) : t(key)) };
     }
-    if (isAway) say(`${t("share.awayHeading")}. ${t("share.awayBody")}`);
+    if (isAway) say(phase === "connecting" || phase === "greeting" ? `${t("share.awayHeading")}. ${t("share.awayBody")}` : t("share.numberAway"));
     if (phase === "ended") {
       if (ending.error) console.warn("The connection was stopped:", ending.error);
       const failure = startProblem(ending);
@@ -133,8 +157,10 @@
     switch (reason) {
       case "noRoom": return () => t("share.noRoom");
       case "away": return () => t("share.stillAway");
-      case "tooMany": return () => (why === "traffic" ? t("share.tooManyToday")
-        : tn({ wrong: "share.tooMany", joins: "share.tooManyJoins", paused: "share.digitsPaused" }[why], minutes));
+      case "tooMany": {
+        const key = { wrong: "share.tooMany", joins: "share.tooManyJoins", paused: "share.digitsPaused", traffic: "share.tooManyTraffic" }[why];
+        return () => tn(key, minutes);
+      }
       case "full": return () => t("share.full");
       case "crowded": return () => t("share.crowded");
       case "unreachable": return () => t("share.unreachable");
@@ -185,7 +211,7 @@
         : role === "host" ? ["share.comingHeading", "share.comingBody"]
           : isAway ? ["share.awayHeading", "share.awayBody"] : ["share.callingHeading", "share.callingBody"];
       text("wait-heading", t(heading));
-      text("wait-body", t(body));
+      text("wait-body", phase === "linking" && lineText(session.state) || t(body));
       byId("wait-cancel").hidden = role === "host" && phase === "greeting";
       show("wait");
     } else if (phase === "ready") {
@@ -202,14 +228,19 @@
     }
   }
 
+  /** What to say while one of the two devices has no line and the other one waits for it. */
+  const lineText = ({ isOffline, isAway }) => (isOffline ? t("share.numberOffline") : isAway ? t("share.numberAway") : "");
+
   /** Whoever has a question to answer gets two buttons, everybody else only a way out. */
-  function renderNumber({ phase, asks, isTyped }) {
+  function renderNumber({ phase, asks, isTyped, ...state }) {
     const isHost = phase === "asking";
     const name = otherName();
     const [heading, body] = isHost ? (asks ? ["share.askHeading", "share.askBody"] : ["share.awaitGuestHeading", "share.awaitGuestBody"])
       : asks ? ["share.checkHeading", "share.checkBody"] : isTyped ? ["share.awaitHostHeading", "share.awaitHostBody"] : ["share.compareHeading", "share.compareBody"];
     text("number-heading", t(heading, { name }));
     text("number-body", t(body, { name }));
+    text("number-line", lineText(state));
+    byId("number-line").hidden = !lineText(state);
     const hadFocus = byId("number-host").contains(document.activeElement) || byId("number-guest").contains(document.activeElement);
     byId("number-host").hidden = !(isHost && asks);
     byId("number-guest").hidden = isHost || !asks;
@@ -436,11 +467,13 @@
     self: ["share.endSelfHeading", "share.endSelfBody"], left: ["share.endLeftHeading", "share.endLeftBody"],
     rejected: ["share.endRejectedHeading", "share.endRejectedBody"], lost: ["share.endLostHeading", "share.endLostBody"],
     noRoute: ["share.endNoRouteHeading", "share.endNoRouteBody"], relayUsed: ["share.endUsedHeading", "share.endUsedBody"],
+    lostOwn: ["share.endLostHeading", "share.endLostOwnBody"], triesOwn: ["share.endTriesOwnHeading", "share.endTriesOwnBody"],
     tries: ["share.endTriesHeading", "share.endTriesBody"], triesGuest: ["share.endTriesGuestHeading", "share.endTriesGuestBody"],
     unverified: ["share.endUnverifiedHeading", "share.endUnverifiedBody"], broken: ["share.endBrokenHeading", "share.endBrokenBody"],
   };
-  function renderEnd({ reason, usedUp }) {
-    const [heading, body] = endings[reason === "tries" && role === "guest" ? "triesGuest" : reason] ?? endings.broken;
+  function renderEnd({ reason, usedUp, own }) {
+    const which = own ? `${reason}Own` : reason === "tries" && role === "guest" ? "triesGuest" : reason;
+    const [heading, body] = endings[which] ?? endings[reason] ?? endings.broken;
     text("end-heading", t(heading));
     text("end-body", t({ day: "share.endDayBody", month: "share.endMonthBody" }[usedUp] ?? body));
     text("end-again", t(reason === "tries" ? "share.newCode" : "share.again"));

@@ -1,5 +1,6 @@
 package com.acme.clipcascade.config;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Queue;
@@ -7,6 +8,7 @@ import java.util.concurrent.Executor;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -36,6 +38,7 @@ abstract class QueuedConnection {
     private int waitingBytes;
     private boolean writing;
     private boolean closed;
+    private CloseStatus closesWith; // once the queue is empty, null when it does not close
 
     QueuedConnection(WebSocketSession session, Executor workers) {
         this.session = session;
@@ -68,7 +71,7 @@ abstract class QueuedConnection {
         // Asked now, because writing a binary message empties it.
         int cost = message.getPayloadLength() + FRAME_COST;
         synchronized (this) {
-            if (closed) {
+            if (closed || closesWith != null) {
                 return;
             }
             if (waitingBytes + cost <= MAX_WAITING_BYTES) {
@@ -93,12 +96,40 @@ abstract class QueuedConnection {
     private void writeQueue() {
         for (Waiting next = next(null); next != null; next = next(next)) {
             try {
-                session.sendMessage(next.message());
+                write(session, next.message());
             } catch (Exception e) {
                 logger.debug("Could not write to {}", description());
                 close(CloseStatus.SERVER_ERROR);
                 return;
             }
+        }
+        CloseStatus status;
+        synchronized (this) {
+            status = closesWith;
+        }
+        if (status != null) {
+            close(status);
+        }
+    }
+
+    /** What has been said already still gets out, because it can be the reason. Nothing new does. */
+    void closeAfterwards(CloseStatus status) {
+        synchronized (this) {
+            closesWith = status;
+            if (writing) {
+                return;
+            }
+        }
+        close(status);
+    }
+
+    /** Waits until all of it is on its way. */
+    void write(WebSocketSession session, WebSocketMessage<?> message) throws IOException {
+        session.sendMessage(message);
+        if (message instanceof BinaryMessage) {
+            // Whoever takes files slowly is there, although the answer to a ping only comes after all of them.
+            // A ping of ours says nothing: it also gets out when nobody is there any more.
+            seen();
         }
     }
 
@@ -141,6 +172,11 @@ abstract class QueuedConnection {
 
     synchronized boolean isClosed() {
         return closed;
+    }
+
+    /** Closed, or it will be as soon as everything has got out. */
+    synchronized boolean isEnding() {
+        return closed || closesWith != null;
     }
 
     synchronized int waitingBytes() {

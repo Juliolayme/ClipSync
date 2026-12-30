@@ -17,6 +17,7 @@ class ShareGuard {
     static final int WRONG_PER_MINUTE = 300;
     static final int JOINS_PER_MINUTE = 30;
     static final int JOINS_PER_HOUR = 300;
+    static final int CONNECTIONS_PER_MINUTE = 120;
 
     /** What a socket takes up of its address. One that is paired and costs hardly any traffic counts a quarter. */
     static final int FULL = 4;
@@ -34,8 +35,14 @@ class ShareGuard {
         WRONG,
         /** Somebody is guessing, so nobody can use digits. A scanned code or a link still works. */
         PAUSED,
-        /** The devices of this address have said too much to each other today, see TrafficBudget. */
-        TRAFFIC;
+        /** The devices of this address have said too much for now, see TrafficBudget. */
+        TRAFFIC,
+        /** Before there is a connection: this address has too many. */
+        CROWDED,
+        /** Before there is a connection: this address opened too many within a minute. */
+        OFTEN,
+        /** Before there is a connection: the whole server has too many. */
+        FULL;
 
         String word() {
             return name().toLowerCase(Locale.ROOT);
@@ -78,8 +85,12 @@ class ShareGuard {
 
         /** 0 when it is not too often yet. */
         private long wait(String address) {
+            return wait(address, allowed);
+        }
+
+        private long wait(String address, int tooMany) {
             Count count = counts.get(address);
-            return count == null || count.count < allowed ? 0 : count.since + window - nanoTime.getAsLong();
+            return count == null || count.count < tooMany ? 0 : Math.max(0, count.since + window - nanoTime.getAsLong());
         }
     }
 
@@ -88,6 +99,7 @@ class ShareGuard {
     private final Counter wrong = new Counter(WRONG_WINDOW, WRONG_PER_ADDRESS);
     private final Counter joinsPerMinute = new Counter(Duration.ofMinutes(1), JOINS_PER_MINUTE);
     private final Counter joinsPerHour = new Counter(Duration.ofHours(1), JOINS_PER_HOUR);
+    private final Counter connections = new Counter(Duration.ofMinutes(1), CONNECTIONS_PER_MINUTE);
     private long wrongSince;
     private int wrongEverywhere;
     private boolean digitsStopped;
@@ -98,9 +110,27 @@ class ShareGuard {
         wrongSince = nanoTime.getAsLong();
     }
 
+    /** Counts somebody who wants to connect. False when this address does that too often. */
+    boolean knocks(String address) {
+        connections.add(address);
+        return connections.wait(address, CONNECTIONS_PER_MINUTE + 1) == 0;
+    }
+
+    int minutesUntilItMayKnock(String address) {
+        return Math.max(1, minutes(connections.wait(address, CONNECTIONS_PER_MINUTE)));
+    }
+
+    boolean isKnockingTooOften(String address) {
+        return connections.wait(address, CONNECTIONS_PER_MINUTE) > 0;
+    }
+
+    boolean hasRoom(String address, int allowed) {
+        return sockets.getOrDefault(address, 0) + FULL <= allowed * FULL;
+    }
+
     /** False when this address has too many sockets open. Otherwise it has a full one more. */
     boolean enter(String address, int allowed) {
-        if (sockets.getOrDefault(address, 0) + FULL > allowed * FULL) {
+        if (!hasRoom(address, allowed)) {
             return false;
         }
         change(address, FULL);

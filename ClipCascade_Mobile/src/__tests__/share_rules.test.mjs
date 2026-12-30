@@ -92,7 +92,17 @@ test('every way it can end has a sentence of its own', () => {
     assert.match(both(rules.endKey({reason, usedUp: 'day'}, 'host', 'Body'))[1], /hôm nay/);
     assert.match(both(rules.endKey({reason, usedUp: 'month'}, 'host', 'Body'))[1], /tháng này/);
   }
-  for (const why of ['left', 'silent', 'broken', 'replaced']) {
+  // When it was the own line, no sentence speaks of what the other device did.
+  for (const role of ['host', 'guest']) {
+    for (const reason of ['lost', 'tries']) {
+      for (const part of ['Heading', 'Body']) assert.doesNotMatch(both(rules.endKey({reason, own: true}, role, part))[1], /[Mm]áy kia|người lạ|Có máy/);
+      assert.notEqual(rules.endKey({reason, own: true}, role, 'Body'), rules.endKey({reason}, role, 'Body'));
+    }
+  }
+  assert.equal(rules.endKey({reason: 'left', own: true}, 'host', 'Body'), 'pair.end.leftBody');
+  assert.equal(rules.lineKey({isOffline: false, isAway: false}), null);
+  assert.equal(new Set([both(rules.lineKey({isOffline: true, isAway: true}))[1], both(rules.lineKey({isOffline: false, isAway: true}))[1]]).size, 2);
+  for (const why of ['left', 'silent', 'broken', 'replaced', 'late']) {
     for (const tries of [0, 1, 2]) both(rules.noticeOf(why, tries).key, rules.noticeOf(why, tries).params);
   }
 });
@@ -101,7 +111,7 @@ test('whoever has to wait hears the true reason, and never advice that is refuse
   const say = why => { const {key, params} = rules.startProblem({reason: 'tooMany', minutes: 3, why}, {role: 'guest', other: null}); return both(key, params)[1]; };
   assert.equal(new Set(['wrong', 'joins', 'paused', 'traffic'].map(say)).size, 4);
   assert.deepEqual(['wrong', 'joins', 'paused', 'traffic'].map(why => say(why).includes('quét mã')), [true, false, true, false]);
-  assert.match(say('traffic'), /ngày mai/);
+  assert.match(say('traffic'), /sau 3 phút/);
 });
 
 test('the number is a question for whoever has to answer it, and only then', () => {

@@ -16,7 +16,7 @@ import {
   refuseElsewhere, rejectSharing, sendFiles, sendText, shareAgain, showSharing, stopTransfer, takeNews, takeScanned, useShare,
 } from '../ShareSession';
 import {
-  clockText, describeFiles, endKey, isOver, numberKeys, outcomeKey, percentOf, progressText, startProblem, toneOf, webHost,
+  clockText, describeFiles, endKey, isOver, lineKey, numberKeys, outcomeKey, percentOf, progressText, startProblem, toneOf, webHost,
 } from '../ShareRules';
 import core from '../share/share-core';
 import {useLanguage, useT} from '../I18n';
@@ -210,6 +210,7 @@ function CompareNumber({session}) {
   const isHost = session.phase === 'asking';
   const name = session.other?.name || t('pair.someone');
   const {heading, body} = numberKeys(session);
+  const line = lineKey(session);
   const [yes, no] = isHost ? ['pair.agree', 'pair.refuse'] : ['pair.yes', 'pair.no'];
   return (
     <Screen>
@@ -217,6 +218,7 @@ function CompareNumber({session}) {
         <Heading view={first}>{t(heading, {name})}</Heading>
         <Body accessibilityLabel={session.number.split('').join(' ')} style={styles.number}>{session.number}</Body>
         <Body>{t(body, {name})}</Body>
+        {line && <Body muted style={styles.gap} accessibilityLiveRegion="polite">{t(line)}</Body>}
         {session.asks ? (
           <>
             <Button kind="accent" label={t(yes)} onPress={settled(approveSharing)} />
@@ -473,7 +475,7 @@ export default function ShareScreen({canScan, plain, notify, back}) {
   }
   if (other) return <OtherServer server={other.server} />;
   if (phase === 'asking' || phase === 'confirming') return <CompareNumber key={`${session.number} ${session.asks}`} session={session} />;
-  if (phase === 'linking') return <Meeting key="linking" heading="pair.linkingHeading" body="pair.linkingBody" onCancel={leaveSharing} />;
+  if (phase === 'linking') return <Meeting key="linking" heading="pair.linkingHeading" body={lineKey(session) ?? 'pair.linkingBody'} onCancel={leaveSharing} />;
   if (phase === 'greeting' && role === 'host') return <Meeting key="coming" heading="pair.comingHeading" body="pair.comingBody" />;
   if (role === 'guest' && (phase === 'connecting' || phase === 'greeting')) {
     const isAway = !!session.isAway;

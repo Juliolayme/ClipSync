@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="login.title">Sign in - ClipCascade</title>
     <!-- Language and theme are applied before the page is painted. -->
-    <script src="/assets/js/theme.js"></script>
-    <script src="/assets/js/strings.js"></script>
-    <script src="/assets/js/i18n.js"></script>
-    <link rel="stylesheet" href="/assets/css/app.css" />
+    <script src="/assets/js/theme.js" th:src="@{/assets/js/theme.js}"></script>
+    <script src="/assets/js/strings.js" th:src="@{/assets/js/strings.js}"></script>
+    <script src="/assets/js/i18n.js" th:src="@{/assets/js/i18n.js}"></script>
+    <link rel="stylesheet" href="/assets/css/app.css" th:href="@{/assets/css/app.css}" />
     <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
     <link rel="manifest" href="/assets/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
@@ -91,8 +91,8 @@
         </div>
       </footer>
     </div>
-    <script src="/assets/js/sha3.min.js"></script>
-    <script src="/assets/js/ui.js"></script>
-    <script src="/assets/js/login.js"></script>
+    <script src="/assets/js/sha3.min.js" th:src="@{/assets/js/sha3.min.js}"></script>
+    <script src="/assets/js/ui.js" th:src="@{/assets/js/ui.js}"></script>
+    <script src="/assets/js/login.js" th:src="@{/assets/js/login.js}"></script>
   </body>
 </html>

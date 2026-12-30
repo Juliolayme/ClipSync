@@ -35,6 +35,8 @@ CC_FILE_RELAY_DAILY_MiB=2048
 # tháng sau. 0 là không đặt mức. Theo mình nhớ, gói Lightsail 4 GB bộ nhớ có vài TB mỗi tháng, một số vùng
 # chỉ được một nửa. 1000 chừa phần lớn cho chép và dán, cập nhật và những thứ khác trên máy.
 CC_RELAY_MONTHLY_GiB=1000
+# Ngày và tháng của hai mức trên bắt đầu lúc 0 giờ ở đây.
+CC_TIME_ZONE=Asia/Ho_Chi_Minh
 
 # --- Tab Chia sẻ -----------------------------------------------------------
 # true là bật, false là tắt.

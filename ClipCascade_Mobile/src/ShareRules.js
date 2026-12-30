@@ -49,8 +49,9 @@ const startProblem = ({reason, minutes, why}, {role, other}) => {
   switch (reason) {
     case 'noRoom': case 'away': case 'full': case 'crowded': case 'unreachable': case 'expired': return {key: `pair.${reason}`};
     case 'tooMany':
-      return why === 'traffic' ? {key: 'pair.tooManyToday'}
-        : {key: {joins: 'pair.tooManyJoins', paused: 'pair.digitsPaused'}[why] ?? 'pair.tooMany', params: {count: minutes}};
+      return {
+        key: {joins: 'pair.tooManyJoins', paused: 'pair.digitsPaused', traffic: 'pair.tooManyTraffic'}[why] ?? 'pair.tooMany', params: {count: minutes},
+      };
     case 'lost': return role === 'host' && !other ? {key: 'pair.waitLost'} : null;
     default: return null;
   }
@@ -58,8 +59,11 @@ const startProblem = ({reason, minutes, why}, {role, other}) => {
 
 const ENDS = new Set(['self', 'left', 'rejected', 'lost', 'noRoute', 'relayUsed', 'tries', 'unverified', 'broken']);
 // part: 'Heading' or 'Body'
-const endKey = ({reason, usedUp}, role, part) => {
+const endKey = ({reason, usedUp, own}, role, part) => {
   if (part === 'Body' && (usedUp === 'day' || usedUp === 'month')) return `pair.end.${usedUp}Body`;
+  // Nobody else is to blame when it was the line of this phone.
+  if (own && reason === 'tries') return `pair.end.triesOwn${part}`;
+  if (own && reason === 'lost' && part === 'Body') return 'pair.end.lostOwnBody';
   if (reason === 'tries' && role === 'guest') return `pair.end.triesGuest${part}`;
   return `pair.end.${ENDS.has(reason) ? reason : 'broken'}${part}`;
 };
@@ -67,6 +71,7 @@ const endKey = ({reason, usedUp}, role, part) => {
 // Why there is a new code. tries: how often somebody has begun and stopped before that.
 const noticeOf = (why, tries) => {
   if (why === 'replaced') return {key: 'pair.noticeReplaced'};
+  if (why === 'late') return {key: 'pair.noticeLate'};
   if (tries > 0) return {key: 'pair.noticeTries', params: {count: tries}};
   return {key: {left: 'pair.noticeLeft', silent: 'pair.noticeSilent', broken: 'pair.noticeBroken'}[why]};
 };
@@ -82,6 +87,9 @@ const numberKeys = ({phase, asks, isTyped}) => {
     compare: {heading: 'pair.compareHeading', body: 'pair.compareBody'},
   }[step];
 };
+
+// While one of the two has no line and the other one waits for it, or null.
+const lineKey = ({isOffline, isAway}) => (isOffline ? 'pair.numberOffline' : isAway ? 'pair.numberAway' : null);
 
 // The sentence for something that could not be sent. Throws anything else on.
 const problemWith = error => {
@@ -126,6 +134,6 @@ const percentOf = ({moved, total}) => (total > 0 ? Math.min(100, Math.floor((mov
 const clockText = at => [new Date(at).getHours(), new Date(at).getMinutes()].map(value => String(value).padStart(2, '0')).join(':');
 
 module.exports = {
-  MAX_ITEMS, readScanned, readShareInfo, webHost, isOver, describeFiles, startProblem, endKey, noticeOf, numberKeys, problemWith, outcomeKey,
+  MAX_ITEMS, readScanned, readShareInfo, webHost, isOver, describeFiles, startProblem, endKey, noticeOf, numberKeys, lineKey, problemWith, outcomeKey,
   toneOf, progressText, percentOf, clockText,
 };
