@@ -228,6 +228,7 @@ async function main() {
       act: page => page.click('#signupForm [type=submit]'),
     });
     await shoot(guest, 'signup-password-made', '/signup', {act: page => page.click('#signupForm .actions button')});
+    await guest.click('#signupForm .actions button');
     const made = await guest.evaluate(`[document.getElementById('password'), document.getElementById('confirmPassword')].map(input => input.type + (input.value.length === 16)).join()`);
     same(made, 'texttrue,texttrue', 'both fields after "Make a password for me"');
     const {identifier} = await guest.call('Page.addScriptToEvaluateOnNewDocument', {source: `{ const real = window.fetch;
