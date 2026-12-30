@@ -11,6 +11,7 @@ from ctypes import wintypes
 import win32api
 import win32clipboard
 import win32con
+import win32gui
 from PIL import Image, ImageGrab
 
 from harness import REPO, Report, Server, picture, pixels, print_logs, wait
@@ -194,6 +195,74 @@ def history():
     return f"right sources; window after {opened:.2f} s; copied again and sent on"
 
 
+def paused():
+    peer.forget()
+    copy("text", "trước khi tạm dừng")
+    assert peer.wait_for("trước khi tạm dừng", 15)
+    pc.ask("click", key="pause_open_end")
+    time.sleep(1)
+    copy("text", "chép khi tạm dừng")
+    peer.send("đến khi tạm dừng")
+    wait(lambda: pc.ask("history")["items"][0].get("paused"), "the arrival in the history", 15)
+    assert clipboard_text() == "chép khi tạm dừng", "what arrived replaced what was being copied"
+    pc.quit()
+    pc.start()
+    pc.wait_ready(60)
+    assert pc.ask("pause") == {"active": True, "left": None, "arrived": 1, "lost": 0}
+    copy("text", "chép khi tạm dừng, sau khi mở lại")
+    time.sleep(2)
+    pc.ask("click", key="resume")
+    time.sleep(3)
+    texts = [content for _, content in peer.received]
+    assert texts == ["trước khi tạm dừng"], texts
+    assert not [item for item in pc.ask("history")["items"] if "chép khi tạm dừng" in item.get("text", "")]
+    copy("text", "sau khi tạm dừng")
+    assert peer.wait_for("sau khi tạm dừng", 15)
+    return "nothing left, also not over a restart; what arrived is in the history"
+
+
+def snippets():
+    """Written, filled in and copied with the keyboard, as a person does."""
+    peer.forget()
+    pc.ask("click", key="history")
+    handle = wait(lambda: window("Lịch sử sao chép"), "the history window", 30, 0.01)
+    time.sleep(1)
+    click(handle, 40, 110)
+    pc.key(win32con.VK_TAB)
+    time.sleep(0.5)
+    pc.key(ord("N"), control=True)
+    time.sleep(0.5)
+    pc.type("Chao {ten}, {{x}")
+    pc.key(win32con.VK_RETURN, control=True)
+    time.sleep(1)
+    pc.key(win32con.VK_RETURN)
+    time.sleep(0.5)
+    pc.type("Hoa")
+    pc.key(win32con.VK_RETURN)
+    assert peer.wait_for("Chao Hoa, {x}", 10), f"got {peer.received}"
+    raw = (pc.user_data / "ClipCascade" / "SNIPPETS").read_bytes()
+    assert b"Chao" not in raw, "the file can be read"
+    return "written, filled in, copied and sent on; the file cannot be read"
+
+
+def thousand_items():
+    assert pc.ask("fill_history", count=1000) >= 1000
+    times = []
+    for _ in range(3):
+        started = time.monotonic()
+        pc.ask("click", key="history")
+        handle = wait(lambda: window("Lịch sử sao chép"), "the history window", 30, 0.005)
+        visible = time.monotonic() - started
+        left, top, right, bottom = win32gui.GetWindowRect(handle)
+        wait(lambda: len(ImageGrab.grab((left + 20, top + 140, left + 300, top + 300)).getcolors(1 << 20)) > 8,
+             "rows in the window", 20, 0.005)
+        times.append((visible, time.monotonic() - started))
+        pc.key(win32con.VK_ESCAPE)
+        wait(lambda: not window("Lịch sử sao chép"), "the window to close", 10)
+        time.sleep(0.5)
+    return "; ".join(f"window {visible * 1000:.0f} ms, rows {shown * 1000:.0f} ms" for visible, shown in times)
+
+
 def cells_from_excel():
     """Excel offers copied cells as text and as a picture of the cells."""
     time.sleep(1.5)
@@ -267,6 +336,9 @@ def main():
     check("Rapid copies", rapid_copies)
     check("Sync delay", delay)
     check("History", history)
+    check("Paused", paused)
+    check("Snippets", snippets)
+    check("History window with 1,000 items", thousand_items)
     check("Idle cost", idle_cost)
     check("Restart the app", restart)
     check("Cells copied from Excel", cells_from_excel)

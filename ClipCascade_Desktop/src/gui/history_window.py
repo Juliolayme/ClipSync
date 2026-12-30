@@ -1,241 +1,25 @@
 """The clipboard history window. Runs in its own process; see history/panel.py."""
-import io
 import sys
+import time
 import tkinter as tk
 from tkinter import ttk
 
-from PIL import Image
-
 from gui import child_window
-from history.present import fit_lines, item_details, item_title
+from gui.item_list import ItemList
+from gui.snippet_pages import SnippetPages
+from history.present import item_details, item_title, pause_text
 from i18n import t, tn
+from utils.link_cleaner import is_web_address
+from utils.pause import MINUTES
 
 WIDTH, HEIGHT = 480, 600
 MIN_WIDTH, MIN_HEIGHT = 400, 360
-THUMBNAIL = (72, 48)
-SEARCH_DELAY_MS = 120
+SEARCH_DELAY_MS = 40  # Letters typed quickly are one search.
+TABS = ("history", "snippets")
 CLOSE_DELAY_MS = 550  # Long enough to read "Copied".
 
 
-class ItemList(tk.Canvas):
-    """Rows drawn on a canvas. Only the visible ones exist, so length does not matter."""
-
-    def __init__(self, parent, theme, on_copy, on_pin, on_delete, load_thumbnail):
-        super().__init__(parent, background=theme.surface, highlightthickness=0, borderwidth=0, takefocus=False)
-        self.theme = theme
-        self.on_copy, self.on_pin, self.on_delete = on_copy, on_pin, on_delete
-        self.load_thumbnail = load_thumbnail
-        self.items = []
-        self.selected = 0
-        self.hovered = None
-        self.offset = 0
-        self.message = None  # (title, text) shown instead of rows.
-        self.shown = []  # What is on screen: (text, left, top, allotted width, canvas item).
-        self._actions = []  # Clickable words: (row, name, left, right, top, bottom).
-        self._fitted = {}
-        self._photos = {}
-        self._pointer = None
-
-        px = theme.px
-        self.pad = px(12)
-        self.line = theme.body.metrics("linespace")
-        self.small_line = theme.small.metrics("linespace")
-        self.row_height = 2 * self.line + self.small_line + 2 * px(10) + px(4)
-        self.scrollbar = ttk.Scrollbar(parent, orient="vertical", command=self._on_scrollbar)
-
-        self.bind("<Configure>", self._on_resize)
-        self.bind("<Motion>", self._on_motion)
-        self.bind("<Leave>", self._on_leave)
-        self.bind("<ButtonRelease-1>", self._on_click)
-
-    # Contents ---------------------------------------------------------------
-
-    def show(self, items, message=None, from_start=False):
-        """Replace the rows. `from_start` is for the answer to another search."""
-        if from_start:
-            self.selected = self.offset = 0
-        selected_id = self.selected_item["id"] if self.selected_item and not from_start else None
-        self.items, self.message = items, message
-        ids = {item["id"] for item in items}
-        self._fitted = {key: value for key, value in self._fitted.items() if key[0] in ids}
-        self._photos = {key: value for key, value in self._photos.items() if key in ids}
-        # Follow the selected item when it moved; otherwise stay at the same row.
-        self.selected = next(
-            (index for index, item in enumerate(items) if item["id"] == selected_id),
-            min(self.selected, max(0, len(items) - 1)))
-        self._scroll_to(self.offset)
-
-    @property
-    def selected_item(self):
-        return self.items[self.selected] if self.selected < len(self.items) else None
-
-    def set_thumbnail(self, item_id, data):
-        try:
-            picture = Image.open(io.BytesIO(data))
-            picture.thumbnail([self.theme.px(side) for side in THUMBNAIL])
-            self._photos[item_id] = self.theme.photo(picture)
-        except (OSError, tk.TclError):
-            return
-        self.redraw()
-
-    # Scrolling and selection ------------------------------------------------
-
-    def _scroll_to(self, offset):
-        limit = max(0, len(self.items) * self.row_height - self.winfo_height())
-        self.offset = max(0, min(limit, round(offset)))
-        self.redraw()
-
-    def scroll_rows(self, rows):
-        self._scroll_to(self.offset + rows * self.row_height)
-
-    def _on_scrollbar(self, action, value, unit=None):
-        if action == "moveto":
-            self._scroll_to(float(value) * len(self.items) * self.row_height)
-        else:
-            page = self.winfo_height() // self.row_height if unit == "pages" else 1
-            self.scroll_rows(int(value) * page)
-
-    def move_selection(self, step):
-        if not self.items:
-            return
-        self.selected = max(0, min(len(self.items) - 1, self.selected + step))
-        top = self.selected * self.row_height
-        self._scroll_to(min(max(self.offset, top + self.row_height - self.winfo_height()), top))
-
-    @property
-    def page_rows(self):
-        return max(1, self.winfo_height() // self.row_height - 1)
-
-    # Pointer ----------------------------------------------------------------
-
-    def _row_at(self, y):
-        row = int((y + self.offset) // self.row_height)
-        return row if 0 <= row < len(self.items) else None
-
-    def _on_motion(self, event):
-        self._pointer = event.y
-        row = self._row_at(event.y)
-        self.configure(cursor="" if row is None else "hand2")
-        if row != self.hovered:
-            self.redraw()
-
-    def _on_leave(self, _event):
-        self._pointer = None
-        self.redraw()
-
-    def _on_click(self, event):
-        row = self._row_at(event.y)
-        if row is None or not 0 <= event.x < self.winfo_width():
-            return
-        self.selected = row
-        item = self.items[row]
-        for action_row, name, left, right, top, bottom in self._actions:
-            if action_row == row and left <= event.x <= right and top <= event.y <= bottom:
-                (self.on_pin if name == "pin" else self.on_delete)(item)
-                return
-        self.redraw()
-        self.on_copy(item)
-
-    def _on_resize(self, _event):
-        self._fitted.clear()
-        self._scroll_to(self.offset)
-
-    # Drawing ----------------------------------------------------------------
-
-    def redraw(self):
-        self.delete("all")
-        self.shown, self._actions = [], []
-        width, height = self.winfo_width(), self.winfo_height()
-        total = len(self.items) * self.row_height
-        if total > height:
-            self.scrollbar.set(self.offset / total, (self.offset + height) / total)
-            self.scrollbar.place(relx=1, rely=0, relheight=1, anchor="ne")
-        else:
-            self.scrollbar.place_forget()
-        if not self.items:
-            self.hovered = None
-            if self.message:
-                self._draw_message(width, height)
-            return
-        self.hovered = None if self._pointer is None else self._row_at(self._pointer)
-        right = width - self.pad - (self.scrollbar.winfo_reqwidth() if total > height else 0)
-        first = self.offset // self.row_height
-        last = min(len(self.items), (self.offset + height) // self.row_height + 1)
-        for row in range(first, last):
-            self._draw_row(row, row * self.row_height - self.offset, width, right)
-
-    def _text(self, x, y, text, font, color, allotted, anchor="nw", **options):
-        item = self.create_text(x, y, text=text, font=font, fill=color, anchor=anchor, **options)
-        self.shown.append((text, x, y, allotted, item))
-        return item
-
-    def _fit(self, item_id, name, text, width, font, lines):
-        key = (item_id, name, text, width)
-        if key not in self._fitted:
-            self._fitted[key] = fit_lines(text, width, font.measure, lines)
-        return self._fitted[key]
-
-    def _draw_row(self, row, top, width, right):
-        theme, px, item = self.theme, self.theme.px, self.items[row]
-        active = row in (self.selected, self.hovered)
-        if active:
-            self.create_rectangle(0, top, width, top + self.row_height, fill=theme.hover, width=0)
-        if row == self.selected:
-            self.create_rectangle(0, top, px(3), top + self.row_height, fill=theme.accent, width=0)
-        self.create_line(
-            self.pad, top + self.row_height - 1, width - self.pad, top + self.row_height - 1, fill=theme.border)
-
-        left = self.pad
-        if item["kind"] == "image":
-            box_width, box_height = (px(side) for side in THUMBNAIL)
-            middle = top + self.row_height // 2
-            photo = self._photos.get(item["id"])
-            if photo is not None:
-                self.create_image(left + box_width // 2, middle, image=photo)
-            else:
-                self.create_rectangle(
-                    left, middle - box_height // 2, left + box_width, middle + box_height // 2,
-                    fill=theme.inset, outline=theme.border)
-                if item["has_thumbnail"]:
-                    self.load_thumbnail(item["id"])
-            left += box_width + self.pad
-
-        text_top = top + px(10)
-        details_top = text_top + 2 * self.line + px(4)
-        details_right = right
-        if active:
-            gap = px(16)
-            for name, label, color in (
-                ("delete", t("history_delete"), theme.danger),
-                ("pin", t("history_unpin" if item["pinned"] else "history_pin"), theme.link),
-            ):
-                action_width = theme.small.measure(label)
-                self._text(details_right, details_top, label, theme.small, color, action_width, anchor="ne")
-                margin = px(6)
-                self._actions.append((
-                    row, name, details_right - action_width - margin, details_right + margin,
-                    details_top - margin, details_top + self.small_line + margin))
-                details_right -= action_width + gap
-        title_width, details_width = right - left, details_right - left
-        self._text(
-            left, text_top, self._fit(item["id"], "title", item_title(item), title_width, theme.body, 2),
-            theme.body, theme.text, title_width)
-        self._text(
-            left, details_top,
-            self._fit(item["id"], "details", item_details(item), details_width, theme.small, 1),
-            theme.small, theme.muted, details_width)
-
-    def _draw_message(self, width, height):
-        theme, px = self.theme, self.theme.px
-        title, text = self.message
-        allotted = min(px(320), width - 2 * self.pad)
-        middle = height * 2 // 5
-        self._text(width // 2, middle, title, theme.bold, theme.text, allotted, anchor="s", width=allotted)
-        self._text(width // 2, middle + px(8), text, theme.body, theme.muted, allotted,
-                   anchor="n", width=allotted, justify="center")
-
-
-class HistoryWindow(child_window.ChildWindow):
+class HistoryWindow(SnippetPages, child_window.ChildWindow):
     def __init__(self, connection, root=None):
         super().__init__(connection, t("history_title"), root)
         self._latest_list = None
@@ -246,9 +30,16 @@ class HistoryWindow(child_window.ChildWindow):
         self._total = None
         self._can_clear = False
         self.enabled = self.persistent = True
+        self.tab = "history"
+        self.pause = None  # What the app said about it, and when it is over by the clock of this process.
+        self._pause_ends = None
+        self._edited = None  # What the page for writing a snippet began with.
+        self._page_action = self._leave_page = None
+        self._back_tab = "<ISO_Left_Tab>" if self.root.tk.call("tk", "windowingsystem") == "x11" else "<Shift-Tab>"
 
         self._build()
         self._bind_keys()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close_button)
         self.refresh()
         self._place(WIDTH, HEIGHT, MIN_WIDTH, MIN_HEIGHT)
         self._poll()
@@ -258,14 +49,32 @@ class HistoryWindow(child_window.ChildWindow):
 
     def _build(self):
         theme, px = self.theme, self.theme.px
-        header = ttk.Frame(self.root, padding=(px(12), px(12), px(12), px(10)))
+        header = ttk.Frame(self.root, padding=(px(12), px(8), px(12), px(10)))
         header.pack(side="top", fill="x")
+        tabs = ttk.Frame(header)
+        tabs.pack(fill="x", pady=(0, px(8)))
+        self.tab_buttons, self._tab_lines = {}, {}
+        for tab in TABS:
+            place = ttk.Frame(tabs)
+            place.pack(side="left", padx=(0, px(8)))
+            self.tab_buttons[tab] = ttk.Button(
+                place, text=t(f"tab_{tab}"), style="Tab.TButton", takefocus=False,
+                command=lambda chosen=tab: self._show_tab(chosen))
+            self.tab_buttons[tab].pack()
+            self._tab_lines[tab] = tk.Frame(place, height=px(2), background=theme.surface)
+            self._tab_lines[tab].pack(fill="x")
+        self.pause_button = ttk.Button(
+            tabs, text=t("tray_pause"), style="SmallLink.TButton", takefocus=False, command=self._show_pause_menu)
+
+        row = ttk.Frame(header)
+        row.pack(fill="x")
         self.enabled_var = tk.BooleanVar(master=self.root, value=True)
         self.enabled_box = ttk.Checkbutton(
-            header, text=t("history_keep"), variable=self.enabled_var, command=self._toggle_enabled, takefocus=False)
-        self.enabled_box.pack(side="right", padx=(px(12), 0))
+            row, text=t("history_keep"), variable=self.enabled_var, command=self._toggle_enabled, takefocus=False)
+        self.new_button = ttk.Button(
+            row, text=t("snippets_new"), style="Small.TButton", takefocus=False, command=self._edit_snippet)
         self.search_var = tk.StringVar(master=self.root)
-        self.search_entry = ttk.Entry(header, textvariable=self.search_var, font=theme.body, width=10)
+        self.search_entry = ttk.Entry(row, textvariable=self.search_var, font=theme.body, width=10)
         self.search_entry.pack(side="left", fill="x", expand=True)
         self.search_label = tk.Label(
             self.search_entry, text=t("history_search"), font=theme.body, background=theme.inset,
@@ -277,42 +86,81 @@ class HistoryWindow(child_window.ChildWindow):
         footer.pack(side="bottom", fill="x")
         self.clear_button = ttk.Button(
             footer, text=t("history_clear_all"), style="DangerLink.TButton", command=self._ask_clear, takefocus=False)
-        self.clear_button.pack(side="right", padx=(px(12), 0))
         self.status_label = ttk.Label(footer, style="Muted.TLabel", justify="left")
         self.status_label.pack(side="left", fill="x", expand=True)
         self.status_label.bind("<Configure>", lambda event: self.status_label.configure(wraplength=event.width))
         for side in ("top", "bottom"):
             tk.Frame(self.root, height=1, background=theme.border).pack(side=side, fill="x")
 
-        body = ttk.Frame(self.root)
+        self.pause_bar = tk.Frame(self.root, background=theme.inset)
+        self.resume_button = ttk.Button(
+            self.pause_bar, text=t("pause_resume"), style="FieldLink.TButton", takefocus=False,
+            command=lambda: self._request("resume"))
+        self.resume_button.pack(side="right", padx=(px(12), px(6)), pady=px(6))
+        self.pause_label = tk.Label(
+            self.pause_bar, background=theme.inset, foreground=theme.text, font=theme.small, justify="left",
+            anchor="w", padx=0, pady=0, borderwidth=0)
+        self.pause_label.pack(side="left", fill="x", expand=True, padx=(px(12), 0), pady=px(8))
+        self.pause_label.bind("<Configure>", lambda event: self.pause_label.configure(wraplength=event.width))
+        tk.Frame(self.pause_bar, height=1, background=theme.border).place(relx=0, rely=1, relwidth=1, anchor="sw")
+
+        body = self._body = ttk.Frame(self.root)
         body.pack(fill="both", expand=True)
-        self.list = ItemList(body, theme, self._copy, self._pin, self._delete, self._load_thumbnail)
+        self.list = ItemList(body, theme, self._describe, self._act_on, self._load_thumbnail)
         self.list.pack(fill="both", expand=True)
+        # For snippets that cannot be opened: what to do about it, below the words in the list.
+        self.state_buttons = ttk.Frame(self.list)
+        self.again_button = ttk.Button(
+            self.state_buttons, text=t("retry"), command=lambda: self._load_snippets(again=True))
+        self.start_again_button = ttk.Button(
+            self.state_buttons, text=t("snippets_start_again"), command=self._start_snippets_again)
         self._show_search_label()
+        self._show_tab_parts()
 
     def _bind_keys(self):
         root = self.root
         command = "Command" if sys.platform == "darwin" else "Control"
-        for sequence, action in {
-            "<Escape>": self._on_escape,
-            "<Return>": self._on_return,
-            "<KP_Enter>": self._on_return,
+        anywhere = {"<Escape>": self._on_escape, "<Return>": self._on_return, "<KP_Enter>": self._on_return,
+                    f"<{command}-Return>": self._on_page_action}
+        on_the_list = {
             "<Up>": lambda: self._on_current_list(lambda: self.list.move_selection(-1)),
             "<Down>": lambda: self._on_current_list(lambda: self.list.move_selection(1)),
             "<Prior>": lambda: self._on_current_list(lambda: self.list.move_selection(-self.list.page_rows)),
             "<Next>": lambda: self._on_current_list(lambda: self.list.move_selection(self.list.page_rows)),
             f"<{command}-f>": self.focus_main,
             f"<{command}-F>": self.focus_main,
-        }.items():
+            f"<{command}-Key-1>": lambda: self._show_tab("history"),
+            f"<{command}-Key-2>": lambda: self._show_tab("snippets"),
+            f"<{command}-n>": self._new_snippet,
+            f"<{command}-e>": lambda: self._on_current_list(self._edit_selected),
+            f"<{command}-p>": self._show_pause_menu,
+            "<Shift-F10>": self._menu_for_selected,
+            "<Alt-Up>": lambda: self._on_current_list(lambda: self._move_selected(-1)),
+            "<Alt-Down>": lambda: self._on_current_list(lambda: self._move_selected(1)),
+        }
+        windowing = root.tk.call("tk", "windowingsystem")
+        if windowing != "aqua":
+            on_the_list["<App>" if windowing == "win32" else "<Menu>"] = self._menu_for_selected
+        for sequence, action in anywhere.items():
             root.bind(sequence, lambda event, run=action: self._on_key(run))
+        for sequence, action in on_the_list.items():
+            # On a page these keys belong to its fields.
+            root.bind(sequence, lambda event, run=action: None if self.prompt is not None else self._on_key(run))
+        for sequence, backwards in (("<Tab>", False), (self._back_tab, True)):
+            root.bind(sequence, lambda event, back=backwards: self._on_key(
+                self._other_tab if self.prompt is None else lambda: self._tab_in_prompt(back)))
         # The Delete key still edits the search text while the cursor is inside it.
         self.search_entry.bind("<Delete>", self._on_delete_key)
         if sys.platform.startswith("linux"):
-            root.bind("<Button-4>", lambda event: self.list.scroll_rows(-1))
-            root.bind("<Button-5>", lambda event: self.list.scroll_rows(1))
+            root.bind("<Button-4>", lambda event: self._on_wheel(event, -1))
+            root.bind("<Button-5>", lambda event: self._on_wheel(event, 1))
         else:
             step = 1 if sys.platform == "darwin" else 120
-            root.bind("<MouseWheel>", lambda event: self.list.scroll_rows(-event.delta / step))
+            root.bind("<MouseWheel>", lambda event: self._on_wheel(event, -event.delta / step))
+
+    def _on_wheel(self, _event, rows):
+        if self.prompt is None:
+            self.list.scroll_rows(rows)
 
     def _on_key(self, run):
         run()
@@ -320,24 +168,51 @@ class HistoryWindow(child_window.ChildWindow):
 
     def _on_escape(self):
         if self.prompt is not None:
-            self._close_prompt()
+            if self._may_leave_page():
+                self._close_prompt()
         else:
             self.close()
 
     def _on_return(self):
         focused = self.root.focus_get()
-        if self.prompt is not None:
+        if self.prompt is None:
             if isinstance(focused, ttk.Button):
                 focused.invoke()
-        else:
-            self._on_current_list(lambda: self._with_selected(self._copy))
+            else:
+                self._on_current_list(lambda: self._with_selected(self._copy))
+        elif isinstance(focused, ttk.Button):
+            focused.invoke()
+        elif isinstance(focused, ttk.Entry):
+            following = self._next_in_prompt(focused)
+            if isinstance(following, ttk.Entry):
+                following.focus_set()
+            elif self._edited is not None:
+                self.text_field.focus_set()
+            else:
+                self._on_page_action()
+
+    def _on_page_action(self):
+        if self.prompt is not None and self._page_action is not None:
+            self._page_action()
+
+    def _close_prompt(self):
+        super()._close_prompt()
+        then, self._leave_page = self._leave_page, None
+        self._edited = self._page_action = None
+        if then is not None:
+            then()
+
+    def _on_close_button(self):
+        if self._may_leave_page():
+            self.close()
 
     def _on_delete_key(self, _event):
         entry = self.search_entry
         if entry.selection_present() or entry.index("insert") < entry.index("end"):
             return None
         if self.prompt is None:
-            self._on_current_list(lambda: self._with_selected(self._delete))
+            self._on_current_list(lambda: self._with_selected(
+                self._delete if self.tab == "history" else self._ask_delete_snippet))
         return "break"
 
     def _with_selected(self, action):
@@ -358,9 +233,129 @@ class HistoryWindow(child_window.ChildWindow):
         self.search_entry.focus_set()
         self.search_entry.selection_range(0, "end")
 
+    # Tabs -------------------------------------------------------------------
+
+    def _show_tab(self, tab):
+        if tab != self.tab:
+            self.tab = tab
+            self._total = None
+            self._waiting.clear()
+            self._shown_query = None  # The rows are other ones, so begin at the first.
+            self._show_tab_parts()
+            if self._status_timer is None:
+                self.status_label.configure(text="")
+        self.refresh()
+        self.focus_main()
+
+    def _other_tab(self):
+        self._show_tab(TABS[1 - TABS.index(self.tab)])
+
+    def _show_tab_parts(self):
+        """The parts that only one of the two has."""
+        px = self.theme.px
+        for tab, button in self.tab_buttons.items():
+            button.state(["selected" if tab == self.tab else "!selected"])
+            self._tab_lines[tab].configure(background=self.theme.accent if tab == self.tab else self.theme.surface)
+        of_history = self.tab == "history"
+        for widget, wanted in ((self.enabled_box, of_history), (self.new_button, not of_history)):
+            widget.pack(side="right", padx=(px(12), 0), before=self.search_entry) if wanted else widget.pack_forget()
+        if of_history:
+            self.clear_button.pack(side="right", padx=(px(12), 0), before=self.status_label)
+        else:
+            self.clear_button.pack_forget()
+        self.state_buttons.place_forget()
+
+    # What the app wants to be seen first ----------------------------------------
+
+    def focus(self):
+        super().focus()
+        if self.list.winfo_ismapped():  # Not the first time, when it is still being built.
+            self.refresh()
+
+    def _show_view(self, view):
+        """Comes with the next list after the app opened the window for something."""
+        if not view or not self._may_leave_page():
+            return
+        if view.get("tab") not in (None, self.tab):
+            self._show_tab(view["tab"])
+        if view.get("link"):
+            # Opened only for this, so it goes away with it.
+            self._show_link(view["link"], then=self.close)
+
+    # Pausing ----------------------------------------------------------------------
+
+    def _show_pause(self, pause):
+        self.pause = pause
+        paused = bool(pause and pause["active"])
+        if pause is None or paused:
+            self.pause_button.pack_forget()
+        else:
+            self.pause_button.pack(side="right")
+        if paused:
+            self._pause_ends = None if pause["left"] is None else time.monotonic() + pause["left"]
+            self._write_pause()
+            self.pause_bar.pack(side="top", fill="x", before=self._body)
+        else:
+            self.pause_bar.pack_forget()
+
+    def _write_pause(self):
+        pause = dict(self.pause)
+        if self._pause_ends is not None:
+            pause["left"] = max(0, self._pause_ends - time.monotonic())
+        text = pause_text(pause)
+        if self.pause_label.cget("text") != text:
+            self.pause_label.configure(text=text)
+
+    def _show_pause_menu(self):
+        if self.pause is None or self.pause["active"]:
+            return
+        menu = self.theme.menu(self.root)
+        for minutes in (*MINUTES, None):
+            menu.add_command(
+                label=t("pause_open_end") if minutes is None else t("pause_minutes", count=minutes),
+                command=lambda chosen=minutes: self._begin_pause(chosen))
+        button = self.pause_button
+        self._pop_up(menu, button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+
+    def _begin_pause(self, minutes):
+        def begun(saved):
+            if not saved:
+                self._flash(t("pause_not_saved"), self.theme.warn)
+
+        self._request("pause", begun, minutes=minutes)
+
     # The list ---------------------------------------------------------------
 
+    @staticmethod
+    def _is_snippet(item):
+        # Asked of the row itself: just after changing over, those of the other tab are still shown.
+        return "title" in item
+
+    def _describe(self, item):
+        theme, more = self.theme, ("more", t("item_more"), self.theme.link)
+        if self._is_snippet(item):
+            return {
+                "title": item["title"], "text": item["text"],
+                "details": t("snippet_asks", names=", ".join(item["asks"])) if item["asks"] else "",
+                "actions": (("delete", t("history_delete"), theme.danger),
+                            ("edit", t("snippet_edit"), theme.link), more)}
+        return {
+            "title": "", "text": item_title(item), "details": item_details(item),
+            "actions": (("delete", t("history_delete"), theme.danger),
+                        ("pin", t("history_unpin" if item["pinned"] else "history_pin"), theme.link), more)}
+
+    def _act_on(self, name, item, place=None):
+        if name == "more":
+            self._show_item_menu(item, *place)
+        elif self._is_snippet(item):
+            {"copy": self._use_snippet, "edit": self._edit_item, "delete": self._ask_delete_snippet}[name](item)
+        else:
+            {"copy": self._copy, "pin": self._pin, "delete": self._delete}[name](item)
+
     def refresh(self):
+        if self.tab == "snippets":
+            self._load_snippets()
+            return
         query = self.search_var.get()
         sequence = self._latest_list = self._request(
             "list", lambda value: self._show_list(sequence, query, value), query=query)
@@ -371,6 +366,7 @@ class HistoryWindow(child_window.ChildWindow):
         waiting, self._waiting = self._waiting, []
         if value is None:
             return
+        self._show_pause(value.get("pause"))
         self.enabled, self.persistent = value["enabled"], value["persistent"]
         self.enabled_var.set(self.enabled)
         items = value["items"]
@@ -390,6 +386,50 @@ class HistoryWindow(child_window.ChildWindow):
             self._show_status()
         for action in waiting:
             action()
+        self._show_view(value.get("view"))
+
+    def _load_snippets(self, again=False):
+        query = self.search_var.get()
+        sequence = self._latest_list = self._request(
+            "snippets", lambda value: self._show_snippets(sequence, query, value), query=query, again=again)
+
+    def _show_snippets(self, sequence, query, value):
+        if sequence != self._latest_list:
+            return
+        waiting, self._waiting = self._waiting, []
+        if value is None:
+            return
+        state = value["state"]
+        if state != "ready":
+            message = (t(f"snippets_state_title.{state}"), t(f"snippets_state_text.{state}"))
+        elif value["total"]:
+            message = (t("history_no_match_title"), t("history_no_match_text"))
+        else:
+            message = (t("snippets_empty_title"), t("snippets_empty_text"))
+        self._total = value["total"]
+        self.new_button.state(["!disabled" if state == "ready" else "disabled"])
+        self.list.show(value["items"], message, from_start=query != self._shown_query)
+        self._shown_query = query
+        self._show_state_buttons(state)
+        if self._status_timer is None:
+            self._show_status()
+        for action in waiting:
+            action()
+        self._show_view(value.get("view"))
+
+    def _show_state_buttons(self, state):
+        px = self.theme.px
+        self.again_button.pack_forget()
+        self.start_again_button.pack_forget()
+        if state in ("ready", "newer"):
+            self.state_buttons.place_forget()
+            return
+        self.again_button.pack(side="left")
+        if state in ("key_lost", "damaged"):
+            self.start_again_button.pack(side="left", padx=(px(8), 0))
+        self.list.update_idletasks()
+        bottom = max((self.list.bbox(shown[-1])[3] for shown in self.list.shown), default=0)
+        self.state_buttons.place(relx=0.5, y=bottom + px(16), anchor="n")
 
     def _load_thumbnail(self, item_id):
         if item_id in self._loading:
@@ -405,14 +445,20 @@ class HistoryWindow(child_window.ChildWindow):
 
     def _tick(self):
         """Keep "2 minutes ago" true while the window stays open."""
-        self._after(30_000, self._tick)
-        self.list.redraw()
+        self._ticks = getattr(self, "_ticks", -1) + 1
+        self._after(5_000, self._tick)
+        if self.pause and self.pause["active"]:
+            self._write_pause()
+        if self._ticks % 6 == 0 and self.tab == "history":
+            self.list.redraw()
 
     # Status line ------------------------------------------------------------
 
     def _show_status(self):
         self._status_timer = None
-        if not self.persistent:
+        if self.tab == "snippets":
+            text = " · ".join((tn("snippets_count", self._total), t("snippets_hint"))) if self._total else ""
+        elif not self.persistent:
             text = t("history_memory_only")
         elif self._total:
             text = tn("history_count", self._total) + " · " + t("history_hint")
@@ -445,15 +491,117 @@ class HistoryWindow(child_window.ChildWindow):
         self._search_timer = None
         self.refresh()
 
-    def _copy(self, item):
-        def copied(done):
-            if done:
-                self._flash(t("history_copied"), self.theme.ok)
-                self._after(CLOSE_DELAY_MS, self.close)
-            else:
-                self._flash(t("history_copy_failed"), self.theme.danger)
+    def _copied(self, done):
+        if done:
+            self._flash(t("history_copied"), self.theme.ok)
+            self._after(CLOSE_DELAY_MS, self.close)
+        else:
+            self._flash(t("history_copy_failed"), self.theme.danger)
 
-        self._request("copy", copied, id=item["id"])
+    def _copy(self, item):
+        if self._is_snippet(item):
+            self._use_snippet(item)
+        else:
+            self._request("copy", self._copied, id=item["id"])
+
+    def _copy_text(self, text):
+        self._request("copy_text", self._copied, text=text)
+
+    # The menu of an item ------------------------------------------------------------
+
+    def _menu_for_selected(self):
+        if self.list.selected_item:
+            self._show_item_menu(self.list.selected_item, *self.list.place_of_selected())
+
+    def _show_item_menu(self, item, x, y):
+        menu = self.theme.menu(self.root)
+        for label, key, action in (self._snippet_menu if self._is_snippet(item) else self._history_menu)(item):
+            if action is None:
+                menu.add_separator()
+            else:
+                menu.add_command(label=label, accelerator=key, command=lambda run=action: run(item))
+        self._pop_up(menu, x, y)
+
+    def _history_menu(self, item):
+        yield t("item_copy"), "Enter", self._copy
+        if item.get("here"):
+            yield t("item_send"), "", self._send_item
+        if item["kind"] == "text":
+            if is_web_address(item["text"]):
+                yield t("item_clean_link"), "", self._clean_item
+            yield t("item_to_snippet"), "", self._item_to_snippet
+        yield "", "", None
+        yield t("history_unpin" if item["pinned"] else "history_pin"), "", self._pin
+        yield t("history_delete"), "Delete", self._delete
+
+    def _snippet_menu(self, item):
+        yield t("item_copy"), "Enter", self._use_snippet
+        yield t("snippet_edit"), "Ctrl+E", self._edit_item
+        if not self._shown_query.strip():  # Among the results of a search the next one can be far away.
+            yield t("snippet_up"), "Alt+↑", lambda chosen: self._move(chosen, -1)
+            yield t("snippet_down"), "Alt+↓", lambda chosen: self._move(chosen, 1)
+        yield "", "", None
+        yield t("history_delete"), "Delete", self._ask_delete_snippet
+
+    def _pop_up(self, menu, x, y):
+        self._menu = menu  # Tk forgets a menu once Python does.
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
+    def _send_item(self, item):
+        def sent(done):
+            self._flash(t("item_sent" if done else "item_not_sent"), self.theme.ok if done else self.theme.danger)
+
+        self._request("send", sent, id=item["id"])
+
+    def _clean_item(self, item):
+        def cleaned(link):
+            if link is None:
+                self._flash(t("history_copy_failed"), self.theme.danger)
+            elif link["new"] is None:
+                self._flash(t("link_nothing"), self.theme.muted)
+            else:
+                self._show_link(link)
+
+        self._request("link", cleaned, id=item["id"])
+
+    # Snippets -------------------------------------------------------------------------
+
+    def _new_snippet(self):
+        self._show_tab("snippets")
+        self._on_current_list(lambda: self.new_button.instate(["!disabled"]) and self._edit_snippet())
+
+    def _edit_selected(self):
+        if self.tab == "snippets":
+            self._with_selected(self._edit_item)
+
+    def _edit_item(self, item):
+        def loaded(snippet):
+            if snippet is None:
+                self._flash(t("snippet_error.gone"), self.theme.danger)
+            else:
+                self._edit_snippet(item["id"], snippet["title"], snippet["text"])
+
+        self._request("snippet", loaded, id=item["id"])
+
+    def _move_selected(self, step):
+        if self.tab == "snippets" and not self._shown_query.strip():
+            self._with_selected(lambda item: self._move(item, step))
+
+    def _move(self, item, step):
+        self._request("snippet_move", id=item["id"], step=step)
+
+    def _ask_delete_snippet(self, item):
+        name = item["title"] or item["text"]
+        self._ask(
+            t("snippet_delete_title"), t("snippet_delete_text", name=name if len(name) <= 60 else name[:59] + "…"),
+            keep=t("cancel"), confirm=t("history_delete"),
+            action=lambda: self._request("snippet_delete", id=item["id"]))
+
+    def _start_snippets_again(self):
+        self._request("snippets_start_again", lambda done: self._load_snippets(again=True))
 
     def _pin(self, item):
         self._request("pin", id=item["id"], pinned=not item["pinned"])

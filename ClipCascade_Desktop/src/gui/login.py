@@ -21,6 +21,7 @@ from gui.tk_owner import GuiWindow
 from core.constants import *
 
 DEFAULT_HOTKEY = "Ctrl+Alt+H"
+DEFAULT_PLAIN_TEXT_HOTKEY = "Ctrl+Alt+P"
 
 
 class LoginForm(GuiWindow):
@@ -43,6 +44,16 @@ class LoginForm(GuiWindow):
             self._update_poll_id = self.after(500, look)
 
         look()
+
+    def offer_programs(self, panel):
+        """Let the user choose the programs whose copies stay here. `panel` is None where the system names none."""
+        self.programs_panel = panel
+        self._show_programs_setting()
+
+    def _show_programs_setting(self):
+        if self.programs_panel is not None:
+            self.programs_row.pack(fill="x", padx=(self.theme.px(28), 0), pady=(0, self.theme.px(4)),
+                                   after=self.send_box)
 
     def _show_updates(self):
         checker = self.update_checker
@@ -87,8 +98,9 @@ class LoginForm(GuiWindow):
         self.cancelled = False
         self.busy = False
         self.show_extra = False
-        self.update_checker = self.update_panel = None
+        self.update_checker = self.update_panel = self.programs_panel = None
         self._shown_update = None
+        self.explanation = None
 
         self.withdraw()  # Hide the window until it is laid out
         self.title("ClipCascade")
@@ -143,6 +155,8 @@ class LoginForm(GuiWindow):
         }
         self._hotkey = data.get("history_hotkey") or DEFAULT_HOTKEY
         self.hotkey_var = tk.BooleanVar(master=self, value=bool(data.get("history_hotkey")))
+        self._plain_hotkey = data.get("plain_text_hotkey") or DEFAULT_PLAIN_TEXT_HOTKEY
+        self.plain_hotkey_var = tk.BooleanVar(master=self, value=bool(data.get("plain_text_hotkey")))
 
         # Keep the saved preference in bytes while editing in readable units.
         amount, unit = format_clipboard_limit(
@@ -163,6 +177,8 @@ class LoginForm(GuiWindow):
                 "write", lambda *_, key=field, var=variable: self._save_preference(key, var.get()))
         self.hotkey_var.trace_add("write", lambda *_: self._save_preference(
             "history_hotkey", self._hotkey if self.hotkey_var.get() else ""))
+        self.plain_hotkey_var.trace_add("write", lambda *_: self._save_preference(
+            "plain_text_hotkey", self._plain_hotkey if self.plain_hotkey_var.get() else ""))
         self.download_folder_var.trace_add("write", self._save_download_folder)
         self.device_name_var.trace_add("write", lambda *_: self._save_preference(
             "device_name", name_to_save(self.device_name_var.get())))
@@ -192,7 +208,11 @@ class LoginForm(GuiWindow):
             command=lambda: self._change_language(other),
         )
         self.language_button.pack(side="right")
-        ttk.Label(page, text=t("app_tagline"), style="Muted.TLabel").pack(anchor="w", pady=(px(4), px(20)))
+        self.tagline = ttk.Label(page, text=t("app_tagline"), style="Muted.TLabel")
+        self.tagline.pack(anchor="w", pady=(px(4), px(20)))
+        self.explanation_label = ttk.Label(page, wraplength=px(self.CONTENT_WIDTH), justify="left")
+        if self.explanation:
+            self._show_explanation()
 
         self.server_url_entry = self._main_entry("server_address", self.server_url_var, "help_server")
         self.username_entry = self._main_entry("username", self.username_var, "help_username")
@@ -279,9 +299,14 @@ class LoginForm(GuiWindow):
         self._flag("history_enabled", "history_enabled", "help_history")
         if PLATFORM == WINDOWS:
             self._check(self.hotkey_var, t("history_hotkey", hotkey=self._hotkey), "help_hotkey")
+            self._check(self.plain_hotkey_var, t("plain_hotkey", hotkey=self._plain_hotkey), "help_plain_hotkey")
 
         self._group("group_sharing")
-        self._flag("send_clipboard", "send_clipboard", "help_send")
+        self.send_box = self._flag("send_clipboard", "send_clipboard", "help_send")
+        self.programs_row = ttk.Frame(self.extra_frame)
+        ttk.Button(self.programs_row, text=t("tray_programs"), style="Small.TButton",
+                   command=lambda: self.programs_panel.open()).pack(side="left")
+        self._show_programs_setting()
         self._flag("receive_clipboard", "receive_clipboard", "help_receive")
         self._flag("enable_image_sharing", "send_images", "help_images")
         self._flag("enable_file_sharing", "send_files", "help_files")
@@ -443,6 +468,16 @@ class LoginForm(GuiWindow):
         self.status_label.configure(text=text)
         self.status_dot.delete("all")
         self.status_dot.create_oval(1, 1, px(10) - 2, px(10) - 2, fill=color, outline=color)
+
+    def explain(self, key):
+        """Say why this window is here, when the user did not ask for it."""
+        self.explanation = key
+        self._show_explanation()
+        self._fit_window()
+
+    def _show_explanation(self):
+        self.explanation_label.configure(text=t(self.explanation))
+        self.explanation_label.pack(anchor="w", fill="x", pady=(0, self.theme.px(16)), after=self.tagline)
 
     def _show_error(self, message):
         self.error_var.set(message)

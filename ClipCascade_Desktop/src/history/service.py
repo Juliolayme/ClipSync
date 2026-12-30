@@ -59,22 +59,27 @@ class HistoryService:
 
     # Recording --------------------------------------------------------------
 
-    def record(self, kind, content, source=LOCAL):
-        """Queue a copied text or image and return at once."""
+    def record(self, kind, content, source=LOCAL, marks=(), on_lost=None):
+        """Queue a copied text or image and return at once: False if it is not going to be kept.
+
+        `on_lost` is called when that only turns out later.
+        """
         if kind not in ("text", "image") or not content or not self.enabled:
-            return
+            return False
         if kind == "text" and len(content) > MAX_TEXT_BYTES:
-            return
+            return False
         try:
             if hasattr(content, "load"):
                 # Image files are decoded on first use. Do that before two
                 # workers (history and sync) share the image.
                 content.load()
-            self._jobs.put_nowait((kind, content, source))
+            self._jobs.put_nowait((kind, content, source, marks, on_lost))
+            return True
         except queue.Full:
             logging.warning("Clipboard history is busy; one copy was not kept")
         except Exception as error:
             logging.error("Could not keep a copied image in the history (%s)", type(error).__name__)
+        return False
 
     def _run(self):
         try:
@@ -84,10 +89,11 @@ class HistoryService:
             logging.exception("Clipboard history could not be opened")
         while True:
             job = self._jobs.get()
+            kept, on_lost = False, None
             try:
                 if job is None:
                     return
-                kind, content, source = job
+                kind, content, source, marks, on_lost = job
                 if not self.config.data.get("history_enabled", True):
                     continue
                 if isinstance(content, list):  # Windows can hand over an image as a file list.
@@ -97,12 +103,15 @@ class HistoryService:
                 if store is None:
                     continue
                 add = store.add_text if kind == "text" else store.add_image
-                if add(content, source) is not None:
+                if add(content, source, marks) is not None:
+                    kept = True
                     self._changed()
             except Exception as error:
                 # The message of an image or codec error can quote its input.
                 logging.error("Could not keep a copy in the history (%s)", type(error).__name__)
             finally:
+                if on_lost is not None and not kept:
+                    on_lost()
                 job = content = None  # Do not retain the last copy while waiting.
                 self._jobs.task_done()
 
@@ -137,6 +146,23 @@ class HistoryService:
     def get(self, item_id):
         store = self.store()
         return None if store is None else store.get(item_id)
+
+    def is_here(self, item_id):
+        """Whether it was kept on this device only."""
+        store = self.store()
+        return store is not None and store.is_here(item_id)
+
+    def was_sent(self, item_id):
+        store = self.store()
+        if store is not None:
+            store.was_sent(item_id)
+            self._changed()
+
+    def keep_ready(self, ready):
+        """Hold the texts of the list in memory while its window is open; see the store."""
+        store = self.store() if ready else self._store
+        if store is not None:
+            store.keep_ready(ready)
 
     def set_pinned(self, item_id, pinned):
         store = self.store()

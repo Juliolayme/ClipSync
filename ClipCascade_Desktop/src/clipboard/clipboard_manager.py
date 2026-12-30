@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import threading
+import time
 from contextlib import contextmanager
 import xxhash
 
@@ -14,7 +15,9 @@ from clipboard.file_utils import encode_files, local_file_paths
 from clipboard.update_worker import ClipboardUpdateWorker, ClipboardSuperseded
 from core.constants import *
 from core.config import Config
+from history.store import HERE, PAUSED
 from i18n import t
+from utils import programs
 from utils.notification_manager import NotificationManager
 from utils.transfer_limits import content_size
 from utils import binary_protocol as binary
@@ -39,10 +42,18 @@ elif PLATFORM.startswith(LINUX):
     import subprocess
 
 
+_STAYS_HERE_SEC = 3  # Longer than any monitor needs to report a change twice.
+_NOTICED_SEC = 1.2  # As long as a monitor needs to notice a copy.
+
 # Both transports share the one monitor of the platform module. The owner is
 # the manager whose callback the monitor currently has.
 _monitor_lock = threading.RLock()
 _monitor_owner = None
+
+
+def monitor_owner():
+    """The manager that follows the clipboard now, or would if sync were not paused."""
+    return _monitor_owner
 
 
 def without_transparency(image):
@@ -69,6 +80,12 @@ class ClipboardManager:
         self._received_lock = threading.Lock()  # The monitor and the connection have threads of their own.
         self._can_send_content = None
         self._attachment_loading = None
+        self.pause = None  # type= utils.pause.Pause
+        self.hold = None  # type= utils.hold_next.HoldNext
+        self.program_rules = None  # type= utils.programs.ProgramRules
+        self._stays_here = None  # (kind, text, until when): written here and not to be sent, however often reported.
+        self._latest_text = None  # The last one the monitor reported.
+        self._callback = None  # What the monitor calls, also while a pause keeps it from running.
 
         if PLATFORM.startswith(LINUX) and XMODE:
             self.is_x_clipboard_owner = clipboard_monitor.is_x_clipboard_owner()
@@ -189,19 +206,71 @@ class ClipboardManager:
         if kind != "image":
             clipboard_monitor.disable_block_image_once()
 
-    def _record_history(self, kind, content, source="local"):
+    def _record_history(self, kind, content, source="local", marks=(), **options):
         if self.history is not None:
-            self.history.record(kind, content, source)
+            return self.history.record(kind, content, source, marks, **options)
+        return False
+
+    @property
+    def is_paused(self):
+        return self.pause is not None and self.pause.active
 
     def _start_monitor(self, callback):
+        """Follow the clipboard, now or as soon as sync is no longer paused. Call it with the lock."""
         global _monitor_owner
-        _monitor_owner = self
+        _monitor_owner, self._callback = self, callback
+        if self.is_paused:
+            return
+        began = self.pause.count if self.pause is not None else None
+
+        def copied(kind, content, copy=None):
+            if self.pause is not None and self.pause.count != began:
+                return  # Read before a pause and reported during or after it.
+            self._latest_text = content if kind == "text" else None
+            callback(kind, content, copy or {})
+
         # A monitor that is already running only gets the new callback.
         clipboard_monitor.on_update(
-            callback=callback,
+            callback=copied,
             enable_image_monitoring=self.config.data["enable_image_sharing"],
             enable_file_monitoring=self.config.data["enable_file_sharing"],
+            ask_rule=self._ask_rule,
         )
+
+    def _ask_rule(self):
+        rules = self.program_rules
+        if rules is None or not self.config.data.get(rules.FIELD):
+            return None
+        return rules.rule_for(programs.clipboard_owner())
+
+    def _stop_monitor(self):
+        self._callback = None
+        clipboard_monitor.stop()
+
+    def start_anew(self):
+        """After a pause began or ended, or the list of programs changed: nothing copied before is looked at again.
+
+        A monitor that begins takes what is on the clipboard then for seen. While sync is paused there is
+        none. Can take seconds.
+        """
+        with _monitor_lock:
+            if _monitor_owner is not self or self._callback is None:
+                return
+            callback = self._callback
+            self._stop_monitor()
+            self.forget_received()
+            self._start_monitor(callback)
+
+    def _keep_or_send(self, kind, content, copy):
+        """Put a copy in the history. Returns whether it may go to the other devices."""
+        here = copy.get("rule") == programs.HERE or self._is_kept_here(kind, content)
+        if self.hold is not None and self.hold.take(copy.get("position")):
+            here = True
+            if kind == "files":  # These have no place in the history where it could say so.
+                threading.Thread(target=self.notification_manager.notify, args=(
+                    t("hold_files_title"), t("hold_files_text")), kwargs={"preference": None}, daemon=True).start()
+        self._record_history(kind, content, marks=(HERE,) if here else ())
+        return not here
 
     def on_copy(self, copy_callback, on_change=None, can_send_content=None):
         self._can_send_content = can_send_content
@@ -214,16 +283,16 @@ class ClipboardManager:
         )
         self._update_worker = worker
 
-        def enqueue(kind, content):
+        def enqueue(kind, content, copy):
             self._forget_replaced_image(kind)
             if self._is_own_text(kind, content):
                 return
-            self._record_history(kind, content)
+            may_leave = self._keep_or_send(kind, content, copy)
             worker.invalidate()
             if on_change:
                 on_change()
             self.reset_files_download()
-            if self.config.data.get("send_clipboard", True):
+            if may_leave and self.config.data.get("send_clipboard", True):
                 worker.submit(kind, content)
 
         with _monitor_lock:
@@ -231,10 +300,10 @@ class ClipboardManager:
             self._start_monitor(enqueue)
 
     def _watch_for_history(self):
-        def record(kind, content):
+        def record(kind, content, copy):
             self._forget_replaced_image(kind)
             if not self._is_own_text(kind, content):
-                self._record_history(kind, content)
+                self._keep_or_send(kind, content, copy)
 
         self._history_only = True
         self._start_monitor(record)
@@ -262,7 +331,7 @@ class ClipboardManager:
             if self.history.enabled:
                 self._watch_for_history()
             else:
-                clipboard_monitor.stop()
+                self._stop_monitor()
 
     def get_loading_status(self):
         loading = self._attachment_loading
@@ -353,7 +422,7 @@ class ClipboardManager:
             if type_ == "text":
                 txt = content
                 if self.is_clipboard_size_within_limit(txt, type_):
-                    if is_current() and self.paste(txt, type_):
+                    if is_current() and not self._kept_for_later(type_, txt) and self.paste(txt, type_):
                         self._record_history(type_, txt, "remote")
                         self.notification_manager.notify_clipboard_received(txt, type_)
             elif type_ == "image":
@@ -361,7 +430,7 @@ class ClipboardManager:
                 img = Image.open(io.BytesIO(raw))
                 img.load()
                 if self.is_content_size_within_limit(len(raw)):
-                    if is_current() and self.paste(img, type_):
+                    if is_current() and not self._kept_for_later(type_, raw) and self.paste(img, type_):
                         self._record_history(type_, raw, "remote")
                         self.notification_manager.notify_clipboard_received(img, type_)
             elif type_ == "files":
@@ -372,6 +441,16 @@ class ClipboardManager:
                         self.notification_manager.notify_clipboard_received(file_objects, type_)
         except Exception as e:
             logging.error(f"Failed to apply clipboard content: {e}")
+
+    def _kept_for_later(self, kind, content):
+        """While sync is paused, what arrives goes to the history and leaves the clipboard alone."""
+        pause = self.pause
+        if not self.is_paused:
+            return False
+        pause.arrived()
+        if not self._record_history(kind, content, "remote", (PAUSED,), on_lost=pause.lost):
+            pause.lost()
+        return True
 
     @staticmethod
     def execute_command(*args, input_data):
@@ -455,18 +534,74 @@ class ClipboardManager:
         self._received_texts.clear()
         clipboard_monitor.disable_block_image_once()
 
-    def copy_from_history(self, kind, content):
+    def copy_from_history(self, kind, content, here=False):
         """Put a saved item back on the clipboard as if the user had just copied it.
 
-        The monitor then reports it like any local copy, which also sends it on.
+        The monitor then reports it like any local copy, which also sends it on. While sync is paused
+        nobody looks, so it is sent from here. What stays `here` is never sent.
         """
         self.forget_received()
+        paused = self.is_paused
+        if here:
+            self._keep_here(kind, content)
+        here = here or paused and self.hold is not None and self.hold.take()
         if kind == "text":
+            if here and not paused:
+                self._expect_own_text(content)
             self._write_text(content)
         else:
             image = Image.open(io.BytesIO(content))
             image.load()
-            self._write_image(image, received=False)
+            self._write_image(image, received=here and not paused)
+        if here or paused:
+            self._record_history(kind, content, marks=(HERE,) if here else ())
+        if paused and not here:
+            self.send_by_hand(kind, content)
+
+    def _keep_here(self, kind, content):
+        # Two changes in quick succession are reported twice, both times with the later content. The
+        # second report must not make a private copy look like one more of the user's own.
+        self._stays_here = kind, content if kind == "text" else None, time.monotonic() + _STAYS_HERE_SEC
+
+    def _is_kept_here(self, kind, content):
+        if self._stays_here is None or time.monotonic() > self._stays_here[2]:
+            self._stays_here = None
+            return False
+        return self._stays_here[:2] == (kind, content if kind == "text" else None)
+
+    def _expect_own_text(self, text):
+        with self._received_lock:
+            self._received_texts.append(text)
+
+    def send_by_hand(self, kind, content):
+        """Send this now because the user asked for it. Returns False if nothing could be handed over."""
+        if self._update_worker is None or not self.config.data.get("send_clipboard", True):
+            return False
+        self._update_worker.submit(kind, content)
+        return True
+
+    def read_now(self):
+        """(kind, text) for a command about what was just copied; see the monitors."""
+        if PLATFORM.startswith(LINUX):
+            return clipboard_monitor.read_now(XMODE and self.is_x_clipboard_owner)
+        return clipboard_monitor.read_now()
+
+    def remove_formatting(self):
+        """Leave only the text on the clipboard. Returns what was there: text, image, files, private, busy or None.
+
+        The copy itself was already sent, or kept here for a reason, so this is never one more copy to send.
+        """
+        kind, text = self.read_now()
+        if kind == "text":
+            # Asked for right after copying, the copy itself may not have been noticed yet. It goes first.
+            deadline = time.monotonic() + _NOTICED_SEC
+            while self._callback is not None and not self.is_paused and self._latest_text != text \
+                    and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self._keep_here(kind, text)
+            self._expect_own_text(text)
+            self._write_text(text)
+        return kind
 
     def paste(self, payload: any, payload_type: str = "text") -> bool:
         """Apply received content, returning whether it was accepted locally."""
@@ -478,8 +613,7 @@ class ClipboardManager:
             self.reset_files_download()
 
             if payload_type == "text":
-                with self._received_lock:
-                    self._received_texts.append(payload)
+                self._expect_own_text(payload)
                 self._write_text(payload)
 
             elif payload_type == "image":
@@ -519,7 +653,7 @@ class ClipboardManager:
                 # Stopping sync does not stop the history.
                 self._watch_for_history()
             else:
-                clipboard_monitor.stop()
+                self._stop_monitor()
 
     @staticmethod
     def calculate_cumulative_file_size(files: tuple | list | dict) -> int:

@@ -1,6 +1,7 @@
 package com.acme.clipcascade.service;
 
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -11,6 +12,8 @@ import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.stereotype.Service;
 
 import org.springframework.security.core.userdetails.UserDetails;
+import com.acme.clipcascade.config.FileShareWebSocketHandler;
+import com.acme.clipcascade.config.ShareWebSocketHandler;
 import com.acme.clipcascade.utils.UserValidator;
 
 import jakarta.persistence.EntityNotFoundException;
@@ -23,13 +26,16 @@ public class SessionService {
     private final JdbcTemplate jdbc;
     private final LiveWebSocketService liveWebSockets;
     private final DeviceLinkService deviceLinks;
+    private final FileShareWebSocketHandler fileShare;
+    private final ShareWebSocketHandler share;
 
     public SessionService(
             SessionRegistry sessionRegistry,
             UserService userService,
             ObjectProvider<JdbcIndexedSessionRepository> repositories,
             JdbcTemplate jdbc, LiveWebSocketService liveWebSockets,
-            DeviceLinkService deviceLinks) {
+            DeviceLinkService deviceLinks, FileShareWebSocketHandler fileShare,
+            ShareWebSocketHandler share) {
 
         this.sessionRegistry = sessionRegistry;
         this.userService = userService;
@@ -37,6 +43,8 @@ public class SessionService {
         this.jdbc = jdbc;
         this.liveWebSockets = liveWebSockets;
         this.deviceLinks = deviceLinks;
+        this.fileShare = fileShare;
+        this.share = share;
     }
 
     public String logoutAllUsers() {
@@ -75,6 +83,30 @@ public class SessionService {
         }
 
         return "User '" + username + "' has been logged out of all active sessions.";
+    }
+
+    /**
+     * Signs single devices out, here and now: their sessions, the codes they were showing, every connection,
+     * and the places kept for them in Share. Nothing they still have leads back to the account.
+     */
+    public void endLogins(Set<String> loginIds) {
+        deviceLinks.endLogins(loginIds, () -> loginIds.forEach(this::endSession));
+        for (String loginId : loginIds) {
+            fileShare.endLogin(loginId, LiveWebSocketService.REVOKED);
+            share.endLogin(loginId, LiveWebSocketService.REVOKED);
+        }
+        liveWebSockets.disconnectLogins(loginIds);
+    }
+
+    private void endSession(String loginId) {
+        if (persistentSessions != null) {
+            persistentSessions.deleteById(loginId);
+            return;
+        }
+        SessionInformation login = sessionRegistry.getSessionInformation(loginId);
+        if (login != null) {
+            login.expireNow();
+        }
     }
 
     private boolean endSessions(String username) {

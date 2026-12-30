@@ -21,7 +21,7 @@ class Config:
         "send_clipboard", "receive_clipboard",
         "hide_login_success_dialog", "use_keyring",
         "language", "history_enabled", "history_hotkey",
-        "receive_files", "device_name", "update_choice",
+        "receive_files", "device_name", "update_choice", "pause", "program_rules", "plain_text_hotkey",
     })
 
     def __init__(self, file_name=DATA_FILE_NAME):
@@ -60,6 +60,9 @@ class Config:
             "language": "auto",  # auto, en or vi
             "history_enabled": True,
             "history_hotkey": "Ctrl+Alt+H",  # Windows only; leave empty to turn it off
+            "plain_text_hotkey": "",  # Windows only; off unless the user turns it on
+            "pause": None,  # Until when nothing is read or sent by itself (utils/pause.py)
+            "program_rules": [],  # Programs whose copies stay here: {"name", "keep"} (utils/programs.py)
             "receive_files": True,  # Files sent straight from the user's other devices
             "update_choice": {},  # The newer version the user was told about, and what they said (utils/update_checker.py)
             "device_name": "",  # What those devices call this one; empty for the computer's name

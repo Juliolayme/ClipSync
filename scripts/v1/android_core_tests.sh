@@ -4,9 +4,14 @@
 # the JUnit that every Gradle distribution brings along; nothing is downloaded.
 # Scanning needs ZXing, which is there once Gradle has built the app.
 # Usage: android_core_tests.sh [<Gradle folder>]
+#        android_core_tests.sh --phone <folder>
+# The second only builds the code for sending files as a program without a phone,
+# for scripts/v1/e2e/phone_check.py, and writes how to start it to <folder>/classpath.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 APP="$ROOT/ClipCascade_Mobile/src/android/app/src"
+PHONE=
+if [ "${1:-}" = --phone ]; then PHONE=$2; shift 2; fi
 
 LIB=
 for home in "${1:-}" "${GRADLE_USER_HOME:-$HOME/.gradle}"/wrapper/dists/gradle-*/*/gradle-* "${GRADLE_HOME:-}" \
@@ -27,7 +32,15 @@ COMPILER=$(jars 'kotlin-compiler-embeddable-*.jar' 'kotlin-stdlib-[0-9]*.jar' 'k
   'kotlin-reflect-*.jar' 'kotlinx-coroutines-core-jvm-*.jar' 'trove4j-*.jar' 'annotations-[0-9]*.jar')
 LIBRARIES=$(jars 'kotlin-stdlib-[0-9]*.jar' 'kotlinx-serialization-core-jvm-*.jar' 'kotlinx-serialization-json-jvm-*.jar' \
   'junit-4*.jar' 'hamcrest-core-*.jar')
-PARTS=files,link,share,scan
+if [ -n "$PHONE" ]; then
+  mkdir -p "$PHONE"
+  mapfile -t SOURCES < <(ls "$APP"/main/java/com/clipcascade/files/*.kt | grep -v '/Android[^/]*$')
+  java -cp "$COMPILER" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -nowarn \
+    -no-stdlib -no-reflect -jvm-target 17 -cp "$LIBRARIES" -d "$PHONE" "${SOURCES[@]}" "$ROOT/scripts/v1/e2e/phone/Phone.kt"
+  printf '%s:%s' "$PHONE" "$LIBRARIES" >"$PHONE/classpath"
+  exit
+fi
+PARTS=files,link,pause,share,scan
 ZXING=$(ls "${GRADLE_USER_HOME:-$HOME/.gradle}"/caches/modules-2/files-2.1/com.google.zxing/core/*/*/core-*[0-9].jar 2>/dev/null | tail -1 || true)
 if [ -n "$ZXING" ]; then
   echo "Using $ZXING"
@@ -37,7 +50,7 @@ elif [ -n "${CI:-}" ]; then
   exit 1
 else
   echo "Without the tests for scanning: build the app once to get ZXing."
-  PARTS=files,link,share
+  PARTS=files,link,pause,share
 fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT

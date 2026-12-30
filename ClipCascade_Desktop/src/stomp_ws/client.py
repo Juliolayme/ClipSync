@@ -26,6 +26,7 @@ class Client:
 
         self.opened = False
         self._closed = Event()
+        self.close_reason = None  # What the server said when it closed the connection.
         self._ready = Event()
         self._error = None
 
@@ -61,7 +62,8 @@ class Client:
         WatchedSocket.watch(ws_app)
         self.opened = True
 
-    def _on_close(self, ws_app, *args):
+    def _on_close(self, ws_app, code=None, reason=None):
+        self.close_reason = reason
         self._clean_up()
         logging.debug("Whoops! Lost connection to " + self.ws.url)
         if self.on_close_callback is not None:

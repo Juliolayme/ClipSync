@@ -3,16 +3,18 @@
 // Pure and CommonJS so the plain `node --test` suite can load it.
 //
 // entry: {id, type: 'text'|'image', at, pinned, source: 'local'|'remote',
-//         text, length, hash, bytes, width, height}
+//         text, length, hash, bytes, width, height, whilePaused}
 // `text` is the whole text up to INLINE_TEXT characters; a longer text keeps
-// its beginning here and the rest in its own encrypted file.
+// its beginning here and is whole in its own encrypted file. The list is written
+// anew for each item and read when the app opens, so it has to stay small.
+// `whilePaused` marks what came during a pause and has not been used since.
 
-const MAX_UNPINNED = 200;
+const MAX_UNPINNED = 500;
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-const INLINE_TEXT = 10000;
+const INLINE_TEXT = 1000;
 const MAX_TEXT = 1000000;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-// 200 large pictures would fill a phone, so files share one budget.
+// 500 large pictures would fill a phone, so files share one budget.
 const MAX_STORED_BYTES = 200 * 1024 * 1024;
 
 const normalizeSearch = value =>
@@ -28,12 +30,20 @@ const normalizeSearch = value =>
 const sortEntries = entries =>
   [...entries].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
 
+// What is compared with the words somebody looks for. Kept for as long as the
+// entry itself, because making it takes longer than the whole search.
+const searchable = new WeakMap();
+const searchText = entry => {
+  if (!searchable.has(entry)) searchable.set(entry, normalizeSearch(entry.text));
+  return searchable.get(entry);
+};
+
 // `more` holds ids found in the part of long texts that is not in the list.
 function searchEntries(entries, query, more = new Set()) {
   const needle = normalizeSearch(query);
   if (!needle) return entries;
   return entries.filter(entry =>
-    entry.type === 'text' && (more.has(entry.id) || normalizeSearch(entry.text).includes(needle)));
+    entry.type === 'text' && (more.has(entry.id) || searchText(entry).includes(needle)));
 }
 
 // Long texts whose beginning does not match: only their file can tell.
@@ -41,7 +51,7 @@ const longTextsToSearch = (entries, query) => {
   const needle = normalizeSearch(query);
   if (!needle) return [];
   return entries
-    .filter(entry => entry.type === 'text' && entry.hash && !normalizeSearch(entry.text).includes(needle))
+    .filter(entry => entry.type === 'text' && entry.hash && !searchText(entry).includes(needle))
     .map(entry => entry.id);
 };
 
@@ -79,7 +89,7 @@ function pruneEntries(entries, now) {
 function addEntry(entries, entry, now) {
   const existing = entries.find(item => sameContent(item, entry));
   const added = existing
-    ? {...existing, at: now, source: entry.source}
+    ? {...existing, at: now, source: entry.source, whilePaused: entry.whilePaused}
     : {...entry, at: now, pinned: false};
   const others = entries.filter(item => item !== existing);
   const pruned = pruneEntries([added, ...others], now);
@@ -92,7 +102,7 @@ function addEntry(entries, entry, now) {
 
 // Copied again from the list: same entry, now the newest.
 const touchEntry = (entries, id, now) =>
-  sortEntries(entries.map(entry => (entry.id === id ? {...entry, at: now} : entry)));
+  sortEntries(entries.map(entry => (entry.id === id ? {...entry, at: now, whilePaused: undefined} : entry)));
 
 const togglePin = (entries, id) =>
   sortEntries(entries.map(entry => (entry.id === id ? {...entry, pinned: !entry.pinned} : entry)));
@@ -131,6 +141,6 @@ function timeAgo(at, now) {
 
 module.exports = {
   MAX_UNPINNED, MAX_AGE_MS, INLINE_TEXT, MAX_TEXT, MAX_IMAGE_BYTES, MAX_STORED_BYTES,
-  normalizeSearch, sortEntries, searchEntries, longTextsToSearch, pruneEntries, addEntry, touchEntry,
+  normalizeSearch, sortEntries, searchEntries, searchText, longTextsToSearch, pruneEntries, addEntry, touchEntry,
   togglePin, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
 };

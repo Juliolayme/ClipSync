@@ -1,8 +1,11 @@
 package com.clipcascade
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentResolver
+import android.content.Context
 import android.os.Build
+import com.clipcascade.pause.AndroidSyncPause
 import com.facebook.react.bridge.WritableMap
 
 /** One observation history shared by the listener and the floating reader. */
@@ -45,6 +48,17 @@ object ClipboardObservations {
     fun beginShare(clip: ClipData?, resolver: ContentResolver): String {
         shareAcceptedAt = System.currentTimeMillis()
         return baseline(clip, resolver)
+    }
+
+    /**
+     * For reads that nobody asked for with a tap. While sync is paused there are none, and
+     * what was copied until the end of a pause counts as seen, without looking at it.
+     */
+    fun watch(context: Context, clipboard: ClipboardManager): Update? {
+        if (AndroidSyncPause.isPaused(context)) return null
+        val copiedAt = clipboard.primaryClipDescription?.timestamp
+        if (copiedAt != null && AndroidSyncPause.wasSeen(context, copiedAt)) return null
+        return observe(clipboard.primaryClip, context.contentResolver)
     }
 
     @Synchronized

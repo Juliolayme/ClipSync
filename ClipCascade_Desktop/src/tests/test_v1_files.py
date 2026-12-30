@@ -497,6 +497,10 @@ class TestRefusals(FilesCase):
         one, two = self.pair()
         self.server.relay_limit = 1
         self.assertEqual(self.send_one(one, two, 20 * MIB), "too_large")
+        # Not the size of this file, but all that went through the server today.
+        self.server.used_up = True
+        self.assertEqual(self.send_one(one, two, MIB), "used_up")
+        self.assertNotIn("MB", present.reason_text("used_up", limit=self.server.relay_limit))
         self.assertEqual(self.finish(two), ("failed_there",))
         self.assertEqual(self.files(two), {})
 

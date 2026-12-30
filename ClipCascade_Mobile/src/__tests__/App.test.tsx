@@ -18,6 +18,8 @@ let requests: string[];
 // Each address answers like a ClipCascade server, or not at all.
 let servers: Set<string>;
 let signedIn: boolean;
+let devices: any[];
+let refused: boolean;
 
 const answer = (status: number, body: string) => ({
   ok: status < 400, status, text: async () => body, json: async () => JSON.parse(body),
@@ -35,6 +37,8 @@ beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   signedIn = false;
+  devices = [];
+  refused = false;
   (global as any).fetch = jest.fn(async (url: string, init: any = {}) => {
     const base = /^https?:\/\/[^/]+/.exec(url)![0];
     if (!servers.has(base)) {
@@ -44,11 +48,17 @@ beforeEach(() => {
     requests.push(`${init.method || 'GET'} ${url}`);
     const path = url.slice(base.length);
     if (path === '/login' && init.method === 'POST') {
-      signedIn = true;
-      return answer(200, '');
+      signedIn = !refused;
+      return answer(200, refused ? 'Bad credentials' : '');
     }
     if (path === '/login') return answer(200, '<html><body><form><input name="_csrf" value="abc"/></form></body></html>');
     if (path === '/validate-session') return answer(200, signedIn ? 'OK' : 'no');
+    if (path.startsWith('/my-devices')) {
+      if (!signedIn) return init.method === 'DELETE' ? answer(403, '') : answer(200, '<html>');
+      if (init.method !== 'DELETE') return answer(200, JSON.stringify({version: 1, now: Date.now(), devices}));
+      devices = devices.filter(device => device.current || (path !== '/my-devices' && path !== `/my-devices/${device.id}`));
+      return answer(204, '');
+    }
     if (path === '/csrf-token') return answer(200, '{"token":"abc"}');
     if (path === '/server-mode') return answer(200, '{"mode":"P2S"}');
     if (path === '/max-size') return answer(200, '{"maxsize":1000000}');
@@ -192,4 +202,113 @@ test('http:// typed for a public server is questioned once, before anything is s
   await signInTo('http://203.0.113.5:8080');
   await shows(STRINGS.en['sync.start']);
   expect(asked()).toBe(1);
+});
+
+/* The devices that are signed in */
+
+const SERVER = 'http://192.168.1.10:8080';
+const keepSignIn = () => {
+  servers.add(SERVER);
+  phone.write('server_url', SERVER);
+  phone.write('username', 'an');
+  phone.secrets = {csrf_token: 'abc', hashed_password: 'key'};
+};
+const tap = async (label: string) => {
+  const found = app.root.findAll((node: any) => node.props.accessibilityRole === 'button' && node.props.onPress
+    && (node.props.accessibilityLabel === label || node.findAll((child: any) => child.props.children === label).length > 0));
+  if (!found.length) throw new Error(`No button "${label}". On screen: ${texts().join(' | ')}`);
+  await act(async () => { found.at(-1).props.onPress(); });
+};
+const device = (id: string, name: string, values = {}) => ({
+  id, name, kind: 'windows', system: '', signedInAt: Date.now(), lastUsedAt: Date.now(), connected: false, current: false, ...values,
+});
+
+test('the list of devices, signing out one and then all others', async () => {
+  keepSignIn();
+  signedIn = true;
+  devices = [
+    device('own', 'Pixel 5', {kind: 'android', current: true, connected: true}),
+    device('pc', 'Máy bàn', {connected: true}),
+    device('web', 'Chrome', {kind: 'browser', system: 'windows'}),
+    device('old', ''),
+  ];
+  await start();
+  await shows(STRINGS.en['sync.start']);
+  await act(async () => { app.root.find((node: any) => node.props.accessibilityRole === 'tab' && node.props.onPress
+    && node.findAll((child: any) => child.props.children === STRINGS.en['tab.settings']).length > 0).props.onPress(); });
+  await tap(STRINGS.en['devices.open']);
+  await shows('Máy bàn');
+  expect(texts()).toEqual(expect.arrayContaining([
+    'Pixel 5', STRINGS.en['devices.this'], 'Chrome on Windows', STRINGS.en['devices.unnamed.windows'], 'Windows computer · Connected',
+  ]));
+  expect(texts().filter((text: string) => text === STRINGS.en['devices.signOut'])).toHaveLength(3); // Not for this phone.
+
+  await tap(STRINGS.en['devices.signOutNamed'].replace('{name}', 'Máy bàn'));
+  expect((Alert.alert as jest.Mock).mock.calls.at(-1).slice(0, 2)).toEqual(['Sign out Máy bàn?', STRINGS.en['devices.askText']]);
+  expect(requests.some(request => request.startsWith('DELETE'))).toBe(false);
+  await press(STRINGS.en['devices.signOut']);
+  await shows('Máy bàn is signed out.');
+  expect(requests).toContain(`DELETE ${SERVER}/my-devices/pc`);
+  expect(texts()).not.toContain('Máy bàn');
+  expect(texts()).toContain(STRINGS.en['devices.lost']);
+
+  await tap(STRINGS.en['devices.signOutOthers']);
+  await press(STRINGS.en['devices.signOutOthers']);
+  await shows(STRINGS.en['devices.alone']);
+  expect(texts()).toContain('Pixel 5');
+
+  // Somebody signs this phone out while its list is open.
+  signedIn = false;
+  await tap(STRINGS.en['common.back']);
+  await tap(STRINGS.en['devices.open']);
+  await shows(STRINGS.en['devices.error.signIn']);
+  expect(texts()).not.toContain('Pixel 5');
+  await tap(STRINGS.en['sync.signInAgain']);
+  await shows(STRINGS.en['login.intro']);
+});
+
+test('a phone that was signed out says so and does not sign in by itself, also with a remembered password', async () => {
+  keepSignIn();
+  phone.write('save_password', 'true');
+  phone.write('cipher_enabled', 'false');
+  phone.write('sync_requested', 'true');
+  phone.secrets.password = 'hash';
+  await start();
+  await shows(STRINGS.en['login.error.signedOut']);
+  await until(() => app.root.findAllByType(TextInput)[2].props.placeholder === STRINGS.en['login.remembered'], 'the remembered password');
+  expect(requests.some(request => request.includes('/login'))).toBe(false);
+
+  // Never for another server or another name.
+  await act(async () => app.root.findAllByType(TextInput)[0].props.onChangeText('http://192.168.1.11:8080'));
+  expect(app.root.findAllByType(TextInput)[2].props.placeholder).toBeUndefined();
+  await tap(STRINGS.en['login.submit']);
+  await until(() => !texts().includes(STRINGS.en['login.error.signedOut']), 'another reason');
+  expect(requests.some(request => request.includes('/login'))).toBe(false);
+  await act(async () => app.root.findAllByType(TextInput)[0].props.onChangeText(SERVER));
+
+  await tap(STRINGS.en['login.submit']);
+  await shows(STRINGS.en['sync.start']);
+  const sent = (global as any).fetch.mock.calls.find(([url, init]: any[]) => url === `${SERVER}/login` && init.method === 'POST')[1].body;
+  expect(sent).toContain('password=hash');
+});
+
+test('a remembered password that the server no longer takes is forgotten', async () => {
+  keepSignIn();
+  phone.write('save_password', 'true');
+  phone.write('cipher_enabled', 'false');
+  phone.secrets.password = 'hash';
+  refused = true;
+  await start();
+  await shows(STRINGS.en['login.error.signedOut']);
+  await tap(STRINGS.en['login.submit']);
+  await shows(STRINGS.en['login.error.credentials']);
+  expect(app.root.findAllByType(TextInput)[2].props.placeholder).toBeUndefined();
+});
+
+test('a server in trouble does not look like a sign-out', async () => {
+  keepSignIn();
+  const {fetch} = global as any;
+  (global as any).fetch = jest.fn(async (url: string, init: any) => (url.endsWith('/validate-session') ? answer(503, '') : fetch(url, init)));
+  await start();
+  await shows(STRINGS.en['sync.start']);
 });

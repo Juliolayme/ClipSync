@@ -167,7 +167,14 @@
   }
   function initStatus() {
     whenSessionEnds(() => { if (!changingAccount) goToLogin("expired"); });
-    devices.listen(renderStatus);
+    let connected = null;
+    devices.listen((state) => {
+      renderStatus();
+      if (state.count !== connected) { // Somebody came or went.
+        connected = state.count;
+        window.ClipCascadeSignedIn.refresh();
+      }
+    });
     byId("status-action").addEventListener("click", start);
   }
 
@@ -349,6 +356,14 @@
       closeMenu();
       menu.querySelector("summary").focus();
       action();
+    });
+    window.ClipCascadeSignedIn.init({ changePassword: openChangePassword });
+    onMenu("signed-in-link", () => {
+      if (currentHash()) { // Also on the administrator's other pages.
+        history.pushState(null, "", location.pathname);
+        showView(false);
+      }
+      window.ClipCascadeSignedIn.show();
     });
     onMenu("change-password-link", openChangePassword);
     onMenu("change-username-link", openChangeUsername);

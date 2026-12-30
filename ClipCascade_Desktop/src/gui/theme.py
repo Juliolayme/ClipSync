@@ -260,6 +260,16 @@ class Theme:
                 for option in ("background", "bordercolor", "lightcolor", "darkcolor")
             })
 
+        # The parts of a window, side by side at its top. The chosen one is bold; a line below it is drawn there.
+        style.layout("Tab.TButton", style.layout("SmallLink.TButton"))
+        style.configure("Tab.TButton", foreground=self.muted, background=self.surface, font=self.body,
+                        padding=(px(8), px(6)), borderwidth=0, relief="flat", anchor="center",
+                        **dict.fromkeys(("bordercolor", "lightcolor", "darkcolor"), self.surface))
+        style.map("Tab.TButton", foreground=[("selected", self.text)], font=[("selected", self.bold)], **{
+            option: [("active", self.hover), ("focus", self.hover)]
+            for option in ("background", "bordercolor", "lightcolor", "darkcolor")
+        })
+
         style.element_create(
             "Round.field", "image", self._rounded(self.inset, self.border),
             ("disabled", self._rounded(self.surface, self.border)),
@@ -333,6 +343,38 @@ class Theme:
             ("selectBackground", self.accent), ("selectForeground", ON_ACCENT),
         ):
             self.root.option_add(f"*TCombobox*Listbox.{option}", value)
+
+    def menu(self, parent):
+        """A pop-up menu in the colours of the app."""
+        return tk.Menu(
+            parent, tearoff=False, font=self.body, background=self.surface, foreground=self.text,
+            activebackground=self.hover, activeforeground=self.text, disabledforeground=self.muted,
+            selectcolor=self.accent, borderwidth=1, activeborderwidth=self.px(3), relief="solid")
+
+    def text_area(self, parent, height, **options):
+        """A field of several lines with the look of an entry. Returns the frame to place and the field."""
+        frame = tk.Frame(parent, background=self.border)
+        inside = tk.Frame(frame, background=self.inset)
+        inside.pack(fill="both", expand=True, padx=1, pady=1)
+        text = tk.Text(
+            inside, height=height, width=10, wrap="word", undo=True, font=self.body, background=self.inset,
+            foreground=self.text, insertbackground=self.text, selectbackground=self.accent,
+            selectforeground=ON_ACCENT, borderwidth=0, highlightthickness=0,
+            padx=self.px(12), pady=self.px(9), **options)
+        bar = ttk.Scrollbar(inside, orient="vertical", command=text.yview, takefocus=False)
+
+        def scrolled(first, last):
+            bar.set(first, last)
+            if float(first) <= 0 and float(last) >= 1:
+                bar.pack_forget()
+            elif not bar.winfo_manager():
+                bar.pack(side="right", fill="y", before=text)
+
+        text.configure(yscrollcommand=scrolled)
+        text.pack(side="left", fill="both", expand=True)
+        text.bind("<FocusIn>", lambda event: frame.configure(background=self.accent), add="+")
+        text.bind("<FocusOut>", lambda event: frame.configure(background=self.border), add="+")
+        return frame, text
 
     def apply(self, window):
         """Colour a window, including its title bar on Windows."""

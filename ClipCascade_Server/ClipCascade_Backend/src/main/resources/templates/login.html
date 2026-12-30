@@ -49,7 +49,7 @@
           </div>
           <div th:if="${param.expired}" class="notice notice-warn" role="status">
             <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#info" /></svg>
-            <div data-i18n="login.expired">Your session has ended. Sign in again to continue.</div>
+            <div data-i18n="login.expired">You were signed out, perhaps on another device or after a long time away. Sign in again to continue.</div>
           </div>
           <div th:if="${param.registered}" class="notice notice-ok" role="status">
             <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#check" /></svg>

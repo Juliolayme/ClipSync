@@ -31,28 +31,28 @@ def _decode_key(value):
     return key if len(key) == 32 else None
 
 
-def _read_key(name):
+def _read_key(name, service=None):
     """Return the saved value or None; raise when the store cannot answer."""
     for delay in (1, 2, None):
         try:
-            return secret_storage.backend().get_password(SERVICE, name)
+            return secret_storage.backend().get_password(service or SERVICE, name)
         except Exception as error:
             if delay is None or not secret_storage.is_service_unavailable(error):
                 raise
             time.sleep(delay)
 
 
-def _create_key(name):
+def _create_key(name, service=None):
     key = secrets.token_bytes(32)
     value = base64.b64encode(key).decode("ascii")
     store = secret_storage.backend()
-    store.set_password(SERVICE, name, value)
-    if store.get_password(SERVICE, name) != value:
-        raise RuntimeError("Credential store did not retain the history key")
+    store.set_password(service or SERVICE, name, value)
+    if store.get_password(service or SERVICE, name) != value:
+        raise RuntimeError("Credential store did not retain the key")
     return key
 
 
-def _move_aside(path):
+def _move_aside(path, what="Clipboard history"):
     """Keep a file nobody can read under another name instead of deleting it."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
     for attempt in range(100):
@@ -63,7 +63,7 @@ def _move_aside(path):
     for suffix in _SIDE_FILES:
         if os.path.exists(path + suffix):
             os.rename(path + suffix, target + suffix)
-    logging.warning("Clipboard history could not be read and was set aside as %s", os.path.basename(target))
+    logging.warning("%s could not be read and was set aside as %s", what, os.path.basename(target))
 
 
 def saved_files(path, old_path=None, in_use=False):

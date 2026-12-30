@@ -48,6 +48,9 @@ Ngày chốt: 30/12/2026. Thứ tự do bạn chốt sau khi đối chiếu bả
 
 1,000 unpinned items on the desktop, 500 on Android, 30 days and the limits for images as before. The window opens within 300 ms and a search answers within 150 ms with full lists on the test machines; measure it and write the numbers down. When that needs another way of loading, do that rather than lower the number.
 
+Measured for the desktop with 1,000 items on the test machines, from the click to the rows on the screen: Linux 170-190 ms before and 110 ms after, Windows 266-421 ms before and 171-187 ms after. "After" is with a process
+that waits ready (about 18 MB) and the list opened while the window appears. From a letter to its result: 62-72 ms on Linux. The old way needed 120 ms of waiting plus 90-145 ms in the store there.
+
 ## Everywhere
 
 Vietnamese and English, light and dark, keyboard and screen reader. No content in logs. Old settings and history files keep working. No new library, no new permission. READ_LOGS, Shizuku and the overlay on Android stay as they are: do not extend them.

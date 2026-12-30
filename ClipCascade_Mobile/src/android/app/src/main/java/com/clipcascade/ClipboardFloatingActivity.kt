@@ -68,7 +68,7 @@ class ClipboardFloatingActivity : AppCompatActivity() {
     }
 
     private fun getClipboardContent() {
-        ClipboardObservations.observe(clipboardManager.primaryClip, contentResolver)?.let { update ->
+        ClipboardObservations.watch(this, clipboardManager)?.let { update ->
             if (!update.isEcho) PendingShares.clear()
             reactContext
                 ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)

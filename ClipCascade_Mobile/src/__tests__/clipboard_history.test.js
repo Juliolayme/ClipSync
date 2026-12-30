@@ -29,6 +29,49 @@ test('a list that cannot be read deletes nothing', async () => {
   expect(store.deleteItemsExcept).not.toHaveBeenCalled();
 });
 
+test('a list of an older version is read, and its long texts move into files once', async () => {
+  const old = `${'b'.repeat(5000)} cuối`;
+  phone.history.index = serializeEntries([entry('one', 'a'), entry('two', old, {pinned: true})]);
+  await history.refreshHistory();
+  const [two, one] = JSON.parse(phone.history.index).entries;
+  expect([one.text, one.hash]).toEqual(['a', '']);
+  expect([two.text, two.pinned, two.length]).toEqual([old.slice(0, INLINE_TEXT), true, old.length]);
+  expect(phone.history.texts.two).toBe(old);
+  expect(await history.readEntry(two)).toBe(old);
+  // The same text again is still the same item.
+  await history.recordHistory({type: 'text', content: old, source: 'local'});
+  expect(JSON.parse(phone.history.index).entries).toHaveLength(2);
+});
+
+test('without room on the disk the old list stays usable', async () => {
+  const old = 'b'.repeat(5000);
+  phone.history.index = serializeEntries([entry('two', old)]);
+  store.putText = async () => { throw new Error('No space left'); };
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  let shown;
+  const List = () => { shown = history.useHistory(); return null; };
+  await ReactTestRenderer.act(async () => { ReactTestRenderer.create(<List />); });
+  expect(shown.status).toBe('ready');
+  expect(shown.entries[0].text).toBe(old);
+});
+
+test('snippets that cannot be opened are never written over', async () => {
+  const snippets = require('../Snippets');
+  const list = JSON.stringify({version: 1, snippets: [{id: 'a', title: '', text: 'locked'}]});
+  Object.assign(phone, {snippets: list, snippetsBroken: 'read'});
+  let shown;
+  const List = () => { shown = snippets.useSnippets(); return null; };
+  await ReactTestRenderer.act(async () => { ReactTestRenderer.create(<List />); });
+  expect(shown.status).toBe('unavailable');
+  await expect(snippets.saveSnippet({id: 'b', title: '', text: 'new'})).rejects.toThrow();
+  expect(phone.snippets).toBe(list);
+  phone.snippetsBroken = null;
+  await ReactTestRenderer.act(async () => { await snippets.saveSnippet({id: 'b', title: '', text: 'new'}); });
+  expect(shown.snippets.map(({text}) => text)).toEqual(['new', 'locked']);
+  // A damaged list is not an empty one either.
+  expect(() => require('../SnippetRules').parseSnippets('{"snippets":7}')).toThrow();
+});
+
 test('clearing the history also removes the copied picture', async () => {
   await history.clearHistory();
   expect(store.clear).toHaveBeenCalled();

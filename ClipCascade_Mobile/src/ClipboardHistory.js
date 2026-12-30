@@ -9,7 +9,7 @@ import {base64ContentSize} from './TransferLimits';
 import {isClipboardSyncEnabled} from './DevicePreferences';
 import {
   INLINE_TEXT, addEntry, canRecord, longTextsToSearch, normalizeSearch, parseEntries, pruneEntries, removeEntry,
-  searchEntries, serializeEntries, togglePin, touchEntry,
+  searchEntries, searchText, serializeEntries, togglePin, touchEntry,
 } from './HistoryRules';
 
 const store = NativeModules.ClipboardHistory;
@@ -30,13 +30,25 @@ const enqueue = task => {
   return result;
 };
 
+// Up to 3.11 the list held texts of up to 10,000 characters itself.
+const moveLongTexts = entries => Promise.all(entries.map(async entry =>
+  (entry.type === 'text' && !entry.hash && entry.text.length > INLINE_TEXT ? addText(entry, entry.text) : entry)));
+
 const load = async () => {
   if (state.status === 'ready') return state.entries;
   try {
-    const {entries, removed} = pruneEntries(parseEntries(await store.readIndex()), Date.now());
-    if (removed.length) {
-      await store.writeIndex(serializeEntries(entries));
-      await store.deleteItems(removed);
+    const {entries: saved, removed} = pruneEntries(parseEntries(await store.readIndex()), Date.now());
+    let entries = saved;
+    try {
+      const tidy = await moveLongTexts(saved);
+      if (removed.length || tidy.some((entry, index) => entry !== saved[index])) {
+        await store.writeIndex(serializeEntries(tidy));
+        await store.deleteItems(removed);
+      }
+      entries = tidy;
+    } catch {
+      // For example without room on the disk. What was read is still good.
+      console.warn('Could not shorten the copy history');
     }
     // Android can end the app between writing the list and a file. Such a file
     // belongs to no item, so nobody could ever see or delete it.
@@ -56,6 +68,9 @@ const save = async (entries, removed = []) => {
   publish({status: 'ready', entries});
   if (removed.length) await store.deleteItems(removed);
 };
+
+// How long something took, for measuring on a phone. See HistoryModule.kt.
+export const measured = (what, since, items) => store.measured(what, performance.now() - since, items);
 
 const newId = () =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -77,13 +92,15 @@ const addText = async (entry, text) => {
 
 // Called for each item received and each item the user sent. It never throws:
 // a history problem must not disturb sync. Nothing about the item is logged.
-export const recordHistory = ({type, content, source, sensitive = false}) => enqueue(async () => {
+// Answers whether the item is in the history now.
+export const recordHistory = ({type, content, source, sensitive = false, whilePaused}) => enqueue(async () => {
+  const since = performance.now();
   const isText = type === 'text';
   const bytes = isText ? 0 : typeof content === 'string' ? base64ContentSize(content) : content?.length ?? 0;
-  if (!canRecord({type, sensitive, length: isText ? content.length : 0, bytes})) return;
-  if (!(await isHistoryEnabled())) return;
+  if (!canRecord({type, sensitive, length: isText ? content.length : 0, bytes})) return false;
+  if (!(await isHistoryEnabled())) return false;
   const entries = await load();
-  let entry = {id: newId(), type, source, at: 0, pinned: false, text: '', length: 0, bytes: 0, hash: ''};
+  let entry = {id: newId(), type, source, at: 0, pinned: false, text: '', length: 0, bytes: 0, hash: '', whilePaused};
   if (isText) {
     entry = await addText({...entry, length: content.length}, content);
   } else {
@@ -91,7 +108,15 @@ export const recordHistory = ({type, content, source, sensitive = false}) => enq
   }
   const next = addEntry(entries, entry, Date.now());
   await save(next.entries, next.removed);
-}).catch(() => { console.warn('Could not add an item to the copy history'); });
+  measured('add an item', since, next.entries.length);
+  return true;
+}).catch(() => {
+  console.warn('Could not add an item to the copy history');
+  return false;
+});
+
+// The whole text of an entry. The list may hold only its beginning.
+export const readEntry = async entry => (entry.hash ? store.readText(entry.id) : entry.text);
 
 // Puts an entry back on the clipboard and to the top of the list.
 export const copyFromHistory = async entry => {
@@ -99,10 +124,16 @@ export const copyFromHistory = async entry => {
   if (entry.type === 'image') {
     await bridge.copyHistoryImageToClipboard(entry.id);
   } else {
-    const text = entry.hash ? await store.readText(entry.id) : entry.text;
-    await bridge.copyTextToClipboard(text);
+    await bridge.copyTextToClipboard(await readEntry(entry));
   }
   enqueue(async () => save(touchEntry(await load(), entry.id, Date.now()))).catch(() => {});
+};
+
+// Copies a text that is not in the history yet, such as a snippet. It becomes
+// an item like anything else that was copied on this phone.
+export const copyNewText = async text => {
+  await NativeModules.NativeBridgeModule.copyTextToClipboard(text);
+  recordHistory({type: 'text', content: text, source: 'local'});
 };
 
 export const togglePinned = id =>
@@ -126,9 +157,27 @@ const subscribe = listener => {
   return () => listeners.delete(listener);
 };
 
+// Gets everything ready for a search while the person still looks at the list,
+// a little at a time so that nothing else has to wait for it.
+const prepareSearch = async isWanted => {
+  const texts = state.entries.filter(entry => entry.type === 'text');
+  for (let at = 0; at < texts.length && isWanted(); at += 20) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const some = texts.slice(at, at + 20);
+    some.forEach(searchText);
+    const long = some.filter(entry => entry.hash).map(entry => entry.id);
+    if (long.length) await store.prepareSearch(long);
+  }
+};
+
 export function useHistory() {
   const value = useSyncExternalStore(subscribe, () => state);
-  useEffect(() => { refreshHistory(); }, []);
+  useEffect(() => {
+    let open = true;
+    refreshHistory().then(() => new Promise(resolve => setTimeout(resolve, 300)))
+      .then(() => prepareSearch(() => open)).catch(() => {});
+    return () => { open = false; };
+  }, []);
   return {status: value.status, entries: value.entries};
 }
 
@@ -141,9 +190,12 @@ export function useHistorySearch(entries, query) {
     if (!ids.length) return undefined;
     let active = true;
     const timer = setTimeout(async () => {
+      const since = performance.now();
       const matches = await store.findInTexts(ids, normalizeSearch(query)).catch(() => []);
-      if (active) setFound({query, ids: new Set(matches)});
-    }, 200);
+      if (!active) return;
+      setFound({query, ids: new Set(matches)});
+      measured('look through long texts', since, ids.length);
+    }, 60);
     return () => {
       active = false;
       clearTimeout(timer);

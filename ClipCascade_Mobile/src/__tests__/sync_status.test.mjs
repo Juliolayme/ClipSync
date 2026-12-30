@@ -18,6 +18,9 @@ test('the state follows the service and the connection', () => {
   assert.equal(syncState({running: 'true', connection: 'lost'}), 'reconnecting');
   assert.equal(syncState({running: 'false', changing: true}), 'starting');
   assert.equal(syncState({running: 'true', connection: 'true', changing: true}), 'stopping');
+  const message = '❌ JSON Parse error: Unexpected character: <; retrying…';
+  assert.equal(syncState({running: 'true', connection: 'lost', message}), 'signedOut', 'trying again does not help');
+  assert.equal(syncState({running: 'false', connection: 'lost', message}), 'stopped');
 });
 
 test('a healthy service needs no explanation', () => {

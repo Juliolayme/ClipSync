@@ -44,6 +44,10 @@ STRINGS = {
         "retry": "Try again",
         "sign_in": "Sign in",
         "exit": "Quit",
+        "login_signed_out": (
+            "This computer was signed out, perhaps on another device or because the password changed. Your clipboard "
+            "history is still here. Sign in to go on syncing."
+        ),
         "sign_in_success": (
             "You are signed in. ClipCascade now runs quietly in the taskbar or menu bar. "
             "Copy on one device, then paste on another."
@@ -234,7 +238,8 @@ STRINGS = {
             "It must be exactly the same on every device, or they cannot read each other's items."
         ),
         "help_save_password": (
-            "Signs you in automatically. Works only when encryption is off. "
+            "Signs you in automatically, unless this computer was signed out on another device. Works only when "
+            "encryption is off. "
             "Do not use it on a shared computer."
         ),
         "help_keyring": (
@@ -265,7 +270,7 @@ STRINGS = {
             "Files sent with “Send files…” then go to ClipCascade inside your downloads."
         ),
         "help_history": (
-            "The history stays on this computer and is encrypted. Up to 200 items are kept for 30 days. "
+            "The history stays on this computer and is encrypted. Up to 1,000 items are kept for 30 days. "
             "Pinned items are not removed automatically. What you copy is also kept while sync is stopped.\n\n"
             "A password is left out only if your password manager marks it as private. "
             "Any other password you copy is kept like normal text."
@@ -364,9 +369,9 @@ STRINGS = {
         "notify_more_files": "and {count} more",
         "notify_connection_lost": "Connection lost",
         "notify_connection_lost_message": "Check your network. ClipCascade keeps trying to reconnect.",
-        "notify_sign_in_needed": "Sign in again",
-        "notify_sign_in_needed_message": "The server has ended this sign-in, for example because the password changed. "
-                                         "Choose “{menu}” in the tray menu, then open ClipCascade again.",
+        "notify_sign_in_needed": "This computer is signed out",
+        "notify_sign_in_needed_message": "Perhaps you did it on another device, or changed the password. Your history is "
+                                         "still here. Choose “{menu}” in the tray menu.",
         "notify_unreadable": "Could not read what another device sent",
         "notify_encryption_differs": (
             "Encryption is on for one device and off for another. Sign out on each device, open Advanced settings "
@@ -455,7 +460,7 @@ STRINGS = {
         ),
         "files_sign_in_title": "Sign in again",
         "files_sign_in_text": (
-            "The server has ended this sign-in. Choose “{menu}” in the tray menu, then open ClipCascade again."
+            "This computer is signed out, so it cannot send files. Choose “{menu}” in the tray menu."
         ),
         "files_choose": "Choose files…",
         "files_choose_title": "Choose files to send",
@@ -512,6 +517,8 @@ STRINGS = {
             "Nothing moved for 30 seconds. Check the network and that both devices are awake, then send again."
         ),
         "files_end.no_answer": "{device} did not answer. Open ClipCascade there, then send again.",
+        "files_end.signed_out": "This computer was signed out, so the transfer stopped. Sign in again, then try again.",
+        "files_end.signed_out_there": "{device} was signed out, so the transfer stopped.",
         "files_end.gone": "{device} is no longer connected. Open ClipCascade there, then send again.",
         "files_end.unreachable": (
             "The two devices could not reach each other. Put them on the same Wi-Fi, then send again."
@@ -522,6 +529,10 @@ STRINGS = {
         ),
         "files_end.too_large": (
             "The server passes on {limit} at most. Put both devices on the same Wi-Fi, then send again."
+        ),
+        "files_end.used_up": (
+            "The server has passed on as much as it may for today or this month. "
+            "Put both devices on the same Wi-Fi, then send again."
         ),
         "files_end.declined_off": "{device} does not take files. Turn on receiving files there, then send again.",
         "files_end.declined_busy": "{device} is still receiving other files. Send again when it is done.",
@@ -549,7 +560,7 @@ STRINGS = {
         ),
         "files_end.empty": "There are no files in this folder.",
         "files_end.too_many": (
-            "There are too many files in there to send at once; 20,000 is the most. "
+            "There are too many files in there to send at once, or their names are very long. The most is 20,000 files. "
             "Pack the folder into a zip file and send that."
         ),
         "files_end.too_deep": (
@@ -580,6 +591,59 @@ STRINGS = {
             "For files sent with “Send files…”. They are saved by themselves in ClipCascade inside your "
             "downloads, or in the folder you chose for received files. They never replace a file and are never opened."
         ),
+
+        # The devices that are signed in (gui/signed_in_window.py)
+        "tray_devices": "Signed-in devices…",
+        "tray_sign_in_again": "Sign in again…",
+        "devices_title": "Signed-in devices",
+        "devices_intro": "If there is one you do not know or no longer use, sign it out here.",
+        "devices_loading": "Asking the server…",
+        "devices_alone": "No other device is signed in.",
+        "devices_this": "This device",
+        "devices_connected": "Connected",
+        "devices_last_used": "Last used {time}",
+        "devices_signed_in": "Signed in {time}",
+        "devices_today": "today at {time}",
+        "devices_yesterday": "yesterday at {time}",
+        "devices_on_day": "on {day} at {time}",
+        "devices_browser": "Browser",
+        "devices_browser_on": "{browser} on {system}",
+        "devices_kind.windows": "Windows computer",
+        "devices_kind.mac": "Mac",
+        "devices_kind.linux": "Linux computer",
+        "devices_kind.android": "Android device",
+        "devices_kind.computer": "Computer",
+        "devices_unnamed.windows": "Windows computer",
+        "devices_unnamed.mac": "Mac",
+        "devices_unnamed.linux": "Linux computer",
+        "devices_unnamed.android": "Android device",
+        "devices_unnamed.computer": "Computer without a name yet",
+        "devices_unnamed.unknown": "Device without a name yet",
+        "devices_show_all": "Show all {count} devices",
+        "devices_sign_out": "Sign out this device",
+        "devices_sign_out_others": "Sign out all other devices",
+        "devices_ask": "Sign out {name}?",
+        "devices_ask_text": (
+            "It stops syncing right away and has to sign in again to go on. Its clipboard history and the old "
+            "encryption key stay on it. If you have lost this device, change your password too."
+        ),
+        "devices_ask_others": "Sign out all other devices?",
+        "devices_ask_others_text": (
+            "Only this computer stays signed in. The others stop syncing right away and have to sign in again. "
+            "Their clipboard history and the old encryption key stay on them. If you have lost a device, change "
+            "your password too."
+        ),
+        "devices_done": "{name} is signed out.",
+        "devices_done_others": "All other devices are signed out.",
+        "devices_lost": (
+            "If you have lost a device, change your password too, because the old encryption key is still on it."
+        ),
+        "devices_change_password": "Change the password on the web page",
+        "devices_no_browser": "No browser opened. Open your server’s address in a browser to change the password.",
+        "devices_error.connection": "The server did not answer. Check the network, then try again.",
+        "devices_error.server": "That did not work on the server. Try again in a moment.",
+        "devices_error.needs_update": "The server is older and cannot show this list. Update the server first.",
+        "devices_error.sign_in": "This computer is signed out. Choose “{menu}” in the tray menu.",
 
         # Adding a phone with a QR code (gui/link_window.py)
         "tray_link": "Add a phone…",
@@ -635,6 +699,141 @@ STRINGS = {
             "This server cannot sign in phones with a code yet. Ask the person who runs it to update ClipCascade "
             "there. Until then, sign in on the phone with the server address and your password."
         ),
+
+        # Pausing sync, and what stays on this device (gui/tray.py, gui/history_window.py)
+        "tray_pause": "Pause",
+        "pause_minutes": "{count} minutes",
+        "pause_open_end": "Until I turn it back on",
+        "tray_resume": "Turn sync back on",
+        "tray_arrived": "Arrived while paused: {count}…",
+        "pause_status": "Paused, {left}",
+        "pause_status_open_end": "Paused until you turn it back on",
+        "pause_left.one": "{count} minute left",
+        "pause_left.other": "{count} minutes left",
+        "pause_left_short": "less than a minute left",
+        "pause_kept.one": "{count} item arrived and is in the history.",
+        "pause_kept.other": "{count} items arrived and are in the history.",
+        "pause_lost.one": "{count} item arrived but could not be kept.",
+        "pause_lost.other": "{count} items arrived but could not be kept.",
+        "pause_text": "Sync is paused, {left}.",
+        "pause_text_open_end": "Sync is paused until you turn it back on.",
+        "pause_resume": "Turn on",
+        "pause_not_saved": (
+            "Sync is paused, but this could not be saved. After a restart of the app it would run again."
+        ),
+        "pause_over_title": "Sync is on again",
+        "pause_over_text": "What you copy from now on goes to your other devices.",
+        "status_and_pause": "{status} · {pause}",
+        "tray_just_copied": "What I copy",
+        "tray_just_copied_armed": "What I copy (the next copy stays here)",
+        "tray_hold_next": "Do not send the next copy",
+        "tray_plain_text": "Remove formatting from the last copy",
+        "tray_clean_link": "Clean the last copied link…",
+        "tray_programs": "Programs that are not synced…",
+        "hold_files_title": "Files not sent",
+        "hold_files_text": "The files you just copied stay on this computer, as you asked.",
+        "plain_title": "Formatting removed",
+        "plain_text": "Only the text is left. You can paste it now.",
+        "plain_not_title": "Nothing was changed",
+        "plain_not.image": "The last copy is an image, which has no text to keep.",
+        "plain_not.files": "The last copy is files. Only text has formatting to remove.",
+        "plain_not.private": "A program marked the last copy as private, so ClipCascade does not touch it.",
+        "plain_not.busy": "Another program is using the clipboard. Try again in a moment.",
+        "plain_not.empty": "There is nothing to work with. Copy some text first.",
+        "plain_hotkey": "Remove formatting with {hotkey}",
+        "help_plain_hotkey": (
+            "Leaves only the text of what you just copied: no font, color or style. Works from any app."
+        ),
+
+        # Cleaning a link
+        "link_title_clean": "Clean link",
+        "link_old": "Before",
+        "link_new": "After",
+        "link_gone": "Taken away: {names}",
+        "link_copy_clean": "Copy clean link",
+        "link_nothing_title": "Nothing to clean",
+        "link_nothing": "No tracking part that ClipCascade knows is in this link, so it stays as it is.",
+        "link_none": "The last copy is not a single web address. Copy just the link, then try again.",
+
+        # Snippets
+        "tab_history": "History",
+        "tab_snippets": "Snippets",
+        "snippets_new": "New snippet",
+        "snippets_empty_title": "No snippets yet",
+        "snippets_empty_text": (
+            "Save texts you use often, such as an address or a reply. "
+            "They stay on this computer, also when you clear the history."
+        ),
+        "snippets_hint": "Only on this computer. Enter to copy, Tab for the history",
+        "snippets_count.one": "{count} snippet",
+        "snippets_count.other": "{count} snippets",
+        "snippets_state_title.no_store": "Snippets cannot be saved here",
+        "snippets_state_text.no_store": (
+            "This computer's password store is missing or locked, and ClipCascade does not write snippets "
+            "without protecting them. Unlock or turn on the store, then try again."
+        ),
+        "snippets_state_title.key_lost": "The old snippets cannot be opened",
+        "snippets_state_text.key_lost": (
+            "The key for them is no longer in this computer's password store. If the store was only changed or "
+            "locked, try again. You can also begin a new list; the old file is kept."
+        ),
+        "snippets_state_title.damaged": "The old snippets cannot be opened",
+        "snippets_state_text.damaged": "Their file is damaged. You can begin a new list; the old file is kept.",
+        "snippets_state_title.newer": "A newer ClipCascade saved these snippets",
+        "snippets_state_text.newer": "Install the newest version to see them. Nothing was changed.",
+        "snippets_state_title.busy": "The snippets cannot be used right now",
+        "snippets_state_text.busy": (
+            "Check that the disk is not full and that ClipCascade is not running twice, then try again."
+        ),
+        "snippets_start_again": "Begin a new list",
+        "snippet_edit": "Edit",
+        "snippet_edit_title": "Edit snippet",
+        "snippet_title_label": "Title (optional)",
+        "snippet_text_label": "Text",
+        "snippet_text_help": (
+            "{{ngày}}, {{giờ}}, {{date}} and {{time}} fill themselves in. For any other word in braces, such as "
+            "{example}, you are asked when you use the snippet. Write {{{{ for a brace."
+        ),
+        "snippet_example": "name",
+        "snippet_save": "Save",
+        "snippet_unsaved": "This is not saved yet. Press Esc once more to discard it.",
+        "snippet_error.empty": "Write some text first.",
+        "snippet_error.long": "At most 80 characters for the title and 10,000 for the text.",
+        "snippet_error.full": "There are already 500 snippets. Delete one you no longer need.",
+        "snippet_error.gone": "This snippet is no longer there.",
+        "snippet_too_long": "This text is longer than 10,000 characters, too long for a snippet.",
+        "snippet_saved": "Saved",
+        "snippet_delete_title": "Delete this snippet?",
+        "snippet_delete_text": "“{name}” is deleted from this computer. This can't be undone.",
+        "snippet_asks": "To fill in: {names}",
+        "snippet_up": "Move up",
+        "snippet_down": "Move down",
+        "snippet_fill_title": "Fill in and copy",
+        "snippet_preview": "What will be copied",
+
+        # The menu of an item
+        "item_more": "More",
+        "item_copy": "Copy",
+        "item_send": "Send to my other devices",
+        "item_clean_link": "Clean link…",
+        "item_to_snippet": "Save as snippet…",
+        "item_sent": "Sent to your other devices.",
+        "item_not_sent": "Not sent. Check that sync is connected and sending is turned on.",
+        "history_here": "Only on this device",
+        "history_while_paused": "Arrived while paused",
+
+        # Programs that are not synced (gui/programs_window.py)
+        "programs_title": "Programs that are not synced",
+        "programs_text": (
+            "What you copy in these programs never leaves this computer. The system cannot always tell which "
+            "program a copy comes from. Then it is synced as usual."
+        ),
+        "programs_empty": "No programs yet. Add one below.",
+        "programs_add": "Add",
+        "programs_type": "Choose a running program or type its name",
+        "programs_keep": "Still keep it in the history",
+        "programs_full": "The list is full. Remove a program you no longer need.",
+        "programs_remove": "Remove",
     },
     "vi": {
         # Dùng chung
@@ -666,6 +865,10 @@ STRINGS = {
         "retry": "Thử lại",
         "sign_in": "Đăng nhập",
         "exit": "Thoát",
+        "login_signed_out": (
+            "Máy này đã bị đăng xuất, có thể từ thiết bị khác hoặc vì mật khẩu vừa đổi. Lịch sử sao chép vẫn còn. "
+            "Bạn đăng nhập lại để đồng bộ tiếp."
+        ),
         "sign_in_success": (
             "Bạn đã đăng nhập. ClipCascade sẽ chạy ở thanh tác vụ hoặc thanh menu. "
             "Bạn chép ở máy này rồi dán ở máy kia."
@@ -856,7 +1059,7 @@ STRINGS = {
             "Phải nhập giống hệt nhau trên mọi thiết bị, nếu không các máy sẽ không đọc được nội dung của nhau."
         ),
         "help_save_password": (
-            "Tự đăng nhập khi mở app. Chỉ dùng được khi tắt mã hóa. "
+            "Tự đăng nhập khi mở app, trừ khi máy này đã bị đăng xuất từ thiết bị khác. Chỉ dùng được khi tắt mã hóa. "
             "Không nên bật trên máy dùng chung."
         ),
         "help_keyring": (
@@ -887,8 +1090,8 @@ STRINGS = {
             "Khi đó, tệp gửi bằng “Gửi tệp…” nằm trong ClipCascade ở thư mục tải xuống."
         ),
         "help_history": (
-            "Lịch sử chỉ nằm trên máy này và được mã hóa. App giữ tối đa 200 mục trong 30 ngày. "
-            "Mục đã ghim không tự xóa. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép.\n\n"
+            "Lịch sử chỉ nằm trên máy này và được mã hóa. App giữ tối đa 1.000 mục trong 30 ngày. "
+            "Mục đã ghim không tự xóa. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép. Khi tạm dừng thì không lưu.\n\n"
             "App chỉ bỏ qua mật khẩu khi trình quản lý mật khẩu đánh dấu đó là nội dung riêng tư. "
             "Mật khẩu chép từ nơi khác vẫn được lưu như chữ thường."
         ),
@@ -986,9 +1189,9 @@ STRINGS = {
         "notify_more_files": "và {count} tệp nữa",
         "notify_connection_lost": "Mất kết nối",
         "notify_connection_lost_message": "Kiểm tra mạng của bạn. ClipCascade đang tự kết nối lại.",
-        "notify_sign_in_needed": "Bạn cần đăng nhập lại",
-        "notify_sign_in_needed_message": "Máy chủ đã kết thúc lần đăng nhập này, ví dụ vì mật khẩu vừa đổi. "
-                                         "Bạn chọn “{menu}” trong menu ở khay rồi mở lại ClipCascade.",
+        "notify_sign_in_needed": "Máy này đã bị đăng xuất",
+        "notify_sign_in_needed_message": "Có thể bạn đã đăng xuất từ thiết bị khác, hoặc vừa đổi mật khẩu. Lịch sử sao chép vẫn còn. "
+                                         "Bạn chọn “{menu}” trong menu ở khay.",
         "notify_unreadable": "Không đọc được nội dung từ thiết bị khác",
         "notify_encryption_differs": (
             "Có máy bật mã hóa, có máy tắt. Trên từng thiết bị, bạn đăng xuất, mở Cài đặt nâng cao "
@@ -1077,7 +1280,7 @@ STRINGS = {
         ),
         "files_sign_in_title": "Cần đăng nhập lại",
         "files_sign_in_text": (
-            "Máy chủ đã kết thúc phiên đăng nhập này. Bạn chọn “{menu}” trong menu ở khay rồi mở lại ClipCascade."
+            "Máy này đã bị đăng xuất nên chưa gửi tệp được. Bạn chọn “{menu}” trong menu ở khay."
         ),
         "files_choose": "Chọn tệp…",
         "files_choose_title": "Chọn tệp để gửi",
@@ -1134,6 +1337,8 @@ STRINGS = {
             "Đã 30 giây không có gì được truyền. Bạn kiểm tra mạng và xem hai máy có đang ngủ không rồi gửi lại."
         ),
         "files_end.no_answer": "{device} không trả lời. Bạn mở ClipCascade trên máy đó rồi gửi lại.",
+        "files_end.signed_out": "Máy này đã bị đăng xuất nên việc chuyển tệp dừng lại. Bạn đăng nhập lại rồi thử lại.",
+        "files_end.signed_out_there": "{device} đã bị đăng xuất nên việc chuyển tệp dừng lại.",
         "files_end.gone": "{device} không còn kết nối. Bạn mở ClipCascade trên máy đó rồi gửi lại.",
         "files_end.unreachable": (
             "Hai máy không nối được với nhau. Bạn cho cả hai vào cùng một Wi-Fi rồi gửi lại."
@@ -1144,6 +1349,10 @@ STRINGS = {
         ),
         "files_end.too_large": (
             "Máy chủ chỉ chuyển giúp tối đa {limit}. Bạn cho cả hai máy vào cùng một Wi-Fi rồi gửi lại."
+        ),
+        "files_end.used_up": (
+            "Máy chủ đã chuyển giúp hết mức của hôm nay hoặc của tháng này. "
+            "Bạn cho cả hai máy vào cùng một Wi-Fi rồi gửi lại."
         ),
         "files_end.declined_off": "{device} đang tắt nhận tệp. Bạn bật nhận tệp trên máy đó rồi gửi lại.",
         "files_end.declined_busy": "{device} đang nhận tệp khác. Bạn đợi xong rồi gửi lại.",
@@ -1167,7 +1376,7 @@ STRINGS = {
         "files_end.forgotten": "ClipCascade trên {device} đã mở lại nên không gửi tiếp được. Bạn gửi lại từ đầu nhé.",
         "files_end.empty": "Thư mục này không có tệp nào.",
         "files_end.too_many": (
-            "Trong đó có quá nhiều tệp để gửi một lần, nhiều nhất là 20.000. "
+            "Trong đó có quá nhiều tệp để gửi một lần, hoặc tên quá dài. Mỗi lần gửi được nhiều nhất 20.000 tệp. "
             "Bạn nén thư mục thành một tệp zip rồi gửi tệp đó."
         ),
         "files_end.too_deep": (
@@ -1199,6 +1408,56 @@ STRINGS = {
             "Dành cho tệp gửi bằng “Gửi tệp…”. Tệp tự lưu vào ClipCascade trong thư mục tải xuống, "
             "hoặc vào thư mục bạn đã chọn để lưu tệp nhận được. Tệp không đè lên tệp cũ và không tự mở."
         ),
+
+        # Các thiết bị đang đăng nhập (gui/signed_in_window.py)
+        "tray_devices": "Thiết bị đang đăng nhập…",
+        "tray_sign_in_again": "Đăng nhập lại…",
+        "devices_title": "Thiết bị đang đăng nhập",
+        "devices_intro": "Thấy máy nào lạ hoặc không còn dùng nữa thì bạn đăng xuất máy đó ở đây.",
+        "devices_loading": "Đang hỏi máy chủ…",
+        "devices_alone": "Chưa có máy nào khác đăng nhập.",
+        "devices_this": "Máy này",
+        "devices_connected": "Đang kết nối",
+        "devices_last_used": "Dùng gần nhất {time}",
+        "devices_signed_in": "Đăng nhập {time}",
+        "devices_today": "hôm nay lúc {time}",
+        "devices_yesterday": "hôm qua lúc {time}",
+        "devices_on_day": "ngày {day} lúc {time}",
+        "devices_browser": "Trình duyệt",
+        "devices_browser_on": "{browser} trên {system}",
+        "devices_kind.windows": "Máy tính Windows",
+        "devices_kind.mac": "Máy Mac",
+        "devices_kind.linux": "Máy tính Linux",
+        "devices_kind.android": "Máy Android",
+        "devices_kind.computer": "Máy tính",
+        "devices_unnamed.windows": "Máy tính Windows",
+        "devices_unnamed.mac": "Máy Mac",
+        "devices_unnamed.linux": "Máy tính Linux",
+        "devices_unnamed.android": "Máy Android",
+        "devices_unnamed.computer": "Máy tính chưa rõ tên",
+        "devices_unnamed.unknown": "Thiết bị chưa rõ tên",
+        "devices_show_all": "Hiện cả {count} thiết bị",
+        "devices_sign_out": "Đăng xuất máy này",
+        "devices_sign_out_others": "Đăng xuất mọi máy khác",
+        "devices_ask": "Đăng xuất {name}?",
+        "devices_ask_text": (
+            "Máy đó ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép và khóa mã hóa cũ "
+            "vẫn còn trên máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
+        ),
+        "devices_ask_others": "Đăng xuất mọi máy khác?",
+        "devices_ask_others_text": (
+            "Chỉ máy tính này còn đăng nhập. Các máy kia ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. "
+            "Lịch sử sao chép và khóa mã hóa cũ vẫn còn trên các máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
+        ),
+        "devices_done": "Đã đăng xuất {name}.",
+        "devices_done_others": "Đã đăng xuất mọi máy khác.",
+        "devices_lost": "Nếu bạn bị mất máy, hãy đổi mật khẩu nữa, vì khóa mã hóa cũ vẫn còn trên máy đó.",
+        "devices_change_password": "Đổi mật khẩu trên trang web",
+        "devices_no_browser": "Chưa mở được trình duyệt. Bạn mở địa chỉ máy chủ trong trình duyệt để đổi mật khẩu.",
+        "devices_error.connection": "Máy chủ không trả lời. Bạn kiểm tra mạng rồi thử lại.",
+        "devices_error.server": "Máy chủ chưa làm được việc này. Bạn thử lại sau ít phút.",
+        "devices_error.needs_update": "Máy chủ đang dùng bản cũ nên chưa có danh sách này. Bạn cập nhật máy chủ trước.",
+        "devices_error.sign_in": "Máy tính này đã bị đăng xuất. Bạn chọn “{menu}” trong menu ở khay.",
 
         # Thêm điện thoại bằng mã QR
         "tray_link": "Thêm điện thoại…",
@@ -1255,6 +1514,141 @@ STRINGS = {
             "Máy chủ này chưa cho điện thoại đăng nhập bằng mã. Bạn nhờ người quản lý cập nhật ClipCascade trên "
             "máy chủ. Trong lúc chờ, bạn đăng nhập trên điện thoại bằng địa chỉ máy chủ và mật khẩu."
         ),
+
+        # Tạm dừng, và những gì chỉ ở lại máy này
+        "tray_pause": "Tạm dừng",
+        "pause_minutes": "{count} phút",
+        "pause_open_end": "Đến khi tôi bật lại",
+        "tray_resume": "Bật lại đồng bộ",
+        "tray_arrived": "Đến lúc tạm dừng: {count} mục…",
+        "pause_status": "Tạm dừng, {left}",
+        "pause_status_open_end": "Tạm dừng đến khi bạn bật lại",
+        "pause_left.one": "còn {count} phút",
+        "pause_left.other": "còn {count} phút",
+        "pause_left_short": "còn chưa đến 1 phút",
+        "pause_kept.one": "{count} mục đã đến, đang nằm trong lịch sử.",
+        "pause_kept.other": "{count} mục đã đến, đang nằm trong lịch sử.",
+        "pause_lost.one": "{count} mục đã đến nhưng không giữ lại được.",
+        "pause_lost.other": "{count} mục đã đến nhưng không giữ lại được.",
+        "pause_text": "Đang tạm dừng đồng bộ, {left}.",
+        "pause_text_open_end": "Đang tạm dừng đồng bộ đến khi bạn bật lại.",
+        "pause_resume": "Bật lại",
+        "pause_not_saved": (
+            "Đã tạm dừng, nhưng app chưa ghi nhớ được. Nếu mở lại app, đồng bộ sẽ chạy lại."
+        ),
+        "pause_over_title": "Đồng bộ đã bật lại",
+        "pause_over_text": "Từ giờ nội dung bạn chép lại được gửi sang các máy khác.",
+        "status_and_pause": "{status} · {pause}",
+        "tray_just_copied": "Nội dung tôi chép",
+        "tray_just_copied_armed": "Nội dung tôi chép (lần tới không gửi)",
+        "tray_hold_next": "Không gửi lần chép tới",
+        "tray_plain_text": "Bỏ định dạng nội dung vừa chép",
+        "tray_clean_link": "Làm sạch link vừa chép…",
+        "tray_programs": "Chương trình không đồng bộ…",
+        "hold_files_title": "Không gửi tệp",
+        "hold_files_text": "Các tệp bạn vừa chép chỉ ở trên máy này, đúng như bạn chọn.",
+        "plain_title": "Đã bỏ định dạng",
+        "plain_text": "Chỉ còn lại chữ. Bạn dán được rồi.",
+        "plain_not_title": "Không có gì thay đổi",
+        "plain_not.image": "Nội dung vừa chép là ảnh, không có chữ để giữ lại.",
+        "plain_not.files": "Nội dung vừa chép là tệp. Chỉ chữ mới có định dạng để bỏ.",
+        "plain_not.private": "Một chương trình đánh dấu nội dung vừa chép là riêng tư, nên app không đụng tới.",
+        "plain_not.busy": "Chương trình khác đang dùng bảng nhớ tạm. Bạn đợi một chút rồi thử lại.",
+        "plain_not.empty": "Chưa có gì để xử lý. Bạn chép một đoạn chữ trước nhé.",
+        "plain_hotkey": "Bỏ định dạng bằng {hotkey}",
+        "help_plain_hotkey": (
+            "Chỉ giữ lại chữ của nội dung vừa chép, bỏ phông, màu và kiểu. Dùng được từ bất kỳ ứng dụng nào."
+        ),
+
+        # Làm sạch link
+        "link_title_clean": "Làm sạch link",
+        "link_old": "Trước",
+        "link_new": "Sau",
+        "link_gone": "Phần bỏ đi: {names}",
+        "link_copy_clean": "Chép link sạch",
+        "link_nothing_title": "Không có gì để làm sạch",
+        "link_nothing": "Link này không có phần theo dõi nào mà app biết, nên app giữ nguyên.",
+        "link_none": "Nội dung vừa chép không phải là một link. Bạn chép riêng link rồi thử lại.",
+
+        # Mẫu câu
+        "tab_history": "Lịch sử",
+        "tab_snippets": "Mẫu câu",
+        "snippets_new": "Mẫu câu mới",
+        "snippets_empty_title": "Chưa có mẫu câu nào",
+        "snippets_empty_text": (
+            "Lưu những đoạn bạn hay dùng, ví dụ địa chỉ hoặc câu trả lời. "
+            "Mẫu câu nằm trên máy này, xóa lịch sử cũng không mất."
+        ),
+        "snippets_hint": "Chỉ trên máy này. Enter để chép, Tab về lịch sử",
+        "snippets_count.one": "{count} mẫu câu",
+        "snippets_count.other": "{count} mẫu câu",
+        "snippets_state_title.no_store": "Máy này chưa lưu được mẫu câu",
+        "snippets_state_text.no_store": (
+            "Kho mật khẩu của máy không có hoặc đang khóa, và app không ghi mẫu câu khi chưa bảo vệ được. "
+            "Bạn mở khóa hoặc bật kho rồi thử lại."
+        ),
+        "snippets_state_title.key_lost": "Không mở được mẫu câu cũ",
+        "snippets_state_text.key_lost": (
+            "Khóa của chúng không còn trong kho mật khẩu của máy. Nếu kho chỉ bị đổi hoặc đang khóa, bạn thử lại. "
+            "Bạn cũng có thể tạo danh sách mới, tệp cũ vẫn được giữ."
+        ),
+        "snippets_state_title.damaged": "Không mở được mẫu câu cũ",
+        "snippets_state_text.damaged": "Tệp bị hỏng. Bạn có thể tạo danh sách mới, tệp cũ vẫn được giữ.",
+        "snippets_state_title.newer": "Mẫu câu do bản ClipCascade mới hơn lưu",
+        "snippets_state_text.newer": "Bạn cài bản mới nhất để xem. App không thay đổi gì trong đó.",
+        "snippets_state_title.busy": "Lúc này chưa dùng được mẫu câu",
+        "snippets_state_text.busy": (
+            "Bạn kiểm tra xem ổ đĩa có đầy không và ClipCascade có đang chạy hai lần không, rồi thử lại."
+        ),
+        "snippets_start_again": "Tạo danh sách mới",
+        "snippet_edit": "Sửa",
+        "snippet_edit_title": "Sửa mẫu câu",
+        "snippet_title_label": "Tên (không bắt buộc)",
+        "snippet_text_label": "Nội dung",
+        "snippet_text_help": (
+            "{{ngày}}, {{giờ}}, {{date}} và {{time}} tự điền. Với từ khác trong ngoặc nhọn, ví dụ {example}, "
+            "app hỏi bạn khi dùng. Muốn có dấu ngoặc nhọn thì gõ {{{{."
+        ),
+        "snippet_example": "tên",
+        "snippet_save": "Lưu",
+        "snippet_unsaved": "Bạn chưa lưu. Bấm Esc lần nữa để bỏ.",
+        "snippet_error.empty": "Bạn viết nội dung trước nhé.",
+        "snippet_error.long": "Tên dài tối đa 80 ký tự, nội dung tối đa 10.000 ký tự.",
+        "snippet_error.full": "Đã có 500 mẫu câu. Bạn xóa bớt một mẫu không còn dùng.",
+        "snippet_error.gone": "Mẫu câu này không còn nữa.",
+        "snippet_too_long": "Đoạn này dài hơn 10.000 ký tự nên không lưu thành mẫu câu được.",
+        "snippet_saved": "Đã lưu",
+        "snippet_delete_title": "Xóa mẫu câu này?",
+        "snippet_delete_text": "“{name}” sẽ bị xóa khỏi máy này. Bạn không lấy lại được.",
+        "snippet_asks": "Cần điền: {names}",
+        "snippet_up": "Chuyển lên",
+        "snippet_down": "Chuyển xuống",
+        "snippet_fill_title": "Điền rồi chép",
+        "snippet_preview": "Nội dung sẽ chép",
+
+        # Menu của một mục
+        "item_more": "Khác",
+        "item_copy": "Sao chép",
+        "item_send": "Gửi đi",
+        "item_clean_link": "Làm sạch link…",
+        "item_to_snippet": "Lưu thành mẫu câu…",
+        "item_sent": "Đã gửi sang các máy khác của bạn.",
+        "item_not_sent": "Chưa gửi được. Bạn kiểm tra xem đã kết nối và đã bật gửi chưa.",
+        "history_here": "Chỉ trên máy này",
+        "history_while_paused": "Đến lúc tạm dừng",
+
+        # Chương trình không đồng bộ
+        "programs_title": "Chương trình không đồng bộ",
+        "programs_text": (
+            "Nội dung bạn chép trong các chương trình này không rời khỏi máy. Hệ thống không phải lúc nào cũng "
+            "cho biết bạn chép từ chương trình nào. Khi đó nội dung vẫn được đồng bộ như thường."
+        ),
+        "programs_empty": "Chưa có chương trình nào. Bạn thêm ở dưới.",
+        "programs_add": "Thêm",
+        "programs_type": "Chọn chương trình đang chạy hoặc gõ tên",
+        "programs_keep": "Vẫn lưu trong lịch sử",
+        "programs_full": "Danh sách đã đầy. Bạn bỏ bớt một chương trình không còn cần.",
+        "programs_remove": "Bỏ",
     },
 }
 

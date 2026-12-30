@@ -150,7 +150,7 @@ public class DeviceLinkController {
         }
         boolean done = false;
         try {
-            linkSignIn.signIn(request, response, user);
+            linkSignIn.signIn(request, response, user, signIn.name(), signIn.kind());
             byte[] answer = JSON.writeValueAsBytes(Map.of("username", signIn.username(), "box", signIn.box()));
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.setContentLength(answer.length);

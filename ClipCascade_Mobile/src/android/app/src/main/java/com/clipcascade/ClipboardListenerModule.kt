@@ -7,6 +7,7 @@ import android.os.Build
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import com.clipcascade.pause.AndroidSyncPause
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
@@ -53,14 +54,17 @@ class ClipboardListenerModule(reactContext: ReactApplicationContext) : ReactCont
         // Existing clipboard content is a baseline, not a fresh copy. On newer
         // Android versions background access may be denied; the foreground
         // share activity also records a baseline when a share is accepted.
+        // While sync is paused not even that is read: see ClipboardObservations.watch.
         try {
-            ClipboardObservations.baseline(clipboardManager.primaryClip, reactApplicationContext.contentResolver)
+            if (!AndroidSyncPause.isPaused(reactApplicationContext)) {
+                ClipboardObservations.baseline(clipboardManager.primaryClip, reactApplicationContext.contentResolver)
+            }
         } catch (_: SecurityException) {}
 
         // 1) Clipboard listener
         listener = ClipboardManager.OnPrimaryClipChangedListener {
             try {
-                ClipboardObservations.observe(clipboardManager.primaryClip, reactApplicationContext.contentResolver)
+                ClipboardObservations.watch(reactApplicationContext, clipboardManager)
                     ?.let {
                         if (!it.isEcho) PendingShares.clear()
                         sendEventToJS(it.toMap())
@@ -92,7 +96,7 @@ class ClipboardListenerModule(reactContext: ReactApplicationContext) : ReactCont
                     reader.use { br ->
                         while (!session.stopped && br.readLine().also { line = it } != null) {
                             if (session.stopped) break
-                            if (line!!.contains(BuildConfig.APPLICATION_ID)) {
+                            if (line!!.contains(BuildConfig.APPLICATION_ID) && !AndroidSyncPause.isPaused(reactApplicationContext)) {
                                 val currentTime = System.currentTimeMillis()
                                 if (currentTime - lastActivityStartTime > activityDebounceTime) {
                                     lastActivityStartTime = currentTime

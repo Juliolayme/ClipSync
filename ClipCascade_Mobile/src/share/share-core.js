@@ -49,6 +49,7 @@
   const MAX_CANDIDATES = 200;
   const RELAY_TAG = 16;
   const SMALLEST_RELAY_COST = 256; // As the server counts it.
+  const MAX_STRAY_BYTES = 4 * RELAY_WINDOW;
 
   const ANSWER_MS = 15000; // For a device that has to answer by itself.
   const DIRECT_MS = 12000;
@@ -228,6 +229,8 @@
   function cleanPaths(paths) {
     const split = paths.map((path) => String(path).split("/").filter((part) => part !== "").map(cleanPart));
     const taken = new Set();
+    // The last number that each name got. Counted from 1 each time, thousands of them would stop the page for minutes.
+    const numbers = new Map();
     for (const parts of split) {
       let folder = "";
       for (const part of parts.slice(0, -1)) taken.add(alike(folder += `${part}/`).slice(0, -1));
@@ -238,7 +241,10 @@
       const dot = name.lastIndexOf(".");
       const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
       let path = folder + name;
-      for (let number = 1; taken.has(alike(path)); number++) path = `${folder}${stem} (${number})${ending}`;
+      const wanted = alike(path);
+      let number = numbers.get(wanted) || 0;
+      while (taken.has(alike(path))) path = `${folder}${stem} (${++number})${ending}`;
+      numbers.set(wanted, number);
       taken.add(alike(path));
       return path;
     });
@@ -491,6 +497,7 @@
       this.relayTurn = 0;
       this.nextRelay = null; // Host: a turn that the guest has not confirmed yet.
       this.isRelayOpen = false; // Whether what comes through the server now belongs to the current turn.
+      this.strayBytes = 0; // What came through it since the last way was opened, and belonged to none.
       this.talk = { left: TALK_BYTES, at: this.time() };
       this.heardAt = this.time();
 
@@ -1583,6 +1590,7 @@
       this.disconnected = false;
       this.nextRelay = null;
       this.isRelayOpen = way === "relay";
+      this.strayBytes = 0;
       this.lane = lane;
       this.way = way;
       this.phase = "ready";
@@ -1670,11 +1678,14 @@
     }
 
     async onRelayed(bytes) {
+      this.relayUsed += Math.max(bytes.length, SMALLEST_RELAY_COST); // The server has counted it, whatever becomes of it.
       if (!this.isRelayOpen) {
-        if (this.can("resume")) return; // Left from a turn that is over.
+        // Left from a turn that is over. That is never much, and never comes before both have said yes. Perhaps
+        // this side pays for what goes through the server, so nobody may go on with it unnoticed.
+        this.strayBytes += bytes.length;
+        if (this.can("resume") && ["linking", "ready"].includes(this.phase) && this.strayBytes <= MAX_STRAY_BYTES) return;
         throw new Error("Nothing should come this way");
       }
-      this.relayUsed += Math.max(bytes.length, SMALLEST_RELAY_COST);
       await this.onRecord(await this.lane.in.open(bytes));
     }
 
@@ -1929,7 +1940,7 @@
       const transfer = this.incoming(t, "moving");
       if (!transfer) return;
       const { list, entries } = transfer;
-      const isEntry = (entry) => Array.isArray(entry) && typeof entry[0] === "string" && Number.isSafeInteger(entry[1]) && entry[1] >= 0;
+      const isEntry = (entry) => Array.isArray(entry) && typeof entry[0] === "string" && entry[0].length <= MAX_PATH_BYTES && Number.isSafeInteger(entry[1]) && entry[1] >= 0;
       const isNext = list && transfer.files.length === 0 && part === transfer.parts && Array.isArray(files) && files.length > 0
         && entries.length + files.length <= list.count && files.every(isEntry);
       if (!isNext) return this.stop(transfer, "failed", "error");

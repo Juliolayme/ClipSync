@@ -123,10 +123,39 @@ class ChildWindow:
         buttons.pack(side="bottom", anchor="e")
         return card, buttons
 
+    def _open_page(self, title):
+        """Like _open_prompt, but over the whole window. Returns its body and its row of buttons."""
+        self._close_prompt()
+        self._focus_before = self.root.focus_get()
+        px = self.theme.px
+        self.prompt = page = ttk.Frame(self.root, padding=px(20))
+        ttk.Label(page, text=title, style="Title.TLabel").pack(anchor="w", pady=(0, px(12)))
+        buttons = ttk.Frame(page)
+        buttons.pack(side="bottom", fill="x", pady=(px(16), 0))
+        body = ttk.Frame(page)
+        body.pack(fill="both", expand=True)
+        return body, buttons
+
+    def _show_page(self, focused):
+        self.prompt.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.prompt.grab_set()
+        focused.focus_set()
+
     def _show_prompt(self, focused):
         self.prompt.place(relx=0.5, rely=0.45, anchor="center")
         self.prompt.grab_set()  # Nothing behind the question reacts to clicks.
         focused.focus_set()
+
+    def _next_in_prompt(self, widget, backwards=False):
+        """What the Tab key reaches next, without leaving the question for what is behind it."""
+        for _ in range(500):
+            widget = widget.tk_focusPrev() if backwards else widget.tk_focusNext()
+            if str(widget).startswith(str(self.prompt) + "."):
+                return widget
+        return self.root.focus_get()
+
+    def _tab_in_prompt(self, backwards=False):
+        self._next_in_prompt(self.root.focus_get() or self.prompt, backwards).focus_set()
 
     def _close_prompt(self):
         if self.prompt is not None:

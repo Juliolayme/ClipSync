@@ -314,6 +314,8 @@ class TestSending(TreeCase, ResumeCase):
         self.assertEqual(len(two.snapshot()["transfers"]), 1)
         self.assertEqual(present.title_text(self.last(two)), "một and 1 more folder")
         self.assertEqual(self.last(two)["folder"], two.test_folder)
+        # What stays in the list of the window no longer holds up to 20,000 names.
+        self.assertEqual([kept._transfers[-1].files for kept in (one, two)], [None, None])
 
     def test_cut_now_and_then(self):
         top = self.tree(self.CONTENTS)
@@ -502,6 +504,11 @@ class TestHostileSenders(ResumeCase):
                 self.assertEqual((answer["op"], answer["reason"]), ("decline", "invalid"))
                 self.assertEqual(two.snapshot()["transfers"], [])
                 two.stop()
+
+    def test_a_hidden_folder_keeps_its_name(self):
+        two, answer = self.receiver([[".config/a", 1]], name=".config")
+        self.assertEqual(answer["op"], "accept")
+        self.assertEqual(self.last(two)["name"], ".config")
 
     def test_no_space(self):
         self.patch(saving.shutil, "disk_usage", lambda folder: mock.Mock(free=9))

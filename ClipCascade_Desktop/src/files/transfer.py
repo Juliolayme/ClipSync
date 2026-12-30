@@ -41,6 +41,7 @@ PAUSE_SEC = 600  # How long both sides keep a transfer without a connection.
 PAUSE_GRACE_SEC = 0.3  # A cancel can come just after the line has gone.
 ASK_AGAIN_SEC = (3, 3, 3, 6, 12)  # Longer after some tries, for a line on which an answer takes a while.
 READ_AGAIN_BYTES = 4 * 1024 * 1024  # So much of a file is read again at once, so no hash is kept for it.
+NEW_ID_SILENCE_SEC = 3  # Instead of 30, once the receiver is there under another id: its old line is most likely dead.
 READ_AGAIN_SEC = 3  # Reading for longer lets the other device wait too long for the connection.
 RELAY_BYTES_PER_FILE = 128  # Around each file of a folder, for the server's limit.
 
@@ -166,6 +167,7 @@ class Transfer:
                     # Whoever loses the relay notices by itself. A direct transfer outlives a new connection to the server.
                     self._send_quietly(
                         body, self.device["id"] if self.needs_server else self.hub.current_id(self.device))
+            self._let_go()
             self.phase = ENDED
             self.hub.transfer_ended(self)
 
@@ -174,6 +176,11 @@ class Transfer:
 
     def _clean_up(self):
         """Close what is left of the current file."""
+
+    def _let_go(self):
+        """The end stays in the list for long, and a folder can have 20,000 files."""
+        self._wrong_file = self._file_shown()
+        self.files = None
 
     def _check_ended(self):
         if self.reason is not None:
@@ -207,9 +214,9 @@ class Transfer:
         if isinstance(carrier, RelayCarrier):
             carrier.feed(sealed)
 
-    def on_relay_refused(self):
+    def on_relay_refused(self, reason):
         """The server passes nothing more on for this connection."""
-        self.end("too_large")
+        self.end(reason)
 
     def lose(self, reason):
         """The other device cannot be reached through the server any more."""
@@ -221,7 +228,7 @@ class Transfer:
                 self._condition.notify_all()
             # The last record may have arrived just before.
             carrier.hang_up(TransferError(reason))
-        elif not (self.resumes and self._has_met()):
+        elif not (self.resumes and self._has_begun()):
             self.end(reason, tell=self.resumes and self._agreed)
 
     @property
@@ -237,6 +244,10 @@ class Transfer:
 
     def _has_met(self):
         return self._met or self._carrier is not None or any(meeting.met for meeting in self._meetings)
+
+    def _has_begun(self):
+        """Whether the other device may be in the middle of it, so that it is worth going on."""
+        return self._has_met()
 
     def _meet(self, use, role, device):
         # A phone always listens. A computer does so only for another computer,
@@ -265,7 +276,7 @@ class Transfer:
 
     def _goes_on_after(self, error):
         """Whether this error only means a broken line, and the two can go on over another one."""
-        return (self.resumes and self.reason is None and self._has_met()
+        return (self.resumes and self.reason is None and self._has_begun()
                 and (isinstance(error, OSError) or isinstance(error, TransferError) and error.reason in LINE_LOST))
 
     def _pause(self):
@@ -293,8 +304,7 @@ class Transfer:
             raise TransferError("waited")
         return left
 
-    def wake(self):
-        """The devices that are there have changed."""
+    def devices_changed(self):
         with self._condition:
             self._news += 1
             self._condition.notify_all()
@@ -322,8 +332,8 @@ class Transfer:
     def _file_shown(self):
         if self._wrong_file is not None:
             return self._wrong_file
-        current = self.current_file
-        return self.files[current][0] if current is not None and self.files is not None else self.name
+        current, files = self.current_file, self.files
+        return files[current][0] if current is not None and files is not None else self.name
 
     def snapshot(self):
         running = self.reason is None
@@ -367,6 +377,7 @@ class Outgoing(Transfer):
         self._resumed = None  # Its answer: (use, body).
         self._asked = set()  # Ids of the devices that were asked during this pause.
         self._strangers = set()  # Those that do not know this transfer.
+        self._ids_then = set()  # Every device that could be the receiver, when the present line was made.
 
     def on_message(self, body, device_id):
         if body["op"] == "decline":
@@ -397,9 +408,22 @@ class Outgoing(Transfer):
         else:
             super().lose(reason)
 
-    def on_relay_refused(self):
+    def _take_carrier(self, carrier):
+        self._ids_then = self._ids_now()
+        super()._take_carrier(carrier)
+
+    def _ids_now(self):
+        return {device["id"] for device in self.hub.devices_to_resume(self.device)}
+
+    def devices_changed(self):
+        super().devices_changed()
+        carrier = self._carrier
+        if self.resumes and carrier is not None and self._ids_now() - self._ids_then - {self.device["id"]}:
+            carrier.idle_sec = NEW_ID_SILENCE_SEC
+
+    def on_relay_refused(self, reason):
         if not self.resumes or self.use == self.id:
-            super().on_relay_refused()  # Not even a first connection: the user hears about the limit at once.
+            super().on_relay_refused(reason)  # Not even a first connection: the user hears about the limit at once.
         else:
             self._relay_used_up = True
             carrier = self._carrier
@@ -771,6 +795,10 @@ class Outgoing(Transfer):
     def _clean_up(self):
         self._stop_sending()
 
+    def _let_go(self):
+        super()._let_go()
+        self._paths, self._file_ends, self._stamps, self._hashes = None, [], {}, collections.deque()
+
 
 class Incoming(Transfer):
     direction = "receive"
@@ -782,6 +810,7 @@ class Incoming(Transfer):
         self._endpoint = endpoint  # The sender's addresses and port.
         self._root = folder
         self._known_there = self._agreed = True
+        self._accepted = False
         self.resumes = RESUME in device["features"]
         self._part = None
         self._starts_again = False  # Whether the sender still has to say where it goes on.
@@ -794,7 +823,8 @@ class Incoming(Transfer):
 
     @property
     def folder(self):
-        return self._places.shown if self._places is not None else self._root
+        places = self._places
+        return places.shown if places is not None else self._root
 
     def on_message(self, body, device_id):
         if body["op"] == "relay":
@@ -808,10 +838,14 @@ class Incoming(Transfer):
         else:
             super().on_message(body, device_id)
 
-    def on_relay_refused(self):
+    def _has_begun(self):
+        # The first record of the sender, or its word that it goes through the server, can have got lost.
+        return self._accepted or self._has_met()
+
+    def on_relay_refused(self, reason):
         carrier = self._carrier
         if not self.resumes or self.use == self.id:
-            super().on_relay_refused()
+            super().on_relay_refused(reason)
         elif carrier is not None:
             carrier.abort()
 
@@ -868,6 +902,7 @@ class Incoming(Transfer):
         try:
             self._send_message({
                 "op": "accept", "transfer": self.id, "addresses": own_addresses(), "port": meeting.port})
+            self._accepted = True
             meeting.dial(*self._endpoint)
             return self._find_line(meeting, self.id, time.monotonic() + WAIT_FOR_SENDER_SEC)
         finally:
@@ -994,3 +1029,7 @@ class Incoming(Transfer):
     def _clean_up(self):
         if self._part is not None:
             self._part.discard()
+
+    def _let_go(self):
+        super()._let_go()
+        self._root, self._places, self._entries = self.folder, None, []

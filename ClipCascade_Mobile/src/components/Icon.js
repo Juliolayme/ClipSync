@@ -10,6 +10,7 @@ const SOURCES = {
   hide: require('../assets/icons/hide.png'),
   history: require('../assets/icons/history.png'),
   image: require('../assets/icons/image.png'),
+  more: require('../assets/icons/more.png'),
   pin: require('../assets/icons/pin.png'),
   pinned: require('../assets/icons/pinned.png'),
   search: require('../assets/icons/search.png'),

@@ -126,8 +126,10 @@ internal class FileEngine(
                 "MESSAGE" -> message(frame.text("from") ?: return, frame["body"] as? JsonObject ?: return)
                 "GONE" -> running.filter { it.peer.id == frame.text("id") && it.needsServer }
                     .forEach { if (it.relayed) cut(it) else it.end(Outcome.GONE) }
+                "SIGNED_OUT" -> signedOutThere(frame.text("id") ?: return)
                 "RELAY_REFUSED" -> running.find { it.session == uuid(frame.text("transfer")) }?.let {
-                    if (it.resumable) {
+                    // Refused from the start, the person hears about the limit at once instead of waiting for nothing.
+                    if (it.resumable && it.session != it.id) {
                         (it as? Outgoing)?.relayUsedUp = true
                         cut(it)
                     } else {
@@ -137,6 +139,17 @@ internal class FileEngine(
             }
         }
     }
+
+    /** The person has signed that device out. It does not come back, so nothing waits for it or goes on without the server. */
+    private fun signedOutThere(id: String) {
+        val gone = known[id]
+        // It may have connected again since the transfer began.
+        transfers.filter { it.outcome == null && (it.peer.id == id || gone?.alone == true && it.peer.isLike(gone.device)) }
+            .forEach { it.end(Outcome.SIGNED_OUT_THERE) }
+    }
+
+    /** This phone was signed out. Also what goes straight to another device ends: it no longer belongs to the account. */
+    @Synchronized fun signedOut() = transfers.filter { it.outcome == null }.forEach { it.end(Outcome.SIGNED_OUT) }
 
     private val Transfer.relayed get() = carrier?.let { it is RelayCarrier } ?: (session in relays)
     private val Transfer.needsServer get() = phase == Phase.ASKING || relayed

@@ -3,7 +3,7 @@
   "sites": {
     "youtube.com": ["si", "feature", "pp"],
     "youtu.be": ["si", "feature"],
-    "instagram.com": ["igsh", "img_index_src"],
+    "instagram.com": ["igsh"],
     "open.spotify.com": ["si"],
     "tiktok.com": ["_t", "_r", "is_from_webapp", "sender_device", "web_id"],
     "x.com": ["s", "t"],
@@ -12,7 +12,7 @@
     "shopee.vn": ["sp_atk", "xptdk"],
     "lazada.vn": ["spm", "scm", "clickTrackInfo"]
   },
-  "leave_alone": ["sig", "signature", "sign", "token", "access_token", "auth", "key", "code", "state", "hmac", "expires", "policy", "x-amz-*", "x-goog-*", "se", "sv"],
+  "leave_alone": ["sig", "signature", "sign", "token", "access_token", "auth", "key", "code", "state", "hash", "hmac", "checksum", "jwt", "id_token", "oauth_*", "vnp_*", "expires", "policy", "x-amz-*", "x-goog-*", "se", "sv"],
   "cases": [
     {"in": "https://example.com/a?utm_source=x&id=5&fbclid=abc#top", "out": "https://example.com/a?id=5#top"},
     {"in": "https://example.com/a?utm_source=x", "out": "https://example.com/a"},
@@ -23,6 +23,8 @@
     {"in": "https://notyoutube.com/?si=1", "out": null},
     {"in": "https://bucket.example.com/f?utm_source=x&X-Amz-Signature=abc", "out": null},
     {"in": "https://example.com/reset?token=abc&utm_campaign=mail", "out": null},
+    {"in": "https://pay.example.com/return?vnp_Amount=100&vnp_SecureHash=abc&fbclid=x", "out": null},
+    {"in": "https://youtube.com@example.com/?si=1", "out": null},
     {"in": "http://example.com:8080/?UTM_Source=a&x=1", "out": "http://example.com:8080/?x=1"},
     {"in": "ftp://example.com/?utm_source=x", "out": null},
     {"in": "xem https://example.com/?utm_source=x", "out": null}

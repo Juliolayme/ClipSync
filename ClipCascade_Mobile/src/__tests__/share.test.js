@@ -28,8 +28,9 @@ let info;
 
 const texts = () => app.root.findAll(node => typeof node.type === 'string')
   .flatMap(node => node.children.filter(child => typeof child === 'string'));
+// A line that broke at the wrong moment is made anew after about ten seconds, not after four.
 const until = async (condition, what) => {
-  for (let i = 0; i < 400; i++) {
+  for (let i = 0; i < 1500; i++) {
     if (condition()) return;
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
   }

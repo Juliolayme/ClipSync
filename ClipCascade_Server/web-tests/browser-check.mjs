@@ -207,7 +207,8 @@ const slowAnswer = (page, method) => page.evaluate(`(() => { const real = window
   window.fetch = async (url, options) => { const answer = await real(url, options);
     if (options?.method === ${JSON.stringify(method)}) await new Promise(resolve => setTimeout(resolve, 4000));
     return answer; }; })()`);
-const focused = page => page.evaluate(`document.activeElement.closest('#account-menu') ? 'menu' : document.activeElement.closest('#users-body') ? 'users' : document.activeElement.tagName`);
+/** Where the keyboard is. Any other place as its HTML, to say what took it. */
+const focused = page => page.evaluate(`document.activeElement.closest('#account-menu') ? 'menu' : document.activeElement.closest('#users-body') ? 'users' : document.activeElement.outerHTML.slice(0, 300)`);
 const share = createShareCheck({Page, call, step, same, shoot, sleep, signIn, base, problems});
 const phone = {language: 'vi', theme: 'light', width: 390};
 
@@ -403,6 +404,49 @@ async function main() {
     await first.waitFor(linked);
     await first.click('#advanced-details summary');
     await first.waitFor(apart, 'the page to disconnect after closing the log');
+  });
+  await step('the devices that are signed in, and signing one out', async () => {
+    const lost = await Page.open('lost');
+    await lost.call('Emulation.setUserAgentOverride', {userAgent: 'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});
+    await signIn(lost, name, password);
+    await lost.waitFor(ready);
+    await openLog(lost);
+    const row = text => `[...document.querySelectorAll('#signed-in-list li')].find(li => li.textContent.includes(${JSON.stringify(text)}))`;
+    const show = async (page, rows = `document.querySelectorAll('#signed-in-list li').length >= 4`) => {
+      await page.click('#account-menu summary');
+      await page.click('#signed-in-link');
+      await page.waitFor(rows, 'the list of devices');
+    };
+    await shoot(first, 'signed-in', '/', {ready, act: page => show(page)});
+    await first.look(phone);
+    await first.goto('/');
+    await first.waitFor(ready);
+    await show(first, row('Android'));
+    same(await first.evaluate(`document.activeElement.closest('details')?.id`), 'signed-in-details', 'focus after choosing it in the menu');
+    same(await first.evaluate(`document.querySelectorAll('#signed-in-list li .badge').length + '|' + document.querySelector('#signed-in-list li').querySelectorAll('button').length`), '1|0', 'this device is marked and has no button');
+    same(await first.spokenName(`#signed-in-list li:nth-child(2) button`).then(text => /^Đăng xuất Chrome trên /.test(text)), true, 'name of the button');
+    const press = () => first.evaluate(`(button => { button.focus(); button.click(); })(${row('Android')}.querySelector('button'))`);
+    await press();
+    await sleep(200);
+    await first.checkLayout('signed-in-question');
+    await first.save('signed-in-question', false);
+    await first.click('dialog[role=alertdialog] .btn');
+    // A closed question leaves the page a moment later. The next click must not find its button.
+    await first.waitFor(`!document.querySelector('dialog[role=alertdialog]')`, 'the question to be gone');
+    same(await lost.evaluate(linked), true, 'still there after "no"');
+    await press();
+    await first.click('dialog[role=alertdialog] .btn-danger-fill');
+    await first.waitFor(`!document.getElementById('signed-in-done').hidden && !${row('Android')}`, 'the list without it');
+    await first.checkLayout('signed-in-done');
+    await first.save('signed-in-done');
+    await lost.waitFor(`location.pathname === '/login'`, 'the device to be signed out', 10000);
+    same((await lost.text('[role=status]')).length > 0, true, 'a reason on the sign-in page');
+    await lost.goto('/');
+    await lost.waitFor(`location.pathname === '/login'`);
+    await first.click('#signed-in-done button');
+    await first.waitFor(`document.getElementById('change-password-dialog').open`);
+    await first.click('#change-password-dialog [data-close]');
+    same(await second.evaluate(`location.pathname`), '/', 'the others stay signed in');
   });
   await step('changing the password', async () => {
     first.expected.push(/status of 400/);

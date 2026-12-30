@@ -98,11 +98,17 @@ internal class AndroidFileSharing(private val context: Context, private val repo
         if (connection != null) return
         try {
             val limit = askServer()
-            // It could do it a moment ago, so this is the sign-in page after the session ended.
-            if (limit == null && support == "yes") throw IOException("Signed out")
+            // It could do it a moment ago, so this is an error page on the way, or the end of the sign-in.
+            if (limit == null && support == "yes") throw IOException("No answer")
             support = if (limit == null) "no" else "yes"
             engine.changed()
             if (limit == null) connectAfter(OLD_SERVER_WAIT) else connection = Connection(limit).also { it.open() }
+        } catch (_: SignedOut) {
+            Log.i(TAG, "Signed out")
+            engine.signedOut()
+            // The person has to sign in again, which starts all of this anew.
+            wait = LONGEST_WAIT
+            connectLater()
         } catch (error: Exception) {
             Log.i(TAG, "No connection for files yet (${error.javaClass.simpleName})")
             connectLater()
@@ -122,9 +128,12 @@ internal class AndroidFileSharing(private val context: Context, private val repo
 
     private fun newQuestion() = client.newCall(ServerRequests.to("$server/file-sharing").build()).also { question = it }
 
+    private class SignedOut : IOException()
+
     /** How much the server passes on, or null for a server that does not know about files. */
     private fun askServer(): Long? = newQuestion().execute().use { response ->
         if (response.code >= 500 || response.code in listOf(401, 403, 408, 429)) throw IOException("Status ${response.code}")
+        if (support == "yes" && response.isRedirect && response.header("Location").orEmpty().substringBefore('?').endsWith("/login")) throw SignedOut()
         // An older server sends an error or its sign-in page.
         val answer = try {
             if (response.isSuccessful) parseObject(response.peekBody(MAX_ANSWER).string()) else null
@@ -137,6 +146,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
     private inner class Connection(private val relayLimit: Long) : WebSocketListener(), Signal {
         @Volatile private var socket: WebSocket? = null
         private var openedAt = Long.MAX_VALUE
+        @Volatile private var revoked = false
 
         fun open() {
             socket = client.newWebSocket(ServerRequests.to("$server/filesharing").build(), this)
@@ -164,7 +174,11 @@ internal class AndroidFileSharing(private val context: Context, private val repo
 
         override fun onMessage(webSocket: WebSocket, text: String) = engine.received(this, text)
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) = engine.received(this, bytes.toByteArray())
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            revoked = reason == SESSION_ENDED
+            webSocket.close(1000, null)
+        }
+
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = ended()
         override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) = ended()
 
@@ -173,7 +187,8 @@ internal class AndroidFileSharing(private val context: Context, private val repo
                 forget()
                 // A server that lets the phone in and out again must not be asked all the time.
                 if (SystemClock.elapsedRealtime() - LONGEST_WAIT * 1000 > openedAt) wait = FIRST_WAIT
-                connectLater()
+                // Find out at once whether this phone was signed out.
+                if (revoked) connectAfter(0) else connectLater()
             }
         }
 
@@ -253,5 +268,8 @@ internal class AndroidFileSharing(private val context: Context, private val repo
         const val LONGEST_WAIT = 60L
         const val OLD_SERVER_WAIT = 600L
         const val MAX_ANSWER = 8192L
+
+        // Why the server closes every connection of a device that is signed out.
+        const val SESSION_ENDED = "Session revoked"
     }
 }

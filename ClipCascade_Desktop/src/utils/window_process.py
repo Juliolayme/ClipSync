@@ -19,6 +19,7 @@ class WindowProcess:
         self._process = None
         self._connection = None
         self._send_lock = threading.Lock()
+        self._spare = None  # (process, connection) that has started and waits for the next open().
 
     @property
     def closing(self):
@@ -50,16 +51,8 @@ class WindowProcess:
                     self._allow_foreground(self._process.pid)
                     if self._send({"event": "focus"}, self._connection):
                         return
-                # Spawn on every platform: a fork would copy the state of the
-                # native tray loop into the window process.
-                context = multiprocessing.get_context("spawn")
-                connection, window_end = context.Pipe()
-                process = context.Process(
-                    target=self._target, args=(window_end, {"language": i18n.current_language()}),
-                    name=self._name, daemon=True,
-                )
-                process.start()
-                window_end.close()
+                options = {"language": i18n.current_language()}
+                process, connection = self._take_spare(options) or self._start_process(options)
                 self._process, self._connection = process, connection
                 self._allow_foreground(process.pid)
             threading.Thread(
@@ -67,6 +60,38 @@ class WindowProcess:
             ).start()
         except Exception:
             logging.exception("Could not open a window (%s)", self._name)
+
+    def _start_process(self, options):
+        # Spawn on every platform: a fork would copy the state of the
+        # native tray loop into the window process.
+        context = multiprocessing.get_context("spawn")
+        connection, window_end = context.Pipe()
+        process = context.Process(
+            target=self._target, args=(window_end, options), name=self._name, daemon=True)
+        process.start()
+        window_end.close()
+        return process, connection
+
+    def prepare(self):
+        """Start the process for the next open() now. It loads its code and then only waits, without a window.
+
+        For a window that has to be there at once. The target gets None and reads its options from the pipe.
+        """
+        try:
+            with self._lock:
+                if self._spare is None and not self.closing:
+                    self._spare = self._start_process(None)
+        except Exception:
+            logging.exception("Could not prepare a window (%s)", self._name)
+
+    def _take_spare(self, options):
+        if self._spare is None:
+            return None
+        (process, connection), self._spare = self._spare, None
+        if process.is_alive() and self._send(options, connection):
+            return process, connection
+        connection.close()
+        return None
 
     @staticmethod
     def _allow_foreground(pid):
@@ -116,6 +141,11 @@ class WindowProcess:
         """Close the window, if any, at shutdown."""
         with self._lock:
             process, connection = self._process, self._connection
+            spare, self._spare = self._spare, None
+        if spare is not None:
+            spare[1].close()
+            spare[0].terminate()  # It holds nothing yet.
+            spare[0].join(timeout=1)
         if process is None:
             return
         self._send({"event": "close"}, connection)
