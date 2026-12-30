@@ -4,6 +4,7 @@ The clipboard, its monitor, the tray icon, the credential store and the history
 window's own process are the real ones.
 """
 import faulthandler
+import gc
 import http.server
 import ipaddress
 import json
@@ -63,6 +64,8 @@ class TestApplication(unittest.TestCase):
     def new_app(self, **settings):
         """The app in a folder of its own, with these settings saved as if by an earlier start."""
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        # Last of all, and here: Tcl ends the process when another thread happens to collect an old window.
+        self.addCleanup(gc.collect)
         self.addCleanup(folder.cleanup)
         self.addCleanup(i18n.set_language, "en")
         # Quitting destroys the Tk root for good; the next test needs its own.
