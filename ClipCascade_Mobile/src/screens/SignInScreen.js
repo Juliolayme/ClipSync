@@ -7,7 +7,7 @@ import {
 import {useT} from '../I18n';
 
 // onScan is missing where there is no camera.
-export default function SignInScreen({form, onChange, password, onPassword, busy, failure, onSubmit, onScan, settings}) {
+export default function SignInScreen({form, onChange, password, onPassword, remembered, busy, failure, onSubmit, onScan, settings}) {
   const t = useT();
   const [advanced, setAdvanced] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -73,6 +73,7 @@ export default function SignInScreen({form, onChange, password, onPassword, busy
         onChangeText={onPassword}
         onLayout={applyVisibility}
         editable={!busy}
+        placeholder={remembered ? t('login.remembered') : undefined}
         // Keep password keyboard semantics even when native code reveals the text.
         secureTextEntry
         autoCapitalize="none"

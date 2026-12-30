@@ -107,6 +107,13 @@ abstract class TestDevices {
             }
         }
 
+        /** The person signs this device out: the others hear it first, and then it is gone. */
+        fun signOut(phone: Phone) {
+            clients.filter { it !== phone.client }.forEach { it.deliver("""{"type":"SIGNED_OUT","id":"${phone.client.id}"}""") }
+            phone.client.leave()
+            phone.engine.signedOut()
+        }
+
         fun announce() = synchronized(clients) {
             val all = buildJsonObject {
                 put("type", "DEVICES")

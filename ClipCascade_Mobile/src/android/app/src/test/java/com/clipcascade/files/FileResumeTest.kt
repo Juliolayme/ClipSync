@@ -190,6 +190,54 @@ class FileResumeTest : TestDevices() {
         return here to there
     }
 
+    /* Signed out */
+
+    @Test fun aDeviceThatIsSignedOutEndsEverythingWithIt() {
+        for (direct in listOf(true, false)) for (sends in listOf(true, false)) {
+            val here = Phone("here", key, direct = direct)
+            val there = Phone("there", key, direct = direct)
+            val from = if (sends) here else there
+            val to = if (sends) there else here
+            to.writing = { Thread.sleep(5) }
+            from.send(to, Memory(bytes(9_000_000), "a"))
+            from.send(to, Memory(bytes(3), "waits"))
+            until("some of it") { to.moved() > 1_000_000 }
+            hub.signOut(there)
+            here.ends("signedOutThere")
+            there.ends("signedOut")
+            assertTrue("nothing waits for it", here.outcomes().all { it == "signedOutThere" } && there.outcomes().all { it == "signedOut" })
+            assertTrue("nothing half is left", to.saved.isEmpty())
+            here.client.leave()
+        }
+    }
+
+    @Test fun aDeviceThatHasAnotherIdSinceIsMeantToo() {
+        val here = Phone("here", key)
+        val there = Phone("there", key)
+        there.writing = { Thread.sleep(5) }
+        here.send(there, Memory(bytes(9_000_000), "a"))
+        until("some of it") { there.moved() > 1_000_000 }
+        there.client.leave()
+        there.comeBack()
+        until("the new id is known") { there.client.id in here.engine.ids() }
+        hub.signOut(there)
+        here.ends("signedOutThere")
+        there.ends("signedOut")
+    }
+
+    @Test fun anotherDeviceWithTheSameNameIsNotMeant() {
+        val here = Phone("here", key)
+        val there = Phone("there", key)
+        val other = Phone("there", key)
+        until("both are there") { here.others().size == 2 }
+        there.writing = { Thread.sleep(5) }
+        here.send(there, Memory(bytes(3_000_000), "a"))
+        until("some of it") { there.moved() > 1_000_000 }
+        hub.signOut(other)
+        here.ends("done")
+        there.ends("done")
+    }
+
     @Test fun whoComesBackAsAnotherAppHasForgotten() {
         val (here, there) = broken(key)
         // The receiver was closed and opened again.

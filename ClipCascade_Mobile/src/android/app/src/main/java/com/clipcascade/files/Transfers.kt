@@ -105,6 +105,8 @@ internal enum class Outcome(val code: String, val cancel: String? = null) {
     UNREADABLE("unreadable", "error"),
     NO_SPACE("noSpace", "space"),
     NOT_SAVED("notSaved", "error"),
+    SIGNED_OUT("signedOut"),
+    SIGNED_OUT_THERE("signedOutThere"),
 }
 
 /** Ends the transfer with an outcome of its own instead of LOST. */
