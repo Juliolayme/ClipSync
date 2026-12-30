@@ -69,6 +69,7 @@ class SnippetCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
         self.path = os.path.join(self.folder, "snippets")
+        self.current = None
         self.keys = v1_support.FakeCredentialStore()
         for target, name, value in (
                 (history_key.secret_storage, "backend", lambda: self.keys), (history_key.time, "sleep", lambda _: None)):
@@ -77,9 +78,12 @@ class SnippetCase(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def service(self):
-        service = SnippetService(self.path)
-        self.addCleanup(service.close)
-        return service
+        """As after a restart: Windows moves no file that is still open somewhere."""
+        if self.current is not None:
+            self.current.close()
+        self.current = SnippetService(self.path)
+        self.addCleanup(self.current.close)
+        return self.current
 
     def texts(self, service, query=""):
         return [item["text"] for item in service.snapshot(query)["items"]]
@@ -325,6 +329,7 @@ class TestOtherProcesses(SnippetCase):
     def test_ended_in_the_middle_of_writing(self):
         """As when the power goes. What was saved before is there, and nothing half."""
         for attempt in range(3):
+            self.service().close()
             for name in self.files():
                 os.remove(os.path.join(self.folder, name))
             process = self.start("write for ever")

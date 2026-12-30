@@ -249,6 +249,7 @@ class TestPauseOnTheNetwork(AppCase):
             self.app.pause.begin()
             self.wait(lambda: self.monitor.callback is None, "still watched")
             self.network.clear()
+            self.app.history_service.flush()
             item = next(item for item in self.app.history_service.list() if item["text"] == f"cũ {mode}")
             # As the window asks for it. The other device had this last, so it is not sent twice.
             self.app.history_panel._answer({"op": "copy", "id": item["id"]})
