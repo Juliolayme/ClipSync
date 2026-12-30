@@ -314,7 +314,7 @@ class TestApplication(unittest.TestCase):
         started, persistent = [], []
 
         def use(tray):
-            copy_as_another_program("giữ lại")
+            app.history_service.record("text", "giữ lại")
             wait(lambda: app.history_service.list(), "the history")
             if app.history_service.persistent:
                 persistent.append(1)
