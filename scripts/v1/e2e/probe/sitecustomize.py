@@ -84,9 +84,16 @@ def _link(app, request):
     return {**{name: value for name, value in view.items() if name != "rows"}, "open": app.link_panel.is_open}
 
 
+def _found(app, request):
+    """What the sign-in window offers from the network, as it stands there."""
+    import gc
+    form = next((thing for thing in gc.get_objects() if type(thing).__name__ == "LoginForm" and thing.winfo_exists()), None)
+    return None if form is None else [server["url"] for server in form._servers_to_offer()]
+
+
 _OPERATIONS = {
     "status": _status, "click": _click, "history": _history, "fill_history": _fill_history, "setting": _setting,
-    "files": _files, "link": _link,
+    "files": _files, "link": _link, "found": _found,
 }
 
 

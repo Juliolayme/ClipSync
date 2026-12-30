@@ -68,6 +68,10 @@ jobs:
             os: ubuntu-latest
           - check: link
             os: windows-latest
+          - check: find
+            os: ubuntu-latest
+          - check: find
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:

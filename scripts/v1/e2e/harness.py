@@ -112,6 +112,7 @@ class Server:
         self.folder.mkdir(parents=True)
         self.url = f"http://127.0.0.1:{port}"
         self.process = None
+        self.command = None  # Another way to start it than java -jar.
         started_here.append(self)
 
     def show_since(self, since):
@@ -121,7 +122,7 @@ class Server:
     def start(self, **settings):
         self.settings.update(settings)
         command = os.environ.get("E2E_SERVER_COMMAND")  # A stand-in for working on this check without the jar.
-        command = command.split() if command else ["java", "-jar", os.environ["E2E_JAR"]]
+        command = self.command or command.split() if self.command or command else ["java", "-jar", os.environ["E2E_JAR"]]
         with open(self.folder / "server.log", "ab") as log:
             self.process = subprocess.Popen(
                 command, cwd=self.folder, stdout=log, stderr=log,
