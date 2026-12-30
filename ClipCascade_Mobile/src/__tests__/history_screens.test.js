@@ -5,6 +5,7 @@ import {AccessibilityInfo, Alert, BackHandler, NativeModules} from 'react-native
 import ReactTestRenderer from 'react-test-renderer';
 
 const {act} = ReactTestRenderer;
+const {fillSnippet} = require('../SnippetRules');
 const phone = require('../jest/phone');
 const App = require('../App').default;
 const {STRINGS, translate} = require('../Strings');
@@ -145,6 +146,16 @@ test('a long text of the history becomes a snippet as a whole', async () => {
   await press(en['snippets.save']);
   await shows(en['snippets.saved']);
   expect(saved()).toEqual([['Đoạn dài', long]]);
+});
+
+test('braces of a program come out of a snippet as they were copied', async () => {
+  const code = 'a = {{ name }}; b = {{{1}}}';
+  await openHistory({content: code});
+  await press(en['history.more']);
+  await press(en['history.toSnippet']);
+  await press(en['snippets.save']);
+  await shows(en['snippets.saved']);
+  expect(fillSnippet(saved()[0][1], {}, new Date())).toBe(code);
 });
 
 test('write, copy, move, change and delete snippets', async () => {

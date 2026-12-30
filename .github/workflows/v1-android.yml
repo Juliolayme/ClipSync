@@ -125,7 +125,8 @@ jobs:
           ]' || github.ref_name == 'feat/next3-review' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
-          {"android": "Android 9, pause", "api": 28, "part": "pause"}
+          {"android": "Android 9, pause", "api": 28, "part": "pause"},
+          {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"}
           ]' || github.ref_name == 'feat/g2-key' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[

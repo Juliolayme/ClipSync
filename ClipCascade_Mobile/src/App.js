@@ -118,6 +118,7 @@ const isCancel = error =>
  * (file) ShareRules.js
  * (file) ShareSession.js
  * (file) ShareTools.js
+ * (file) SignedInDevices.js
  * (file) SnippetRules.js
  * (file) Snippets.js
  * (file) StartForegroundService.js
