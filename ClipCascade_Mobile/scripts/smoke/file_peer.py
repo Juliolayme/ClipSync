@@ -82,6 +82,10 @@ class Tcp:
         self.connection.sendall(struct.pack(">I", len(record)) + record)
 
     def close(self):
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)  # Closing alone does not wake up who is sending.
+        except OSError:
+            pass
         self.connection.close()
 
     def receive(self):

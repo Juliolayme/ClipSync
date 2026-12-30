@@ -104,6 +104,7 @@ jobs:
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || github.ref_name == 'feat/n3-android' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
+          {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 14, breaks and folders", "api": 34, "part": "files"},
           {"android": "Android 10, breaks and folders", "api": 29, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"}

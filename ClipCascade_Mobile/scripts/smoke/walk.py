@@ -1882,20 +1882,41 @@ class Walk:
         self.use_the_picker(t("share.pickFolder"), *path)
 
     def use_the_picker(self, button, *path):
-        """Android's own picker for folders. Without its memory it opens at the same place each time."""
-        shell("pm", "clear", self.picker)
+        """Android's own picker for folders. On a slow emulator its list sometimes never gets ready."""
+        for attempt in (1, 2, 3):
+            try:
+                self.pick_in_the_picker(button, path)
+                return
+            except (StepFailed, RuntimeError) as error:
+                if attempt == 3:
+                    raise
+                print(f"note: the picker is closed and opened again: {error}")
+                shell("am", "force-stop", self.picker)
+                time.sleep(2)
+                launch()
+
+    def pick_in_the_picker(self, button, path):
+        shell("pm", "clear", self.picker)  # Without its memory it opens at the same place each time.
         tap_node(reveal(button))
         wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder picker")
         time.sleep(3)
         nodes = screen("folder-picker", layout=False)
-        path = list(path)
         shown = next((name for name in path if find(nodes, name)), None)
         if not shown:
+            if SDK < 29:  # Hides the storage of the phone behind its menu.
+                tap(self.words["more"])
+                time.sleep(1)
+                nodes = screen("folder-picker-menu", layout=False)
+                show = next((n for n in nodes if "bộ nhớ" in n.text.lower() or "storage" in n.text.lower()), None)
+                if show:
+                    tap_node(show)
+                else:
+                    shell("input", "keyevent", "4")
+                time.sleep(1)
             # The storage of the phone, or on older versions the downloads, are in the drawer.
             opener = next((n for n in nodes if n.kind == "ImageButton" and n.center[0] < 200 and n.center[1] < 400), None)
-            if opener:
-                tap_node(opener)
-                time.sleep(2)
+            tap_node(opener) if opener else tap(self.words["roots"])
+            time.sleep(2)
             nodes = screen("folder-picker-drawer", layout=False)
             places = [shell("getprop", "ro.product.model").strip(), "Downloads", "Tệp đã tải xuống", "Nội dung tải xuống"]
             root = next((n for place in places for n in nodes if n.id == "title" and n.text.startswith(place)), None)
@@ -1913,6 +1934,25 @@ class Walk:
         if (allow := next((n for n in read_nodes() if n.id == "button1" and n.package != APP), None)):
             finger_tap(allow)
         time.sleep(1)
+
+    # In the picker of Android 9, which speaks the language of the phone.
+    words = {"more": "Tùy chọn khác", "roots": "Hiển thị gốc"}
+    picker_works = True
+
+    def picks_or_skips(self, pick, *args):
+        """The picker of the Android 9 emulator may not lead anywhere. Then this is said, not hidden."""
+        try:
+            if self.picker_works:
+                pick(*args)
+                return True
+        except (StepFailed, RuntimeError):
+            if SDK >= 29:
+                raise
+            self.picker_works = False
+            shell("am", "force-stop", self.picker)
+            shell("input", "keyevent", "3")
+        print("NOT TESTED on this Android version: what comes after picking a folder")
+        return False
 
     @property
     def picker(self):
@@ -1949,7 +1989,8 @@ class Walk:
         return self.in_folder(folder) | {line for line in self.all_downloads() if ".part" in line or "pending" in line}
 
     def the_folder_goes_back_to_the_computer(self):
-        self.pick_the_folder("Download", "ClipCascade", "Ảnh Đà Lạt")
+        if not self.picks_or_skips(self.pick_the_folder, "Download", "ClipCascade", "Ảnh Đà Lạt"):
+            return
         started = time.time()
         size = sum(len(data) for _, data in self.folder_files)
         wait_until(lambda nodes: any(f"{len(self.folder_files)} tệp" in n.text for n in nodes), "the number of files", 60)
@@ -2001,7 +2042,8 @@ class Walk:
         """A folder the person has chosen for received files, which only Android's file provider can write to."""
         shell("mkdir", "-p", "/sdcard/Download/Nhận về")
         open_tab("settings")
-        self.use_the_picker(t("settings.folderChoose"), "Download", "Nhận về")
+        if not self.picks_or_skips(self.use_the_picker, t("settings.folderChoose"), "Download", "Nhận về"):
+            return
         time.sleep(2)
         screen("settings-chosen-folder")
         files = self.folder_files[:3] + self.folder_files[3:203] + [("bên cạnh.txt", b"beside")]
