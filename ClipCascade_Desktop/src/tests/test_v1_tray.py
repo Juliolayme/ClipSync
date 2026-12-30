@@ -243,7 +243,7 @@ class TestTrayMenu(unittest.TestCase):
         self.with_pause()
         self.assertEqual(self.texts(), [
             "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Gửi tệp…", "Nội dung tôi chép", "Tạm dừng", "Dừng đồng bộ",
-            "Thêm điện thoại…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
+            "Thêm điện thoại…", "Thiết bị đang đăng nhập…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
         for name in ("Nội dung tôi chép", "Tạm dừng"):
             self.assertLessEqual(len(list(next(row for row in self.rows() if row.text == name).submenu)), 5)
