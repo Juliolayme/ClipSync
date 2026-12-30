@@ -6,8 +6,16 @@ import {BackgroundSettings, ClipboardSettings, FileSharingSettings, Notification
 import {setLanguage, useLanguage, useT} from '../I18n';
 import {APP_VERSION} from '../AppVersion';
 
+// What came out of the last question about new versions.
+const updateResult = ({result, newer, version}, t) => {
+  if (result === 'checking') return t('update.checking');
+  // Found before still counts when the phone is offline now.
+  if (newer) return t('update.title', {version});
+  return result === 'latest' ? t('update.latest') : result === 'failed' ? t('update.failed') : '';
+};
+
 export default function SettingsScreen({
-  settings, account, history, sharing, tile, restart, links, notify, onSignOut, onOpenGuide, advancedOpen, onAdvanced,
+  settings, account, history, sharing, tile, restart, update, links, notify, onSignOut, onOpenGuide, advancedOpen, onAdvanced,
 }) {
   const t = useT();
   const {override} = useLanguage();
@@ -113,6 +121,9 @@ export default function SettingsScreen({
 
       <Card title={t('settings.about')}>
         <Small>{t('settings.version', {version: APP_VERSION})}</Small>
+        {!!updateResult(update, t) && <Small accessibilityLiveRegion="polite">{updateResult(update, t)}</Small>}
+        {update.newer && <TextButton label={t('update.open')} onPress={update.onOpen} />}
+        <TextButton label={t('update.check')} disabled={update.result === 'checking'} onPress={update.onCheck} />
         <TextButton label={t('settings.help')} onPress={() => openLink(links.help)} />
         <TextButton label={t('settings.server')} onPress={() => openLink(links.server)} />
         <TextButton label={t('settings.source')} onPress={() => openLink(links.source)} />

@@ -28,16 +28,18 @@ class TaskbarPanel:
         on_connect_callback: callable = None,
         on_disconnect_callback: callable = None,
         on_logoff_callback: callable = None,
-        new_version_available: list = None,
         github_url: str = GITHUB_URL,
         donation_url: str = None,
         ws_interface=None,  # type= interfaces.ws_interface.WSInterface
         config: Config = None,
+        update_checker=None,  # type= utils.update_checker.UpdateChecker
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
         self.on_logoff_callback = on_logoff_callback
-        self.new_version_available = new_version_available
+        self.update_checker = update_checker
+        self.new_version = ""  # What the menu offers.
+        self._checking = False
         self.github_url = github_url
         self.donation_url = donation_url
         self.ws_interface = ws_interface
@@ -156,12 +158,8 @@ class TaskbarPanel:
 
     def create_menu(self, item_: tuple = None):
         # Menu items
-        version_suffix = (
-            " (latest)"
-            if self.new_version_available is not None
-            and self.new_version_available[1] == APP_VERSION
-            else ""
-        )
+        status = self.update_checker.status if self.update_checker else None
+        version_suffix = " (latest)" if status and status[1] == APP_VERSION else ""
         menu_items = [
             "",  # Menu Separator
             ("🗒️  Open Logs", self._open_logs),
@@ -173,6 +171,7 @@ class TaskbarPanel:
             ("🌐 GitHub", self._open_github),
             "",  # Menu Separator
             (f"ℹ️  Version v{APP_VERSION}{version_suffix}", None),  # Read-only version display
+            ("🔎 Check for a new version", self._on_check_update),
             "",  # Menu Separator
             ("🔒 Logoff and Quit", self._on_logoff),
             ("❌ Quit", self._on_quit),
@@ -191,14 +190,12 @@ class TaskbarPanel:
                 menu_items.insert(0, ("⛓️‍💥 Disconnect", self._on_disconnect))
 
         # Add update option (before the last 3 items)
-        if self.new_version_available is not None and self.new_version_available[0]:
-            menu_items.insert(
-                len(menu_items) - 3,
-                (
-                    f"🔄 Update ({self.new_version_available[2]} ➞ {self.new_version_available[1]})",
-                    self._on_update,
-                ),
-            )
+        if self.new_version:
+            menu_items[len(menu_items) - 3:len(menu_items) - 3] = [
+                (f"🔄 Version {self.new_version} is out: open the download page", self._on_update),
+                (f"⏰ Remind me tomorrow about {self.new_version}", self._on_update_later),
+                (f"🔕 Skip version {self.new_version}", self._on_update_skip),
+            ]
 
         # Add files download option (top of the menu - 0 index)
         if self.is_file_download_enabled and self.file_download_items is not None:
@@ -233,23 +230,35 @@ class TaskbarPanel:
 
     def _update_stats_thread(self):
         while not self.loop_terminate:
-            checker = getattr(self, "update_checker", None)
-            if checker:
-                if checker.status is not None and checker.status != self.new_version_available:
-                    self.new_version_available = checker.status
-                    self.update_menu(no_dialog=True)
-                status = checker.claim_alert(self.config.data.get("update_notifications", True))
-                if status:
-                    CustomDialog(
-                        f"ClipCascade {status[1]} is available.",
-                        msg_type="info",
-                    ).mainloop()
+            if self.update_checker is not None:
+                self._look_at_updates(self.update_checker)
             current_stats = self.ws_interface.get_stats()
             if current_stats is not None and self.previous_stats != current_stats:
                 self.previous_stats = current_stats
                 self.previous_stats_items = (current_stats, 0, None)
                 self.update_menu(no_dialog=True)
             time.sleep(1)  # Sleep for 1 second
+
+    def _look_at_updates(self, checker):
+        offer = checker.offer
+        new_version = offer[1] if offer else ""
+        if new_version != self.new_version:
+            self.new_version = new_version
+            self.update_menu(no_dialog=True)
+        told = checker.claim_alert()
+        if told:
+            self._checking = False  # Says the same.
+            note = checker.note("en")
+            CustomDialog(
+                f"ClipCascade {told[1]} is out. You have {told[2]}." + (f"\n{note}" if note else ""), msg_type="info",
+            ).mainloop()
+        if self._checking and checker.result != "checking":
+            self._checking = False
+            CustomDialog({
+                "latest": "You have the latest version.",
+                "new": f"ClipCascade {checker.status[1] if checker.status else ''} is out.",
+            }.get(checker.result, "Could not check. Check your internet connection, then try again."),
+                msg_type="info").mainloop()
 
     @staticmethod
     def open_webbrowser(url):
@@ -262,7 +271,17 @@ class TaskbarPanel:
             ).mainloop()
 
     def _on_update(self):
-        TaskbarPanel.open_webbrowser(self.new_version_available[3])
+        TaskbarPanel.open_webbrowser(RELEASE_URL)
+
+    def _on_update_later(self):
+        self.update_checker.later(self.new_version)
+
+    def _on_update_skip(self):
+        self.update_checker.skip(self.new_version)
+
+    def _on_check_update(self):
+        self._checking = True
+        self.update_checker.check_now()
 
     def _on_connect(self):
         if self.on_connect_callback:

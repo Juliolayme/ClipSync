@@ -22,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
 import com.acme.clipcascade.constants.RoleConstants;
+import com.acme.clipcascade.constants.ServerConstants;
 import com.acme.clipcascade.model.Users;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.UserService;
@@ -37,6 +38,7 @@ import com.acme.clipcascade.utils.HashingUtility;
         "CC_LOG_BRUTE_FORCE_TRACKER_ENABLED=false",
         "CC_DONATIONS_ENABLED=false",
         "CC_SIGNUP_ENABLED=true",
+        "CC_UPDATE_CHECK_ENABLED=false",
         "CC_ADMIN_INITIAL_PASSWORD=TestAdminInitPass#2026",
         "spring.datasource.url=jdbc:h2:mem:web_pages_test;DB_CLOSE_DELAY=-1"
 })
@@ -151,6 +153,34 @@ class WebPagesTests {
     }
 
     @Test
+    void newVersionsAreForPeopleWithAnAccountAndCheckingNowForAdministrators() throws Exception {
+        String path = "/latest-server-version";
+        assertEquals("/login", get(path).uri().getPath());
+        signIn(USER, "Page-User-1");
+        HttpResponse<String> known = get(path);
+        assertEquals("{\"enabled\":false,\"current\":\"" + ServerConstants.APP_VERSION + "\"}", known.body());
+        assertTrue(known.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+        assertEquals(400, get("/admin" + path).statusCode());
+        assertEquals(403, post("/admin" + path, true).statusCode());
+
+        setUp();
+        signIn("admin", "TestAdminInitPass#2026");
+        assertEquals(known.body(), get("/admin" + path).body());
+        assertEquals(403, post("/admin" + path, false).statusCode(), "without the token of a page");
+        assertEquals(known.body(), post("/admin" + path, true).body());
+    }
+
+    private HttpResponse<String> post(String path, boolean withToken) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        if (withToken) {
+            Matcher token = Pattern.compile("\"token\":\"([^\"]+)\"").matcher(get("/csrf-token").body());
+            assertTrue(token.find());
+            request.header("X-CSRF-TOKEN", token.group(1));
+        }
+        return browser.send(request.POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
     void serverPageIsForAdministratorsOnly() throws Exception {
         signIn(USER, "Page-User-1");
         assertEquals(403, get("/admin/advance/fragment").statusCode());
@@ -159,7 +189,7 @@ class WebPagesTests {
         signIn("admin", "TestAdminInitPass#2026");
         HttpResponse<String> fragment = get("/admin/advance/fragment");
         assertEquals(200, fragment.statusCode());
-        for (String id : List.of("online-users", "user-details", "bfa-snapshot", "unlock-user-form",
+        for (String id : List.of("online-users", "user-details", "bfa-snapshot", "unlock-user-form", "update-card",
                 "relay-usage-output", "server-time-output", "websocket-stats-output")) {
             assertTrue(fragment.body().contains("id=\"" + id + "\""), id);
         }

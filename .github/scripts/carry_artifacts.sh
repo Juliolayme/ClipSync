@@ -12,7 +12,12 @@
 #   macos                         -> Apple Silicon and Intel macOS ZIPs
 #   linux_gui OR linux_non_gui    -> ClipCascade_Linux.zip, ClipCascade_Linux.tar.xz
 #   android                       -> ClipCascade.apk
-#   server                        -> ClipCascade-Server-JRE_21.jar, docker-compose.yml
+#   server                        -> ClipCascade-Server-JRE_21.jar, clipcascade-may-chu.tar.gz,
+#                                    ClipCascade-May-chu-Windows.zip, docker-compose.yml (if there)
+#
+# A platform that no release has had yet is left out, with a warning. Only a part
+# of its files missing is an error. publish_release.sh knows the files that no
+# release may lack.
 
 set -euo pipefail
 
@@ -25,40 +30,55 @@ is_bumped() {
   echo "$BUMPED_KEYS" | jq -e --arg k "$1" 'index($k) != null' >/dev/null
 }
 
+PREV_TAG=$(gh release list --limit 50 --json tagName,isDraft \
+  --jq '[.[] | select(.isDraft==false) | .tagName] | map(select(startswith("v"))) | .[0] // ""')
+PREVIOUS=""
+if [ -n "$PREV_TAG" ]; then
+  PREVIOUS=$(gh release view "$PREV_TAG" --json assets --jq '.assets[].name')
+fi
+had() { grep -qxF -- "$1" <<<"$PREVIOUS"; }
+
 CARRY_OVER=()
 
+# keep <platform> <file>...
+keep() {
+  local platform=$1 file
+  shift
+  for file in "$@"; do
+    if had "$file"; then
+      CARRY_OVER+=("$@")
+      return
+    fi
+  done
+  echo "::warning::$platform is not in this release: it was not built now, and the release before does not have it."
+}
+
 if ! is_bumped windows; then
-  CARRY_OVER+=("ClipCascade.exe" "ClipCascade.msi")
+  keep Windows "ClipCascade.exe" "ClipCascade.msi"
 fi
 if ! is_bumped macos; then
-  CARRY_OVER+=("ClipCascade-Apple_macOS.ARM_M-Series.zip" "ClipCascade-Apple_macOS.Intel-Series.zip")
+  keep macOS "ClipCascade-Apple_macOS.ARM_M-Series.zip" "ClipCascade-Apple_macOS.Intel-Series.zip"
 fi
 # Linux package is built fresh if EITHER linux variant bumped; carry over only
 # when neither was bumped.
 if ! is_bumped linux_gui && ! is_bumped linux_non_gui; then
-  CARRY_OVER+=("ClipCascade_Linux.zip" "ClipCascade_Linux.tar.xz")
+  keep Linux "ClipCascade_Linux.zip" "ClipCascade_Linux.tar.xz"
 fi
 if ! is_bumped android; then
-  CARRY_OVER+=("ClipCascade.apk")
+  keep Android "ClipCascade.apk"
 fi
 if ! is_bumped server; then
-  CARRY_OVER+=("ClipCascade-Server-JRE_21.jar" "docker-compose.yml")
+  keep Server "ClipCascade-Server-JRE_21.jar" "clipcascade-may-chu.tar.gz" "ClipCascade-May-chu-Windows.zip"
+  # Only there when this project publishes a Docker image.
+  if had "docker-compose.yml"; then CARRY_OVER+=("docker-compose.yml"); fi
 fi
 
 if [ ${#CARRY_OVER[@]} -eq 0 ]; then
-  echo "All platforms bumped — nothing to carry over."
+  echo "Nothing to carry over."
   exit 0
 fi
 
 echo "Assets to carry over: ${CARRY_OVER[*]}"
-
-PREV_TAG=$(gh release list --limit 50 --json tagName,isDraft \
-  --jq '[.[] | select(.isDraft==false) | .tagName] | map(select(startswith("v"))) | .[0]')
-
-if [ -z "$PREV_TAG" ] || [ "$PREV_TAG" = "null" ]; then
-  echo "::error::No previous release found for required carry-over assets: ${CARRY_OVER[*]}. Build all platforms for the first release." >&2
-  exit 1
-fi
 
 echo "Carrying assets from previous release: $PREV_TAG"
 

@@ -37,6 +37,7 @@ from fake_link_server import FakeLinkServer  # noqa: E402
 from files import network, transfer  # noqa: E402
 from files.service import FileService  # noqa: E402
 from gui import info, login, tk_owner  # noqa: E402
+from gui import tray as tray_module  # noqa: E402
 from link import crypto as link_crypto, service as link_service  # noqa: E402
 from utils import reconnect, secret_storage  # noqa: E402
 from utils.login_errors import LoginFailure  # noqa: E402
@@ -75,6 +76,8 @@ class TestApplication(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         app = application.Application(mutex_identifier=f"clipcascade-test-{uuid.uuid4().hex}.lock")
+        # No test asks the Internet. The ones about new versions put their own answer here.
+        app.update_checker._fetch = lambda: b'{"windows": "1.0.0", "linux_gui": "1.0.0", "macos": "1.0.0"}'
         app.config.data.update(language="vi", cipher_enabled=False, hide_login_success_dialog=True, **settings)
         app.config.save()
         return app, folder
@@ -160,6 +163,50 @@ class TestApplication(unittest.TestCase):
                 mock.patch.object(reconnect, "RECONNECT_WS_TIMER", 1):
             self.run_app(app, use)
         no_window.assert_not_called()
+
+    def test_a_new_version(self):
+        """One notice, the window with its answers, and nothing more about it after the next start."""
+        app, folder = self.new_app(**self.saved_login(server_url="http://127.0.0.1:9"))
+        notices, asked = [], []
+
+        def prepare(app):
+            app.request_manager.get_metadata = lambda: None
+            app.transport_manager.connect = lambda: (True, "")
+            app.update_checker._fetch = lambda: (
+                b'{"windows": "99.0.0", "linux_gui": "99.0.0", "notes": {"vi": "Xin ch\xc3\xa0o"}}')
+
+        def items(menu):
+            for entry in menu:
+                yield entry
+                if entry.submenu:
+                    yield from items(entry.submenu)
+
+        def keys(tray):
+            return {getattr(entry, "_clipcascade_key", "") for entry in items(tray.icon.menu)}
+
+        def use(tray):
+            wait(lambda: notices, "the notice")
+            self.assertEqual(notices, [("Đã có bản mới", "ClipCascade 99.0.0 đã ra. Mở menu ở khay để xem.")])
+            wait(lambda: "update" in keys(tray), "the line in the menu")
+            answer = app.update_panel._answer
+            app.update_panel._answer = lambda request: (asked.append(request["op"]), answer(request))[1]
+            tray._on_update(None, None)
+            wait(lambda: "state" in asked, "the window asking what it should show", 60)
+            app.update_panel._answer({"op": "skip"})
+            wait(lambda: "update" not in keys(tray), "the line going away")
+            self.assertIn("check_update", keys(tray))
+            time.sleep(1.5)
+            self.assertEqual(len(notices), 1)
+
+        prepare(app)
+        with mock.patch.object(tray_module.NotificationManager, "notify",
+                               lambda manager, title, message, **options: notices.append((title, message))):
+            self.run_app(app, use)
+            tk_owner._gui_root = None
+            again = application.Application(mutex_identifier=f"clipcascade-test-{uuid.uuid4().hex}.lock")
+            prepare(again)
+            self.run_app(again, lambda tray: (wait(lambda: again.update_checker.result == "new", "the check"), time.sleep(2)))
+        self.assertEqual(len(notices), 1, "skipped before the app was started again")
 
     def test_sending_and_receiving_files(self):
         server = FakeFileServer().start()

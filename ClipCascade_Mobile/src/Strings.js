@@ -545,7 +545,8 @@ const en = {
   'settings.notifications': 'Notifications',
   'settings.notifyConnection': 'When the connection is lost or back',
   'settings.notifyDownloads': 'When files are saved',
-  'settings.notifyUpdates': 'When a new version is available',
+  'settings.notifyUpdates': 'Tell me when a new version is out',
+  'settings.notifyUpdatesHelp': 'Asks this app’s page on GitHub when the app starts and once a day, without your name or account. Turn it off and the app does not ask.',
 
   'settings.advanced': 'Advanced settings',
   'settings.background': 'Running in the background',
@@ -615,11 +616,17 @@ const en = {
   'guide.shizukuCloseText': 'Sync will stop. Open the app again yourself and start sync.',
   'guide.shizukuCloseFailed': 'Could not close the app. Force stop it from Android’s app settings, then open it again.',
 
-  'update.title': 'New version available',
-  'update.text': 'ClipCascade {version} is available. You have {current}.',
+  'update.title': 'ClipCascade {version} is out',
+  'update.text': 'You have version {current}. The app does not install anything itself: download the new version from its page and install it when it suits you.',
   'update.later': 'Later',
+  'update.skip': 'Skip this version',
   'update.open': 'Open download page',
-  'update.notification': 'Version {version} is available. Tap to open ClipCascade.',
+  'update.check': 'Check now',
+  'update.openFailed': 'No browser could be opened. The page is github.com/Juliolayme/ClipSync/releases',
+  'update.checking': 'Checking…',
+  'update.latest': 'You have the latest version',
+  'update.failed': 'Could not check. Check your internet connection, then try again.',
+  'update.notification': 'Tap to open ClipCascade and see what is new.',
   'update.channel': 'App updates',
 };
 
@@ -1164,7 +1171,8 @@ const vi = {
   'settings.notifications': 'Thông báo',
   'settings.notifyConnection': 'Khi mất kết nối hoặc kết nối lại',
   'settings.notifyDownloads': 'Khi lưu tệp xong',
-  'settings.notifyUpdates': 'Khi có phiên bản mới',
+  'settings.notifyUpdates': 'Báo khi có bản mới',
+  'settings.notifyUpdatesHelp': 'App hỏi trang của app trên GitHub khi khởi động và mỗi ngày một lần, không gửi tên hay tài khoản của bạn. Tắt đi thì app không hỏi nữa.',
 
   'settings.advanced': 'Cài đặt nâng cao',
   'settings.background': 'Chạy nền',
@@ -1234,11 +1242,17 @@ const vi = {
   'guide.shizukuCloseText': 'Đồng bộ sẽ dừng. Bạn cần tự mở lại ứng dụng và bật đồng bộ.',
   'guide.shizukuCloseFailed': 'Không đóng được ứng dụng. Buộc dừng trong phần cài đặt ứng dụng của Android rồi mở lại.',
 
-  'update.title': 'Có phiên bản mới',
-  'update.text': 'Đã có ClipCascade {version}. Bạn đang dùng {current}.',
+  'update.title': 'Đã có ClipCascade {version}',
+  'update.text': 'Bạn đang dùng bản {current}. App không tự cài. Bạn tải bản mới ở trang tải rồi cài lúc nào tiện.',
   'update.later': 'Để sau',
-  'update.open': 'Mở trang tải về',
-  'update.notification': 'Đã có phiên bản {version}. Bấm để mở ClipCascade.',
+  'update.skip': 'Bỏ qua bản này',
+  'update.open': 'Mở trang tải',
+  'update.check': 'Kiểm tra ngay',
+  'update.openFailed': 'Không mở được trình duyệt. Trang tải là github.com/Juliolayme/ClipSync/releases',
+  'update.checking': 'Đang kiểm tra…',
+  'update.latest': 'Bạn đang dùng bản mới nhất',
+  'update.failed': 'Không kiểm tra được. Kiểm tra mạng rồi thử lại.',
+  'update.notification': 'Bấm để mở ClipCascade và xem có gì mới.',
   'update.channel': 'Cập nhật ứng dụng',
 };
 

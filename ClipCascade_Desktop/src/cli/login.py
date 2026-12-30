@@ -82,13 +82,12 @@ class LoginForm:
             CustomDialog("Logging in...").mainloop()
             return
 
-        if UPDATE_CHECK_ENABLED:
-            self.config.data["update_notifications"] = LoginForm.str_to_bool(
-                input(
-                    f"Notify when an update is available [{LoginForm.bool_to_str(self.config.data['update_notifications'])}]: "
-                ) or LoginForm.bool_to_str(self.config.data["update_notifications"])
-            )
-            self._save_preference("update_notifications")
+        self.config.data["update_notifications"] = LoginForm.str_to_bool(
+            input(
+                f"Tell me when a new version is out [{LoginForm.bool_to_str(self.config.data['update_notifications'])}]: "
+            ) or LoginForm.bool_to_str(self.config.data["update_notifications"])
+        )
+        self._save_preference("update_notifications")
 
         self.config.data["download_notifications"] = LoginForm.str_to_bool(
             input(

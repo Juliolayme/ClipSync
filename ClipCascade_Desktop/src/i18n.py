@@ -186,7 +186,7 @@ STRINGS = {
         "history_enabled": "Keep a history of what I copy on this computer",
         "history_hotkey": "Open the history with {hotkey}",
         "notify_connection": "When the connection is lost or restored",
-        "notify_update": "When an update is available",
+        "notify_update": "Tell me when a new version is out",
         "notify_received": "When something is received from another device",
         "notify_download": "When received files are saved",
         "choose_download_folder": "Choose a folder for received files",
@@ -272,13 +272,34 @@ STRINGS = {
         ),
         "help_hotkey": "Opens the history from any app.",
         "help_notify_received": "Shows a preview, which can also appear on your lock screen.",
-        "help_notify_update": "Checks when the app starts and once a day.",
+        "help_notify_update": (
+            "Asks this app's page on GitHub when the app starts and once a day, without your name or account. "
+            "Turn it off and the app does not ask."
+        ),
 
-        # Updates
-        "update_title": "Update available",
-        "update_message": "ClipCascade {latest} is available. You have {current}.",
-        "update_open_page": "Open the download page?",
-        "update_use_tray": "Use the tray menu to open the download page.",
+        # A newer version (gui/update_window.py)
+        "update_window_title": "New version",
+        "update_title.idle": "ClipCascade versions",
+        "update_text.idle": "Version {current}",
+        "update_title.checking": "Checking…",
+        "update_text.checking": "Version {current}",
+        "update_title.latest": "You have the latest version",
+        "update_text.latest": "Version {current}",
+        "update_title.failed": "Could not check",
+        "update_text.failed": "You have version {current}. Check your internet connection, then try again.",
+        "update_title.new": "ClipCascade {latest} is out",
+        "update_text.new": (
+            "You have version {current}. The app does not install anything itself: "
+            "download the new version from its page and install it when it suits you."
+        ),
+        "update_notes_title": "What is new",
+        "update_open": "Open download page",
+        "update_later": "Later",
+        "update_skip": "Skip this version",
+        "update_check": "Check now",
+        "update_see": "See",
+        "update_notice_title": "A new version is out",
+        "update_notice": "ClipCascade {latest} is out. Open the tray menu to see it.",
 
         # Tray menu (gui/tray.py)
         "tray_history": "Clipboard history…",
@@ -304,7 +325,8 @@ STRINGS = {
         "tray_donate": "Donate",
         "tray_version": "Version {version}",
         "tray_version_latest": "Version {version} (latest)",
-        "tray_update": "Update ({current} to {latest})",
+        "tray_update": "New version {latest}…",
+        "tray_check_update": "Check for a new version…",
         "tray_logout": "Sign out and quit",
         "tray_quit": "Quit",
         "tray_logout_failed": "Signing out did not finish. Details: {error}",
@@ -745,7 +767,7 @@ STRINGS = {
         "history_enabled": "Lưu lịch sử sao chép trên máy này",
         "history_hotkey": "Mở lịch sử bằng {hotkey}",
         "notify_connection": "Khi mất kết nối hoặc kết nối lại được",
-        "notify_update": "Khi có bản cập nhật",
+        "notify_update": "Báo khi có bản mới",
         "notify_received": "Khi nhận nội dung từ thiết bị khác",
         "notify_download": "Khi lưu xong tệp nhận được",
         "choose_download_folder": "Chọn thư mục lưu tệp nhận được",
@@ -831,13 +853,34 @@ STRINGS = {
         ),
         "help_hotkey": "Mở lịch sử từ bất kỳ ứng dụng nào.",
         "help_notify_received": "Thông báo có đoạn xem trước, có thể hiện cả trên màn hình khóa.",
-        "help_notify_update": "App kiểm tra khi khởi động và mỗi ngày một lần.",
+        "help_notify_update": (
+            "App hỏi trang của app trên GitHub khi khởi động và mỗi ngày một lần, không gửi tên hay tài khoản của bạn. "
+            "Tắt đi thì app không hỏi nữa."
+        ),
 
-        # Cập nhật
-        "update_title": "Có bản cập nhật",
-        "update_message": "Đã có ClipCascade {latest}. Bạn đang dùng {current}.",
-        "update_open_page": "Mở trang tải về?",
-        "update_use_tray": "Bạn mở trang tải về từ menu ở khay hệ thống.",
+        # Bản mới hơn
+        "update_window_title": "Bản mới",
+        "update_title.idle": "Phiên bản ClipCascade",
+        "update_text.idle": "Phiên bản {current}",
+        "update_title.checking": "Đang kiểm tra…",
+        "update_text.checking": "Phiên bản {current}",
+        "update_title.latest": "Bạn đang dùng bản mới nhất",
+        "update_text.latest": "Phiên bản {current}",
+        "update_title.failed": "Không kiểm tra được",
+        "update_text.failed": "Bạn đang dùng bản {current}. Kiểm tra mạng rồi thử lại.",
+        "update_title.new": "Đã có ClipCascade {latest}",
+        "update_text.new": (
+            "Bạn đang dùng bản {current}. App không tự cài. "
+            "Bạn tải bản mới ở trang tải rồi cài lúc nào tiện."
+        ),
+        "update_notes_title": "Có gì mới",
+        "update_open": "Mở trang tải",
+        "update_later": "Để sau",
+        "update_skip": "Bỏ qua bản này",
+        "update_check": "Kiểm tra ngay",
+        "update_see": "Xem",
+        "update_notice_title": "Đã có bản mới",
+        "update_notice": "ClipCascade {latest} đã ra. Mở menu ở khay để xem.",
 
         # Menu ở khay
         "tray_history": "Lịch sử sao chép…",
@@ -863,7 +906,8 @@ STRINGS = {
         "tray_donate": "Ủng hộ",
         "tray_version": "Phiên bản {version}",
         "tray_version_latest": "Phiên bản {version} (mới nhất)",
-        "tray_update": "Cập nhật ({current} lên {latest})",
+        "tray_update": "Có bản mới {latest}…",
+        "tray_check_update": "Kiểm tra bản mới…",
         "tray_logout": "Đăng xuất và thoát",
         "tray_quit": "Thoát",
         "tray_logout_failed": "Chưa đăng xuất xong. Chi tiết: {error}",

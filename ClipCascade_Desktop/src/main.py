@@ -38,6 +38,10 @@ def main():
         from link.self_test import run_self_test
 
         sys.exit(run_self_test(sys.argv[2]))
+    if sys.argv[1:2] == ["--self-test-updates"]:
+        from utils.update_self_test import run_self_test
+
+        sys.exit(run_self_test(sys.argv[2]))
     try:
         Main()
     except KeyboardInterrupt:

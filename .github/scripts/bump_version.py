@@ -1,6 +1,11 @@
 """
 Advance the global release version and assign it to selected platforms.
 
+The next release always gets a number above the trial builds. People already
+run those, version.json on main does not know about them, and an app or a phone
+takes a smaller number for an older version. The number of the latest trial
+build is read from .github/workflows/v1-trial.yml.
+
 Reads:
     BUMPS_JSON env var  -> {"key": "major|minor|patch", ...}
     version.json at repo root
@@ -19,11 +24,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VERSION_FILE = REPO_ROOT / "version.json"
+TRIAL_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "v1-trial.yml"
+# The trial builds given out before the first release. Holds even if that workflow goes away.
+TRIAL_FLOOR = "3.12.0"
 PLATFORM_KEYS = {"windows", "macos", "linux_gui", "linux_non_gui", "android", "server"}
 BUMP_PRIORITY = {"patch": 0, "minor": 1, "major": 2}
 
@@ -52,7 +61,16 @@ def max_semver(versions: list[str]) -> str:
     return sorted(versions, key=key)[-1]
 
 
-def advance_versions(versions: dict[str, str], bumps: dict[str, str]) -> dict[str, str]:
+def trial_version(workflow: Path = TRIAL_WORKFLOW) -> str:
+    """The highest number that a trial build has had, as far as this repository knows."""
+    found = [TRIAL_FLOOR]
+    if workflow.exists():
+        for text in re.findall(r"^\s*VERSIONS_JSON:\s*'(\{.*\})'\s*$", workflow.read_text(encoding="utf-8"), re.MULTILINE):
+            found += json.loads(text).values()
+    return max_semver(found)
+
+
+def advance_versions(versions: dict[str, str], bumps: dict[str, str], floor: str = "0.0.0") -> dict[str, str]:
     if not bumps:
         sys.exit("no platforms selected for release")
     for key, level in bumps.items():
@@ -70,7 +88,7 @@ def advance_versions(versions: dict[str, str], bumps: dict[str, str]) -> dict[st
         sys.exit("global release version must not be below a platform version")
 
     level = max(bumps.values(), key=BUMP_PRIORITY.__getitem__)
-    release = bump(versions["release"], level)
+    release = bump(max_semver([versions["release"], floor]), level)
     updated = dict(versions)
     updated["release"] = release
     for key in bumps:
@@ -95,8 +113,9 @@ def main() -> None:
 
     versions = json.loads(VERSION_FILE.read_text(encoding="utf-8"))
     old = dict(versions)
+    versions.pop("notes", None)  # About the version before. finalize_versions.py writes the new ones.
 
-    versions = advance_versions(versions, bumps)
+    versions = advance_versions(versions, bumps, trial_version())
 
     VERSION_FILE.write_text(json.dumps(versions, indent=2) + "\n", encoding="utf-8")
 

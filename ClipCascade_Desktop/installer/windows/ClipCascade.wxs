@@ -39,7 +39,7 @@
 
     <Icon Id="ClipCascadeIcon.ico" SourceFile="$(var.StagingDir)\logo.ico" />
     <Property Id="ARPPRODUCTICON" Value="ClipCascadeIcon.ico" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/Sathvik-Rao/ClipCascade" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Juliolayme/ClipSync" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Sathvik-Rao/ClipCascade" />
 
     <!-- =================== Directory layout =================== -->

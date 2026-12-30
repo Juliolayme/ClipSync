@@ -41,6 +41,9 @@ Tự chọn theo ngôn ngữ của máy: tiếng Việt nếu máy dùng tiếng
 | Advanced settings | Cài đặt nâng cao |
 | Settings | Cài đặt |
 | Search | Tìm kiếm |
+| New version / Check now | Bản mới / Kiểm tra ngay |
+| Later / Skip this version | Để sau / Bỏ qua bản này |
+| Open download page | Mở trang tải |
 
 Giọng văn: câu ngắn, xưng hô "bạn", không từ chuyên môn. Câu báo lỗi nói chuyện gì xảy ra rồi nói cách sửa, ví dụ "Sai tên đăng nhập hoặc mật khẩu. Kiểm tra lại rồi thử lần nữa."
 

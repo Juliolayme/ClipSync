@@ -44,6 +44,10 @@ CC_SHARE_ENABLED=true
 # Người không có tài khoản không được gửi tệp qua máy chủ. Nối thẳng hai máy vẫn được.
 CC_SHARE_GUEST_RELAY_MiB=0
 
+# --- Báo có bản mới --------------------------------------------------------
+# Máy chủ hỏi trang của dự án trên GitHub mỗi ngày một lần để báo cho người quản trị, không tự cài gì. false là tắt.
+CC_UPDATE_CHECK_ENABLED=true
+
 # --- Chống dò mật khẩu -----------------------------------------------------
 # Sai 30 lần từ một địa chỉ thì khóa 2 phút, lần sau lâu hơn. Đây là mức mặc định.
 CC_MAX_ATTEMPTS_PER_IP=30

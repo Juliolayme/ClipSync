@@ -135,6 +135,10 @@ services:
       # # When it is used up, files only go directly from device to device. Default: 0 (no limit)
       # - CC_RELAY_MONTHLY_GiB=0
 
+      # # ⚙️ Once a day, asks this project's page on GitHub whether a newer server is out, for the administrator to see.
+      # # Nothing about you or your users is sent. Default: true
+      # - CC_UPDATE_CHECK_ENABLED=false
+
       # # ------------------------------------------------- # #
       # #    Brute Force Attack (BFA) Protection Settings   # #
       # # ------------------------------------------------- # #

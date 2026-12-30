@@ -7,6 +7,8 @@ changed platforms, carries the rest over from the previous release, publishes
 a GitHub Release, and only then announces the versions on `main`.
 
 - **[`release.yml`](release.yml)** — the build + release pipeline (push to `main`).
+- **[`docs/v1/PHAT_HANH.md`](../../docs/v1/PHAT_HANH.md)** — the first release, step by step, for the owner (Vietnamese).
+- **[`v1-release-scripts.yml`](v1-release-scripts.yml)** — the tests of the scripts, on made-up data. It releases nothing.
 - **[`pr-title.yml`](pr-title.yml)** — validates the PR title on every PR to `main`.
 - **[`../scripts/`](../scripts/)** — the Python/Bash helpers both workflows call.
 
@@ -57,7 +59,9 @@ platforms adopt the same new global version. Unselected platforms keep their
 existing versions and packages.
 
 Also fill in the **`## Description`** section of the PR — it becomes the
-"What's New" block in the release notes.
+"What's New" block in the release notes. **`## Notice (vi)`** and
+**`## Notice (en)`** are optional: at most 300 characters each, which the apps
+show as plain text when they say that this version is out.
 
 ---
 
@@ -72,8 +76,9 @@ push to main
 │  1. Look up the merged PR for this commit                    │
 │  2. parse_pr_title.py   → release? which platforms? bumps?   │
 │  3. bump_version.py → calculate versions locally             │
-│  4. validate the global release tag (vX.Y.Z)                 │
-│  5. pass versions as outputs; do not push changes            │
+│  4. notes for the apps; are the signing keys there?          │
+│  5. validate the global release tag (vX.Y.Z)                 │
+│  6. pass versions as outputs; do not push changes            │
 └─────────────────────────────────────────────────────────────┘
    │ per-platform build_* flags + unpublished versions
    ├──────────┬──────────┬─────────┬──────────┬──────────┐
@@ -107,8 +112,15 @@ counter and the version shipped for each platform:
   "linux_non_gui": "…", "macos": "…", "server": "…" }
 ```
 
-The `release` counter starts at `3.2.0`, the highest existing platform version
-when this scheme was introduced. It must never be below a platform version.
+The apps, the server and `docs/v1/update_vectors.json` also know an optional
+`"notes": {"vi": "…", "en": "…"}`. No address is ever read from the file.
+
+People run trial builds of this fork whose numbers `version.json` does not know.
+`bump_version.py` therefore starts from the highest of `release`, the number in
+[`v1-trial.yml`](v1-trial.yml) and `TRIAL_FLOOR`: after trial `3.12.0` a `feat`
+gives `3.13.0` and a `fix` gives `3.12.1`.
+
+The `release` counter must never be below a platform version.
 When migrating an existing published release history, set it to the latest
 global release version before the next release.
 
@@ -134,7 +146,7 @@ the same source constants on `main`:
 | `android`                        | `ClipCascade_Mobile/src/AppVersion.js` (`APP_VERSION`)                       |
 | `android`                        | `…/android/app/build.gradle` (`versionName` + computed `versionCode`)        |
 | `server`                         | `…/constants/ServerConstants.java` (`APP_VERSION`)                          |
-| `server`                         | `ClipCascade_Server/docker-compose/docker-compose.yml` (image tag)           |
+| `server`                         | `ClipCascade_Server/docker-compose/docker-compose.yml` (image and tag, only with `DOCKER_IMAGE_NAME`) |
 
 `versionCode` is derived from the Android semver as `major*10000 + minor*100 + patch`.
 
@@ -152,7 +164,10 @@ Clients read `version.json` from `main`, so it stays at the last published versi
 throughout preparation and builds. The final job uploads all downloads to a draft
 release, publishes it, then checks out the latest `main` and commits the new
 metadata with `[skip release]`. Build or publication failures do not announce an
-update to clients. The server job pushes only the versioned Docker image.
+update to clients. The server job pushes only the versioned Docker image, and
+only if `DOCKER_IMAGE_NAME` is set. Without it nothing goes to Docker Hub, and
+`docker-compose.yml` is not in the release: it would start the original
+project's server.
 After GitHub Release publication, the release job points Docker `latest` at the
 exact multi-architecture image digest returned by the server build, without
 rebuilding it. Public version metadata is updated only after this promotion
@@ -182,8 +197,13 @@ Release asset names are **static** (no version in the filename), e.g.
 rebuilt — `carry_artifacts.sh` downloads their assets from the previous release
 so each release page contains the complete set of downloads. Release lookup or
 download failures, missing files, and empty files fail the release job before
-publication. Errors identify any missing or empty carry-over files. The first
-release must build all platforms because there are no assets to carry over.
+publication. Errors identify any missing or empty carry-over files. A platform
+that the release before does not have is left out with a warning, so the first
+release can do without macOS and Linux (`ClipCascade_Linux.zip`,
+`ClipCascade_Linux.tar.xz`). `publish_release.sh` refuses a release
+without the files that the guides name: `ClipCascade.exe`, `ClipCascade.msi`,
+`ClipCascade.apk`, `ClipCascade-Server-JRE_21.jar`, `clipcascade-may-chu.tar.gz`
+and `ClipCascade-May-chu-Windows.zip`.
 
 ### Windows packages
 
@@ -282,7 +302,7 @@ Set these under **Settings → Secrets and variables → Actions**.
 | `ANDROID_KEYSTORE_BASE64`    | android   | Base64-encoded upload keystore.                  |
 | `ANDROID_KEYSTORE_PASSWORD`  | android   | Keystore (store) password.                       |
 | `ANDROID_KEY_PASSWORD`       | android   | Key password.                                    |
-| `DOCKERHUB_TOKEN`            | server + release | Push the versioned image and promote it to `latest`. |
+| `DOCKERHUB_TOKEN`            | server + release | Only with `DOCKER_IMAGE_NAME`: push the versioned image and promote it to `latest`. |
 
 ### Variables
 
@@ -290,9 +310,13 @@ Set these under **Settings → Secrets and variables → Actions**.
 |------------------------------|-----------|----------------------------------|
 | `ANDROID_KEYSTORE_FILENAME`  | android   | `upload.keystore`                |
 | `ANDROID_KEY_ALIAS`          | android   | `upload`                         |
-| `DOCKERHUB_USERNAME`         | server    | `sathvikrao`                     |
-| `DOCKER_IMAGE_NAME`          | server    | `sathvikrao/clipcascade`         |
+| `DOCKERHUB_USERNAME`         | server    | `someone`, only with the next one |
+| `DOCKER_IMAGE_NAME`          | server    | `someone/clipcascade`; leave it out to skip Docker |
 
+> `prep` stops with the names that are missing before anything is built, and
+> `check_apk_signer.sh` refuses an APK signed with the public debug key of the
+> trial builds.
+>
 > The keystore is decoded into `…/android/app/<ANDROID_KEYSTORE_FILENAME>` and
 > `gradle.properties` is materialized from the tracked template
 > [`gradle.properties.ci`](../../ClipCascade_Mobile/src/android/gradle.properties.ci)
@@ -321,6 +345,10 @@ All live in [`../scripts/`](../scripts/).
 | `finalize_versions.py`  | After publication, sync source constants and public versions; reject stale announcements. |
 | `publish_release.sh`   | Upload downloads to a draft and publish it; handle retries without creating duplicate releases. |
 | `build_release_body.py` | Build the release title + notes; "What's New" is lifted from the PR's `## Description`.        |
+| `release_notes.py`      | Read `## Notice (vi)` and `## Notice (en)` of the PR for `version.json`. Stops at more than 300 characters. |
+| `check_keys.sh`         | Name the secrets and variables that are missing, before the builds.                            |
+| `write_signing.py`      | Put the owner's key store and `gradle.properties` in place on the build machine.               |
+| `check_apk_signer.sh`   | Refuse an APK without a signature or with the debug key.                                       |
 | `carry_artifacts.sh`    | Download unchanged-platform assets from the previous release.                                  |
 | `generate_rtf.py`       | Convert `LICENSE` → minimal RTF for the WiX installer dialog.                                  |
 

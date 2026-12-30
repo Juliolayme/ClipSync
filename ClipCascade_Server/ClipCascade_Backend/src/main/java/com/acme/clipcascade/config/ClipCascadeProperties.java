@@ -292,6 +292,13 @@ public class ClipCascadeProperties {
     private long maxWsConnectionsPerUser;
 
     /*
+     * Whether this server asks its project's page once a day if a newer version is
+     * out, for the administrator to see (default: true). See UpdateCheckService.
+     */
+    @Value("${CC_UPDATE_CHECK_ENABLED:true}")
+    private boolean updateCheckEnabled;
+
+    /*
      * Donations enabled (default: false)
      */
     @Value("${CC_DONATIONS_ENABLED:false}")
@@ -537,6 +544,10 @@ public class ClipCascadeProperties {
         return maxWsConnectionsPerUser;
     }
 
+    public boolean isUpdateCheckEnabled() {
+        return updateCheckEnabled;
+    }
+
     public boolean isDonationsEnabled() {
         return donationsEnabled;
     }
@@ -639,6 +650,7 @@ public class ClipCascadeProperties {
                 ",\n maxWsConnectionsPerUser='" + getMaxWsConnectionsPerUser() + "'" +
                 ",\n p2pSignalingRateLimitPerSec='" + getP2pSignalingRateLimitPerSec() + "'" +
                 ",\n fileRelayLimitInBytes='" + getFileRelayLimitInBytes() + "'" +
+                ",\n updateCheckEnabled='" + isUpdateCheckEnabled() + "'" +
                 ",\n shareEnabled='" + isShareEnabled() + "'" +
                 ",\n shareGuestRelayLimitInBytes='" + getShareGuestRelayLimitInBytes() + "'" +
                 ",\n fileRelayDailyLimitInBytes='" + getFileRelayDailyLimitInBytes() + "'" +

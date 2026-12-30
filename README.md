@@ -2,6 +2,8 @@
 
 **ClipCascade** is a lightweight, open-source utility that automatically syncs your clipboard across multiple devices—no manual input required. It ensures seamless sharing with robust end-to-end encryption, providing a secure and reliable clipboard experience across workstations.
 
+> **This is a fork** of [ClipCascade by Sathvik Rao](https://github.com/Sathvik-Rao/ClipCascade). Its own downloads are on the [Releases page](https://github.com/Juliolayme/ClipSync/releases). The Docker image `sathvikrao/clipcascade` and the community server below belong to the original project and do not have what this fork adds, such as sending files between devices and the Share page.
+
 **No Server? No Problem!** Instantly sync your clipboard using the **Live Community Server** at **[clipcascade.sathvik.dev](http://clipcascade.sathvik.dev/)**—**no setup needed**. Just create an account and start sharing your clipboard across devices in seconds!
 
 <div align="center">
@@ -21,22 +23,22 @@
       </a>
     </td>
     <td>
-      <a href="https://github.com/Sathvik-Rao/ClipCascade/releases">
+      <a href="https://github.com/Juliolayme/ClipSync/releases">
         <img src="https://upload.wikimedia.org/wikipedia/commons/5/5f/Windows_logo_-_2012.svg" alt="Windows" width="50" />
       </a>
     </td>
     <td>
-      <a href="https://github.com/Sathvik-Rao/ClipCascade/releases">
+      <a href="https://github.com/Juliolayme/ClipSync/releases">
         <img src="https://upload.wikimedia.org/wikipedia/commons/1/1b/Apple_logo_grey.svg" alt="macOS" width="40" />
       </a>
     </td>
     <td>
-      <a href="https://github.com/Sathvik-Rao/ClipCascade/releases">
+      <a href="https://github.com/Juliolayme/ClipSync/releases">
         <img src="https://upload.wikimedia.org/wikipedia/commons/d/d7/Android_robot.svg" alt="Android" width="40" />
       </a>
     </td>
     <td>
-      <a href="https://github.com/Sathvik-Rao/ClipCascade/releases">
+      <a href="https://github.com/Juliolayme/ClipSync/releases">
         <img src="https://upload.wikimedia.org/wikipedia/commons/3/35/Tux.svg" alt="Linux" width="40" />
       </a>
     </td>
@@ -137,7 +139,7 @@ To deploy the ClipCascade server on any operating system that supports Java 21 o
 
 1. **Download the Server JAR File**  
 
-    Obtain the latest release of `ClipCascade-Server-JRE_21.jar` from the [release page](https://github.com/Sathvik-Rao/ClipCascade/releases).
+    Obtain the latest release of `ClipCascade-Server-JRE_21.jar` from the [release page](https://github.com/Juliolayme/ClipSync/releases).
 
 2. **Configure Environment Variables (Optional)**  
 
@@ -195,7 +197,7 @@ To host ClipCascade on your server using Docker, follow these steps:
 
 1. Create a `docker-compose.yml` File
 
-    Create a `docker-compose.yml` file with the following content, or download it from the [release page](https://github.com/Sathvik-Rao/ClipCascade/releases):
+    Create a `docker-compose.yml` file with the following content, or download it from the [release page](https://github.com/Juliolayme/ClipSync/releases):
 
     ```yaml
     services:
@@ -256,7 +258,7 @@ For guidance on setting up a **reverse proxy**, refer to the [Reverse Proxy Setu
 To install the ClipCascade Windows desktop application, follow these steps:
 
 1. **Download the Installer**
-    - Get the latest version of ClipCascade from the [Releases page](https://github.com/Sathvik-Rao/ClipCascade/releases).
+    - Get the latest version of ClipCascade from the [Releases page](https://github.com/Juliolayme/ClipSync/releases).
 2. **Install the Application**
     - Run the downloaded `.msi` installer and follow the on-screen instructions, and select the default installation path specified by the installer.
     - Startup is enabled by default; you can disable it in the Task Manager if desired.
@@ -293,7 +295,7 @@ The `.exe` file does not need UAC approval because it is standalone executable, 
 To install the ClipCascade macOS desktop application, follow these steps:
 
 1. **Download the Application**
-    - Visit the [Releases page](https://github.com/Sathvik-Rao/ClipCascade/releases) and download the appropriate version:
+    - Visit the [Releases page](https://github.com/Juliolayme/ClipSync/releases) and download the appropriate version:
       - **For M-series chips** (Apple Silicon), download `ClipCascade-Apple_macOS.ARM_M-Series.zip`.
       - **For Intel chips**, download `ClipCascade-Apple_macOS.Intel-Series.zip`.
     - You can check your chip type by navigating to **Apple Menu** → **About This Mac**.
@@ -364,7 +366,7 @@ python3 -m PyInstaller ClipCascade_macos.spec --clean
 
 To install the ClipCascade mobile application on your Android device, follow these steps:
 
-1. **Download** the latest APK from the [Releases page](https://github.com/Sathvik-Rao/ClipCascade/releases).
+1. **Download** the latest APK from the [Releases page](https://github.com/Juliolayme/ClipSync/releases).
 2. **Enable** installation from unknown sources in your device settings, if prompted.
 3. **Install** the APK by following the prompts on your device.
 4. **Open** ClipCascade and log in to begin syncing your clipboard across devices.
@@ -413,7 +415,7 @@ After executing three ADB commands, when you click the **Start** button, you wil
 
 ### 🐧🖱️ Linux Desktop Application (GUI) / 🐧⌨️ Linux Terminal-Based Application (CLI):
 
-This guide provides step-by-step instructions to install ClipCascade on Debian/Ubuntu, Fedora, and Arch-based systems. While the commands are specifically tailored for these distributions, you can adapt the process for other Linux distributions with minor modifications. The Linux code is available on the [Releases page](https://github.com/Sathvik-Rao/ClipCascade/releases) as `ClipCascade_Linux.zip`. Once downloaded, navigate to the `ClipCascade/` folder containing `main.py`, and open a terminal in that directory.
+This guide provides step-by-step instructions to install ClipCascade on Debian/Ubuntu, Fedora, and Arch-based systems. While the commands are specifically tailored for these distributions, you can adapt the process for other Linux distributions with minor modifications. The Linux code is available on the [Releases page](https://github.com/Juliolayme/ClipSync/releases) as `ClipCascade_Linux.zip`. Once downloaded, navigate to the `ClipCascade/` folder containing `main.py`, and open a terminal in that directory.
 
 > **Note:** On startup, ClipCascade reads a handful of **standard environment variables** your desktop session already sets—such as `XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`, and `DISPLAY`—so it knows which display and clipboard APIs to use (the same kind of information any graphical app needs locally). From those values it classifies the environment as **X11**, **XWayland** (a Wayland session that also exposes an X11 socket), **Hyprland**, **native Wayland**, or **unknown**. That classification picks **both** the default clipboard integration (X11-style versus Wayland-style tools) **and** the default user interface (**GTK tray / GUI** versus **terminal-based CLI**). **X11**, **XWayland**, and **unknown** default to the X11-style clipboard path and **GUI**; **native Wayland** and **Hyprland** default to the Wayland-style clipboard path and **CLI**. You can override defaults with `--gui` and `--xmode` (see below)—for example, **`--gui true` on Wayland** still uses the Wayland clipboard path unless you also change `--xmode`.
 
@@ -656,7 +658,7 @@ cd /path/to/clipcascade/src/ && sudo python3 main.py
 - **Response:** Returns `OK` with a status code `200` when the server is up and running.
 
 #### Server Version
-- The version of the running server is shown at the bottom of the dashboard. The dashboard no longer shows an update notice, because that notice compared this server with the releases of the original project, which are a different build. Ask the person who provides your build about updates.
+- The version of the running server is shown at the bottom of the dashboard. Administrators also see there when a newer server is out, with a link to its download page. The server asks this project's `version.json` at most once a day and installs nothing. Set `CC_UPDATE_CHECK_ENABLED=false` to turn that off.
 
 #### Web Dashboard and Administration
 
@@ -1183,6 +1185,15 @@ Defines the STOMP broker password for external message handling.
   <td></td>
 </tr>
 
+<!-- 44 -->
+<tr>
+  <td>CC_UPDATE_CHECK_ENABLED</td>
+  <td>
+    Asks this project's page on GitHub once a day whether a newer server is out, and shows it to the administrator. Nothing about you or your users is sent, and nothing is installed.
+  </td>
+  <td>true</td>
+</tr>
+
 </tbody>
 </table>
 
@@ -1192,7 +1203,7 @@ Defines the STOMP broker password for external message handling.
 - Logs (`clipcascade_log.log`) are stored in the installation directory on Windows and Linux, and in `<current user>/Library/Application Support/ClipCascade/` on macOS. These logs allow you to review application activity and are automatically reset each time the application is reopened, preventing indefinite growth.
 - The `DATA` file stores settings and user details, enabling the app to retain this information across both restarts and updates.
 - On Linux and macOS, ClipCascade holds an operating-system lock on `ClipCascade.lock` to allow only one instance at a time. The file remains after exit; the lock is released when the process exits, including after a crash.
-- Desktop and Android check for updates at startup and once a day while running, retrying failed checks after an hour. Update status remains visible in the tray/menu or Android home screen. Alerts appear once per new version each app session; Android uses a popup while the app is active or a notification in the background.
+- Desktop and Android ask this project's `version.json` at startup and once a day while running whether a newer version is out, and again an hour after a failure. Nothing about you is sent, and nothing is downloaded or installed. You hear of each version once, and again a day after **Later**; **Skip this version** ends it. The tray menu or the home screen goes on showing it. Turn off **Tell me when a new version is out** and the app does not ask.
 
    <table>
     <tr>

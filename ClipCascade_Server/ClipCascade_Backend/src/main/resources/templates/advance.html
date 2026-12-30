@@ -39,6 +39,21 @@
     </form>
   </section>
 
+  <!-- Filled by updates.js. -->
+  <section class="card" id="update-card">
+    <h2 data-i18n="updates.heading">New versions</h2>
+    <div role="status">
+      <p><strong data-update="title"></strong></p>
+      <p data-update="current"></p>
+      <p data-update="note"></p>
+    </div>
+    <div class="actions field">
+      <a class="btn btn-primary" href="https://github.com/Juliolayme/ClipSync/releases/latest" target="_blank" rel="noopener noreferrer" data-update-new data-i18n="updates.open">Open download page</a>
+      <button type="button" id="update-check" class="btn" data-i18n="updates.check">Check now</button>
+    </div>
+    <p class="hint" data-i18n="updates.hint">This server asks its project's page on GitHub once a day, without anything about you or your users. Set CC_UPDATE_CHECK_ENABLED=false to turn that off.</p>
+  </section>
+
   <section class="card">
     <h2 data-i18n="server.relay">Passed on for devices</h2>
     <p id="relay-usage-output"></p>

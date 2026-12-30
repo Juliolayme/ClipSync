@@ -39,8 +39,8 @@ import {
   getDownloadDirectory, clearDownloadDirectory, chooseDownloadDirectory, resolveDownloadDirectory,
 } from './DownloadDirectory';
 import {
-  checkForUpdates, presentUpdate, setUpdateFocused, subscribeToUpdates,
-  RELEASE_URL, UPDATE_CHECKS_ENABLED, UPDATE_NOTIFICATION_ID,
+  checkForUpdates, checkNow, openDownloadPage, presentUpdate, remindLater, setUpdateFocused, setUpdatesWanted, skipUpdate,
+  subscribeToUpdates,
 } from './UpdateChecker';
 import {
   DEVICE_PREFERENCE_FIELDS, isValidClipboardLimit, saveClipboardLimit, saveDeviceName, saveDevicePreference,
@@ -177,8 +177,9 @@ const isCancel = error =>
 
 const MAX_LOGIN_ATTEMPTS = 3;
 const FETCH_TIMEOUT = 5000; // 5 seconds
+// The original project, for credit and for donations to its author.
 const GITHUB_URL = 'https://github.com/Sathvik-Rao/ClipCascade';
-const HELP_URL = `${GITHUB_URL}/blob/main/README.md`;
+const HELP_URL = 'https://github.com/Juliolayme/ClipSync/blob/main/README.md';
 const METADATA_URL = 'https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/metadata.json';
 
 // The sync service reads these once, when it starts.
@@ -401,14 +402,14 @@ export default function App() {
     return () => subscription.remove();
   }, [phase, tab, guideOpen, sendOpen, closeLink]);
 
-  /* Updates */
-  const [update, setUpdate] = useState([false, '']);
+  /* Newer versions */
+  const openDownloads = () => openDownloadPage().catch(() => notify(t('update.openFailed')));
+  const [update, setUpdate] = useState({});
   useEffect(() => {
-    if (!UPDATE_CHECKS_ENABLED) return undefined;
     setUpdateFocused(true);
     const unsubscribe = subscribeToUpdates(setUpdate);
-    // Check immediately on UI launch, sharing any in-flight service request.
-    checkForUpdates({force: true});
+    // The sync service may have asked already: they share one answer.
+    checkForUpdates();
     const timer = setInterval(() => checkForUpdates(), 60000);
     const state = AppState.addEventListener('change', value => {
       if (value === 'active') {
@@ -1143,11 +1144,7 @@ export default function App() {
           await notifee.cancelNotification('ClipCascade_WebSocket_Status_Notification_Id');
         }
         if (field === 'update_notifications') {
-          if (value === 'true') {
-            await presentUpdate();
-          } else {
-            await notifee.cancelNotification(UPDATE_NOTIFICATION_ID);
-          }
+          await setUpdatesWanted(value === 'true');
         }
       })
       .catch(async () => {
@@ -1331,6 +1328,7 @@ export default function App() {
         sharing={{support: sharing.support, name: data.file_device_name, model: phoneModel(), onName: changeDeviceName}}
         tile={{canAsk: Platform.Version >= 33, add: addTile}}
         restart={{needed: needsRestart && running === 'true', busy: isChangingSync, run: () => changeSync(false, true)}}
+        update={{...update, onCheck: checkNow, onOpen: openDownloads}}
         links={{help: HELP_URL, source: GITHUB_URL, server: data.server_url, donate: donateUrl}}
         notify={notify}
         onSignOut={confirmSignOut}
@@ -1378,12 +1376,7 @@ export default function App() {
         }}
         sharing={{available: canSendFiles, transfers: recentTransfers(sharing.transfers), onOpen: () => setSendOpen(true)}}
         account={account}
-        update={{
-          available: update[0],
-          version: update[1],
-          current: APP_VERSION,
-          onOpen: () => Linking.openURL(RELEASE_URL).catch(console.warn),
-        }}
+        update={{...update, current: APP_VERSION, onOpen: openDownloads, onLater: remindLater, onSkip: skipUpdate}}
       />
     );
   }

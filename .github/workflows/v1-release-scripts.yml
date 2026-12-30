@@ -1,0 +1,34 @@
+name: V1 release scripts
+
+# Tests the scripts of release.yml on made-up data. Builds, signs and publishes nothing.
+
+on:
+  push:
+    branches: [feat/v1-app, feat/next3, feat/n3-updates]
+    paths:
+      - ".github/scripts/**"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/v1-release-scripts.yml"
+      - ".github/pull_request_template.md"
+      - "docs/v1/PHAT_HANH.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-release-scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests of the release scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s .github/scripts/tests -v
+      - name: Shell scripts
+        run: shellcheck --severity=warning .github/scripts/*.sh

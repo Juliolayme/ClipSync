@@ -230,8 +230,13 @@ class TestPreferences(unittest.TestCase):
             self.assertEqual(
                 [loaded.data[key] for key in ("language", "history_enabled", "history_hotkey")], ["vi", False, ""])
 
-    def test_trial_builds_do_not_offer_the_upstream_installer(self):
-        self.assertFalse(constants.UPDATE_CHECK_ENABLED and "Sathvik-Rao" in constants.RELEASE_URL)
+    def test_versions_and_downloads_are_this_projects_own(self):
+        """The original project's installer is another app and would replace this one."""
+        own = "https://github.com/Juliolayme/ClipSync"
+        self.assertEqual(constants.VERSION_URL, "https://raw.githubusercontent.com/Juliolayme/ClipSync/main/version.json")
+        self.assertEqual(constants.RELEASE_URL, f"{own}/releases/latest")
+        self.assertTrue(constants.HELP_URL.startswith(own))
+        self.assertIn("Sathvik-Rao", constants.GITHUB_URL, "the credit stays")
 
 
 if __name__ == "__main__":

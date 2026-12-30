@@ -25,7 +25,8 @@ from utils.request_manager import RequestManager
 from utils.share_page import SharePage
 from utils.transport_manager import TransportManager
 from utils.cipher_manager import CipherManager
-from utils.update_checker import UpdateChecker, parse_version
+from utils.update_checker import UpdateChecker
+from utils.update_panel import UpdatePanel
 from stomp_ws.stomp_manager import STOMPManager
 from p2p.p2p_manager import P2PManager
 
@@ -64,7 +65,8 @@ class Application:
         self.files_panel = None
         self.link_service = None
         self.link_panel = None
-        self.update_checker = UpdateChecker(self.get_version_update_status)
+        self.update_checker = None
+        self.update_panel = None
         try:
             self.log_file_path = os.path.join(
                 get_program_files_directory(), log_file_path
@@ -84,6 +86,9 @@ class Application:
                 file_name=self.data_file_path
             )  # Maintain a single configuration instance for the entire application lifecycle.
             self.apply_language()
+            self.update_checker = UpdateChecker(self.config, self.version_key())
+            if not USE_CLI:
+                self.update_panel = UpdatePanel(self.update_checker)
 
             self.request_manager = RequestManager(self.config)
             self.stomp_manager = STOMPManager(self.config)
@@ -292,7 +297,7 @@ class Application:
                 else:
                     # The form stays open while signing in and shows its errors itself.
                     login_form = LoginForm(self.config, on_submit=self._sign_in_with_form_data)
-                    login_form.watch_updates(self.update_checker)
+                    login_form.watch_updates(self.update_checker, self.update_panel)
                     login_form.mainloop()  # wait until login form is closed
                     if login_form.cancelled:
                         # Exit outside Tk's callback: SystemExit inside a callback
@@ -352,34 +357,14 @@ class Application:
     def _get_ws_manager(self):
         return self.transport_manager
 
-    def get_version_update_status(self) -> list | None:
-        """
-        Checks for a new version of the application by comparing the current version
-        with the one available in a remote JSON file.
-
-        Returns:
-        [Is new version available, latest version, current version, release URL],
-        or None when the check fails.
-        """
-        try:
-            response = RequestManager.get(VERSION_URL, timeout=(5, 10))
-            response_data = response.json()
-            if PLATFORM == WINDOWS:
-                key = "windows"
-            elif PLATFORM == MACOS:
-                key = "macos"
-            elif PLATFORM.startswith(LINUX):
-                if not LINUX_USE_CLI_UI:
-                    key = "linux_gui"
-                else:
-                    key = "linux_non_gui"
-
-            latest_version = response_data[key]
-            newer = parse_version(latest_version) > parse_version(APP_VERSION)
-            return [newer, latest_version.strip(), APP_VERSION, RELEASE_URL]
-        except Exception as e:
-            logging.error(f"Error checking for new version: {e}")
-        return None  # Unknown/offline: retain the last successful result.
+    @staticmethod
+    def version_key():
+        """The name of this app in version.json."""
+        if PLATFORM == WINDOWS:
+            return "windows"
+        if PLATFORM == MACOS:
+            return "macos"
+        return "linux_non_gui" if USE_CLI else "linux_gui"
 
     def get_donation_url(self) -> str:
         try:
@@ -523,8 +508,7 @@ class Application:
             self.setup_logging()
             self.ensure_single_instance()
             self.load_saved_config()
-            if UPDATE_CHECK_ENABLED:
-                self.update_checker.start()
+            self.update_checker.start()
             self.prepare_history()  # Connecting starts the clipboard monitor.
             manual_login = self.authenticate_and_connect()
             if self.history_service is not None:
@@ -540,15 +524,15 @@ class Application:
                 on_connect_callback=self._get_ws_manager().manual_reconnect,
                 on_disconnect_callback=self._get_ws_manager().disconnect,
                 on_logoff_callback=self.logoff_and_exit,
-                new_version_available=self.update_checker.status,
                 github_url=GITHUB_URL,
                 donation_url=donation_url,
                 ws_interface=self._get_ws_manager(),
                 config=self.config,
                 **({"on_shutdown_callback": self._shutdown_macos} if PLATFORM == MACOS else {}),
-                **({} if USE_CLI else {
+                **({"update_checker": self.update_checker} if USE_CLI else {
                     "history_panel": self.history_panel, "files_panel": self.files_panel,
                     "link_panel": self.link_panel, "share_page": SharePage(self.config),
+                    "update_panel": self.update_panel,
                 }),
             )
             if PLATFORM == WINDOWS:
@@ -557,14 +541,16 @@ class Application:
                 if self.history_hotkey.start():
                     sys_tray.history_hotkey = self.history_hotkey.text
                     sys_tray.update_menu()
-            sys_tray.update_checker = self.update_checker
             self._get_ws_manager().set_tray_ref(sys_tray)
             sys_tray.run()
         except Exception as e:
             logging.exception("An unexpected error has occurred")
             CustomDialog(t("unexpected_error", error=e), msg_type="error").mainloop()
         finally:
-            self.update_checker.stop()
+            if self.update_checker is not None:
+                self.update_checker.stop()
+            if self.update_panel is not None:
+                self.update_panel.close()
             self.stop_link()
             self.stop_files()
             self.stop_history()

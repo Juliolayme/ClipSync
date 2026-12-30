@@ -9,6 +9,7 @@ Targets:
   - ClipCascade_Mobile/src/AppVersion.js         (android)
   - ClipCascade_Mobile/src/android/app/build.gradle (android versionName + versionCode)
   - ClipCascade_Server/ClipCascade_Backend/src/main/java/com/acme/clipcascade/constants/ServerConstants.java (server)
+  - ClipCascade_Server/docker-compose/docker-compose.yml (server, only with DOCKER_IMAGE_NAME)
 
 Run unconditionally — it's idempotent and just rewrites APP_VERSION lines to
 match version.json. Safe to run even when no bumps happened.
@@ -129,12 +130,22 @@ def patch_server_constants() -> None:
 
 
 def patch_docker_compose() -> None:
+    """Name the image that this project publishes, if it publishes one.
+
+    The file came with the original project's image. Its tags are that project's
+    versions, so a number of ours must never be put behind its name.
+    """
+    image = os.environ.get("DOCKER_IMAGE_NAME", "").strip()
+    if not image:
+        print("no DOCKER_IMAGE_NAME: docker-compose.yml stays as it is")
+        return
     path = REPO_ROOT / "ClipCascade_Server" / "docker-compose" / "docker-compose.yml"
     replace_in_file(
         path,
-        r"image:\s*sathvikrao/clipcascade:\d+\.\d+\.\d+",
-        f"image: sathvikrao/clipcascade:{VERSIONS['server']}",
+        r"(?m)^(\s*image:\s*)[\w./:-]*clipcascade[\w./-]*:\d+\.\d+\.\d+",
+        rf"\g<1>{image}:{VERSIONS['server']}",
     )
+    replace_in_file(path, r"(?m)^(\s*#\s*image:\s*)[\w./:-]+:latest", rf"\g<1>{image}:latest")
     print(f"patched {path}")
 
 

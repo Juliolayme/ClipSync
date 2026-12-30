@@ -2178,7 +2178,107 @@ class Walk:
 
     # What each part of the walk does, in this order. The first step is needed
     # for all others.
+    @staticmethod
+    def in_both_languages(name, tab_name, key):
+        """A picture of one state in English and Vietnamese. Android opens the screens anew for each."""
+        for language, tag in (("en", "en-US"), ("vi", "vi-VN")):
+            set_language(tag)
+            time.sleep(3)
+            tap(text(language, f"tab.{tab_name}"), timeout=60)
+            reveal(text(language, key))
+            screen(f"{name}-{language}", "light")
+
+    def answers_about_versions_that_cannot_be_used(self):
+        """With a stand-in for version.json, and an APK that asks there. See version_page.py."""
+        from version_page import VersionPage
+
+        self.page = VersionPage()
+        open_tab("settings")
+        for mode in ("html", "redirect", "large", "endless", "missing"):
+            self.page.mode, asked = mode, self.page.asked
+            tap_node(reveal(t("update.check")))
+            wait_until(lambda nodes: self.page.asked > asked and find(nodes, t("update.failed")), f"an answer to {mode}", 40)
+            print(f"{mode}: asked {self.page.asked - asked} times, {self.page.elsewhere} times elsewhere, {self.page.sent} bytes sent")
+            if self.page.asked - asked != 1:
+                problem(f"One tap asked {self.page.asked - asked} times ({mode})")
+            time.sleep(1)
+            if self.page.sent > 20 << 20:
+                problem(f"The app went on taking an answer that is too large ({mode}): {self.page.sent} bytes")
+        self.in_both_languages("update-failed", "settings", "update.failed")
+
+    def start_again(self):
+        """A new start of the app, which asks once."""
+        asked = self.page.asked
+        shell("am", "force-stop", APP)
+        launch()
+        wait_until(lambda nodes: self.page.asked > asked and find(nodes, t("tab.settings")), "the question after the start", 90)
+        open_tab("home")
+        time.sleep(3)
+        return bool(find(read_nodes(), t("update.skip")))
+
+    def a_newer_version(self):
+        self.page.says("9.9.9", notes={"vi": "Gửi cả thư mục. Mạng đứt thì tự gửi tiếp từ chỗ dừng.", "en": "Send whole folders."})
+        open_tab("settings")
+        tap_node(reveal(t("update.check")))
+        reveal(t("update.title", version="9.9.9"))
+        self.in_both_languages("update-new-settings", "settings", "update.check")
+        open_tab("home")
+        reveal(t("update.skip"))
+        nodes = screen("update-home-vi-light", "light")
+        for wanted in (t("update.title", version="9.9.9"), t("update.open"), t("update.later"), "Gửi cả thư mục. Mạng đứt thì tự gửi tiếp từ chỗ dừng."):
+            if not find(nodes, wanted):
+                problem(f"Not on the first tab: {wanted}")
+        dark(True)
+        screen("update-home-vi-dark", "dark")
+        dark(False)
+        self.in_both_languages("update-new-home", "home", "update.skip")
+        tap_node(reveal(t("update.open")))
+        time.sleep(4)
+        focus = re.search(r"mCurrentFocus=.*", shell("dumpsys", "window"))
+        print("after opening the page:", focus and focus.group(0))
+        if focus and APP in focus.group(0) and not find(read_nodes(), t("update.openFailed")):
+            problem("Nothing opened, and the app does not say so")
+        launch()
+
+    def later_and_skipping_are_kept_over_a_restart(self):
+        open_tab("home")
+        tap_node(reveal(t("update.later")))
+        wait_gone(t("update.skip"))
+        if self.start_again():
+            problem("The notice came back right after \"later\"")
+        self.page.says("9.9.10")
+        if not self.start_again():
+            fail("No notice of the next version")
+        tap_node(reveal(t("update.skip")))
+        wait_gone(t("update.skip"))
+        if self.start_again():
+            problem("A skipped version came back after a restart")
+        self.page.says("1.0.0")
+        open_tab("settings")
+        tap_node(reveal(t("update.check")))
+        reveal(t("update.latest"))
+        self.in_both_languages("update-latest", "settings", "update.latest")
+
+    def turned_off_nothing_is_asked(self):
+        open_tab("settings")
+        tap_node(reveal(t("settings.notifyUpdates")))
+        time.sleep(2)
+        asked = self.page.asked
+        shell("am", "force-stop", APP)
+        launch()
+        wait_for(t("tab.settings"), timeout=90)
+        time.sleep(8)
+        if self.page.asked != asked:
+            problem("The app asked with the setting off")
+
     PARTS = {
+        "updates": [
+            sign_in_and_start_sync,
+            answers_about_versions_that_cannot_be_used,
+            a_newer_version,
+            later_and_skipping_are_kept_over_a_restart,
+            turned_off_nothing_is_asked,
+        ],
         "use": [
             sign_in_and_start_sync,
             history_starts_empty_and_explains_itself,

@@ -16,8 +16,9 @@ Install
 3. Right-click ClipCascade.app -> Open the first time (unsigned build).
 4. ClipCascade runs as a menu-bar app (no dock icon by default).
 
-Project:   https://github.com/Sathvik-Rao/ClipCascade
-Releases:  https://github.com/Sathvik-Rao/ClipCascade/releases
-Issues:    https://github.com/Sathvik-Rao/ClipCascade/issues
+Project:   https://github.com/Juliolayme/ClipSync
+Releases:  https://github.com/Juliolayme/ClipSync/releases
+Issues:    https://github.com/Juliolayme/ClipSync/issues
+Based on:  https://github.com/Sathvik-Rao/ClipCascade
 
 See LICENSE for license terms.

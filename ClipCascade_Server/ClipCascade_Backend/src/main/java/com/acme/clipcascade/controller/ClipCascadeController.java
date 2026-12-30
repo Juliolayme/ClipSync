@@ -11,6 +11,7 @@ import javax.imageio.ImageIO;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -36,6 +37,7 @@ import com.acme.clipcascade.service.CaptchaService;
 import com.acme.clipcascade.service.DonationService;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.SessionService;
+import com.acme.clipcascade.service.UpdateCheckService;
 import com.acme.clipcascade.service.UserInfoService;
 import com.acme.clipcascade.service.UserService;
 import com.acme.clipcascade.service.OnlineUsersService;
@@ -45,7 +47,6 @@ import com.acme.clipcascade.service.WebSocketStatsService;
 import com.acme.clipcascade.utils.ResponseEntityUtil;
 import com.acme.clipcascade.utils.TimeUtility;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.annotation.Nullable;
 import jakarta.annotation.PostConstruct;
@@ -58,7 +59,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.PutMapping;
 
@@ -79,6 +79,7 @@ public class ClipCascadeController {
     private final OnlineUsersService onlineUsersService;
     private final DonationService donationService;
     private final PasswordChangeRateLimiter passwordChangeRateLimiter;
+    private final UpdateCheckService updateCheckService;
 
     public ClipCascadeController(
             ClipCascadeProperties clipCascadeProperties,
@@ -92,7 +93,8 @@ public class ClipCascadeController {
             WebSocketStatsService webSocketStatsService,
             OnlineUsersService onlineUsersService,
             DonationService donationService,
-            PasswordChangeRateLimiter passwordChangeRateLimiter) {
+            PasswordChangeRateLimiter passwordChangeRateLimiter,
+            UpdateCheckService updateCheckService) {
 
         this.clipCascadeProperties = clipCascadeProperties;
         this.facadeUserService = facadeUserService;
@@ -106,6 +108,7 @@ public class ClipCascadeController {
         this.onlineUsersService = onlineUsersService;
         this.donationService = donationService;
         this.passwordChangeRateLimiter = passwordChangeRateLimiter;
+        this.updateCheckService = updateCheckService;
     }
 
     @PostConstruct
@@ -407,29 +410,24 @@ public class ClipCascadeController {
                 "Forbidden");
     }
 
+    /** Whether a newer version is out. Asks the project's page at most once a day, see UpdateCheckService. */
+    @GetMapping("/latest-server-version")
+    public ResponseEntity<Map<String, Object>> getLatestServerVersion() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(updateCheckService.look());
+    }
+
     @GetMapping("/admin/latest-server-version")
     public ResponseEntity<?> getLatestServerVersion(
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
-
-        return ResponseEntityUtil.conditionalExecuteOrError(
-                userPrincipal.isAdmin(),
-                this::getLatestServerVersion,
-                "Forbidden");
+        return userPrincipal.isAdmin() ? getLatestServerVersion() : ResponseEntity.badRequest().body("Forbidden");
     }
 
-    @GetMapping("/latest-server-version")
-    public ResponseEntity<?> getLatestServerVersion() {
-        return ResponseEntityUtil.executeWithResponse(() -> {
-            try {
-                RestTemplate restTemplate = new RestTemplate();
-                String versionJson = restTemplate.getForObject(
-                        ServerConstants.VERSION_URL, String.class);
-                ObjectMapper objectMapper = new ObjectMapper();
-                return objectMapper.readValue(versionJson, Map.class);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
+    /** "Check now". */
+    @PostMapping("/admin/latest-server-version")
+    public ResponseEntity<Map<String, Object>> checkServerVersionNow(
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
+        return userPrincipal.isAdmin() ? ResponseEntity.ok(updateCheckService.checkNow())
+                : ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
 
     @GetMapping("/admin/websocket-stats")
