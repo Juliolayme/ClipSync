@@ -207,6 +207,7 @@ def there_and_back():
 def one_side_through_the_server(app):
     """Only one of the two has no network for some seconds."""
     path = random_file("ảnh.bin", 60 * MIB)
+    straight(False)
     networks[binh.name].rate = 10 * MIB
     try:
         transfer_id = send(an, binh, path)
@@ -220,6 +221,7 @@ def one_side_through_the_server(app):
         done_whole(an, binh, transfer_id, path, "relay")
     finally:
         networks[binh.name].rate = None
+        straight(True)
     see_each_other(an, binh)
     return f"went on {seconds:.1f} s after the network was back"
 
@@ -461,10 +463,8 @@ def main():
     check("From direct to the server and back", there_and_back)
     check("Cancel while they are apart", cancel_while_apart)
     check("The sender crashes", sender_crashes)
-    straight(False)
     check("Relay: the sender has no network", lambda: one_side_through_the_server(an))
     check("Relay: the receiver has no network", lambda: one_side_through_the_server(binh))
-    straight(True)
     check("A folder", lambda: folder_arrives(an, binh, [], "tcp"))
     check("A folder, the line breaks", lambda: folder_arrives(binh, an, [(0, wire.cut), (200, wire.cut), (700, wire.cut)], "tcp"))
     check("A folder, the server restarts", folder_through_the_server)

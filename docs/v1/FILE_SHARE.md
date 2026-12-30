@@ -7,10 +7,12 @@ Ngày chốt: 29/12/2026. Người quyết: Claude, theo vai trò PM. Phần dư
 - Chọn một hoặc nhiều tệp, chọn máy nhận, bấm gửi. Chỉ máy được chọn nhận tệp. Chép chữ và ảnh vẫn như cũ.
 - Cùng mạng thì tệp đi thẳng, không qua máy chủ. Không nối thẳng được thì tệp đi qua máy chủ nếu không quá mức máy chủ cho phép. Quá mức thì app nói rõ vì sao và làm gì tiếp.
 - Có tiến độ, tốc độ, nút hủy ở cả hai bên. Hủy hoặc lỗi thì không để lại tệp dở.
+- Mạng đứt giữa chừng thì hai máy giữ phần đã nhận, chờ tối đa 10 phút rồi tự gửi tiếp. Cả hai máy và máy chủ cần bản 3.12.0.
+- Gửi được cả thư mục, đủ các thư mục con, tối đa 20.000 tệp một lần. Cũng cần bản 3.12.0.
 - Tệp tự lưu vào `Downloads/ClipCascade`, không đè tệp cũ, không tự mở. Có công tắc tắt nhận tệp.
 - Bật mã hóa đầu cuối thì máy chủ không đọc được tên tệp lẫn nội dung.
 
-Chưa có trong bản này: gửi cả thư mục, gửi tiếp khi đứt giữa chừng, gửi từ trang web, bản dòng lệnh Linux.
+Chưa có trong bản này: gửi từ trang web, bản dòng lệnh Linux.
 
 ## Why TCP and not the existing WebRTC mode
 
@@ -32,13 +34,14 @@ as a device in "connected devices", online users or the per-user clipboard conne
 Text frames, JSON, at most 64 KiB. Client → server:
 
 - `{"type":"HELLO","version":1,"name":"Máy của Lan","kind":"windows"}` first, within 10 s, once. Kinds: windows, mac, linux,
-  android. The server trims the name, removes control characters, cuts it at 64 characters, uses the kind when empty.
+  android. `"features":"resume folders"` says what the app can do beyond this version, see "Going on after a break" and "Folders".
+  The server trims the name, removes control characters, cuts it at 64 characters, uses the kind when empty.
 - `{"type":"MESSAGE","to":"<device id>","body":<any JSON>}`
 
 Server → client:
 
 - `{"type":"WELCOME","id":"<own device id>"}` in answer to HELLO. A fresh UUID for each connection.
-- `{"type":"DEVICES","devices":[{"id","name","kind"}]}`: full snapshot of this user's devices, itself included, after each change.
+- `{"type":"DEVICES","devices":[{"id","name","kind","features"}]}`: full snapshot of this user's devices, itself included, after each change.
 - `{"type":"MESSAGE","from":"<device id>","body":...}`. `from` is set by the server.
 - `{"type":"GONE","id":"<device id>"}` when a MESSAGE or a relay frame names a device that is not there.
 - `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N,"usedUp":"transfer|day|month"}` once, when a transfer passes the limit, or the budget of the account's day or of the server's month is used up. Its later frames are dropped.
@@ -62,6 +65,7 @@ Encryption off: the plain object. A device that gets the other form, or cannot o
 - `{"op":"decline","transfer":"<uuid>","reason":"off|busy|space|invalid"}`
 - `{"op":"relay","transfer":"<uuid>"}` sender → receiver: no direct connection, records follow through the server.
 - `{"op":"cancel","transfer":"<uuid>","reason":"user|error|space"}` either way, at any time.
+- `{"op":"resume"|"resumed",…}`, and `"list"` in place of `files` in an offer: see "Going on after a break" and "Folders".
 
 After a server connection is lost a device gets a new id. A running direct transfer goes on. A `cancel` for it also counts from a
 new id: with encryption on when it opened as sealed, otherwise when the device list shows the same name and kind. Each side sends
@@ -106,17 +110,32 @@ Plain record = 1 type byte + content:
 | 4 all sent | data | empty |
 | 5 progress | back | 8-byte big-endian total of data bytes written, at least every 1 MiB and at each file end |
 | 6 all saved | back | empty; only now the sender says "sent" |
+| 7 list | data | JSON `[["path",size],…]`, before the first file of a folder |
 
-The sender keeps at most 4 MiB of data without progress. 30 s without any movement ends the transfer with a clear message.
+The sender keeps at most 4 MiB of data and 2,000 files without progress. 30 s without any movement ends the transfer with a clear message,
+or pauses it when it can go on later.
 More bytes than the offered size, a wrong hash or a wrong order ends it as an error.
+
+## Going on after a break
+
+When both devices have the word `resume`, a transfer that is moving outlives its connection. Both sides close it and keep what they have for 10 minutes. The sender asks
+`resume` with a fresh id for each try, the receiver answers `resumed` with the file and the bytes it has written, each with a proof from `secret`. The new connection, direct or through the server, uses the id of the try wherever the
+first one used the transfer's id, so no key is used twice. The first record is `{"index":i,"offset":n}`. The hash at the end is still that of the whole file.
+A file that changed in between, a damaged record, no space, a cancel and quitting still end the transfer. Without the word everything is as described above. Every detail: [NEXT3.md](NEXT3.md), section 2.
+
+## Folders
+
+When the receiver has the word `folders`, the offer has `"files":[]` and `"list":{"count","bytes","name","folders"}`; the paths and sizes follow in records of type 7. Paths use `/`, at most 32 parts and
+1,000 bytes; the receiver refuses the whole list when one could lead out of its folder or two could be the same file. It makes a new folder for each one that was chosen, with a free name, and never follows a link that lies there.
+Empty folders, links and what cannot be read are left out. Every detail: [NEXT3.md](NEXT3.md), section 3.
 
 ## Saving
 
 Names go through the app's existing rules for received files (no path, no reserved Windows names, bounded length). Data goes to a
-hidden or `.part` file next to the target, renamed only after the hash is right; a name in use gets ` (1)`. Free space is
+hidden or `.part` file in the same place (for a folder: beside it), renamed only after the hash is right; a name in use gets ` (1)`. Free space is
 checked before `accept`. Cancel, error, sign-out and quit remove the part file; a leftover from a crash is removed at the next start.
 Files finished before a cancel stay. The sender opens a file only while sending it; a file that changed size meanwhile is an error.
 
 ## Test vectors
 
-`docs/v1/file_share_vectors.json`, checked by the desktop and the Android tests.
+`docs/v1/file_share_vectors.json` and, for going on and folders, `next3_vectors.json`, checked by the desktop and the Android tests.
