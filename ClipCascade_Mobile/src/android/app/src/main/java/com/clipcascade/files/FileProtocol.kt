@@ -157,7 +157,7 @@ internal sealed class Body(val op: String) {
             val count = list.number("count")
             val bytes = list.number("bytes")
             require(count != null && count in 1..MAX_LISTED && bytes != null && bytes in 0..MAX_SIZE) { "Bad list" }
-            val name = requireNotNull(list.text("name")?.let(FileNames::received)) { "Bad name" }
+            val name = FilePaths.Names().received(requireNotNull(list.text("name")) { "No name" })
             return OfferedList(count.toInt(), bytes, name, (list.number("folders") ?: 1).coerceIn(1, count).toInt())
         }
 

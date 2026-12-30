@@ -505,6 +505,11 @@ class TestHostileSenders(ResumeCase):
                 self.assertEqual(two.snapshot()["transfers"], [])
                 two.stop()
 
+    def test_a_hidden_folder_keeps_its_name(self):
+        two, answer = self.receiver([[".config/a", 1]], name=".config")
+        self.assertEqual(answer["op"], "accept")
+        self.assertEqual(self.last(two)["name"], ".config")
+
     def test_no_space(self):
         self.patch(saving.shutil, "disk_usage", lambda folder: mock.Mock(free=9))
         two, answer = self.receiver([["x/a", 10]])

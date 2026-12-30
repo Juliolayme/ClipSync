@@ -494,7 +494,7 @@ class FileService:
                 if (len(secret) != 32 or not count or count > folders.MAX_FILES or size is None or not number
                         or not saving.names_are_safe([listed["name"]])):
                     return None
-                return secret, None, (count, size, saving.sanitize_os_filename(listed["name"]), number)
+                return secret, None, (count, size, folders.Names().add(listed["name"]), number)
             names = [file["name"] for file in body["files"]]
             sizes = [parse_safe_integral(file["size"]) for file in body["files"]]
             if (len(secret) != 32 or not 1 <= len(names) <= MAX_FILES or None in sizes

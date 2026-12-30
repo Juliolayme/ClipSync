@@ -2081,16 +2081,26 @@ class Walk:
 
     def names_that_mean_something_to_a_computer(self):
         """Hidden files, and names that some systems take for the same."""
-        files = [("Dự án/.gitignore", b"1"), ("Dự án/.git/config", b"2"), ("Dự án/Straße.txt", b"3"), ("Dự án/Strasse.txt", b"4"), ("Dự án/.nomedia", b""),
-                 ("Dự án/ảnh.png", gradient_png(64, 48)), ("Dự án/..hai chấm.txt", b"5"), ("Dự án/src/.env.local", b"6"), ("Dự án/không đuôi", b"7")]
-        if (result := self.computer.send(files, folder="Dự án")) != "saved":
-            fail(f"The phone did not take the folder: {result}")
-        there = self.in_folder("Dự án")
-        if there != {name for name, _ in files}:
-            problem(f"Other names on the phone: {sorted(there ^ {name for name, _ in files})}")
-        for name, data in files:
-            if name in there and adb("exec-out", f"cat '{self.downloads}/{name}'") != data:
-                problem(f"{name} is not what was sent")
+        files = [(".dự án/.gitignore", b"1"), (".dự án/.git/config", b"2"), (".dự án/Straße.txt", b"3"), (".dự án/Strasse.txt", b"4"), (".dự án/.nomedia", b""),
+                 (".dự án/ảnh.png", gradient_png(64, 48)), (".dự án/..hai chấm.txt", b"5"), (".dự án/src/.env.local", b"6"), (".dự án/không đuôi", b"7")]
+        # From Android 10 on nothing hidden can be saved. Android itself puts "_" before it.
+        hidden = "_" if SDK >= 29 else ""
+        for again in ("", " (1)"):
+            if (result := self.computer.send(files, folder=".dự án")) != "saved":
+                fail(f"The phone did not take the folder: {result}")
+            top = f"{hidden}.dự án{again}"
+            wanted = {re.sub(r"(^|/)(?=\.)", rf"\1{hidden}", name).replace(f"{hidden}.dự án", top): data for name, data in files}
+            there = {name: adb("exec-out", f"cat '{self.downloads}/{name}'") for name in self.in_folder(top)}
+            # To the storage of newer phones these two are the same name. Then one of them has a number.
+            same = [{name: data for name, data in found.items() if "/Stra" in name} for found in (wanted, there)]
+            print("two names that are nearly the same:", same[1])
+            if sorted(same[0].values()) != sorted(same[1].values()):
+                problem(f"One of two files with nearly the same name is lost: {same[1]}")
+            if wanted.keys() - same[0].keys() != there.keys() - same[1].keys():
+                problem(f"Other names on the phone: {sorted(wanted.keys() ^ there.keys())}")
+            if any(there.get(name, data) != data for name, data in wanted.items() if name not in same[0]):
+                problem("A file is not what was sent")
+        reveal(t("files.saved.other", count=len(files), folder=f"{t('share.downloads')}/{hidden}.dự án (1)"))
 
     # The app and the desktop app's own code, over the real server. Breaks and folders once more, without any stand-in.
 

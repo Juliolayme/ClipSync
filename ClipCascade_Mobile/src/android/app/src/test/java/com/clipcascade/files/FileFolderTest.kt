@@ -175,6 +175,10 @@ class FileFolderTest : TestDevices() {
             here.ends("done", 1)
             there.ends("done", 1)
             assertEquals("folder/Ảnh Đà Lạt (1)", there.transfers()[1].text("folder"))
+            here.sendFolder(there, listOf(Memory(bytes(1), ".git/config")), ".git")
+            here.ends("done", 2)
+            assertEquals(".git", there.transfers()[2].text("name"))
+            assertTrue(there.saved.remove(".git/config") != null)
             there.saved.keys.removeAll(folder.map { it.name }.toSet())
             there.has(inside, "Ảnh Đà Lạt (1)")
             hub.clients.toList().forEach { it.leave() }
