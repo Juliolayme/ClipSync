@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
@@ -87,8 +88,10 @@ class Node:
 
 def read_nodes():
     # An old file must never pass for the current screen.
-    for _ in range(6):
-        raw = adb("exec-out", "f=/sdcard/ui.xml; rm -f $f; uiautomator dump $f >/dev/null 2>&1; cat $f")
+    for attempt in range(8):
+        # Android's own tool ends itself over some lists. Leaving out what is not important for a person helps.
+        less = "--compressed" if attempt % 4 == 3 else ""
+        raw = adb("exec-out", f"f=/sdcard/ui.xml; rm -f $f; uiautomator dump {less} $f >/dev/null 2>&1; cat $f")
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
@@ -353,6 +356,8 @@ def missing_texts(name, nodes):
 
 
 def screen(name, theme=None, layout=True):
+    if SDK < 30:  # Nothing here can tell where these versions draw their own bars, and they have no dark mode to switch on.
+        theme, layout = None, False
     with open(OUT / f"{name}.png", "wb") as image:
         image.write(adb("exec-out", "screencap", "-p"))
     nodes = read_nodes()
@@ -381,6 +386,7 @@ def run_step(title, action, needed=False):
         action()
     except Exception as error:  # whatever it was, it is reported below
         problem(f"{title}: {type(error).__name__}: {error}")
+        print("\n".join(adb("logcat", "-d", "-s", "FileSharing", "DocumentsContract").decode(errors="replace").splitlines()[-25:]))
         if needed:
             raise SystemExit(1)
         hide_keyboard()
@@ -704,7 +710,12 @@ def rewrite_saved(key, value):
 
 
 def airplane_mode(on):
-    shell("cmd", "connectivity", "airplane-mode", "enable" if on else "disable")
+    if SDK >= 30:
+        shell("cmd", "connectivity", "airplane-mode", "enable" if on else "disable")
+        return
+    # Older versions have no command for it. No network at all is the same to the app.
+    for network in ("wifi", "data"):
+        shell("svc", network, "disable" if on else "enable")
 
 
 def open_tab(name):
@@ -1622,6 +1633,439 @@ class Walk:
         wait_for(t("share.sent.one"))
         screen(f"sent-to-the-real-computer-{way}", "light")
 
+    # What goes on after a break, and folders. The computer on the other side is file_peer.py.
+
+    def sync_with_the_computer(self):
+        from file_peer import Computer
+
+        if SDK < 29:  # The app would ask for it now, and only once.
+            for permission in ("WRITE", "READ"):
+                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+        port = int(self.port) + 2
+        self.computer = Computer(port, int(self.port), self.peer.shared_key())
+        try:
+            sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90, with_button=True)
+        except StepFailed:
+            if not find(read_nodes(), t("login.error.credentials")):
+                raise
+            # A letter of the password got lost between the tools and an old emulator. Only its length can be seen.
+            print("note: typing the password again")
+            sign_in(f"10.0.2.2:{port}", self.password, t("sync.start"), timeout=90)
+        tap(t("sync.start"))
+        asked = wait_for("Allow", t("sync.connected"), timeout=40)
+        if asked.text == "Allow":
+            tap_node(asked)
+        wait_for(t("sync.connected"), timeout=60)
+        self.film = os.urandom(1024 * 1024) * 40
+        end = time.time() + 60
+        while not self.computer.phone_id and time.time() < end:
+            time.sleep(0.5)
+        if self.computer.phone_features != "resume folders":
+            problem(f"The phone says that it can do: {self.computer.phone_features}")
+
+    def in_background(self, action):
+        """Runs beside the walk. join() on the result gives what it answered."""
+        class Work(threading.Thread):
+            result = None
+
+            def run(work):
+                try:
+                    work.result = action()
+                except Exception as error:
+                    work.result = error
+
+            def join(work, timeout=None):
+                super().join(timeout)
+                return "still running" if work.is_alive() else work.result
+
+        work = Work(daemon=True)
+        work.start()
+        return work
+
+    def files_go_on(self, work, name=None, seconds=120):
+        """Until the transfer is over. Says how it went on."""
+        started = time.time() - 30
+        result = work.join(seconds)
+        print("over:", result if isinstance(result, (str, Exception)) else f"{len(result)} files, {sum(len(data) for _, data in result)} bytes")
+        for line in self.computer.log:
+            print("  ", line)
+        since = shell("date", "+%m-%d %H:%M:%S.000", "-d", f"@{int(started)}").strip()
+        for line in adb("logcat", "-d", "-s", "FileSharing", "-T", since).decode(errors="replace").splitlines()[1:]:
+            print("   phone:", line[6:])
+        if not any("broken" in line for line in self.computer.log):
+            problem("Nothing broke, so nothing was tested")
+        if len(set(self.computer.sessions)) != len(self.computer.sessions):
+            problem("A session was used twice")
+        if name and self.digest(name) != hashlib.sha256(self.film).hexdigest():
+            problem(f"{name} is not what was sent")
+        return result
+
+    def is_film(self, result):
+        """Before Android 10 the address this walk shares a file by says nothing about its name."""
+        return isinstance(result, list) and [data for _, data in result] == [self.film] and (SDK < 29 or result[0][0] == "phim về.bin")
+
+    def digest(self, name):
+        return (shell("sha256sum", f"{self.downloads}/{name}", timeout=120).split() or [None])[0]
+
+    def notification(self):
+        return shell("dumpsys", "notification", "--noredact")
+
+    def waits_for_the_network(self, name):
+        """The words on both screens and in the notification, and the way out."""
+        words = t("share.phase.paused")
+        wait_for(words, timeout=30)
+        if not in_view(words) or not in_view(self.cancel_button):
+            problem("The card of the transfer is not at the top of the home screen")
+        screen(name, "light")
+        if words not in self.notification():
+            problem("The notification does not say that it waits")
+        if "ForegroundService" not in services():
+            problem("Nothing keeps the app running while it waits")
+
+    def a_large_file_arrives_although_the_network_goes(self):
+        open_tab("home")
+        self.cancel_button = f"{t('common.cancel')}: {t('share.titleFrom', device=self.computer_name)}"
+        sending = self.in_background(lambda: self.computer.send([("phim về.bin", self.film)], slow_after=9_000_000))
+        wait_for(self.cancel_button)
+        time.sleep(2)
+        airplane_mode(True)
+        started = time.time()
+        self.waits_for_the_network("waiting-to-receive-vi-light")
+        print(f"noticed after {time.time() - started:.1f} s, with reading the screen")
+        tap_node(reveal(t("share.title")))
+        wait_for(t("share.filesTitle"))
+        if not in_view(t("share.phase.paused")):
+            problem("The screen for sending does not show at the top that it waits")
+        screen("send-files-waiting-vi-light", "light")
+        tap(t("common.back"))
+        self.computer.hurry.set()
+        airplane_mode(False)
+        started = time.time()
+        if self.files_go_on(sending, "phim về.bin") != "saved":
+            problem("The file did not arrive")
+        print(f"SPEED over {time.time() - started:.1f} s after the network came back")
+        open_tab("home")
+        reveal(t("files.saved.one", folder=t("share.downloads")))
+
+    def share_saved(self, name):
+        """As if it was picked in another app."""
+        rows = shell("content", "query", "--uri", "content://media/external/downloads", "--projection", "_id:_display_name")
+        found = re.search(rf"_id=(\d+), _display_name={re.escape(name)}", rows)
+        address = f"content://media/external/downloads/{found.group(1)}" if found else self.media_address(name)
+        shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "application/octet-stream",
+              "--eu", "android.intent.extra.STREAM", address)
+        tap(t("share.sendTo", device=f"{self.computer_name} (Windows)"))
+
+    def media_address(self, name):
+        """Before Android 10 there is no table of downloads."""
+        rows = shell("content", "query", "--uri", "content://media/external/file", "--projection", "_id:_data")
+        return "content://media/external/file/" + re.search(rf"_id=(\d+), _data=\S*/ClipCascade/{re.escape(name)}", rows).group(1)
+
+    def a_large_file_is_sent_although_the_network_goes(self):
+        receiving = self.in_background(lambda: self.computer.receive(slow_after=9_000_000))
+        self.share_saved("phim về.bin")
+        self.cancel_button = f"{t('common.cancel')}: {t('share.titleTo', device=self.computer_name)}"
+        wait_for(self.cancel_button)
+        time.sleep(2)
+        airplane_mode(True)
+        wait_for(t("share.phase.paused"), timeout=30)
+        screen("waiting-to-send-vi-light", "light")
+        if t("share.phase.paused") not in self.notification():
+            problem("The notification does not say that sending waits")
+        self.computer.hurry.set()
+        airplane_mode(False)
+        if not self.is_film(self.files_go_on(receiving)):
+            problem("The computer did not get the file")
+        reveal(t("share.sent.one"))
+
+    def from_wifi_to_mobile_data_in_the_background(self):
+        """The person has put the phone away: its screen is off and Android saves power."""
+        open_tab("home")
+        for direction in ("in", "out"):
+            if direction == "in":
+                work = self.in_background(lambda: self.computer.send([("phim trong túi.bin", self.film)], pace=0.05))
+            else:
+                work = self.in_background(lambda: self.computer.receive(pace=0.05))
+                self.share_saved("phim về.bin")
+            time.sleep(4)
+            shell("input", "keyevent", "223")
+            shell("cmd", "deviceidle", "force-idle")
+            print("power:", shell("cmd", "deviceidle", "get", "deep").strip(), shell("cmd", "deviceidle", "get", "light").strip())
+            shell("svc", "wifi", "disable")
+            time.sleep(3)
+            print(*re.findall(r"Active default network: .*", shell("dumpsys", "connectivity")))
+            result = self.files_go_on(work, "phim trong túi.bin" if direction == "in" else None)
+            if not (result == "saved" if direction == "in" else self.is_film(result)):
+                problem(f"With the screen off and another network it did not go on ({direction})")
+            shell("cmd", "deviceidle", "unforce")
+            shell("svc", "wifi", "enable")
+            shell("input", "keyevent", "224")
+            shell("wm", "dismiss-keyguard")
+            time.sleep(8)
+            launch()
+
+    def a_break_on_the_way_through_the_server(self):
+        open_tab("home")
+        self.cancel_button = f"{t('common.cancel')}: {t('share.titleFrom', device=self.computer_name)}"
+        sending = self.in_background(lambda: self.computer.send([("phim qua máy chủ.bin", self.film)], relay=True, slow_after=9_000_000))
+        wait_for(self.cancel_button)
+        time.sleep(2)
+        airplane_mode(True)
+        time.sleep(12)
+        self.computer.hurry.set()
+        airplane_mode(False)
+        if self.files_go_on(sending, "phim qua máy chủ.bin") != "saved":
+            problem("The file did not arrive through the server")
+
+    def cancelled_while_it_waits(self):
+        open_tab("home")
+        before = set(self.all_downloads())
+        sending = self.in_background(lambda: self.computer.send([("bỏ.bin", self.film)], slow_after=9_000_000))
+        wait_for(self.cancel_button)
+        time.sleep(2)
+        airplane_mode(True)
+        wait_for(t("share.phase.paused"), timeout=30)
+        tap(self.cancel_button)
+        wait_for(t("share.end.cancelled"))
+        time.sleep(1)
+        if set(self.all_downloads()) != before:
+            problem(f"Something stayed: {set(self.all_downloads()) - before}")
+        airplane_mode(False)
+        if (said := sending.join(90)) != "user":
+            problem(f"The computer was not told that the person cancelled: {said}")
+
+    def in_folder(self, folder):
+        found = shell("find", f"{self.downloads}/{folder}", "-type", "f", timeout=120).splitlines()
+        return {line.removeprefix(f"{self.downloads}/") for line in found}
+
+    def a_folder_arrives_from_the_computer(self):
+        open_tab("home")
+        nfd = unicodedata.normalize("NFD", "Đường Nguyễn Huệ")
+        files = [("Ảnh Đà Lạt/trống.txt", b""), ("Ảnh Đà Lạt/" + "/".join(["sâu"] * 12) + "/đáy.txt", b"deep"),
+                 (f"Ảnh Đà Lạt/{unicodedata.normalize('NFC', nfd)}.png", gradient_png(64, 48))]
+        files += [(f"Ảnh Đà Lạt/Ngày {number // 100 + 1}/ảnh {number}.txt", b"%d " % number * (number % 700)) for number in range(1000)]
+        started = time.time()
+        if (result := self.computer.send(files, folder="Ảnh Đà Lạt")) != "saved":
+            fail(f"The phone did not take the folder: {result}")
+        seconds = time.time() - started
+        print(f"SPEED {len(files)} small files to the phone: {seconds:.1f} s, {seconds / len(files) * 1000:.0f} ms each", flush=True)
+        if seconds > 60:
+            problem(f"A folder with {len(files)} small files took {seconds:.0f} s")
+        reveal(t("files.saved.other", count=len(files), folder=f"{t('share.downloads')}/Ảnh Đà Lạt"))
+        screen("folder-received-vi", "light")
+        if (there := self.in_folder("Ảnh Đà Lạt")) != {name for name, _ in files}:
+            problem(f"Not the same files: {len(there)}, for example {list(there ^ {name for name, _ in files})[:5]}")
+        for name, data in files[:4] + files[-2:]:
+            if adb("exec-out", f"cat '{self.downloads}/{name}'") != data:
+                problem(f"{name} is not what was sent")
+        tap_node(reveal(t("share.openFolder")))
+        wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder in another app")
+        time.sleep(3)
+        nodes = screen("folder-opened", layout=False)
+        # The Files app of Android 9 can only show the downloads.
+        if SDK >= 29 and not any("Ngày 1" in (n.text, n.label) for n in nodes):
+            problem("Another place than the folder opened")
+        self.folder_files = files
+        launch()
+        # The same again goes beside it, also after a break in the middle.
+        sending = self.in_background(lambda: self.computer.send(files, folder="Ảnh Đà Lạt", pace=0.02))
+        time.sleep(6)
+        airplane_mode(True)
+        time.sleep(5)
+        airplane_mode(False)
+        if self.files_go_on(sending) != "saved":
+            problem("The folder did not arrive after a break")
+        if self.in_folder("Ảnh Đà Lạt (1)") != {name.replace("Ảnh Đà Lạt/", "Ảnh Đà Lạt (1)/") for name, _ in files}:
+            problem("The second folder is not the same")
+
+    def pick_the_folder(self, *path):
+        open_tab("home")
+        if not find(read_nodes(), t("share.pickFolder")):
+            tap_node(reveal(t("share.title")))
+        self.use_the_picker(t("share.pickFolder"), *path)
+
+    def use_the_picker(self, button, *path):
+        """Android's own picker for folders. On a slow emulator its list sometimes never gets ready."""
+        for attempt in (1, 2, 3):
+            try:
+                self.pick_in_the_picker(button, path)
+                return
+            except (StepFailed, RuntimeError) as error:
+                if attempt == 3:
+                    raise
+                print(f"note: the picker is closed and opened again: {error}")
+                shell("am", "force-stop", self.picker)
+                time.sleep(2)
+                launch()
+
+    def pick_in_the_picker(self, button, path):
+        shell("pm", "clear", self.picker)  # Without its memory it opens at the same place each time.
+        tap_node(reveal(button))
+        wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder picker")
+        time.sleep(3)
+        nodes = screen("folder-picker", layout=False)
+        shown = next((name for name in path if find(nodes, name)), None)
+        if not shown:
+            if SDK < 29:  # Hides the storage of the phone behind its menu.
+                tap(self.words["more"])
+                time.sleep(1)
+                nodes = screen("folder-picker-menu", layout=False)
+                show = next((n for n in nodes if "bộ nhớ" in n.text.lower() or "storage" in n.text.lower()), None)
+                if show:
+                    tap_node(show)
+                else:
+                    shell("input", "keyevent", "4")
+                time.sleep(1)
+            # The storage of the phone, or on older versions the downloads, are in the drawer.
+            opener = next((n for n in nodes if n.kind == "ImageButton" and n.center[0] < 200 and n.center[1] < 400), None)
+            tap_node(opener) if opener else tap(self.words["roots"])
+            time.sleep(2)
+            nodes = screen("folder-picker-drawer", layout=False)
+            places = [shell("getprop", "ro.product.model").strip(), "Downloads", "Tệp đã tải xuống", "Nội dung tải xuống"]
+            root = next((n for place in places for n in nodes if n.id == "title" and n.text.startswith(place)), None)
+            finger_tap(root or fail("No place in the picker leads to the folder"))
+            time.sleep(2)
+            nodes = read_nodes()
+            shown = next((name for name in path if find(nodes, name)), None) or fail("The folder is not in the picker")
+        for name in path[path.index(shown):]:
+            finger_tap(reveal(name))
+            time.sleep(2)
+        screen("folder-picker-inside", layout=False)
+        button = next((n for n in read_nodes() if n.id in ("button1", "action_menu_select")), None)
+        finger_tap(button or fail("Nothing to use this folder with"))
+        time.sleep(2)
+        if (allow := next((n for n in read_nodes() if n.id == "button1" and n.package != APP), None)):
+            finger_tap(allow)
+        time.sleep(1)
+
+    # In the picker of Android 9, which speaks the language of the phone.
+    words = {"more": "Tùy chọn khác", "roots": "Hiển thị gốc"}
+    picker_works = True
+
+    def picks_or_skips(self, pick, *args):
+        """The picker of the Android 9 emulator may not lead anywhere. Then this is said, not hidden."""
+        try:
+            if self.picker_works:
+                pick(*args)
+                return True
+        except (StepFailed, RuntimeError):
+            if SDK >= 29:
+                raise
+            self.picker_works = False
+            shell("am", "force-stop", self.picker)
+            shell("input", "keyevent", "3")
+        print("NOT TESTED on this Android version: what comes after picking a folder")
+        return False
+
+    @property
+    def picker(self):
+        return next(name for name in ("com.google.android.documentsui", "com.android.documentsui")
+                    if f"package:{name}\n" in shell("pm", "list", "packages", name) + "\n")
+
+    def a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done(self):
+        open_tab("home")
+        files = [("Hỏng/xong.txt", b"done"), ("Hỏng/dở.bin", self.film)]
+        sending = self.in_background(lambda: self.computer.send(files, folder="Hỏng", slow_after=9_000_000))
+        end = time.time() + 40
+        while "Hỏng/xong.txt" not in self.in_folder("Hỏng") and time.time() < end:
+            time.sleep(1)
+        time.sleep(3)
+        as_root()
+        print("while it arrives:", self.hidden_too("Hỏng"))
+        shell("kill", "-9", shell("pidof", APP).strip())
+        time.sleep(3)
+        launch()
+        node = wait_for(t("sync.start"), t("sync.connected"), timeout=60)
+        if node.text == t("sync.start"):
+            tap_node(node)
+            wait_for(t("sync.connected"), timeout=60)
+        self.computer.hurry.set()
+        # The app has forgotten the transfer, and says so.
+        if (said := sending.join(90)) != "error":
+            problem(f"After the crash the computer heard: {said}")
+        time.sleep(3)
+        if (left := self.hidden_too("Hỏng")) != {"Hỏng/xong.txt"}:
+            problem(f"After a crash there is: {left}")
+
+    def hidden_too(self, folder):
+        """With what Android and the app hide because it is not finished."""
+        return self.in_folder(folder) | {line for line in self.all_downloads() if ".part" in line or "pending" in line}
+
+    def the_folder_goes_back_to_the_computer(self):
+        if not self.picks_or_skips(self.pick_the_folder, "Download", "ClipCascade", "Ảnh Đà Lạt"):
+            return
+        started = time.time()
+        size = sum(len(data) for _, data in self.folder_files)
+        wait_until(lambda nodes: any(f"{len(self.folder_files)} tệp" in n.text for n in nodes), "the number of files", 60)
+        print(f"SPEED {len(self.folder_files)} files counted within {time.time() - started:.1f} s, with reading the screen")
+        screen("send-folder-vi-light", "light")
+        if SDK >= 30:
+            dark(True)
+            screen("send-folder-vi-dark", "dark")
+            dark(False)
+        # An older app on the other side, then an older server.
+        self.computer.features = ""
+        self.computer.announce()
+        reveal(t("share.folderNeedsDevice", device=self.computer_name))
+        screen("send-folder-old-device", "light")
+        self.computer.passes_words = False
+        self.computer.announce()
+        reveal(t("share.folderNeedsServer"))
+        screen("send-folder-old-server", "light")
+        self.computer.features, self.computer.passes_words = "resume folders", True
+        self.computer.announce()
+        receiving = self.in_background(self.computer.receive)
+        time.sleep(1)
+        tap_node(reveal(t("share.sendTo", device=f"{self.computer_name} (Windows)")))
+        started = time.time()
+        result = receiving.join(120)
+        seconds = time.time() - started
+        print(f"SPEED {len(self.folder_files)} small files from the phone: {seconds:.1f} s, {size} bytes")
+        if isinstance(result, (str, Exception)) or dict(result) != dict(self.folder_files):
+            problem(f"The computer got another folder: {result if isinstance(result, (str, Exception)) else len(result)}")
+        if self.computer.offered.get("list", {}).get("name") != "Ảnh Đà Lạt":
+            problem(f"The folder was offered as {self.computer.offered}")
+        reveal(t("share.sent.other", count=len(self.folder_files)))
+        screen("folder-sent-vi", "light")
+        # And with a break in the middle of it.
+        self.pick_the_folder("Download", "ClipCascade", "Ảnh Đà Lạt")
+        wait_until(lambda nodes: any(f"{len(self.folder_files)} tệp" in n.text for n in nodes), "the number of files", 60)
+        receiving = self.in_background(lambda: self.computer.receive(pace=0.03))
+        time.sleep(1)
+        tap_node(reveal(t("share.sendTo", device=f"{self.computer_name} (Windows)")))
+        time.sleep(5)
+        airplane_mode(True)
+        time.sleep(5)
+        airplane_mode(False)
+        result = self.files_go_on(receiving)
+        if isinstance(result, (str, Exception)) or dict(result) != dict(self.folder_files):
+            problem("After a break the computer got another folder")
+
+    def a_folder_goes_into_the_chosen_place(self):
+        """A folder the person has chosen for received files, which only Android's file provider can write to."""
+        shell("mkdir", "-p", "/sdcard/Download/Nhận về")
+        open_tab("settings")
+        if not self.picks_or_skips(self.use_the_picker, t("settings.folderChoose"), "Download", "Nhận về"):
+            return
+        time.sleep(2)
+        screen("settings-chosen-folder")
+        files = self.folder_files[:3] + self.folder_files[3:203] + [("bên cạnh.txt", b"beside")]
+        for again in ("", " (1)"):
+            started = time.time()
+            if (result := self.computer.send(files, folder="Ảnh Đà Lạt")) != "saved":
+                fail(f"The phone did not take the folder: {result}")
+            seconds = time.time() - started
+            print(f"SPEED {len(files)} small files into a chosen folder: {seconds:.1f} s, {seconds / len(files) * 1000:.0f} ms each")
+            there = {line.removeprefix("/sdcard/Download/Nhận về/") for line in shell("find", "/sdcard/Download/Nhận về", "-type", "f").splitlines()}
+            wanted = {name.replace("Ảnh Đà Lạt/", f"Ảnh Đà Lạt{again}/").replace("cạnh", f"cạnh{again}") for name, _ in files}
+            if not wanted <= there or any(".part" in name for name in there):
+                problem(f"Not in the chosen folder: {list(wanted - there)[:5]}, too much: {[name for name in there if '.part' in name][:5]}")
+        # Android 10 may name a folder in the list of downloads by a number only.
+        places = [f"{t('settings.folderInternal')}/Download/Nhận về", t("settings.folderChosen")]
+        open_tab("home")
+        wait_for(*(t("files.saved.other", count=len(files), folder=place) for place in places))
+        screen("folder-in-chosen-place", "light")
+
     # The Share tab, with a server that offers it: a real page in Chrome on the
     # other side (directly) and the page's protocol under Node (through the server).
 
@@ -2157,7 +2601,13 @@ class Walk:
     def clear_all_sign_out(self):
         open_tab("history")
         tap(t("history.clear"))
-        wait_for(t("history.clearTitle"))
+        try:
+            wait_for(t("history.clearTitle"), timeout=15)
+        except StepFailed:
+            # The app was started again just before, and a tap can get lost while the list is still being drawn.
+            print("note: the first tap on the button did nothing, tapping once more")
+            tap(t("history.clear"))
+            wait_for(t("history.clearTitle"))
         tap_dialog(t("history.clear"))
         wait_for(t("history.emptyTitle"))
         left = shell("ls", f"{self.folder}/no_backup/history")
@@ -2354,6 +2804,18 @@ class Walk:
         something_from_another_app_waits_for_somebody,
         the_share_tab_with_sync_on,
         no_code_in_the_log_then_sign_out,
+    ]
+    PARTS["files"] = [
+        sync_with_the_computer,
+        a_large_file_arrives_although_the_network_goes,
+        a_large_file_is_sent_although_the_network_goes,
+        from_wifi_to_mobile_data_in_the_background,
+        a_break_on_the_way_through_the_server,
+        cancelled_while_it_waits,
+        a_folder_arrives_from_the_computer,
+        a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done,
+        the_folder_goes_back_to_the_computer,
+        a_folder_goes_into_the_chosen_place,
     ]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,

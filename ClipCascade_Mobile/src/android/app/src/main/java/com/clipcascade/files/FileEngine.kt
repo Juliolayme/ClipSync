@@ -1,6 +1,7 @@
 package com.clipcascade.files
 
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -24,7 +25,8 @@ internal interface Signal {
     fun waiting(): Long
 }
 
-internal data class Device(val id: String, val name: String, val kind: String)
+/** [features] are the words for what its app can do, see [Feature]. */
+internal data class Device(val id: String, val name: String, val kind: String, val features: Set<String> = emptySet())
 
 /**
  * Sends and receives files. One transfer runs in each direction, further ones
@@ -82,6 +84,7 @@ internal class FileEngine(
             put("version", 1)
             put("name", name)
             put("kind", "android")
+            put("features", Feature.ALL)
         }.toString())
     }
 
@@ -92,7 +95,7 @@ internal class FileEngine(
         ownId = null
         devices = null
         transfers.forEach { (it as? Outgoing)?.awaySince = null }
-        running.filter { it.needsServer }.forEach { it.end(Outcome.OFFLINE) }
+        running.filter { it.needsServer }.forEach { if (it.resumable && it.relayed) cut(it) else it.end(Outcome.OFFLINE) }
         changed()
     }
 
@@ -107,27 +110,54 @@ internal class FileEngine(
                     val list = (frame["devices"] as? JsonArray).orEmpty().mapNotNull { entry ->
                         val device = entry as? JsonObject ?: return@mapNotNull null
                         val id = device.text("id")?.takeIf { uuid(it) != null } ?: return@mapNotNull null
-                        Device(id, device.text("name").orEmpty(), device.text("kind").orEmpty())
+                        Device(
+                            id, device.text("name").orEmpty(), device.text("kind").orEmpty(),
+                            device.text("features").orEmpty().split(' ').filterTo(HashSet()) { it.isNotEmpty() },
+                        )
                     }
                     devices = list
                     remember(others())
                     running.filter { it.relayed && list.none { device -> device.id == it.peer.id } }.forEach(::cut)
+                    running.forEach { it.devicesChanged() }
+                    tellEnds()
                     startNext()
                     changed()
                 }
                 "MESSAGE" -> message(frame.text("from") ?: return, frame["body"] as? JsonObject ?: return)
                 "GONE" -> running.filter { it.peer.id == frame.text("id") && it.needsServer }
                     .forEach { if (it.relayed) cut(it) else it.end(Outcome.GONE) }
-                "RELAY_REFUSED" -> running.find { it.id == uuid(frame.text("transfer")) }?.end(Outcome.UNREACHABLE)
+                "RELAY_REFUSED" -> running.find { it.session == uuid(frame.text("transfer")) }?.let {
+                    if (it.resumable) {
+                        (it as? Outgoing)?.relayUsedUp = true
+                        cut(it)
+                    } else {
+                        it.end(Outcome.UNREACHABLE)
+                    }
+                }
             }
         }
     }
 
-    private val Transfer.relayed get() = carrier?.let { it is RelayCarrier } ?: (id in relays)
+    private val Transfer.relayed get() = carrier?.let { it is RelayCarrier } ?: (session in relays)
     private val Transfer.needsServer get() = phase == Phase.ASKING || relayed
 
     /** What has arrived still counts, because the last of it may say that all is saved. After that the connection is lost. */
-    private fun cut(transfer: Transfer) = transfer.carrier?.close() ?: transfer.end(Outcome.LOST)
+    fun cut(transfer: Transfer) {
+        when {
+            transfer.carrier != null -> transfer.cutLine()
+            transfer.resumable -> synchronized(this) { relays[transfer.session]?.second }?.close()
+            else -> transfer.end(Outcome.LOST)
+        }
+    }
+
+    /**
+     * The phone has another network now, or none: what the old one carried is lost, however long the
+     * connections would still look alive. Only for transfers that can go on over another line.
+     */
+    @Synchronized fun networkChanged() = running.filter { it.resumable && it.phase == Phase.MOVING }.forEach(::cut)
+
+    /** Whether something would be lost that a new connection to the server cannot bring back. */
+    @Synchronized fun holdsServer() = running.any { it.needsServer && !(it.resumable && it.relayed) }
 
     fun received(signal: Signal, frame: ByteArray) {
         if (frame.size <= RelayCarrier.HEADER) return
@@ -176,14 +206,17 @@ internal class FileEngine(
                     else -> Outcome.REFUSED_THERE
                 }
             )
-            is Body.Relay -> incoming?.takeIf { it.isAbout(from, message) }?.relay()
-            is Body.Cancel -> running.find { it.isAbout(from, message) || it.isAboutAgain(from, message) }?.end(
+            is Body.Relay -> incoming?.takeIf { it.session == message.transfer && it.peer.id == from }?.relay()
+            is Body.Cancel -> running.find { it.isAbout(from, message) || it.isAboutAgain(from, message) }?.let {
                 when (message.reason) {
-                    "user" -> Outcome.CANCELLED_THERE
-                    "space" -> Outcome.NO_SPACE_THERE
-                    else -> Outcome.FAILED_THERE
+                    "user" -> it.end(Outcome.CANCELLED_THERE)
+                    "space" -> it.end(Outcome.NO_SPACE_THERE)
+                    // Asked where to go on, a device that does not know the transfer says this too.
+                    else -> if (it is Outgoing && it.phase == Phase.PAUSED) it.unknownTo(from) else it.end(Outcome.FAILED_THERE)
                 }
-            )
+            }
+            is Body.Resume -> resume(device(from), message)
+            is Body.Resumed -> outgoing?.takeIf { it.id == message.transfer }?.resumed(device(from), message)
             null -> Unit
         }
     }
@@ -233,6 +266,8 @@ internal class FileEngine(
     private fun offer(device: Device, offer: Body.Offer) {
         if (!offered.add(offer.transfer)) return
         if (offered.size > MAX_REMEMBERED) offered.remove(offered.first())
+        // A device sends one after the other. With a new offer, the one that waits for it here is over there.
+        incoming?.takeIf { it.resumable && it.busy && isSame(it.peer, device) }?.end(Outcome.LOST)
         when {
             !host.mayReceive() -> tell(device, Body.Decline(offer.transfer, "off"))
             incoming?.busy == true -> tell(device, Body.Decline(offer.transfer, "busy"))
@@ -242,6 +277,74 @@ internal class FileEngine(
                 start(it)
             }
         }
+    }
+
+    /* Going on after the line broke */
+
+    private fun resume(from: Device, message: Body.Resume) {
+        val running = incoming
+        if (running != null && running.id == message.transfer && running.busy) return running.asked(from, message)
+        val end = ends[message.transfer]?.takeIf { it.isFresh() }
+        if (end != null && !MessageDigest.isEqual(message.proof, FileCrypto.resumeProof(end.secret, message.transfer, message.session))) return
+        if (end == null || end.reason != null) {
+            tell(from, Body.Cancel(message.transfer, end?.reason ?: "error"))
+            return
+        }
+        val count = end.count.toLong()
+        val proof = FileCrypto.resumedProof(end.secret, message.transfer, message.session, count, 0)
+        tell(from, Body.Resumed(message.transfer, message.session, proof, count, 0, emptyList(), 0, done = true))
+    }
+
+    /** How a transfer ended here. [reason] is null when everything is saved. */
+    private class End(val peer: Device, val secret: ByteArray, val count: Int, val reason: String?, private val until: Long) {
+        val told = HashSet<String>()
+        fun isFresh() = System.nanoTime() - until < 0
+    }
+
+    private val ends = LinkedHashMap<UUID, End>()
+
+    /** The other device may be away right now, so it hears this as soon as it is there. */
+    @Synchronized fun remember(transfer: Transfer, secret: ByteArray, reason: String?) {
+        ends.values.removeAll { !it.isFresh() }
+        if (ends.size >= MAX_REMEMBERED) ends.remove(ends.keys.first())
+        ends[transfer.id] = End(
+            transfer.peer, secret, transfer.count, reason, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.remember),
+        )
+        tellEnds()
+    }
+
+    /** An old id may still be in the list for a while, so each one that fits is told once. */
+    private fun tellEnds() {
+        for ((id, end) in ends) {
+            if (end.reason == null || !end.isFresh()) continue
+            val there = others().filter { it.id == end.peer.id || it.isLike(end.peer) }
+            // Not in the list (yet), but it has just been heard.
+            for (device in there.ifEmpty { listOf(end.peer) }) {
+                if (device.id !in end.told && tell(device, Body.Cancel(id, end.reason))) end.told.add(device.id)
+            }
+        }
+    }
+
+    /** Who may be the device a transfer lost: under its old id, a new one, or both while the server has not noticed. */
+    @Synchronized fun candidates(peer: Device) =
+        others().filter { (it.id == peer.id || it.isLike(peer)) && Feature.RESUME in it.features }
+
+    @Synchronized fun ids() = others().mapTo(HashSet()) { it.id }
+
+    /** Whether something like this device is in the list that was not among [before]. */
+    @Synchronized fun isBackAsAnother(peer: Device, before: Set<String>) =
+        candidates(peer).any { it.id != peer.id && it.id !in before }
+
+    private fun isSame(one: Device, other: Device) =
+        one.id == other.id || (one.isLike(other) && known[one.id]?.alone != false && known[other.id]?.alone != false)
+
+    /** A device has proven to be the one that had another id before. What waits for it goes along. */
+    @Synchronized fun followed(before: Device, now: Device) {
+        transfers.forEach { if (it is Outgoing && it.phase == Phase.WAITING && it.peer.id == before.id) it.follow(now) }
+    }
+
+    @Synchronized fun forgetWay(transfer: Transfer) {
+        relays.remove(transfer.session)?.second?.close()
     }
 
     /** False when there is no connection to the server. */
@@ -276,6 +379,14 @@ internal class FileEngine(
     @Synchronized fun send(deviceId: String, files: List<Source>) {
         val device = device(deviceId)
         batches(files).forEach { add(Outgoing(this, device, it)) }
+        startNext()
+        changed()
+    }
+
+    /** Folders, and maybe files beside them. The names of [files] are paths that fit together, see [FilePaths.Names]. */
+    @Synchronized fun sendFolders(deviceId: String, name: String, folders: Int, files: List<Source>) {
+        require(files.size in 1..MAX_LISTED) { "Bad number of files" }
+        add(Outgoing(this, device(deviceId), files, OfferedList(files.size, files.sumOf { it.size }, name, folders)))
         startNext()
         changed()
     }
@@ -322,7 +433,7 @@ internal class FileEngine(
             val there = present(next.peer)
             if (there != null) {
                 queue.forEach { it.awaySince = null }
-                next.peer = there
+                next.follow(there)
                 outgoing = next
                 return start(next)
             }
@@ -348,7 +459,7 @@ internal class FileEngine(
 
     /** Called by each transfer at the very end, when its files are closed. */
     @Synchronized fun finished(transfer: Transfer) {
-        relays.remove(transfer.id)?.second?.close()
+        forgetWay(transfer)
         running.remove(transfer)
         if (incoming === transfer) incoming = null
         if (running.isEmpty()) {
@@ -395,12 +506,15 @@ internal class FileEngine(
 
     @Synchronized fun state(): JsonObject = buildJsonObject {
         put("connected", devices != null)
+        // An older server does not pass on what the apps can do, not even to the app itself.
+        put("words", devices?.find { it.id == ownId }?.features?.isNotEmpty() ?: false)
         put("devices", buildJsonArray {
             others().forEach { device ->
                 add(buildJsonObject {
                     put("id", device.id)
                     put("name", device.name)
                     put("kind", device.kind)
+                    put("folders", Feature.FOLDERS in device.features)
                 })
             }
         })
@@ -411,13 +525,24 @@ internal class FileEngine(
         put("id", transfer.id.toString())
         put("outgoing", transfer.outgoing)
         put("device", transfer.peer.name)
-        put("name", transfer.files.first().name)
-        put("files", transfer.files.size)
+        put("name", transfer.name)
+        put("files", transfer.count)
+        put("folders", (transfer as? Outgoing)?.folders ?: (transfer as Incoming).folders)
         put("finishedFiles", transfer.finishedFiles)
         put("total", transfer.total)
         put("moved", transfer.moved)
         put("speed", transfer.bytesPerSecond())
-        put("phase", if ((transfer as? Outgoing)?.awaySince != null) "away" else transfer.phase.name.lowercase())
+        put("phase", when {
+            (transfer as? Outgoing)?.awaySince != null -> "away"
+            transfer.phase != Phase.PAUSED || transfer.showsPause() -> transfer.phase.name.lowercase()
+            else -> "moving"
+        })
+        // In steps, so that the screens do not change all the time.
+        if (transfer.showsPause()) {
+            val seconds = (transfer.waitLeft() + 999) / 1000
+            val step = if (seconds > 60) 60 else 10
+            put("secondsLeft", (seconds + step - 1) / step * step)
+        }
         put("outcome", transfer.outcome?.code)
         put("way", transfer.carrier?.way)
         put("folder", transfer.folder)

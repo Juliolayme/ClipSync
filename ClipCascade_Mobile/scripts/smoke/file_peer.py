@@ -1,6 +1,6 @@
 """A computer that sends files to the phone and takes files from it, written
-from docs/v1/FILE_SHARE.md without the code of the app, and the part of the
-server that brings the two together. Everything else goes to the real server.
+from docs/v1/FILE_SHARE.md and NEXT3.md without the code of the app, and the
+part of the server that brings the two together. Everything else goes to the real server.
 """
 import base64
 import hashlib
@@ -16,7 +16,10 @@ import uuid
 from Crypto.Cipher import AES
 
 CHUNK = 256 * 1024
-START, DATA, END, ALL_SENT, PROGRESS, ALL_SAVED = range(1, 7)
+START, DATA, END, ALL_SENT, PROGRESS, ALL_SAVED, LIST = range(1, 8)
+FEATURES = "resume folders"
+# Neither side hears anything for so long: the line is broken. Also at once when the phone is back under a new id.
+SILENCE, SILENCE_OF_A_NEW_ID = 30, 3
 
 
 def read_exactly(connection, count):
@@ -78,8 +81,23 @@ class Tcp:
     def send(self, record):
         self.connection.sendall(struct.pack(">I", len(record)) + record)
 
+    def close(self):
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)  # Closing alone does not wake up who is sending.
+        except OSError:
+            pass
+        self.connection.close()
+
     def receive(self):
         return read_exactly(self.connection, struct.unpack(">I", read_exactly(self.connection, 4))[0])
+
+
+class Broken(Exception):
+    """The line, not the transfer."""
+
+
+class Ended(Exception):
+    """The phone says why."""
 
 
 class Computer:
@@ -89,7 +107,11 @@ class Computer:
         self.server, self.address = server, address
         self.key = hkdf(shared_key, b"", "clipcascade files signal v1")
         self.id, self.phone_id, self.phone, self.phone_name = str(uuid.uuid4()), None, None, None
-        self.messages, self.relayed, self.writing = queue.Queue(), queue.Queue(), threading.Lock()
+        self.messages, self.relayed, self.writing = queue.Queue(), {}, threading.Lock()
+        self.features = FEATURES  # empty for an older app
+        self.passes_words = True  # False for an older server
+        self.phone_features, self.log, self.sessions = "", [], []
+        self.hurry = threading.Event()
         listener = socket.create_server(("0.0.0.0", port))
         threading.Thread(target=self._serve, args=(listener,), daemon=True).start()
 
@@ -146,9 +168,12 @@ class Computer:
                 self._frame(connection, 10, data)
             elif kind == 2:
                 assert data[:16] == uuid.UUID(self.id).bytes
-                self.relayed.put(data[32:])
+                self.relayed_for(data[16:32]).put(data[32:])
             elif kind == 1:
                 self._message(connection, json.loads(data))
+
+    def relayed_for(self, session):
+        return self.relayed.setdefault(session, queue.Queue())
 
     def _frame(self, connection, kind, data):
         size = len(data)
@@ -159,16 +184,24 @@ class Computer:
     def _message(self, connection, message):
         if message["type"] == "HELLO":
             self.phone_id, self.phone, self.phone_name = str(uuid.uuid4()), connection, message["name"]
-            devices = [{"id": self.id, "name": "Máy tính thử", "kind": "windows"},
-                       {"id": self.phone_id, "name": message["name"], "kind": message["kind"]}]
-            for answer in ({"type": "WELCOME", "id": self.phone_id}, {"type": "DEVICES", "devices": devices}):
-                self._frame(connection, 1, json.dumps(answer).encode())
+            self.log.append(f"{time.strftime('%H:%M:%S')} the phone is there under a new id")
+            self.phone_features, self.phone_kind = message.get("features", ""), message["kind"]
+            self._frame(connection, 1, json.dumps({"type": "WELCOME", "id": self.phone_id}).encode())
+            self.announce()
         elif message["type"] == "MESSAGE":
             assert message["to"] == self.id and list(message["body"]) == ["sealed"], message
             sealed = base64.b64decode(message["body"]["sealed"])
             cipher = AES.new(self.key, AES.MODE_GCM, nonce=sealed[:12])
             cipher.update(f"{self.phone_id}|{self.id}".encode())
             self.messages.put(json.loads(cipher.decrypt_and_verify(sealed[12:-16], sealed[-16:])))
+
+    def announce(self):
+        devices = [{"id": self.id, "name": "Máy tính thử", "kind": "windows", "features": self.features},
+                   {"id": self.phone_id, "name": self.phone_name, "kind": self.phone_kind, "features": self.phone_features}]
+        for device in devices:
+            if not self.passes_words or not device["features"]:
+                del device["features"]
+        self._frame(self.phone, 1, json.dumps({"type": "DEVICES", "devices": devices}).encode())
 
     # The computer's part
 
@@ -183,24 +216,40 @@ class Computer:
         assert message["op"] == op, message
         return message
 
-    def _meet(self, listener, secret, transfer, other_role):
+    def _meet(self, listener, secret, transfer, other_role, timeout=15):
         """The phone connects to this computer; the other way round the emulator is out of reach."""
-        listener.settimeout(15)
+        listener.settimeout(timeout)
         connection, _ = listener.accept()
-        connection.settimeout(40)
+        connection.settimeout(60)
         proof = hmac.digest(secret, b"connect" + transfer.bytes + bytes([other_role]), "sha256")
         assert read_exactly(connection, 54) == b"CCFS1" + transfer.bytes + bytes([other_role]) + proof
         connection.sendall(hmac.digest(secret, b"accept" + transfer.bytes + bytes([other_role]), "sha256"))
         return Tcp(connection)
 
-    def send(self, files, relay=False, slow_after=None):
-        """`files` is [(name, bytes)]. Returns 'saved', or why the phone did not take them.
-        After `slow_after` bytes only one piece follows every 10 seconds, because
-        the screen of the emulator cannot be read while numbers change all the time."""
+    def _accept(self, listener, secret, session, other_role, timeout=8):
+        """A proven connection for this session, or None when none comes in time."""
+        try:
+            return self._meet(listener, secret, session, other_role, timeout)
+        except (OSError, AssertionError):
+            return None
+
+    @staticmethod
+    def _proof(secret, word, transfer, session, *numbers):
+        return base64.b64encode(hmac.digest(
+            secret, word + transfer.bytes + session.bytes + b"".join(struct.pack(">q", number) for number in numbers), "sha256")).decode()
+
+    def send(self, files, relay=False, slow_after=None, folder=None, pace=None):
+        """`files` is [(name, bytes)]; with `folder`, its name, the names are paths. Returns 'saved', or why the
+        phone did not take them. After `slow_after` bytes only one piece follows every 10 seconds until `hurry` is set, because the
+        screen of the emulator cannot be read while numbers change all the time. `pace` is the wait after each piece.
+        When the line breaks, it goes on over another one."""
         transfer, secret = uuid.uuid4(), hashlib.sha256(uuid.uuid4().bytes).digest()
         listener = socket.create_server(("0.0.0.0", 0))
+        what = {"files": [{"name": name, "size": len(data)} for name, data in files]}
+        if folder:
+            what = {"files": [], "list": {"count": len(files), "bytes": sum(len(data) for _, data in files), "name": folder, "folders": 1}}
         self.tell(op="offer", transfer=str(transfer), secret=base64.b64encode(secret).decode(), addresses=[self.address],
-                  files=[{"name": name, "size": len(data)} for name, data in files], port=0 if relay else listener.getsockname()[1])
+                  port=0 if relay else listener.getsockname()[1], **what)
         answer = self.messages.get(timeout=30)
         if answer["op"] == "decline":
             return answer["reason"]
@@ -211,77 +260,282 @@ class Computer:
         else:
             carrier = self._meet(listener, secret, transfer, other_role=2)
         listener.close()
-        out, back = (Records(secret, transfer, carrier.way, direction) for direction in ("data", "back"))
-        written, saved = [0], threading.Event()
+        session, index, offset = transfer, -1 if folder else 0, 0
+        self.sessions, self.log = [str(transfer)], []
+        self.hurry.clear()
+        try:
+            while True:
+                try:
+                    self._send_over(carrier, secret, session, files, index, offset, slow_after, pace)
+                    return "saved"
+                except (Broken, OSError) as error:
+                    self.log.append(f"{time.strftime('%H:%M:%S')} broken: {error}")
+                    if "resume" not in self.phone_features:
+                        raise
+                    found = self._resume_sending(transfer, secret, relay)
+                    if found is None:
+                        return "saved"
+                    carrier, session, index, offset = found
+                    self.log.append(f"{time.strftime('%H:%M:%S')} goes on at {index}, {offset} by {carrier.way}")
+        except Ended as end:
+            return str(end)
+
+    def _said(self, op=None):
+        """What the phone has said, if anything. A cancel ends everything."""
+        try:
+            message = self.messages.get_nowait()
+        except queue.Empty:
+            return None
+        if message["op"] == "cancel":
+            raise Ended(message["reason"])
+        return message if message["op"] == op else None
+
+    def _resume_sending(self, transfer, secret, relay):
+        end = time.time() + 600
+        while time.time() < end:
+            session = uuid.uuid4()
+            listener = socket.create_server(("0.0.0.0", 0))
+            try:
+                self.tell(op="resume", transfer=str(transfer), **{"as": str(session)}, proof=self._proof(secret, b"resume", transfer, session),
+                          addresses=[self.address], port=0 if relay else listener.getsockname()[1])
+            except (OSError, AttributeError):
+                pass  # the phone is not there
+            answer, until = None, time.time() + 3
+            while time.time() < until and not answer:
+                answer = self._said("resumed")
+                if answer and answer["as"] != str(session):
+                    answer = None
+                time.sleep(0.02)
+            if answer:
+                index, offset = answer["index"], answer["offset"]
+                assert answer["transfer"] == str(transfer) and answer["proof"] == self._proof(secret, b"resumed", transfer, session, index, offset)
+                self.sessions.append(str(session))
+                if answer.get("done"):
+                    return None
+                carrier = None if relay else self._accept(listener, secret, session, 2)
+                if not carrier and (relay or self.relays):
+                    self.tell(op="relay", transfer=str(session))
+                    carrier = Relay(self, session)
+                if carrier:
+                    listener.close()
+                    return carrier, session, index, offset
+            listener.close()
+        raise Ended("the phone did not come back")
+
+    relays = True
+
+    def _send_over(self, carrier, secret, session, files, index, offset, slow_after, pace):
+        out, back = (Records(secret, session, carrier.way, direction) for direction in ("data", "back"))
+        sizes = [len(data) for _, data in files]
+        sent = sum(sizes[:max(0, index)]) + offset
+        written, saved, broken, heard = [sent], threading.Event(), threading.Event(), [time.time()]
+        phone_id = self.phone_id
 
         def listen():
-            while not saved.is_set():
-                kind, content = back.open(carrier.receive())
-                if kind == ALL_SAVED:
-                    saved.set()
-                else:
-                    assert kind == PROGRESS
-                    written[0] = int.from_bytes(content, "big")
+            try:
+                while not saved.is_set():
+                    kind, content = back.open(carrier.receive())
+                    heard[0] = time.time()
+                    if kind == ALL_SAVED:
+                        saved.set()
+                    else:
+                        assert kind == PROGRESS
+                        written[0] = int.from_bytes(content, "big")
+            except (OSError, Broken):
+                broken.set()
+
+        def check():
+            if saved.is_set():
+                return
+            if self._said() is None and broken.is_set():
+                # The reason may still be on its way.
+                time.sleep(0.5)
+                self._said()
+                raise Broken("closed")
+            if time.time() - heard[0] > (SILENCE if self.phone_id == phone_id else SILENCE_OF_A_NEW_ID):
+                raise Broken("silent")
+
+        def watch():
+            """Sending itself may be what hangs."""
+            while not saved.is_set() and not broken.wait(0.5):
+                if sent > written[0] and time.time() - heard[0] > 2 + (SILENCE if self.phone_id == phone_id else SILENCE_OF_A_NEW_ID):
+                    carrier.close()
+                    return
 
         threading.Thread(target=listen, daemon=True).start()
-        sent = 0
-        for index, (_, data) in enumerate(files):
-            carrier.send(out.seal(START, json.dumps({"index": index}).encode()))
-            for start in range(0, len(data), CHUNK):
-                part = data[start:start + CHUNK]
-                while sent + len(part) - written[0] > 4 * 1024 * 1024:
-                    time.sleep(0.01)
-                    if not self.messages.empty():
-                        return self.hear("cancel")["reason"]
-                carrier.send(out.seal(DATA, part))
-                sent += len(part)
-                if slow_after is not None and sent >= slow_after:
-                    try:
-                        return self.hear("cancel", 10)["reason"]
-                    except queue.Empty:
-                        pass
-            carrier.send(out.seal(END, hashlib.sha256(data).digest()))
-        carrier.send(out.seal(ALL_SENT))
-        if not saved.wait(30) or written[0] != sent:
+        threading.Thread(target=watch, daemon=True).start()
+        try:
+            if index < 0:
+                entries = [[name, len(data)] for name, data in files]
+                for start in range(0, len(entries), 1000):
+                    carrier.send(out.seal(LIST, json.dumps(entries[start:start + 1000], ensure_ascii=False).encode()))
+            for number in range(max(0, index), len(files)):
+                data = files[number][1]
+                begin = offset if number == index else 0
+                carrier.send(out.seal(START, json.dumps({"index": number, **({"offset": begin} if begin else {})}).encode()))
+                for start in range(begin, len(data), CHUNK):
+                    part = data[start:start + CHUNK]
+                    while sent + len(part) - written[0] > 4 * 1024 * 1024:
+                        time.sleep(0.01)
+                        check()
+                    heard[0] = max(heard[0], time.time() - 1) if sent == written[0] else heard[0]
+                    carrier.send(out.seal(DATA, part))
+                    sent += len(part)
+                    if pace:
+                        time.sleep(pace)
+                    if slow_after is not None and sent >= slow_after:
+                        until = time.time() + 10
+                        while time.time() < until and not self.hurry.is_set():
+                            time.sleep(0.05)
+                            heard[0] = time.time()
+                            check()
+                check()
+                carrier.send(out.seal(END, hashlib.sha256(data).digest()))
+            carrier.send(out.seal(ALL_SENT))
+            while not saved.wait(0.02):
+                check()
+        finally:
+            carrier.close()
+        if written[0] != sent or sent != sum(sizes):
             raise RuntimeError(f"the phone wrote {written[0]} of {sent} bytes")
-        return "saved"
 
-    def receive(self, timeout=60):
-        """Takes the next offer of the phone. Returns [(name, bytes)]."""
+    def receive(self, timeout=60, pace=None, slow_after=None):
+        """Takes the next offer of the phone. Returns [(name, bytes)]. `pace` and `slow_after` are those of send().
+        When the line breaks, it goes on over another one."""
+        self.hurry.clear()
         offer = self.hear("offer", timeout)
         transfer, secret = uuid.UUID(offer["transfer"]), base64.b64decode(offer["secret"])
         listener = socket.create_server(("0.0.0.0", 0))
         self.tell(op="accept", transfer=str(transfer), addresses=[self.address], port=listener.getsockname()[1])
-        carrier = self._meet(listener, secret, transfer, other_role=1)
-        records, back = (Records(secret, transfer, "tcp", direction) for direction in ("data", "back"))
-        files, total = [], 0
+        carrier, session = self._meet(listener, secret, transfer, other_role=1), transfer
+        self.sessions, self.log, self.offered = [str(transfer)], [], offer
+        # What has arrived: finished files, and the one that is under way.
+        state = {"list": None if "list" in offer else [(file["name"], file["size"]) for file in offer["files"]],
+                 "files": [], "open": None, "total": 0}
         while True:
-            kind, content = records.open(carrier.receive())
-            if kind == START:
-                assert json.loads(content) == {"index": len(files)}
-                files.append((offer["files"][len(files)]["name"], bytearray()))
+            try:
+                self._receive_over(carrier, secret, session, state, offer, pace, slow_after)
+                return state["files"]
+            except (Broken, OSError) as error:
+                self.log.append(f"{time.strftime('%H:%M:%S')} broken: {error}")
+                carrier.close()
+                if state["list"] is None:
+                    state.pop("part", None)
+            carrier, session = self._resume_receiving(transfer, secret, state)
+            self.log.append(f"{time.strftime('%H:%M:%S')} goes on at {len(state['files'])} by {carrier.way}")
+
+    question = None
+
+    def _resume_receiving(self, transfer, secret, state):
+        end = time.time() + 600
+        while time.time() < end:
+            # Only the newest question still waits for an answer.
+            message, self.question = self.question, None
+            while newer := self._said("resume"):
+                message = newer
+            if message is None:
+                time.sleep(0.02)
+                continue
+            session = uuid.UUID(message["as"])
+            assert message["transfer"] == str(transfer) and str(session) not in self.sessions, "a session was used twice"
+            assert message["proof"] == self._proof(secret, b"resume", transfer, session)
+            self.sessions.append(str(session))
+            index = -1 if state["list"] is None else len(state["files"])
+            offset = len(state["open"]) if state["open"] is not None else 0
+            listener = socket.create_server(("0.0.0.0", 0))
+            self.tell(op="resumed", transfer=str(transfer), **{"as": str(session)}, index=index, offset=offset,
+                      proof=self._proof(secret, b"resumed", transfer, session, index, offset),
+                      addresses=[self.address], port=listener.getsockname()[1])
+            carrier = self._accept(listener, secret, session, 1, timeout=3)
+            listener.close()
+            if carrier:
+                return carrier, session
+        raise Ended("the phone did not come back")
+
+    def _receive_over(self, carrier, secret, session, state, offer, pace, slow_after):
+        records, back = (Records(secret, session, carrier.way, direction) for direction in ("data", "back"))
+        arrived = queue.Queue()
+
+        def listen():
+            try:
+                while True:
+                    arrived.put(carrier.receive())
+            except (OSError, Broken) as error:
+                arrived.put(error)
+
+        threading.Thread(target=listen, daemon=True).start()
+        started, heard = False, time.time()
+        while True:
+            try:
+                record = arrived.get(timeout=0.1)
+                heard = time.time()
+            except queue.Empty:
+                # The phone asks where to go on, which says that this line is gone.
+                self.question = self._said("resume")
+                if self.question or time.time() - heard > SILENCE:
+                    raise Broken("the phone asked" if self.question else "silent")
+                continue
+            if isinstance(record, Exception):
+                raise Broken("closed")
+            kind, content = records.open(record)
+            files = state["files"]
+            if kind == LIST:
+                state["part"] = state.get("part", []) + [tuple(entry) for entry in json.loads(content)]
+                assert state["list"] is None and len(content) <= CHUNK
+                if len(state["part"]) == offer["list"]["count"]:
+                    state["list"] = state.pop("part")
+                    assert sum(size for _, size in state["list"]) == offer["list"]["bytes"]
+            elif kind == START:
+                offset = len(state["open"]) if state["open"] is not None else 0
+                assert not started and json.loads(content) == {"index": len(files), **({"offset": offset} if offset else {})}
+                started, state["open"] = True, state["open"] if state["open"] is not None else bytearray()
             elif kind == DATA:
-                files[-1][1].extend(content)
-                total += len(content)
+                assert started
+                state["open"].extend(content)
+                state["total"] += len(content)
+                if pace:
+                    time.sleep(pace)
+                if slow_after is not None and state["total"] >= slow_after:
+                    until = time.time() + 10
+                    while time.time() < until and not self.hurry.is_set():
+                        time.sleep(0.05)
+                        self.question = self._said("resume")
+                        if self.question:
+                            raise Broken("the phone asked")
+                    heard = time.time()
             elif kind == END:
-                assert content == hashlib.sha256(files[-1][1]).digest() and len(files[-1][1]) == offer["files"][len(files) - 1]["size"]
+                name, size = state["list"][len(files)]
+                assert started and content == hashlib.sha256(state["open"]).digest() and len(state["open"]) == size
+                files.append((name, bytes(state["open"])))
+                started, state["open"] = False, None
             if kind in (DATA, END):
-                carrier.send(back.seal(PROGRESS, struct.pack(">Q", total)))
+                carrier.send(back.seal(PROGRESS, struct.pack(">Q", state["total"])))
             if kind == ALL_SENT:
                 carrier.send(back.seal(ALL_SAVED))
-                assert len(files) == len(offer["files"])
-                return [(name, bytes(data)) for name, data in files]
+                assert len(files) == len(state["list"])
+                return
 
 
 class Relay:
     way = "relay"
 
     def __init__(self, computer, transfer):
-        self.computer = computer
+        self.computer, self.phone = computer, computer.phone
+        self.session = transfer.bytes
         self.ids = uuid.UUID(computer.id).bytes + transfer.bytes
 
     def send(self, record):
-        self.computer._frame(self.computer.phone, 2, self.ids + record)
+        if self.computer.phone is not self.phone:
+            raise Broken("the phone is not there any more")
+        self.computer._frame(self.phone, 2, self.ids + record)
 
     def receive(self):
-        return self.computer.relayed.get()
+        while self.computer.phone is self.phone:
+            try:
+                return self.computer.relayed_for(self.session).get(timeout=0.2)
+            except queue.Empty:
+                pass
+        raise Broken("the phone is not there any more")
+
+    def close(self):
+        pass

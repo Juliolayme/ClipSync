@@ -3,7 +3,9 @@
 import {Alert, StyleSheet, View} from 'react-native';
 import {Body, Card, Small, TextButton} from './ui';
 import {cancelTransfer, dismissTransfer, folderLabel, openReceivedFolder} from '../FileSharing';
-import {fileNames, isMoving, isOver, percent, splitTransfers, transferStatus, transferTitle, transferTone} from '../FileSharingRules';
+import {
+  fileNames, isMoving, isOver, isWaiting, percent, splitTransfers, transferStatus, transferTitle, transferTone, waitingTime,
+} from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
 import {useTheme} from '../theme';
 
@@ -37,7 +39,7 @@ function TransferItem({transfer}) {
     <View style={[styles.item, {borderTopColor: theme.border}]}>
       <Body style={styles.title}>{title}</Body>
       <Small numberOfLines={2} ellipsizeMode="middle">{fileNames(transfer, t)}</Small>
-      {isMoving(transfer) && <Progress transfer={transfer} label={title} />}
+      {(isMoving(transfer) || isWaiting(transfer)) && <Progress transfer={transfer} label={title} />}
       <Body
         color={theme[transferTone(transfer)]}
         style={styles.status}
@@ -46,6 +48,7 @@ function TransferItem({transfer}) {
       >
         {transferStatus(transfer, t, language, folderLabel)}
       </Body>
+      {isWaiting(transfer) && <Small>{waitingTime(transfer, t)}</Small>}
       {isMoving(transfer) && transfer.way === 'relay' && <Small>{t('share.viaServer')}</Small>}
       <View style={styles.actions}>
         {!over && (

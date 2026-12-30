@@ -4,14 +4,14 @@
 import {AppState, DeviceEventEmitter, NativeModules} from 'react-native';
 import {useSyncExternalStore} from 'react';
 import notifee from '@notifee/react-native';
-import {pick} from '@react-native-documents/picker';
+import {pick, pickDirectory} from '@react-native-documents/picker';
 import {getDataFromAsyncStorage} from './AsyncStorageManagement';
 import {downloadDirectoryLabel} from './DownloadDirectory';
-import {isMoving, isOver, percent, transferStatus, transferTitle} from './FileSharingRules';
+import {isMoving, isOver, isWaiting, percent, transferStatus, transferTitle, waitingTime} from './FileSharingRules';
 import {currentLanguage, t} from './I18n';
 
 const native = NativeModules.FileSharing;
-const NOTHING = {support: 'unknown', connected: false, devices: [], transfers: []};
+const NOTHING = {support: 'unknown', connected: false, words: false, devices: [], transfers: []};
 const SETTLE_MS = 2000;
 
 const parse = json => {
@@ -61,14 +61,19 @@ AppState.addEventListener('change', state => {
 /* Notifications */
 
 const DOWNLOADS = 'downloads'; // AndroidStorage.kt
-export const folderLabel = folder =>
-  (!folder || folder === DOWNLOADS ? t('share.downloads') : downloadDirectoryLabel(folder));
+export const folderLabel = folder => {
+  if (!folder || folder === DOWNLOADS) return t('share.downloads');
+  if (folder.startsWith(`${DOWNLOADS}/`)) return `${t('share.downloads')}${folder.slice(DOWNLOADS.length)}`;
+  // A folder inside of the chosen one is named like a chosen one.
+  const [tree, inside] = folder.split('/document/');
+  return downloadDirectoryLabel(inside ? `${tree.slice(0, tree.indexOf('/tree/'))}/tree/${inside}` : folder);
+};
 
-// How each transfer was last shown. Those from before this screen opened stay as they are.
+// How each transfer was last shown: 'over', or {at, waits}. Those from before this screen opened stay as they are.
 const shown = new Map(current.transfers.map(transfer => [transfer.id, 'over']));
 
 const show = (transfer, {over = false, openFolder = false} = {}) => {
-  const status = transferStatus(transfer, t, currentLanguage(), folderLabel);
+  const status = [transferStatus(transfer, t, currentLanguage(), folderLabel), waitingTime(transfer, t)].filter(Boolean).join('. ');
   return notifee.displayNotification({
     id: `ClipCascade_File_${transfer.id}`,
     title: transferTitle(transfer, t),
@@ -89,9 +94,13 @@ const notify = async transfer => {
   const before = shown.get(transfer.id);
   if (before === 'over') return;
   if (!isOver(transfer)) {
-    const now = Date.now();
-    if (transfer.outgoing || !isMoving(transfer) || now - (before || 0) < 1000) return;
-    shown.set(transfer.id, now);
+    const at = Date.now();
+    const waits = isWaiting(transfer);
+    if (!waits && !isMoving(transfer)) return;
+    // Sending starts in front of the person. Only when it has to wait they may have left, and want to know how it goes on.
+    if (transfer.outgoing && !waits && !before) return;
+    if (before && before.waits === waits && at - before.at < 1000) return;
+    shown.set(transfer.id, {at, waits});
     await show(transfer);
     return;
   }
@@ -181,11 +190,29 @@ export const pickFiles = async () => {
   return describeFiles(files.map(file => file.uri));
 };
 
+// {uri, name, size, files, leftOut}, where `files` is their number. `onCount`
+// hears how many there are so far. Fails with the code TOO_MANY or STOPPED.
+export const pickFolder = async onCount => {
+  const {uri} = await pickDirectory({requestLongTermAccess: true});
+  const counting = DeviceEventEmitter.addListener('FOLDER_COUNT', onCount);
+  try {
+    onCount(0);
+    return JSON.parse(await native.countFolder(uri));
+  } catch (error) {
+    native.forget([uri]);
+    throw Object.assign(error, {uri});
+  } finally {
+    counting.remove();
+  }
+};
+export const stopCounting = () => native.stopCounting();
+
 export const forgetFiles = files => {
   if (files.length) native.forget(files.map(file => file.uri));
 };
 
 export const sendFiles = (deviceId, files) => native.send(deviceId, files);
+export const sendFolder = (deviceId, folder) => native.sendFolder(deviceId, folder.uri);
 export const cancelTransfer = id => native.cancel(id);
 export const dismissTransfer = id => {
   // When sync is stopped, only this list still has it.
@@ -195,7 +222,7 @@ export const dismissTransfer = id => {
 };
 
 export const openReceivedFolder = folder =>
-  (!folder || folder === DOWNLOADS ? native.openDownloads() : NativeModules.NativeBridgeModule.openDownloadDirectory(folder));
+  (!folder || folder === DOWNLOADS ? native.openDownloads() : native.openFolder(folder));
 
 export const phoneModel = () => native?.getModelSync() ?? '';
 export const deviceNameChanged = () => native?.rename();

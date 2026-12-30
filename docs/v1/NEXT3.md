@@ -45,6 +45,21 @@ the phone's network goes), this device or the other one losing the server while 
   So whoever ends a transfer tells every device that could be the other one, now and for 10 minutes each new one that appears. A device that does not know `T` ignores that.
 - The phone keeps its foreground service while paused and looks for the network with a network callback, not by asking all the time.
 
+Settled while building (30/12/2026, Android side; no format above changes):
+
+- **Before the first record.** The receiver counts as moving from its `accept` on: the sender may have sent a first record that never came. It answers a `resume` then too, with index 0 (-1 for a folder), and after 30 s
+  without a first record it is paused, not ended.
+- **Whom to ask.** The same id **and** all devices with the same name and kind, each with a `U` of its own: for up to two minutes the server may still list the dead connection beside the new one.
+- **Which question counts.** The receiver goes with the newest `resume`, whatever it was doing. The sender takes only an answer to its last question. When answers come too late it doubles the gap, up to 12 s, or it would never hear one in time.
+  `U` equal to `T` is refused: those keys are used up.
+- **The first record** is file start only when a file is to come: with `i` = number of files it is type 4, with -1 the list from its beginning.
+- `done` comes with index = number of files and offset 0, which the proof covers. Who asks about a transfer that ended otherwise gets `cancel` with the reason it ended for, for 15 minutes too.
+- **A cancel while the other device is away** is sent to every id that looks like it, once each, as soon as that turns up in the list.
+- **A new `offer` from the device whose transfer waits here** says that this transfer is over there (its app started again). The old one ends, the new one is taken, not declined with `busy`.
+- **30 s are not needed** when the other device shows up under a new id and nothing has moved for 3 s: the sender then drops the line and asks. Without this, the other device's change of network costs half a minute.
+- The 10 minutes begin anew only once something has come over the new line, not already when it is made.
+- Where nobody can tell a file's time of change, the sender does not use its snapshots but reads the file from the start: only then the hash shows that it changed.
+
 ## 3. Folders, in Send files
 
 Needs `folders`. A selection with at least one folder is one transfer: folders and single files together.
@@ -60,6 +75,11 @@ Needs `folders`. A selection with at least one folder is one transfer: folders a
 - Relay: N × 128 bytes and the size of the list count on top of the size when it asks whether the limit is enough; when going on, only for the files that are left.
 - The receiver chooses a free name for each top folder once (` (1)` behind it) and puts everything in there, single files beside it. It never writes outside of the receive folder, also not through a link that lies there. Files that are finished stay when the transfer ends early.
 - Screens show the folder's name, "123 / 500 tệp" and the bytes. "Mở thư mục" opens the received folder.
+- **Names on the sending side.** The sender makes the list fit the rules: names in NFC, through the rules for file names, and two that would be the same in one folder (`a.txt` and `A.TXT`, or both Unicode forms) get ` (1)`. The receiver checks after
+  its own rules for names once more, so also two that only become the same there are refused.
+- Too deep or too long for a path counts as "could not be read". A folder with nothing to send is said at once and not offered.
+- Whether the **server** is too old shows in the app's own entry in `DEVICES`: it has no words either.
+- "Mở thư mục" opens the folder itself when it came alone, otherwise the place where all of it is. Folders that were made for files that never came are removed when they are empty.
 - Windows and Tkinter: a button **Chọn thư mục…** beside the one for files. Each choice takes the place of the one before. Android: `ACTION_OPEN_DOCUMENT_TREE`, read with `DocumentsContract` children queries (not `DocumentFile`, which is slow). No new permission.
 
 ## 4. Share (`/sharing`)

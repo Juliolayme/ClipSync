@@ -21,6 +21,9 @@ const isOver = transfer => !!transfer.outcome;
 
 const isMoving = transfer => !isOver(transfer) && transfer.phase === 'moving';
 
+// The line broke. Everything is kept, and it goes on by itself.
+const isWaiting = transfer => !isOver(transfer) && transfer.phase === 'paused';
+
 // `current`: all that still go on, and those that ended in front of the person,
 // which stay in their place. `earlier`: the others.
 const splitTransfers = transfers => {
@@ -39,16 +42,19 @@ const deviceName = (transfer, t) => transfer.device || t('share.unnamed');
 const transferTitle = (transfer, t) =>
   t(transfer.outgoing ? 'share.titleTo' : 'share.titleFrom', {device: deviceName(transfer, t)});
 
+// A folder goes by its name. How many files it has shows with the progress.
 const fileNames = (transfer, t) =>
-  transfer.files > 1 ? `${transfer.name} ${t('share.more', {count: transfer.files - 1})}` : transfer.name;
+  transfer.files > 1 && !transfer.folders ? `${transfer.name} ${t('share.more', {count: transfer.files - 1})}` : transfer.name;
 
 // One line: what is going on, or how it ended and what to do.
 const transferStatus = (transfer, t, language, folderLabel) => {
   if (!isOver(transfer)) {
     if (!isMoving(transfer)) return t(`share.phase.${transfer.phase}`);
-    const progress = t('share.progress', {
+    const bytes = t('share.progress', {
       moved: formatBytes(transfer.moved, language), total: formatBytes(transfer.total, language),
     });
+    const progress = transfer.folders > 0
+      ? `${t('share.fileCount', {done: transfer.finishedFiles, total: transfer.files})} · ${bytes}` : bytes;
     return transfer.speed > 0 ? `${progress} · ${formatBytes(transfer.speed, language)}/s` : progress;
   }
   if (transfer.outcome === 'done') {
@@ -62,14 +68,25 @@ const transferStatus = (transfer, t, language, folderLabel) => {
     ? `${reason} ${t('share.partly', {count: transfer.finishedFiles, total: transfer.files})}` : reason;
 };
 
+// How long a transfer without a network still waits. Empty when it does not wait.
+const waitingTime = (transfer, t) => {
+  if (!isWaiting(transfer)) return '';
+  const seconds = transfer.secondsLeft ?? 0;
+  return seconds >= 60 ? t('share.waitMinutes', {count: Math.ceil(seconds / 60)}) : t('share.waitSeconds', {count: seconds});
+};
+
 const transferTone = transfer =>
-  !isOver(transfer) ? 'muted'
+  !isOver(transfer) ? (isWaiting(transfer) ? 'warn' : 'muted')
     : transfer.outcome === 'done' ? 'ok'
       : ['cancelled', 'cancelledThere', 'stopped'].includes(transfer.outcome) ? 'muted' : 'danger';
 
 // 'sync': there is no connection yet. 'alone': nobody else is there.
 const devicesState = state => (!state.connected ? 'sync' : state.devices.length ? 'ready' : 'alone');
 
+// Why a folder cannot go to this device: 'server', 'device' or null. The server
+// tells the phone about its own words too, unless it is too old to pass any on.
+const folderProblem = (state, device) => (!state.words ? 'server' : device.folders ? null : 'device');
+
 module.exports = {
-  formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  folderProblem, waitingTime, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
 };

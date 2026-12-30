@@ -67,6 +67,24 @@ internal class AndroidFileSharing(private val context: Context, private val repo
         connect()
     }
 
+    private val network = AndroidNetworkWatch(context, ::networkChanged).also { it.start() }
+
+    /** What went over the old network is lost. Files that can go on do so over the new one. */
+    private fun networkChanged(isThere: Boolean) {
+        Log.i(TAG, if (isThere) "Another network" else "No network")
+        engine.networkChanged()
+        question?.cancel()
+        onLine {
+            // A device with an older app would lose its files. Its connection may still hold for a moment.
+            if (!engine.holdsServer()) connection?.let {
+                it.forget()
+                it.close()
+            }
+            wait = FIRST_WAIT
+            if (isThere) connect() else engine.changed()
+        }
+    }
+
     private fun onLine(task: () -> Unit) {
         try {
             line.execute(task)
@@ -92,6 +110,8 @@ internal class AndroidFileSharing(private val context: Context, private val repo
     }
 
     private fun connectLater() {
+        // Without a network there is nothing to try: Android tells when there is one.
+        if (network.isOffline) wait = LONGEST_WAIT
         connectAfter(wait)
         wait = minOf(wait * 2, LONGEST_WAIT)
     }
@@ -134,6 +154,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
             socket = webSocket
             onLine {
                 if (connection === this) {
+                    Log.i(TAG, "Connected")
                     openedAt = SystemClock.elapsedRealtime()
                     toldName = deviceName()
                     engine.connected(this, toldName, relayLimit)
@@ -180,11 +201,13 @@ internal class AndroidFileSharing(private val context: Context, private val repo
     }
 
     fun send(deviceId: String, sources: List<Source>) = engine.send(deviceId, sources)
+    fun sendFolders(deviceId: String, name: String, folders: Int, sources: List<Source>) = engine.sendFolders(deviceId, name, folders, sources)
     fun cancel(id: String) = engine.cancel(id)
     fun dismiss(id: String) = engine.dismiss(id)
 
     /** Returns when nothing is being sent or saved any more. */
     fun stop() {
+        network.stop()
         line.shutdownNow()
         question?.cancel()
         line.awaitTermination(3, TimeUnit.SECONDS)
@@ -208,7 +231,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
         ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ClipCascade:files")?.apply { setReferenceCounted(false) }
 
-    /** A transfer without movement ends by itself, so this cannot stay on. */
+    /** A transfer without movement ends by itself, and one that waits for the network after ten minutes, so this cannot stay on. */
     @SuppressLint("WakelockTimeout")
     override fun busy(on: Boolean) {
         if (on) {
