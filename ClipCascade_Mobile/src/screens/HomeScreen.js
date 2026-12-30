@@ -8,7 +8,7 @@ import {useLanguage, useT} from '../I18n';
 import {useTheme} from '../theme';
 
 const TONES = {
-  connected: 'ok', connecting: 'warn', reconnecting: 'warn', starting: 'warn', stopping: 'warn', stopped: 'muted',
+  connected: 'ok', connecting: 'warn', reconnecting: 'warn', signedOut: 'warn', starting: 'warn', stopping: 'warn', stopped: 'muted',
 };
 
 const noteOf = ({notes = {}}, language) => notes[language] || Object.values(notes)[0];
@@ -62,7 +62,8 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
     connecting: 'sync.connectingText',
     reconnecting: 'sync.reconnectingText',
     stopped: 'sync.stoppedText',
-  }[state] || 'sync.changingText';
+    signedOut: '', // The words below say it all.
+  }[state] ?? 'sync.changingText';
 
   const {earlier} = splitTransfers(sharing.transfers);
 
@@ -76,7 +77,7 @@ export default function HomeScreen({sync, onToggle, onSignIn, sending, onSend, f
           <View style={[styles.dot, {backgroundColor: color}]} />
           <Heading style={{color}}>{t(`sync.${state}`)}</Heading>
         </View>
-        <Body muted>{t(text)}</Body>
+        {!!text && <Body muted>{t(text)}</Body>}
         <Problem message={sync.message} onSignIn={onSignIn} />
         {running && <DirectConnections message={sync.direct} />}
         {running && <Problem message={directStatus(sync.direct)?.problem} onSignIn={onSignIn} />}

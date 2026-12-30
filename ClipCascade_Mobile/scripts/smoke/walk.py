@@ -1692,6 +1692,8 @@ class Walk:
                 problem("The computer went on sending to a phone that is signed out")
             wait_for(t("share.end.signedOut"), timeout=15)
             wait_for(t("sync.detail.signInExpired"), timeout=60)
+            if not find(read_nodes(), t("sync.signedOut")) or find(read_nodes(), t("sync.reconnectingText")):
+                problem("The phone still talks about its connection")
             print(f"the phone says so after {time.time() - started:.1f} s")
             screen("home-signed-out", "light")
             print_screen()
@@ -1722,7 +1724,8 @@ class Walk:
             wait_for(t("devices.done", name=computer.name))
             screen("devices-done-vi", "light")
             print_screen()
-            if find(read_nodes(), computer.name):
+            # The one of an earlier step has the same name, but is not connected.
+            if find(read_nodes(), f"{t('devices.kind.linux')} · {t('devices.connected')}"):
                 problem("The computer is still in the list")
             try:
                 problem(f"The computer still sees {account.devices()}")

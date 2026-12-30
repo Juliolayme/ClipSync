@@ -58,7 +58,7 @@ test('keys built from a value exist for every value', () => {
   const expected = {
     'tab.': ['home', 'history', 'share', 'settings'],
     'history.': ['now', 'minutes', 'hours', 'days'],
-    'sync.': ['connected', 'connecting', 'reconnecting', 'stopped', 'starting', 'stopping'],
+    'sync.': ['connected', 'connecting', 'reconnecting', 'signedOut', 'stopped', 'starting', 'stopping'],
     'send.result.': ['sent', 'noDevice', 'empty', 'tooLarge', 'typeOff', 'sendOff', 'notConnected', 'notRunning',
       'superseded', 'timeout', 'failed'],
     'share.phase.': ['waiting', 'asking', 'connecting'],
