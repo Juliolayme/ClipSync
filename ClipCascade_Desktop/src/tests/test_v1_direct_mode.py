@@ -49,6 +49,13 @@ class TestDirectMode(unittest.TestCase):
             time.sleep(0.05)
         self.assertTrue(linked(), "the two never got a direct connection")
 
+        # Signed out from elsewhere, one of them ends it, also when the other one has not heard of it.
+        managers["a"].leave_peers()
+        deadline = time.monotonic() + 15
+        while managers["a"].data_channels and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual((managers["a"].data_channels, managers["a"].live_connections), ({}, 0))
+
         async def close(manager):
             manager.is_login_phase = True
             await asyncio.wait_for(manager._cleanup_peer_connections(), 10)

@@ -150,6 +150,10 @@ STRINGS = {
             "or tell the person who runs the server."
         ),
         "login_error.unknown": "Could not sign in. Check the server address and your network, then try again.",
+        "login_error.other_server": (
+            "This is not the server you used at this address before. Your password was not sent. "
+            "If you have just set up your server anew or changed its settings, sign in once more. If not, choose your server from the list."
+        ),
         "login_error.sync_failed": (
             "Your username and password are right, but syncing could not start. "
             "If the server is behind another web server, it must also allow WebSocket connections."
@@ -213,6 +217,16 @@ STRINGS = {
         "limit_range": "Choose a size between 1 byte and 8 PiB.",
         "limit_minimum": "The size must be at least 1 byte.",
         "limit_invalid": "This size is not valid.",
+
+        # Servers found in the network
+        "found_title": "Found in this network",
+        "found_use": "Use",
+        "found_known": "{address} · you used it before",
+        "found_here": "{address} · this computer",
+        "found_unnamed": "A server",
+        "found_advice": (
+            "Use this only in your own network. The address has to be one of those in the server's window."
+        ),
 
         # Login window help
         "help_server": (
@@ -369,6 +383,11 @@ STRINGS = {
         "notify_more_files": "and {count} more",
         "notify_connection_lost": "Connection lost",
         "notify_connection_lost_message": "Check your network. ClipCascade keeps trying to reconnect.",
+        "notify_server_moved": "Your server was found again",
+        "notify_server_moved_message": "It has a new address: {server}. You do not need to do anything.",
+        "notify_server_stranger": "Your server is not at its address",
+        "notify_server_stranger_message": "Another device answers at {server}. ClipCascade sends it nothing and keeps looking. "
+                                          "If you set up your server anew or changed its settings, choose “{menu}” and sign in again.",
         "notify_sign_in_needed": "This computer is signed out",
         "notify_sign_in_needed_message": "Perhaps you did it on another device, or changed the password. Your history is "
                                          "still here. Choose “{menu}” in the tray menu.",
@@ -624,13 +643,13 @@ STRINGS = {
         "devices_sign_out_others": "Sign out all other devices",
         "devices_ask": "Sign out {name}?",
         "devices_ask_text": (
-            "It stops syncing right away and has to sign in again to go on. Its clipboard history and the old "
-            "encryption key stay on it. If you have lost this device, change your password too."
+            "It stops syncing right away and has to sign in again to go on. Its clipboard history, snippets and the "
+            "old encryption key stay on it. If you have lost this device, change your password too."
         ),
         "devices_ask_others": "Sign out all other devices?",
         "devices_ask_others_text": (
             "Only this computer stays signed in. The others stop syncing right away and have to sign in again. "
-            "Their clipboard history and the old encryption key stay on them. If you have lost a device, change "
+            "Their clipboard history, snippets and the old encryption key stay on them. If you have lost a device, change "
             "your password too."
         ),
         "devices_done": "{name} is signed out.",
@@ -704,7 +723,7 @@ STRINGS = {
         "tray_pause": "Pause",
         "pause_minutes": "{count} minutes",
         "pause_open_end": "Until I turn it back on",
-        "tray_resume": "Turn sync back on",
+        "tray_resume": "Resume sync",
         "tray_arrived": "Arrived while paused: {count}…",
         "pause_status": "Paused, {left}",
         "pause_status_open_end": "Paused until you turn it back on",
@@ -717,7 +736,7 @@ STRINGS = {
         "pause_lost.other": "{count} items arrived but could not be kept.",
         "pause_text": "Sync is paused, {left}.",
         "pause_text_open_end": "Sync is paused until you turn it back on.",
-        "pause_resume": "Turn on",
+        "pause_resume": "Resume",
         "pause_not_saved": (
             "Sync is paused, but this could not be saved. After a restart of the app it would run again."
         ),
@@ -971,6 +990,10 @@ STRINGS = {
             "Máy chủ đang gặp sự cố (mã {status}). Thử lại sau, hoặc báo cho người quản lý máy chủ."
         ),
         "login_error.unknown": "Chưa đăng nhập được. Kiểm tra địa chỉ máy chủ và mạng rồi thử lại.",
+        "login_error.other_server": (
+            "Đây không phải máy chủ bạn từng dùng ở địa chỉ này. Mật khẩu chưa được gửi đi. "
+            "Nếu bạn vừa cài lại máy chủ hoặc đổi cài đặt của nó, hãy bấm đăng nhập lần nữa. Nếu không, hãy chọn máy chủ của bạn trong danh sách."
+        ),
         "login_error.sync_failed": (
             "Tên đăng nhập và mật khẩu đúng, nhưng chưa bắt đầu đồng bộ được. "
             "Nếu máy chủ nằm sau một máy chủ web khác thì máy đó phải cho phép kết nối WebSocket."
@@ -1034,6 +1057,16 @@ STRINGS = {
         "limit_range": "Chọn dung lượng từ 1 byte đến dưới 8 PiB.",
         "limit_minimum": "Dung lượng ít nhất là 1 byte.",
         "limit_invalid": "Dung lượng này không hợp lệ.",
+
+        # Máy chủ tìm thấy trong mạng
+        "found_title": "Tìm thấy máy chủ trong mạng này",
+        "found_use": "Dùng",
+        "found_known": "{address} · bạn đã dùng",
+        "found_here": "{address} · chính máy này",
+        "found_unnamed": "Một máy chủ",
+        "found_advice": (
+            "Chỉ dùng trong mạng của bạn. Địa chỉ phải có trong cửa sổ của máy chủ."
+        ),
 
         # Giải thích trong cửa sổ đăng nhập
         "help_server": (
@@ -1189,6 +1222,11 @@ STRINGS = {
         "notify_more_files": "và {count} tệp nữa",
         "notify_connection_lost": "Mất kết nối",
         "notify_connection_lost_message": "Kiểm tra mạng của bạn. ClipCascade đang tự kết nối lại.",
+        "notify_server_moved": "Đã tìm lại được máy chủ",
+        "notify_server_moved_message": "Máy chủ của bạn có địa chỉ mới: {server}. Bạn không cần làm gì.",
+        "notify_server_stranger": "Máy chủ không còn ở địa chỉ cũ",
+        "notify_server_stranger_message": "Một thiết bị khác đang trả lời ở {server}. ClipCascade không gửi gì tới đó và vẫn đang tìm. "
+                                          "Nếu bạn vừa cài lại máy chủ hoặc đổi cài đặt của nó, hãy chọn “{menu}” rồi đăng nhập lại.",
         "notify_sign_in_needed": "Máy này đã bị đăng xuất",
         "notify_sign_in_needed_message": "Có thể bạn đã đăng xuất từ thiết bị khác, hoặc vừa đổi mật khẩu. Lịch sử sao chép vẫn còn. "
                                          "Bạn chọn “{menu}” trong menu ở khay.",
@@ -1441,13 +1479,13 @@ STRINGS = {
         "devices_sign_out_others": "Đăng xuất mọi máy khác",
         "devices_ask": "Đăng xuất {name}?",
         "devices_ask_text": (
-            "Máy đó ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép và khóa mã hóa cũ "
-            "vẫn còn trên máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
+            "Máy đó ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép, mẫu câu và khóa "
+            "mã hóa cũ vẫn còn trên máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
         ),
         "devices_ask_others": "Đăng xuất mọi máy khác?",
         "devices_ask_others_text": (
             "Chỉ máy tính này còn đăng nhập. Các máy kia ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. "
-            "Lịch sử sao chép và khóa mã hóa cũ vẫn còn trên các máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
+            "Lịch sử sao chép, mẫu câu và khóa mã hóa cũ vẫn còn trên các máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
         ),
         "devices_done": "Đã đăng xuất {name}.",
         "devices_done_others": "Đã đăng xuất mọi máy khác.",
@@ -1519,7 +1557,7 @@ STRINGS = {
         "tray_pause": "Tạm dừng",
         "pause_minutes": "{count} phút",
         "pause_open_end": "Đến khi tôi bật lại",
-        "tray_resume": "Bật lại đồng bộ",
+        "tray_resume": "Tiếp tục đồng bộ",
         "tray_arrived": "Đến lúc tạm dừng: {count} mục…",
         "pause_status": "Tạm dừng, {left}",
         "pause_status_open_end": "Tạm dừng đến khi bạn bật lại",
@@ -1532,12 +1570,12 @@ STRINGS = {
         "pause_lost.other": "{count} mục đã đến nhưng không giữ lại được.",
         "pause_text": "Đang tạm dừng đồng bộ, {left}.",
         "pause_text_open_end": "Đang tạm dừng đồng bộ đến khi bạn bật lại.",
-        "pause_resume": "Bật lại",
+        "pause_resume": "Tiếp tục",
         "pause_not_saved": (
             "Đã tạm dừng, nhưng app chưa ghi nhớ được. Nếu mở lại app, đồng bộ sẽ chạy lại."
         ),
         "pause_over_title": "Đồng bộ đã bật lại",
-        "pause_over_text": "Từ giờ nội dung bạn chép lại được gửi sang các máy khác.",
+        "pause_over_text": "Từ giờ, nội dung bạn chép sẽ lại được gửi sang các máy khác.",
         "status_and_pause": "{status} · {pause}",
         "tray_just_copied": "Nội dung tôi chép",
         "tray_just_copied_armed": "Nội dung tôi chép (lần tới không gửi)",

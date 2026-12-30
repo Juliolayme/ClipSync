@@ -73,6 +73,7 @@ packages = [
     "history",
     "interfaces",
     "link",
+    "finding",
     "p2p",
     "stomp_ws",
     "utils",

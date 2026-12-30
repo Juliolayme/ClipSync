@@ -6,6 +6,7 @@ from core.config import Config
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
+from finding import identity
 from utils import login_errors
 from utils.login_errors import LoginFailure
 from utils.ssl_helper import requests_verify_arg
@@ -101,6 +102,7 @@ class RequestManager:
                     return self._moved(response.url)
                 login_url = self.config.data["server_url"] + LOGIN_URL
 
+            identity.require(self.config)
             # Login with the credentials
             form_data = {
                 "username": self.config.data["username"],
@@ -115,6 +117,7 @@ class RequestManager:
                 return self._moved(urljoin(login_url, response.headers.get("Location", "")))
             if response.is_redirect:
                 # The usual answer to a sign-in, right or wrong. Only this page is opened, nothing is sent.
+                identity.require(self.config)  # The new cookie goes along.
                 response = session.get(
                     urljoin(login_url, response.headers["Location"]), verify=self._verify(), timeout=LOGIN_TIMEOUT)
             if response.status_code != 200:
@@ -144,7 +147,7 @@ class RequestManager:
     def binary_recipients(self):
         """An authenticated, per-transfer snapshot; old servers fall back to v1."""
         try:
-            response = requests.get(self.config.data["server_url"].rstrip("/") + "/clipbinary/recipients",
+            response = requests.get(identity.require(self.config) + "/clipbinary/recipients",
                                     headers={"Cookie": self.format_cookie(self.config.data["cookie"])},
                                     verify=self._verify(), timeout=3)
             if response.status_code != 200:
@@ -159,13 +162,13 @@ class RequestManager:
                        and type(peer.get("binary")) is bool for peer in peers):
                 return None
             return {flag: [peer["id"] for peer in peers if peer["binary"] == flag] for flag in (False, True)}
-        except (requests.RequestException, ValueError, TypeError):
+        except (requests.RequestException, ConnectionError, ValueError, TypeError):
             return None
 
     def maxsize(self) -> int:
         try:
             response = RequestManager.get(
-                url=self.config.data["server_url"] + MAXSIZE_URL,
+                url=identity.require(self.config) + MAXSIZE_URL,
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
                 },
@@ -185,7 +188,7 @@ class RequestManager:
     def get_server_mode(self) -> str:
         try:
             response = RequestManager.get(
-                url=self.config.data["server_url"] + SERVER_MODE_URL,
+                url=identity.require(self.config) + SERVER_MODE_URL,
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
                 },
@@ -203,7 +206,7 @@ class RequestManager:
     def get_stun_url(self) -> str:
         try:
             response = RequestManager.get(
-                url=self.config.data["server_url"] + STUN_URL,
+                url=identity.require(self.config) + STUN_URL,
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
                 },
@@ -235,7 +238,7 @@ class RequestManager:
     def logout(self):
         try:
             response = RequestManager.post(
-                url=self.config.data["server_url"] + LOGOUT_URL,
+                url=identity.require(self.config) + LOGOUT_URL,
                 data={"_csrf": self.config.data["csrf_token"]},
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
@@ -250,7 +253,7 @@ class RequestManager:
     def get_csrf_token(self) -> str:
         try:
             response = RequestManager.get(
-                url=self.config.data["server_url"] + CSRF_URL,
+                url=identity.require(self.config) + CSRF_URL,
                 headers={
                     "Cookie": RequestManager.format_cookie(self.config.data["cookie"])
                 },

@@ -16,11 +16,13 @@ import {
   RTCSessionDescription,
 } from 'react-native-webrtc';
 import {discoverServer} from './ServerDiscovery';
+import {ServerFinder} from './ServerFinder';
 import {checkForUpdates} from './UpdateChecker';
 import {recordHistory} from './ClipboardHistory';
 import {countArrival, isPaused, onPauseChanged, readPause, RESUME_ACTION} from './Pause';
 import {t} from './I18n';
 import {downloadDirectoryLabel} from './DownloadDirectory';
+import {syncDetail} from './SyncStatus';
 import {webSocketErrorMessage, webSocketCloseMessage} from './WebSocketStatus';
 import {isClipboardSyncEnabled, isTypeSharingEnabled} from './DevicePreferences';
 import {readClipboardStream, readClipboardBytes, fileUris, encodeFiles, deliverPendingShare} from './FileTransfer';
@@ -148,6 +150,7 @@ module.exports = async (inputData = null) => {
       signal.addEventListener('abort', finish);
       if (signal.aborted) finish();
     });
+    const serverFinder = new ServerFinder(NativeModules.HomeServer);
     let clipboardStarted = false;
     const stopClipboard = async () => {
       if (clipboardStarted) {
@@ -256,20 +259,35 @@ module.exports = async (inputData = null) => {
           'max_clipboard_size_local_limit_bytes',
         ];
         let settings = await getMultipleDataFromAsyncStorage(keys);
+        let leavePeers = async () => {};
+        // Everything the app sends waits for the same proof (find/HomeServer.kt). This also looks where the server is.
+        const {HomeServer} = NativeModules;
         const refreshSettings = async () => {
+          const isOver = () => !run.isCurrent() || serviceController.signal.aborted || transportStopped;
+          let latest = settings;
           while (run.isCurrent() && !serviceController.signal.aborted && !transportStopped && (await getDataFromAsyncStorage('wsIsRunning')) === 'true') {
             try {
-              const next = await discoverServer(settings, fetch, serviceController.signal);
+              const moved = await serverFinder.beforeConnecting();
+              if (isOver()) return null;
+              if (moved) {
+                await HomeServer.moveTo(moved);
+                latest = {...latest, server_url: moved};
+              }
+              const next = await discoverServer(latest, fetch, serviceController.signal);
               if (!run.isCurrent() || serviceController.signal.aborted || transportStopped || (await getDataFromAsyncStorage('wsIsRunning')) !== 'true') return null;
               for (const key of ['server_mode', 'websocket_url', 'stun_url', 'maxsize']) {
                 await setDataInAsyncStorage(key, next[key]);
               }
               // The server answers, so files can connect now as well.
               if (run.isCurrent()) startFileSharing();
+              serverFinder.connected().catch(() => {}); // Nothing waits for it.
               return next;
             } catch (error) {
               if (!run.isCurrent() || serviceController.signal.aborted || transportStopped) return null;
-              await setDataInAsyncStorage('wsStatusMessage', '❌ ' + error.message + '; retrying…');
+              const message = '❌ ' + error.message + '; retrying…';
+              await setDataInAsyncStorage('wsStatusMessage', message);
+              // Signed out: nothing goes on directly either, whether or not the others have noticed.
+              if (syncDetail(message)?.kind === 'signInExpired') await leavePeers();
               await waitForRetry();
             }
           }
@@ -1269,6 +1287,12 @@ module.exports = async (inputData = null) => {
               p2pShuttingDown = false;
             }
           }
+
+          leavePeers = async () => {
+            if (!Object.keys(peerConnections).length) return;
+            await cleanupPeerConnections();
+            await p2pStatusMessageChanged();
+          };
 
           const initializeWebSocketSignalingClient = track(async () => {
             if (!signalingStopped && wsSignalingClient == null) {

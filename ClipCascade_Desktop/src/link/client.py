@@ -7,6 +7,7 @@ import requests
 
 from core.constants import CSRF_URL, SERVER_MODE_URL
 from files.signaling import KINDS, clean_name
+from finding import identity
 from utils.request_manager import RequestManager
 from utils.ssl_helper import requests_verify_arg
 
@@ -38,7 +39,7 @@ class LinkClient:
         try:
             # Never follow the server elsewhere: this carries the session.
             answer = requests.request(
-                method, self._config.data["server_url"].rstrip("/") + path, headers=headers, json=body,
+                method, identity.require(self._config) + path, headers=headers, json=body,
                 verify=requests_verify_arg(self._config), timeout=TIMEOUT, allow_redirects=False)
         except (requests.RequestException, OSError) as error:
             logging.info("No answer about adding a phone (%s)", type(error).__name__)

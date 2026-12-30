@@ -1,14 +1,18 @@
 import {useEffect, useRef, useState} from 'react';
-import {NativeModules, StyleSheet, findNodeHandle} from 'react-native';
+import {NativeModules, Pressable, StyleSheet, findNodeHandle} from 'react-native';
 import {Banner, Body, Button, Card, Field, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
 import {
   BackgroundSettings, ClipboardSettings, NotificationSettings, SecuritySettings,
 } from '../components/settings';
 import {useT} from '../I18n';
+import {RADIUS, useTheme} from '../theme';
 
 // onScan is missing where there is no camera.
-export default function SignInScreen({form, onChange, password, onPassword, remembered, busy, failure, onSubmit, onScan, settings}) {
+export default function SignInScreen({
+  form, onChange, password, onPassword, remembered, busy, failure, onSubmit, onScan, settings, nearby = [],
+}) {
   const t = useT();
+  const theme = useTheme();
   const [advanced, setAdvanced] = useState(false);
   const [visible, setVisible] = useState(false);
   const passwordRef = useRef(null);
@@ -53,6 +57,29 @@ export default function SignInScreen({form, onChange, password, onPassword, reme
         submitBehavior="submit"
         onSubmitEditing={() => usernameRef.current?.focus()}
       />
+      {nearby.length > 0 && !busy && (
+        <Card title={t('login.found')}>
+          {nearby.map(({name, url, known}) => {
+            const address = url.replace(/^http:\/\//, '');
+            const title = name || t('login.foundUnnamed');
+            return (
+              <Pressable
+                key={url}
+                accessibilityRole="button"
+                accessibilityLabel={t('login.foundUse', {name: title, address})}
+                android_ripple={{color: theme.hover}}
+                onPress={() => onChange('server_url', url)}
+                style={[styles.server, {borderColor: theme.border}]}
+              >
+                <Body>{title}</Body>
+                {/* Not beside the name: a stranger's server can call itself "Home (you used it before)". */}
+                <Small>{known ? t('login.foundKnown', {address}) : address}</Small>
+              </Pressable>
+            );
+          })}
+          <Small>{t('login.foundAdvice')}</Small>
+        </Card>
+      )}
       <Field
         inputRef={usernameRef}
         label={t('login.username')}
@@ -124,4 +151,5 @@ export default function SignInScreen({form, onChange, password, onPassword, reme
 
 const styles = StyleSheet.create({
   form: {marginTop: 20},
+  server: {minHeight: 48, justifyContent: 'center', borderWidth: 1, borderRadius: RADIUS, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8},
 });

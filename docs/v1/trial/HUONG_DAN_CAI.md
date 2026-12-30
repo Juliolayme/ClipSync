@@ -8,6 +8,8 @@ Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 
 2. Thoát app ở khay hệ thống. Chép `ClipCascade.exe` mới đè lên tệp cũ rồi mở lại.
 3. Mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật.
 
+Lịch sử, cài đặt và lần đăng nhập vẫn còn. Muốn quay lại bản 3.11.0 thì chép tệp `ClipCascade.exe` và thư mục `May chu` cũ về chỗ cũ, dữ liệu vẫn dùng được, nhưng bản cũ chỉ giữ 200 mục lịch sử mới nhất. Trên điện thoại phải gỡ app rồi cài lại, nên lịch sử và mẫu câu trên điện thoại sẽ mất.
+
 Trong gói có:
 
 | Mục | Dùng cho |
@@ -20,7 +22,7 @@ Trong gói có:
 
 1. Giải nén cả gói vào một thư mục riêng, ví dụ `D:\ClipCascade`.
 2. Mở thư mục `May chu`, bấm đúp **start-server.bat**. Nếu Windows hiện cảnh báo, bấm **More info** rồi **Run anyway**.
-3. Khi tường lửa hỏi, chọn mạng **Private** rồi **Allow access**.
+3. Khi tường lửa hỏi, chọn mạng **Private** rồi **Allow access**. Một lần này là đủ, kể cả cho việc app tự tìm máy chủ.
 4. Giữ cửa sổ màu đen mở. Cửa sổ này ghi các địa chỉ để dùng ở bước sau.
 
 ## 2. Đổi mật khẩu lần đầu
@@ -34,7 +36,7 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 ## 3. Cài trên Windows
 
 1. Chuyển `ClipCascade.exe` vào một thư mục riêng, ví dụ `D:\ClipCascade\App`, rồi bấm đúp để mở. Bấm **More info**, **Run anyway** nếu được hỏi.
-2. Điền địa chỉ máy chủ `http://localhost:8080`, tên `admin` và mật khẩu bạn vừa đặt, rồi bấm **Đăng nhập**.
+2. Địa chỉ máy chủ là `http://localhost:8080`, thường đã điền sẵn. Điền tên `admin` và mật khẩu bạn vừa đặt, rồi bấm **Đăng nhập**.
 3. App nằm ở khay hệ thống, cạnh đồng hồ. Bấm đúp vào biểu tượng, hoặc nhấn **Ctrl+Alt+H**, để mở lịch sử sao chép.
 
 ## 4. Cài trên Android
@@ -45,7 +47,7 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 4. Trên điện thoại, mở ClipCascade, bấm **Quét mã** rồi đưa camera vào mã đó.
 5. Hai máy hiện cùng một số. Trên máy tính, bấm **Cho vào**. Điện thoại đăng nhập và tự bật đồng bộ.
 
-Không quét được thì gõ tay: địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ máy chủ (không dùng `localhost`), tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
+Không quét được thì tự đăng nhập. Cùng Wi-Fi thì app hiện **Tìm thấy máy chủ trong mạng này**, bấm vào tên máy là điền xong địa chỉ. Trước khi bấm, so địa chỉ đó với các địa chỉ ghi trong cửa sổ máy chủ. Không thấy thì gõ tay địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ đó (không dùng `localhost`). Tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
 
 ## 5. Dùng hằng ngày
 
@@ -57,28 +59,32 @@ Không quét được thì gõ tay: địa chỉ có dạng `http://192.168.…:
 - **Trên máy tính:** bấm chuột phải vào biểu tượng ở khay, chọn **Gửi tệp…**, chọn máy nhận, chọn tệp rồi bấm **Gửi**.
 - **Trên điện thoại:** ở màn hình chính, bấm **Gửi tệp**. Bạn cũng có thể bấm **Chia sẻ** trong app khác rồi chọn ClipCascade.
 - Tệp tự lưu vào thư mục `ClipCascade` trong thư mục tải xuống của máy nhận.
-- **Cả thư mục:** bấm **Chọn thư mục…**. Máy nhận có đúng thư mục đó, không cần nén. Hai máy đều phải dùng bản 3.12.0.
+- **Cả thư mục:** bấm **Chọn thư mục**. Máy nhận có đúng thư mục đó, không cần nén. Hai máy đều phải dùng bản 3.12.0.
 - **Mạng đứt giữa chừng:** hai máy chờ tối đa 10 phút rồi tự gửi tiếp từ chỗ dừng. Tắt app thì phải gửi lại.
 - Cùng Wi-Fi thì tệp đi thẳng, không giới hạn dung lượng. Khác mạng thì tệp đi qua máy chủ, tối đa 100 MB mỗi lần gửi.
 - Gửi giữa hai máy Windows, tường lửa có thể hỏi một lần. Chọn mạng **Private** rồi **Allow access**.
 
 ## Tạm dừng, mẫu câu và làm sạch link
 
-- **Tạm dừng:** ở khay trên máy tính, hoặc ở màn hình chính trên điện thoại. Chọn 5, 15, 30 phút hoặc đến khi bật lại. Trong lúc đó app không đọc và không gửi gì. Đồ từ máy khác tới nằm trong lịch sử.
-- **Chỉ giữ trên máy này:** ở khay chọn **Không gửi lần chép tới**, hoặc thêm chương trình vào **Chương trình không đồng bộ** trong cài đặt.
-- **Bỏ định dạng:** ở khay, giữ lại chữ và bỏ phông, màu.
-- **Làm sạch link:** mở menu của một link trong lịch sử, xem link mới rồi bấm **Chép link sạch**.
-- **Mẫu câu:** nằm cạnh lịch sử. Viết `{ngày}`, `{giờ}` để tự điền, hoặc `{tên}` để app hỏi khi chép.
+- **Tạm dừng:** trên máy tính, bấm chuột phải vào biểu tượng ở khay rồi chọn **Tạm dừng**. Trên điện thoại, khi đồng bộ đang chạy, bấm **Tạm dừng đồng bộ** ở màn hình chính. Chọn 5, 15, 30 phút hoặc đến khi bật lại. Trong lúc đó app không tự đọc và không tự gửi gì. Thứ bạn tự bấm gửi và tệp đang gửi vẫn đi. Đồ từ máy khác tới nằm trong lịch sử. Bấm **Tiếp tục đồng bộ** để bật lại sớm.
+- **Giữ riêng trên máy tính:** ở khay, vào **Nội dung tôi chép** rồi chọn **Không gửi lần chép tới**. Có chương trình không bao giờ muốn gửi thì cũng ở đó, chọn **Chương trình không đồng bộ…** rồi thêm vào.
+- **Bỏ phông và màu:** ở khay, vào **Nội dung tôi chép** rồi chọn **Bỏ định dạng nội dung vừa chép**.
+- **Link gọn hơn:** trong lịch sử, bấm **Khác** ở dòng có link (trên điện thoại là nút ba chấm), chọn **Làm sạch link**, xem link mới rồi bấm **Chép link sạch**.
+- **Đoạn hay dùng:** mở lịch sử rồi chọn **Mẫu câu**. Viết `{ngày}`, `{giờ}` để tự điền, hoặc `{tên}` để app hỏi khi chép.
 
 ## Thiết bị đang đăng nhập
 
-Trong cài đặt của app và trên trang web có danh sách các máy đang đăng nhập. Bấm **Đăng xuất máy này** để cắt một máy ngay. Mất máy thì hãy đổi mật khẩu nữa.
+Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên điện thoại, mục **Thiết bị đang đăng nhập** nằm trong **Cài đặt**. Trang web cũng có danh sách này. Bấm **Đăng xuất máy này** để cắt một máy ngay. Mất máy thì hãy đổi mật khẩu nữa, vì lịch sử, mẫu câu và khóa mã hóa cũ vẫn còn trên máy đó.
+
+Đăng xuất không xóa lịch sử và mẫu câu. Trước khi đưa máy cho người khác dùng, bạn hãy tự xóa hai phần đó.
 
 ## Khi gặp trục trặc
 
 | Chuyện gì xảy ra | Thử cách này |
 |---|---|
 | Điện thoại báo không tìm thấy máy chủ | Kiểm tra hai máy cùng Wi-Fi, cửa sổ máy chủ còn mở và tường lửa đã cho phép mạng Private |
+| App không tự thấy máy chủ | Vài bộ phát Wi-Fi và Wi-Fi dành cho khách chặn các máy hỏi nhau. Gõ tay địa chỉ là được |
+| App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt `CC_DISCOVERY_ENABLED`, thì đăng xuất rồi đăng nhập lại |
 | Đăng nhập được nhưng không nhận gì | Mục Mã hóa phải giống nhau trên mọi thiết bị, và mật khẩu phải là mật khẩu mới |
 | Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
 | Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0 trở lên, đang mở app và đăng nhập cùng tài khoản |
@@ -89,10 +95,13 @@ Trong cài đặt của app và trên trang web có danh sách các máy đang �
 ## Cần biết
 
 - Địa chỉ `http://` chỉ nên dùng trong mạng nhà bạn. Muốn dùng ngoài Internet thì cần HTTPS.
+- Địa chỉ của máy chủ trong Wi-Fi đôi khi đổi, hay gặp sau khi khởi động lại bộ phát. App đã đăng nhập sẽ tự tìm lại đúng máy chủ đó, thường trong vòng một phút, không phải làm gì.
+- Nếu bạn mở máy chủ ra Internet, hãy đặt `CC_DISCOVERY_ENABLED=false` trước khi chạy **start-server.bat**.
+- Tệp `May chu\database\server_key.pem` là chìa khóa để các app nhận ra máy chủ của bạn. Giữ nó cùng thư mục `database`, đừng gửi cho ai.
 - Mỗi lần bật lại máy tính, bấm đúp **start-server.bat** trước. App nào đang mở sẽ tự nối lại, không phải nhập lại mật khẩu.
 - Muốn giữ một bản sao lưu thì đóng cửa sổ máy chủ rồi chép thư mục `May chu\database`. Khi dùng lại bản đó, mật khẩu cũng quay về lúc sao lưu. Máy bị mất sau lúc đó lại vào được, nên hãy đổi mật khẩu thêm một lần.
 - Sau khi cập nhật app trên điện thoại, đồng bộ tự chạy lại. Với Android 11 trở xuống, bạn bấm vào thông báo **Đồng bộ đã dừng** để bật lại.
-- App báo khi có bản mới, nhưng không tự tải hay tự cài. Muốn tắt thì bỏ chọn **Báo khi có bản mới** trong cài đặt.
+- App báo khi có bản mới, nhưng không tự tải hay tự cài. Muốn tắt thì bỏ chọn **Báo khi có bản mới**: trên điện thoại ở **Cài đặt**, trên máy tính ở khay, vào **Trợ giúp** rồi chọn **Kiểm tra bản mới…**.
 - ClipCascade dựa trên dự án mã mở của Sathvik Rao, giấy phép GPL-3.0. Bản sao giấy phép nằm trong gói.
 
 ## Chia sẻ với người khác
@@ -103,6 +112,6 @@ Dùng khi muốn gửi cho máy không đăng nhập tài khoản của bạn. H
 2. Máy thứ hai quét mã hoặc gõ 6 số.
 3. Xem hai máy có hiện cùng một số không, rồi bấm **Đồng ý** trên máy thứ nhất. Nếu gõ 6 số thì máy thứ hai cũng bấm **Có**.
 
-Trong lúc so số bạn có thể chuyển sang app khác để nhắn cho người kia, hai máy giữ kết nối thêm tối đa một phút.
+Trong lúc so số bạn có thể chuyển sang app khác để nhắn cho người kia, hai máy giữ kết nối thêm tối đa 2 phút.
 
 Máy chủ trên máy tính ở nhà chưa có HTTPS, nên lúc này chỉ thử được giữa app trên điện thoại và trình duyệt trên chính máy tính chạy máy chủ, hoặc giữa hai điện thoại có app. Khi máy chủ nằm trên Lightsail thì người kia chỉ cần trình duyệt, ở đâu cũng được.

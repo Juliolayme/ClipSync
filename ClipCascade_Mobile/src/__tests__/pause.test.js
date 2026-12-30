@@ -251,6 +251,24 @@ describe.each(['P2S', 'P2P'])('%s', mode => {
     await receive({'b.txt': new Uint8Array([1])}, 'files');
     await until(() => phone.pause.lost === 1, 'the first file to be counted as lost');
   });
+
+  if (mode === 'P2P') {
+    test('a phone that was signed out elsewhere leaves the direct connections', async () => {
+      await connect();
+      const close = jest.spyOn(mockChannel, 'close');
+      // The server shows its sign-in page now.
+      global.fetch = jest.fn(async () => ({ok: true, status: 200, json: async () => JSON.parse('<!DOCTYPE html>')}));
+      const wait = setTimeout;
+      const soon = jest.spyOn(global, 'setTimeout').mockImplementation((run, time) => wait(run, Math.min(time, 50)));
+      await socket.onclose({code: 1008, reason: 'Session revoked'});
+      await until(() => close.mock.calls.length, 'the direct connection to be closed');
+      soon.mockRestore();
+      copied('copied after the sign-out');
+      await settle();
+      expect(sent()).toBe('');
+      await until(() => phone.read('p2pStatusMessage')?.includes('Peers: 0'), 'the screen to say so');
+    });
+  }
 });
 
 test('something copied just before the pause does not go out during it', async () => {

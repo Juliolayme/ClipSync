@@ -27,6 +27,7 @@ import StartForegroundService from './StartForegroundService';
 import {stopServiceRun} from './ServiceLifecycle';
 import {serviceStatus} from './ServiceStatus';
 import {discoverServer} from './ServerDiscovery';
+import {serversToOffer} from './ServerFinder';
 import {mayBePlain, parseServerAddress} from './ServerAddress';
 import {authenticateSession} from './LoginSession';
 import {loginFailureReason, isWorthRetrying} from './LoginErrors';
@@ -118,6 +119,7 @@ const isCancel = error =>
  * (file) ShareRules.js
  * (file) ShareSession.js
  * (file) ShareTools.js
+ * (file) SignedInDevices.js
  * (file) SnippetRules.js
  * (file) Snippets.js
  * (file) StartForegroundService.js
@@ -190,6 +192,8 @@ const FETCH_TIMEOUT = 5000; // 5 seconds
 const GITHUB_URL = 'https://github.com/Sathvik-Rao/ClipCascade';
 const HELP_URL = 'https://github.com/Juliolayme/ClipSync/blob/main/README.md';
 const METADATA_URL = 'https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/metadata.json';
+
+const LOOK_NEARBY_MS = [0, 30000, 60000, 90000, 120000]; // after the form has opened
 
 // The sync service reads these once, when it starts.
 const NEEDS_SYNC_RESTART = new Set(['enable_websocket_status_notification']);
@@ -517,6 +521,8 @@ export default function App() {
       'fileDownloadStatus',
       'fileDownloadInProgress',
       'downloadFiles',
+      'server_url',
+      'server_moved',
     ];
 
     while (isMountedRef.current) {
@@ -524,6 +530,12 @@ export default function App() {
       setAvailableFileCount(Number(latest.availableFileCount) || 0);
       setFileDownloadStatus(latest.fileDownloadStatus || '');
       setIsDownloadingFiles(latest.fileDownloadInProgress === 'true' || latest.downloadFiles === 'true');
+
+      if (latest.server_moved === 'true') {
+        await setDataInAsyncStorage('server_moved', 'false');
+        setData(previous => ({...previous, server_url: latest.server_url}));
+        notify(t('sync.serverMoved', {address: latest.server_url.replace(/^https?:\/\//, '')}));
+      }
 
       // Let the action handler display progress while starting/stopping. Apply
       // the next snapshot afterwards, including unexpected service exits.
@@ -835,6 +847,14 @@ export default function App() {
     return agreed;
   };
 
+  // Another device than before answers at an address where this phone was signed in.
+  const agreesToStranger = address => new Promise(resolve => {
+    Alert.alert(t('login.strangerTitle'), t('login.strangerText', {server: address.replace(/^http:\/\//, '')}), [
+      {text: t('common.cancel'), style: 'cancel', onPress: () => resolve(false)},
+      {text: t('login.strangerAction'), onPress: () => resolve(true)},
+    ], {cancelable: true, onDismiss: () => resolve(false)});
+  });
+
   // Tries again only while the server may still answer.
   const signInAt = async (values, passwordHash, plain = '') => {
     await NativeModules.ServerTlsModule.configure(values.server_url, values.ssl_ca_bundle);
@@ -849,6 +869,31 @@ export default function App() {
     }
     return {...result, probe};
   };
+
+  // Nothing of an earlier sign-in goes to the server that a person has chosen
+  // now, and nothing is expected of it: it can be one that was set up anew.
+  const forgetSession = async () => {
+    await NativeModules.HomeServer.forget();
+    await NativeBridgeModule.clearCookies();
+  };
+
+  // Servers in this network, while the sign-in form is open.
+  const [nearby, setNearby] = useState([]);
+  useEffect(() => {
+    if (phase !== 'signIn') return undefined;
+    let open = true;
+    const timers = LOOK_NEARBY_MS.map(delay => setTimeout(async () => {
+      if (AppState.currentState === 'background') return;
+      const found = await NativeModules.HomeServer.nearby().catch(() => []);
+      if (!open || !found.length) return;
+      setNearby(known => [...found, ...known.filter(({url}) => !found.some(server => server.url === url))].slice(0, 4));
+    }, delay));
+    return () => {
+      open = false;
+      timers.forEach(clearTimeout);
+      setNearby([]);
+    };
+  }, [phase]);
 
   const signIn = async () => {
     if (loginInProgressRef.current) return;
@@ -881,7 +926,24 @@ export default function App() {
       // Nobody typed https:// here, so the app may offer http:// after it failed.
       const guessed = address.plain !== '' && address.plain !== serverUrl;
       if (address.plain === serverUrl && !(await agreesToPlain(serverUrl))) return;
-      await NativeBridgeModule.clearCookies();
+      const there = await NativeModules.HomeServer.checkAt(serverUrl);
+      if (there === 'unreachable') {
+        failSignIn({reason: 'network'}, '', await NativeModules.ServerTlsModule.probe(serverUrl));
+        return;
+      }
+      if (there === 'stranger') {
+        // A remembered password is for the server it was kept for. Only one that is typed now can go to another.
+        if (!password) {
+          setLoginFailure({reason: 'stranger'});
+          return;
+        }
+        if (!(await agreesToStranger(serverUrl))) return;
+      }
+      if (there === 'proven') {
+        await NativeBridgeModule.clearCookies(); // Everything that follows still waits for its proof.
+      } else {
+        await forgetSession();
+      }
       const passwordHash = password ? sha3_512(password).toLowerCase() : rememberedHash;
       const values = {...source, server_url: serverUrl, username};
       setData(previous => ({...previous, username, ...(guessed ? {} : {server_url: serverUrl})}));
@@ -1002,7 +1064,7 @@ export default function App() {
         crypto: NativeModules.DeviceLink,
         tls: NativeModules.ServerTlsModule,
         certificate: data.ssl_ca_bundle,
-        clearCookies: NativeBridgeModule.clearCookies,
+        clearCookies: forgetSession,
         agreesToPlain,
         onNumber: number => show({step: 'number', code, number}),
       });
@@ -1044,11 +1106,13 @@ export default function App() {
     try {
       await stopServiceRun(NativeBridgeModule);
       setRunning('false');
-      const kept = again ? await keptPassword(data) : null;
+      // Sync may have found the server at another address a moment ago.
+      const saved = {...data, server_url: (await getDataFromAsyncStorage('server_url')) || data.server_url};
+      const kept = again ? await keptPassword(saved) : null;
       if (!kept) await setDataInAsyncStorage('password', '');
       let told = false;
       try {
-        await tellSignOut(data.server_url, await getDataFromAsyncStorage('csrf_token'));
+        await tellSignOut(saved.server_url, await getDataFromAsyncStorage('csrf_token'));
         told = true;
       } catch {
         // Handled below: the phone forgets the session either way.
@@ -1056,8 +1120,8 @@ export default function App() {
       await setDataInAsyncStorage('csrf_token', '');
       await setDataInAsyncStorage('hashed_password', '');
       await setDataInAsyncStorage('wsStatusMessage', '');
-      await NativeBridgeModule.clearCookies();
-      setData(previous => ({...previous, csrf_token: '', hashed_password: ''}));
+      await forgetSession();
+      setData(previous => ({...previous, server_url: saved.server_url, csrf_token: '', hashed_password: ''}));
       setSyncMessage('');
       setLoginFailure(null);
       setNeedsRestart(false);
@@ -1348,6 +1412,7 @@ export default function App() {
         onSubmit={() => signIn()}
         onScan={canScan ? () => setScanning(true) : undefined}
         settings={settings}
+        nearby={serversToOffer(nearby, data.server_url)}
       />
     );
   } else if (phase !== 'main') {

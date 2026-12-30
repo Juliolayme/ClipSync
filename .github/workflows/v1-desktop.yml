@@ -2,9 +2,10 @@ name: V1 Desktop
 
 on:
   push:
-    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/g3-find]
+    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android]
     paths:
       - "ClipCascade_Desktop/**"
+      - "docs/v1/find_vectors.json"
       - ".github/workflows/v1-desktop.yml"
 
 permissions:

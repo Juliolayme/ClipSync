@@ -5,7 +5,7 @@ name: V1 end to end
 
 on:
   push:
-    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/g3-find]
+    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android]
     paths:
       - "ClipCascade_Desktop/**"
       - "ClipCascade_Server/**"
@@ -70,6 +70,10 @@ jobs:
           - check: link
             os: ubuntu-latest
           - check: link
+            os: windows-latest
+          - check: find
+            os: ubuntu-latest
+          - check: find
             os: windows-latest
           - check: devices
             os: ubuntu-latest

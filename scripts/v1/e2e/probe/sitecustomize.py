@@ -95,9 +95,18 @@ def _link(app, request):
     return {**{name: value for name, value in view.items() if name != "rows"}, "open": app.link_panel.is_open}
 
 
+def _found(app, request):
+    """What the sign-in window shows from the network. Asks Tk nothing: this is another thread, maybe before its loop."""
+    import gc
+    for thing in gc.get_objects():
+        if type(thing).__name__ == "LoginForm":
+            return list((getattr(thing, "_shown_servers", None) or [[]])[0])
+    return None
+
+
 _OPERATIONS = {
     "status": _status, "click": _click, "history": _history, "fill_history": _fill_history, "setting": _setting,
-    "files": _files, "link": _link, "pause": _pause, "pid": lambda app, request: os.getpid(),
+    "files": _files, "link": _link, "found": _found, "pause": _pause, "pid": lambda app, request: os.getpid(),
 }
 
 

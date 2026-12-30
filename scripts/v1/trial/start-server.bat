@@ -8,6 +8,8 @@ rem Bat muc Chia se: ghep hai may bang ma.
 if not defined CC_SHARE_ENABLED set CC_SHARE_ENABLED=true
 rem May chu o nha khong tinh tien truyen nen khong dat muc moi ngay.
 if not defined CC_FILE_RELAY_DAILY_MiB set CC_FILE_RELAY_DAILY_MiB=-1
+rem App trong cung mang Wi-Fi tu tim thay may chu nay. Mo may chu ra Internet thi dat thanh false.
+if not defined CC_DISCOVERY_ENABLED set CC_DISCOVERY_ENABLED=true
 if not defined CC_PORT set CC_PORT=8080
 echo.
 echo  Máy chủ ClipCascade đang khởi động. Giữ cửa sổ này mở trong lúc dùng.

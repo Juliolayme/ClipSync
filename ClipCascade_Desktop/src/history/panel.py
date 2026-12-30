@@ -118,7 +118,7 @@ class HistoryPanel(WindowProcess):
         snippets = self.snippets
         if operation == "snippets":
             return {**snippets.snapshot(request.get("query", ""), again=request.get("again", False)),
-                    "view": self._take_view()}
+                    "pause": self.pause and self.pause.snapshot(), "view": self._take_view()}
         if operation == "snippet":
             return snippets.get(snippet_id)
         if operation == "snippet_save":
