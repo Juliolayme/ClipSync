@@ -28,6 +28,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
@@ -57,6 +58,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.slf4j.LoggerFactory;
+import com.acme.clipcascade.service.AccountKeyService;
+import com.acme.clipcascade.service.AccountKeys;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.P2SDeliveryService;
 import com.acme.clipcascade.utils.HashingUtility;
@@ -105,7 +108,7 @@ class SecurityHardeningTests {
         when(props.getMaxMessageSizeInBytes()).thenReturn(1048576L); // 1 MiB
         when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(2097152L);
 
-        BinaryClipboardController controller = new BinaryClipboardController(delivery, MAPPER, props);
+        BinaryClipboardController controller = new BinaryClipboardController(delivery, MAPPER, props, mock(AccountKeys.class));
         Principal principal = () -> "alice";
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
 
@@ -124,7 +127,7 @@ class SecurityHardeningTests {
         when(props.getMaxMessageSizeInBytes()).thenReturn(100L);
         when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(200L);
 
-        BinaryClipboardController controller = new BinaryClipboardController(delivery, MAPPER, props);
+        BinaryClipboardController controller = new BinaryClipboardController(delivery, MAPPER, props, mock(AccountKeys.class));
         Principal principal = () -> "alice";
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
 
@@ -147,7 +150,8 @@ class SecurityHardeningTests {
         P2SDeliveryService delivery = mock(P2SDeliveryService.class);
 
         ClipCascadeController controller = new ClipCascadeController(
-                props, null, null, delivery, null, null, null, null, null, null, null, null, null);
+                props, null, null, delivery, null, null, null, null, null, null, null, null, null,
+                mock(AccountKeys.class), null, false);
         UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
         Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
@@ -302,7 +306,8 @@ class SecurityHardeningTests {
         P2SDeliveryService delivery = mock(P2SDeliveryService.class);
 
         ClipCascadeController controller = new ClipCascadeController(
-                props, null, null, delivery, null, null, null, null, null, null, null, null, null);
+                props, null, null, delivery, null, null, null, null, null, null, null, null, null,
+                mock(AccountKeys.class), null, false);
         UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
         Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
@@ -379,7 +384,7 @@ class SecurityHardeningTests {
         when(props.getMaxMessageSizeInBytes()).thenReturn(1048576L);
         when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(2097152L);
 
-        BinaryClipboardController controller = new BinaryClipboardController(delivery, MAPPER, props);
+        BinaryClipboardController controller = new BinaryClipboardController(delivery, MAPPER, props, mock(AccountKeys.class));
         Principal principal = () -> "alice";
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
 
@@ -414,14 +419,16 @@ class SecurityHardeningTests {
 
             ClipCascadeController controller = new ClipCascadeController(
                     props, facade, mockUserService, delivery, null, null, null, null, null, null, null,
-                    new com.acme.clipcascade.service.PasswordChangeRateLimiter(), null);
+                    new com.acme.clipcascade.service.PasswordChangeRateLimiter(), null,
+                    mock(AccountKeys.class), mock(AccountKeyService.class), false);
             UserPrincipal up = new UserPrincipal(new Users("alice", "hash", "USER", true), null);
             Principal principal = new UsernamePasswordAuthenticationToken(up, null, up.getAuthorities());
 
             String clipMarker = "CLIPCASCADE_SECRET_MARKER_12345";
             String passMarker = "SESSION_SECRET_MARKER_67890";
             controller.sendPrivateMessage(principal, new ClipboardData(clipMarker, "text", Map.of("contentSizeBytes", clipMarker.length())), SimpMessageHeaderAccessor.create());
-            controller.updatePassword(up, Map.of("currentPassword", "CURRENT_SECRET_MARKER", "newPassword", passMarker));
+            controller.updatePassword(up, new MockHttpSession(),
+                    MAPPER.valueToTree(Map.of("currentPassword", "CURRENT_SECRET_MARKER", "newPassword", passMarker)));
 
             for (ILoggingEvent ev : appender.list) {
                 String msg = ev.getFormattedMessage();
@@ -524,7 +531,7 @@ class SecurityHardeningTests {
         ClipCascadeProperties props = mock(ClipCascadeProperties.class);
         when(props.getMaxMessageSizeInBytes()).thenReturn(1048576L);
         when(props.getOverheadMaxMessageSizeInBytes()).thenReturn(2097152L);
-        BinaryClipboardController controller = new BinaryClipboardController(delivery, MAPPER, props);
+        BinaryClipboardController controller = new BinaryClipboardController(delivery, MAPPER, props, mock(AccountKeys.class));
         Principal principal = () -> "alice";
         SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create();
 

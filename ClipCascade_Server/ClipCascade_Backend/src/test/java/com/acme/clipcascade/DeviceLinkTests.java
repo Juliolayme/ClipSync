@@ -236,7 +236,7 @@ class DeviceLinkTests {
     void aPhoneSignsInAfterAYesOnTheComputer(boolean persistent) throws Exception {
         start(persistent);
         App computer = new App().signIn("lan");
-        assertEquals("{\"version\":1}", computer.get("/device-links").body());
+        assertEquals(MAPPER.readTree("{\"version\":1,\"contents\":[1,2]}"), MAPPER.readTree(computer.get("/device-links").body()));
         Link link = new Link(computer);
         int before = rows("1 = 1");
         assertEquals("{\"state\":\"waiting\"}", computer.get(link.path).body());
@@ -280,6 +280,77 @@ class DeviceLinkTests {
         assertTrue(link.phone.signedIn());
         assertEquals(200, new App().signIn("lan").send("DELETE", "/logout-session", null).statusCode());
         assertFalse(link.phone.signedIn(), "signing out everywhere finds it");
+    }
+
+    /** 65 bytes that begin with 4. To the server they are only letters. */
+    private static String publicKey() {
+        byte[] key = new byte[65];
+        RANDOM.nextBytes(key);
+        key[0] = 4;
+        return b64u(key);
+    }
+
+    /** Content v 2: the box is made only after the yes, for the key of the phone that asked. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void theBoxCanBeMadeAfterTheYes(boolean persistent) throws Exception {
+        start(persistent);
+        App computer = new App().signIn("lan");
+        String claimKey = secret();
+        String verifier = b64u(MessageDigest.getInstance("SHA-256").digest(Base64.getUrlDecoder().decode(claimKey)));
+        for (Map<String, Object> bad : List.<Map<String, Object>>of(Map.of("v", 2, "verifier", verifier, "box", BOX),
+                Map.of("v", 3, "verifier", verifier), Map.of("v", 1, "verifier", verifier), Map.of("v", 2))) {
+            assertEquals(400, computer.send("POST", "/device-links", bad).statusCode(), bad.toString());
+        }
+        HttpResponse<String> created = computer.send("POST", "/device-links", Map.of("v", 2, "verifier", verifier));
+        assertEquals(201, created.statusCode());
+        String path = "/device-links/" + MAPPER.readTree(created.body()).get("id").asText();
+
+        // An app that does not know this content says that it has to be updated. The code stays as it was.
+        App phone = new App();
+        String ticket = secret();
+        Map<String, String> scan = Map.of("claimKey", claimKey, "ticket", ticket, "name", "RMX3301", "kind", "android");
+        for (int attempt = 0; attempt < 7; attempt++) {
+            assertEquals(403, phone.tell(path + "/claim", scan).statusCode());
+        }
+        assertEquals("{\"state\":\"waiting\"}", computer.get(path).body());
+        Map<String, String> withKey = new HashMap<>(scan);
+        for (String bad : List.of("", "B".repeat(86), publicKey().replaceFirst("B", "C"), publicKey() + "A")) {
+            withKey.put("publicKey", bad);
+            assertEquals(400, phone.tell(path + "/claim", withKey).statusCode());
+        }
+        String phoneKey = publicKey();
+        withKey.put("publicKey", phoneKey);
+        HttpResponse<String> claimed = phone.tell(path + "/claim", withKey);
+        assertEquals(200, claimed.statusCode());
+        assertEquals(claimed.body(), phone.tell(path + "/claim", withKey).body());
+        String number = MAPPER.readTree(claimed.body()).get("number").asText();
+        assertEquals(MAPPER.valueToTree(Map.of("state", "claimed", "name", "RMX3301", "kind", "android", "number", number,
+                "publicKey", phoneKey)), MAPPER.readTree(computer.get(path).body()));
+
+        String computerKey = publicKey();
+        assertEquals(409, computer.send("POST", path + "/approve", Map.of("number", number)).statusCode(), "a yes without a box");
+        assertEquals(400, computer.send("POST", path + "/approve", Map.of("number", number, "box", BOX)).statusCode());
+        assertEquals(202, phone.tell(path + "/finish", Map.of("ticket", ticket)).statusCode());
+        assertEquals(204, computer.send("POST", path + "/approve",
+                Map.of("number", number, "publicKey", computerKey, "box", BOX)).statusCode());
+        assertEquals(204, computer.send("POST", path + "/approve",
+                Map.of("number", number, "publicKey", publicKey(), "box", BOX + "AAAA")).statusCode(), "a second yes");
+        HttpResponse<String> finished = phone.tell(path + "/finish", Map.of("ticket", ticket));
+        assertEquals(MAPPER.valueToTree(Map.of("username", "lan", "publicKey", computerKey, "box", BOX)),
+                MAPPER.readTree(finished.body()));
+        assertTrue(phone.signedIn());
+
+        // A phone that knows both kinds and a code of the older kind.
+        Link link = new Link(computer);
+        Map<String, String> both = new HashMap<>(link.scan());
+        both.put("publicKey", phoneKey);
+        link.number = MAPPER.readTree(link.phone.tell(link.path + "/claim", both).body()).get("number").asText();
+        assertFalse(computer.get(link.path).body().contains("publicKey"));
+        assertEquals(409, computer.send("POST", link.path + "/approve",
+                Map.of("number", link.number, "publicKey", computerKey, "box", BOX)).statusCode());
+        assertEquals(204, computer.send("POST", link.path + "/approve", Map.of("number", link.number)).statusCode());
+        assertEquals(MAPPER.valueToTree(Map.of("username", "lan", "box", BOX)), MAPPER.readTree(link.finish().body()));
     }
 
     @Test

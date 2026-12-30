@@ -58,6 +58,8 @@ public class AccountKeys {
         }
     }
 
+    private static final int MAX_USERNAME_LENGTH = 255; // users.username in schema.sql
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final BCryptPasswordEncoder encoder;
@@ -83,7 +85,9 @@ public class AccountKeys {
 
     /** What an app has to know before it can send a password. Null: the old way. A name that nobody has gets an answer too. */
     public Settings settingsFor(String username) {
-        Account account = find(username);
+        // Nobody can have such a name, and not every database takes a question about it.
+        boolean possible = username.length() <= MAX_USERNAME_LENGTH && username.indexOf('\0') < 0;
+        Account account = possible ? find(username) : null;
         if (account == null) {
             return new Settings(KeyForms.madeUpSalt(secret(), username), KeyForms.ROUNDS);
         }

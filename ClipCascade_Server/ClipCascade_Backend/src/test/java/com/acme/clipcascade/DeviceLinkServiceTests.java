@@ -52,11 +52,11 @@ class DeviceLinkServiceTests {
     }
 
     private String create(String username, String loginId) {
-        return links.create(username, loginId, verifier(), "box of " + loginId);
+        return links.create(username, loginId, loginId, verifier(), "box of " + loginId);
     }
 
     private Claim claim(String id) {
-        return links.claim(id, KEY, TICKET, "phone", "android");
+        return links.claim(id, KEY, TICKET, "phone", "android", null);
     }
 
     private State state(String id) {
@@ -65,7 +65,7 @@ class DeviceLinkServiceTests {
 
     private String approved() {
         String id = create("lan", "computer");
-        assertTrue(links.approve(id, "computer", claim(id).number()));
+        assertTrue(links.approve(id, "computer", claim(id).number(), null, null));
         return id;
     }
 
@@ -100,7 +100,7 @@ class DeviceLinkServiceTests {
         pass(59.9);
         assertEquals(State.CLAIMED, state(id));
         assertEquals(State.CLAIMED, links.finish(id, TICKET).state());
-        assertTrue(links.approve(id, "computer", number));
+        assertTrue(links.approve(id, "computer", number, null, null));
         pass(59.9);
         assertEquals(State.APPROVED, state(id));
         assertEquals("box of computer", links.finish(id, TICKET).signIn().box());
@@ -123,12 +123,12 @@ class DeviceLinkServiceTests {
         pass(60);
         assertEquals(State.GONE, state(id));
         assertEquals(ClaimResult.GONE, claim(id).result());
-        assertFalse(links.approve(id, "computer", number));
+        assertFalse(links.approve(id, "computer", number, null, null));
         assertEquals(State.GONE, links.finish(id, TICKET).state());
 
         id = approved();
         pass(30);
-        assertTrue(links.approve(id, "computer", links.status(id, "computer").number()), "a repeated yes is no error");
+        assertTrue(links.approve(id, "computer", links.status(id, "computer").number(), null, null), "a repeated yes is no error");
         assertEquals(ClaimResult.CLAIMED, claim(id).result());
         pass(30);
         assertEquals(State.GONE, links.finish(id, TICKET).state(), "repeating a step gives no more time");
@@ -155,7 +155,7 @@ class DeviceLinkServiceTests {
         assertEquals(State.LEFT, state(id));
         assertNull(links.status(id, "computer").number());
         assertEquals(State.GONE, links.status(id, "laptop").state(), "nobody else learns it");
-        assertFalse(links.approve(id, "computer", number), "a yes that comes too late");
+        assertFalse(links.approve(id, "computer", number, null, null), "a yes that comes too late");
         assertEquals(ClaimResult.GONE, claim(id).result());
         assertEquals(State.GONE, links.finish(id, TICKET).state());
         pass(20);
@@ -219,14 +219,14 @@ class DeviceLinkServiceTests {
     void onlySomeoneWhoSawTheCodeGetsAnswersAndFiveWrongKeysEndTheLink() {
         String id = create("lan", "computer");
         for (int i = 0; i < 4; i++) {
-            assertEquals(ClaimResult.WRONG_KEY, links.claim(id, OTHER, TICKET, "x", "android").result());
+            assertEquals(ClaimResult.WRONG_KEY, links.claim(id, OTHER, TICKET, "x", "android", null).result());
         }
         assertEquals(State.WAITING, state(id));
         assertNotNull(claim(id).number());
-        assertEquals(ClaimResult.WRONG_KEY, links.claim(id, OTHER, TICKET, "x", "android").result(), "also once claimed");
+        assertEquals(ClaimResult.WRONG_KEY, links.claim(id, OTHER, TICKET, "x", "android", null).result(), "also once claimed");
         assertEquals(ClaimResult.GONE, claim(id).result());
         assertEquals(State.GONE, state(id));
-        assertEquals(ClaimResult.GONE, links.claim("A".repeat(22), KEY, TICKET, "x", "android").result());
+        assertEquals(ClaimResult.GONE, links.claim("A".repeat(22), KEY, TICKET, "x", "android", null).result());
     }
 
     @Test
@@ -234,8 +234,8 @@ class DeviceLinkServiceTests {
         String id = create("lan", "computer");
         Claim first = claim(id);
         assertTrue(first.number().matches("\\d{4}"));
-        assertEquals(first, links.claim(id, KEY, TICKET, "another name", "windows"));
-        assertEquals(ClaimResult.TAKEN, links.claim(id, KEY, OTHER, "thief", "android").result());
+        assertEquals(first, links.claim(id, KEY, TICKET, "another name", "windows", null));
+        assertEquals(ClaimResult.TAKEN, links.claim(id, KEY, OTHER, "thief", "android", null).result());
         assertEquals("phone", links.status(id, "computer").name());
         assertEquals("android", links.status(id, "computer").kind());
         assertEquals(first.number(), links.status(id, "computer").number());
@@ -257,7 +257,7 @@ class DeviceLinkServiceTests {
         for (int round = 0; round < 200; round++) {
             String id = create("lan", "computer");
             List<ClaimResult> results = together(4,
-                    () -> links.claim(id, KEY, bytes((int) (next.incrementAndGet() % 100)), "phone", "android").result());
+                    () -> links.claim(id, KEY, bytes((int) (next.incrementAndGet() % 100)), "phone", "android", null).result());
             assertEquals(1, results.stream().filter(ClaimResult.CLAIMED::equals).count());
             assertEquals(3, results.stream().filter(ClaimResult.TAKEN::equals).count());
         }
@@ -281,11 +281,11 @@ class DeviceLinkServiceTests {
         String number = claim(id).number();
         assertEquals(State.GONE, links.status(id, "laptop").state());
         assertNull(links.status(id, "laptop").number());
-        assertFalse(links.approve(id, "laptop", number));
+        assertFalse(links.approve(id, "laptop", number, null, null));
         links.end(id, "laptop");
         assertEquals(State.CLAIMED, state(id));
-        assertFalse(links.approve(id, "computer", number.equals("0000") ? "0001" : "0000"));
-        assertFalse(links.approve(id, "computer", null));
+        assertFalse(links.approve(id, "computer", number.equals("0000") ? "0001" : "0000", null, null));
+        assertFalse(links.approve(id, "computer", null, null, null));
         assertEquals(State.CLAIMED, state(id));
         links.end(id, "computer");
         assertEquals(State.GONE, state(id));
@@ -296,7 +296,7 @@ class DeviceLinkServiceTests {
     void aLinkThatNobodyClaimedCannotBeApproved() {
         String id = create("lan", "computer");
         for (String number : new String[] { null, "", "null", "0000" }) {
-            assertFalse(links.approve(id, "computer", number));
+            assertFalse(links.approve(id, "computer", number, null, null));
         }
         assertEquals(State.WAITING, state(id));
     }
@@ -307,7 +307,7 @@ class DeviceLinkServiceTests {
                 () -> links.endLogin("computer"),
                 () -> assertEquals("result", links.endUser("lan", () -> "result")),
                 () -> links.endAll(() -> { }),
-                () -> links.end(links.create("lan", "computer", verifier(), "box"), "computer"));
+                () -> links.end(links.create("lan", "computer", "computer", verifier(), "box"), "computer"));
         for (Runnable ending : endings) {
             String others = create("minh", "tablet");
             String id = approved();
