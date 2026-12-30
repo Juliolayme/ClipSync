@@ -1,5 +1,6 @@
-# Trial, not part of the app. What the text recogniser of this Windows knows, and what it reads from
-# a made-up picture with Vietnamese text. Windows PowerShell 5.1. Installs and changes nothing.
+﻿# Trial, not part of the app. What the text recogniser of this Windows knows, and what it reads from
+# a made-up picture with Vietnamese text. Windows PowerShell 5.1 (this file needs
+# its byte order mark there). Installs and changes nothing.
 param([string]$Out = "$env:TEMP\ocr-trial")
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
