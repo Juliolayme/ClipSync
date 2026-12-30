@@ -1,0 +1,223 @@
+{
+  "about": "Made by scripts/v1/keys_vectors.py from docs/v1/KEYS.md. Test values, nobody's keys.",
+  "passwords": [
+    {
+      "name": "plain letters",
+      "password": "correct horse battery staple",
+      "salt": "AAECAwQFBgcICQoLDA0ODw",
+      "rounds": 600000,
+      "stretched": "7xdxRO7JQgy8EJPSqLNEqSvFBtDU7JwCjdGfgyTYweY",
+      "proof": "v2.GuvaeefokIWGnqGO1hoEFcyePBElcMQRi2_yi-EjhWU",
+      "nonce": "BwgJCgsMDQ4PEBES",
+      "wrapped": "BwgJCgsMDQ4PEBESOdVHFzJKxF12SU34Hr-EUgcz_xgbASbitb8TvPqmlcv7m_Zh3F_s2vpnrs2-zhMJ"
+    },
+    {
+      "name": "Vietnamese, letters and marks in one",
+      "password": "mật khẩu Của Lan",
+      "salt": "AAECAwQFBgcICQoLDA0ODw",
+      "rounds": 1000000,
+      "stretched": "Gz73VymOvdf5VuCs6hor9hzR9sxRGI6S30M0MuB0s3I",
+      "proof": "v2.oToHpRj4SQ6l9yPm6Y4AR0FadP-8Wj8GtJPGuE1mAQQ",
+      "nonce": "BwgJCgsMDQ4PEBES",
+      "wrapped": "BwgJCgsMDQ4PEBESOXRrhBR9qCKT8VGL8e9-8UEuAOFcuCXiOoNkLv0y5XJ5CCabx-wp-lYHhSQXnuYM"
+    },
+    {
+      "name": "the same, letters and marks apart",
+      "password": "mật khẩu Của Lan",
+      "salt": "AAECAwQFBgcICQoLDA0ODw",
+      "rounds": 1000000,
+      "stretched": "Gz73VymOvdf5VuCs6hor9hzR9sxRGI6S30M0MuB0s3I",
+      "proof": "v2.oToHpRj4SQ6l9yPm6Y4AR0FadP-8Wj8GtJPGuE1mAQQ",
+      "nonce": "BwgJCgsMDQ4PEBES",
+      "wrapped": "BwgJCgsMDQ4PEBESOXRrhBR9qCKT8VGL8e9-8UEuAOFcuCXiOoNkLv0y5XJ5CCabx-wp-lYHhSQXnuYM"
+    },
+    {
+      "name": "longer than one block of SHA-256, spaces at the ends stay",
+      "password": " dài quá 64 byte dài quá 64 byte dài quá 64 byte dài quá 64 byte dài quá 64 byte dài quá 64 byte ",
+      "salt": "AAECAwQFBgcICQoLDA0ODw",
+      "rounds": 600000,
+      "stretched": "M-Riz-9-QOWlt0X3ID5kagB5tahmZJPiVptgnuX8pTI",
+      "proof": "v2.PNrYdde9nSz8GftYHTUFPX7B0pyV6OplgBRYlPveP8Q",
+      "nonce": "BwgJCgsMDQ4PEBES",
+      "wrapped": "BwgJCgsMDQ4PEBESqmkU1D9bHH6gKGrmfw9qptElfFc508nW78y4bFd6n72DT889brJOVx3N7uHK_sI1"
+    },
+    {
+      "name": "a picture outside the first plane",
+      "password": "khóa 🔑",
+      "salt": "AAECAwQFBgcICQoLDA0ODw",
+      "rounds": 600000,
+      "stretched": "F4gg0wY6c32hczEDgfecTas1VrDc5NXaNZzxwIvc61E",
+      "proof": "v2.LtAa347htnmVco7ql8OA3VjEbrMpXaqHnHNfy3ng1d8",
+      "nonce": "BwgJCgsMDQ4PEBES",
+      "wrapped": "BwgJCgsMDQ4PEBESk6Ky9euuFaOjaUOmOcBVk_3Hlvm8x5bWlzUcacYYIR4-x4oIYbno5y27e2mLEWaZ"
+    }
+  ],
+  "refusedSettings": [
+    {
+      "salt": "AAECAwQFBgcICQoLDA0ODw",
+      "rounds": 599999
+    },
+    {
+      "salt": "AAECAwQFBgcICQoLDA0ODw",
+      "rounds": 5000001
+    },
+    {
+      "salt": "AAECAwQFBgcICQoLDA0O",
+      "rounds": 1000000
+    },
+    {
+      "salt": "AAECAwQFBgcICQoLDA0ODw",
+      "rounds": "1000000"
+    }
+  ],
+  "accountKey": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM",
+  "keyId": "Nwix7FSfz74",
+  "sealedKey": "sHcas_S921XwmeUj15zQJF_nkj8oi93SOFWNQ7bJx08",
+  "good": [
+    {
+      "name": "a text for two devices",
+      "kind": "text",
+      "number": 6,
+      "sender": "AQIDBAUGBwgJCgsMDQ4PEA",
+      "recipients": [
+        "QUJDREVGR0hJSktMTU5PUA",
+        "ISIjJCUmJygpKissLS4vMA"
+      ],
+      "nonce": "MjM0NTY3ODk6Ozw9",
+      "plain": "Q0NCMQAAABx7InR5cGUiOiJ0ZXh0IiwiZmlsZXMiOm51bGx9WGluIGNow6BvCgl04burIMSRaeG7h24gdGhv4bqhaQ",
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpV-gtO3E-Gxnavx_k5sX3lg"
+    },
+    {
+      "name": "files, the largest number JavaScript counts exactly",
+      "kind": "files",
+      "number": 9007199254740991,
+      "sender": "AQIDBAUGBwgJCgsMDQ4PEA",
+      "recipients": [
+        "ISIjJCUmJygpKissLS4vMA"
+      ],
+      "nonce": "UFFSU1RVVldYWVpb",
+      "plain": "Q0NCMQAAADh7InR5cGUiOiJmaWxlcyIsImZpbGVzIjpbWyJhIGIudHh0IiwzXSxbIuG6o25oLnBuZyIsMl1dfWFiYwAB",
+      "sealed": "AgM3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAH________wABISIjJCUmJygpKissLS4vMFBRUlNUVVZXWFlaWw9i4D7Rka75KK5FKerRxY0dKKLNcIHsAVxwF6Fnt6SrFA20m3E7bjebl0cLFY4CWoWPYGYuwYITwbWhSviwVBKr0FVxt3gX8_37WbFAqp9UemyzWNk"
+    },
+    {
+      "name": "a message about files",
+      "kind": "signal",
+      "number": 1,
+      "sender": "AQIDBAUGBwgJCgsMDQ4PEA",
+      "recipients": [
+        "ISIjJCUmJygpKissLS4vMA"
+      ],
+      "nonce": "WltcXV5fYGFiY2Rl",
+      "plain": "eyJvcCI6ImNhbmNlbCIsInRyYW5zZmVyIjoiNmY5NjE5ZmYtOGI4Ni00ZDExLWI0MmQtMDBjMDRmYzk2NGZmIiwicmVhc29uIjoidXNlciJ9",
+      "sealed": "AhA3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAAAQABISIjJCUmJygpKissLS4vMFpbXF1eX2BhYmNkZUTAzxhXDb3fRKX4_b8vxsy6OBMefM2x6vT_LDaIntChYui9LJKBAmzrDX2UuOXIUGsmKI8F3bs9LQ5zGvuZb_flzsB0TLxnw7n_oqs1RVH5dnUy1nLHGx6S0gwPsnhCDno"
+    }
+  ],
+  "receiver": "ISIjJCUmJygpKissLS4vMA",
+  "bad": [
+    {
+      "name": "the same packet again",
+      "why": "old",
+      "as": "text",
+      "last": 6,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpV-gtO3E-Gxnavx_k5sX3lg"
+    },
+    {
+      "name": "an older packet after a newer one",
+      "why": "old",
+      "as": "text",
+      "last": 9,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpV-gtO3E-Gxnavx_k5sX3lg"
+    },
+    {
+      "name": "from before this device connected anew",
+      "why": "notForUs",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUMjJysvMzc7P0NHS09TV1tcyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpgCqtOxdt1FxmAwE_Enw1Kg"
+    },
+    {
+      "name": "the device's own packet",
+      "why": "own",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PviEiIyQlJicoKSorLC0uLzAAAAAAAAAABgABISIjJCUmJygpKissLS4vMDIzNDU2Nzg5Ojs8PUeZWbz8MzTrc7ZyliXbdFw7MCQ1gG9h2C6--W2Ekyuc7q_yIJ6wUPXolNTrmqwlUPhSSbeh35VJLUrHrABsNVQ3zOlfJRMcWQQl-heoE1vuTI_i"
+    },
+    {
+      "name": "a text shown as an image",
+      "why": "kind",
+      "as": "image",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpV-gtO3E-Gxnavx_k5sX3lg"
+    },
+    {
+      "name": "the kind changed on the way",
+      "why": "changed",
+      "as": "image",
+      "last": 5,
+      "sealed": "AgI3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpV-gtO3E-Gxnavx_k5sX3lg"
+    },
+    {
+      "name": "another key",
+      "why": "otherKey",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgFCGNGngqD7fwECAwQFBgcICQoLDA0ODxAAAAAAAAAABgABISIjJCUmJygpKissLS4vMDIzNDU2Nzg5Ojs8PVBSj9o1mVfFXoM4ajtuNPLq2yZmuCLS_UB8Y3Kn0yhLpxhKcuEDQ4uCHWwjLHbbcK67lfN5iieYprZmoIwFwjzlJpg2Sm1JpP3nGPTEHsLALy9O"
+    },
+    {
+      "name": "another key that claims to be ours",
+      "why": "changed",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgABISIjJCUmJygpKissLS4vMDIzNDU2Nzg5Ojs8PVBSj9o1mVfFXoM4ajtuNPLq2yZmuCLS_UB8Y3Kn0yhLpxhKcuEDQ4uCHWwjLHbbcK67lfN5iieYprZmoIwFwjzlJpgGbpkp-J1FTQA0V9i8ys8e"
+    },
+    {
+      "name": "the number raised on the way",
+      "why": "changed",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABwACQUJDREVGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpV-gtO3E-Gxnavx_k5sX3lg"
+    },
+    {
+      "name": "a recipient changed on the way",
+      "why": "changed",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDRERGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpV-gtO3E-Gxnavx_k5sX3lg"
+    },
+    {
+      "name": "the content changed on the way",
+      "why": "changed",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVVN8zpV-gtO3E-Gxnavx_k5sX3lg"
+    },
+    {
+      "name": "the end is missing",
+      "why": "changed",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpV-gtO3E-Gxnavx_k5sX3"
+    },
+    {
+      "name": "shorter than its own list",
+      "why": "form",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUCEiIyQlJico"
+    },
+    {
+      "name": "for nobody",
+      "why": "form",
+      "as": "text",
+      "last": 5,
+      "sealed": "AgE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgAAMjM0NTY3ODk6Ozw9R5lZvPwzNOtztnKWJdt0XDswJDWAb2HYLr75bYSTK5zur_IgnrBQ9eiU1OuarCVQ-FJJt6HflUktSsesAGw1VDfM6YbT_lnGgEj_CUQ6pXAPWLI"
+    },
+    {
+      "name": "a later version",
+      "why": "form",
+      "as": "text",
+      "last": 5,
+      "sealed": "AwE3CLHsVJ_PvgECAwQFBgcICQoLDA0ODxAAAAAAAAAABgACQUJDREVGR0hJSktMTU5PUCEiIyQlJicoKSorLC0uLzAyMzQ1Njc4OTo7PD1HmVm8_DM063O2cpYl23RcOzAkNYBvYdguvvlthJMrnO6v8iCesFD16JTU65qsJVD4Ukm3od-VSS1Kx6wAbDVUN8zpV-gtO3E-Gxnavx_k5sX3lg"
+    }
+  ]
+}
