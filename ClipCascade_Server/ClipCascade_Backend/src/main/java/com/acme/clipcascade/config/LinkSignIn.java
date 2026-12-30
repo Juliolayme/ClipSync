@@ -16,6 +16,7 @@ import com.acme.clipcascade.model.UserPrincipal;
 import com.acme.clipcascade.model.Users;
 import com.acme.clipcascade.repo.UserRepo;
 import com.acme.clipcascade.service.FacadeUserService;
+import com.acme.clipcascade.service.SignedInDevices;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -28,13 +29,15 @@ public class LinkSignIn {
     private final SessionRegistry sessionRegistry;
     private final UserRepo userRepo;
     private final FacadeUserService facadeUserService;
+    private final SignedInDevices signedInDevices;
     private final int sessionSeconds;
 
     public LinkSignIn(SessionRegistry sessionRegistry, UserRepo userRepo, FacadeUserService facadeUserService,
-            @Value("${server.servlet.session.timeout}") Duration sessionTimeout) {
+            SignedInDevices signedInDevices, @Value("${server.servlet.session.timeout}") Duration sessionTimeout) {
         this.sessionRegistry = sessionRegistry;
         this.userRepo = userRepo;
         this.facadeUserService = facadeUserService;
+        this.signedInDevices = signedInDevices;
         this.sessionSeconds = CustomAuthenticationSuccessHandler.sessionSeconds(sessionTimeout);
     }
 
@@ -51,7 +54,9 @@ public class LinkSignIn {
                 .map(user -> new UserPrincipal(user, null)).orElse(null);
     }
 
-    public void signIn(HttpServletRequest request, HttpServletResponse response, UserPrincipal user) {
+    /** The name and kind are what the phone says about itself. */
+    public void signIn(HttpServletRequest request, HttpServletResponse response, UserPrincipal user, String name,
+            String kind) {
         // Never a session that was there before, so that nobody else can know its id.
         HttpSession before = request.getSession(false);
         if (before != null) {
@@ -61,6 +66,7 @@ public class LinkSignIn {
         login.setMaxInactiveInterval(sessionSeconds);
         user.eraseCredentials();
         sessionRegistry.registerNewSession(login.getId(), user);
+        signedInDevices.signedIn(request, name, kind);
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities()));
         new HttpSessionSecurityContextRepository().saveContext(context, request, response);
