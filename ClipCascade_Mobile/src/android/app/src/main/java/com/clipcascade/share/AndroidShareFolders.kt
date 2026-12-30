@@ -76,7 +76,7 @@ internal class AndroidShareFolders(
     }
 
     /** T: what stands for a folder, depending on where it is. */
-    private abstract inner class Folders<T>(private val storage: Storage) : FolderStorage, Storage by storage {
+    private abstract inner class Folders<T : Any>(private val storage: Storage) : FolderStorage, Storage by storage {
         /** Top folder as it was sent → the name it has got here. */
         protected val names = HashMap<String, String>()
         protected val made = HashMap<String, T>()
