@@ -5,8 +5,8 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.SocketException;
-import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.HashMap;
@@ -167,14 +167,17 @@ public class DiscoveryService {
         }
     }
 
+    /** Empty when nothing says it; the apps then show the address alone. */
     private static String computerName() {
         String name = System.getenv("COMPUTERNAME");
-        if (name == null || name.isBlank()) {
-            try {
-                name = InetAddress.getLocalHost().getHostName();
-            } catch (UnknownHostException e) {
-                name = "";
+        try {
+            if (name == null || name.isBlank()) {
+                // Asking for it below also asks for its address, which fails on a computer without the Internet.
+                Path linux = Path.of("/proc/sys/kernel/hostname");
+                name = Files.isReadable(linux) ? Files.readString(linux) : InetAddress.getLocalHost().getHostName();
             }
+        } catch (IOException e) {
+            name = "";
         }
         name = name.replaceAll("[\\p{C}]", "").strip();
         return name.length() > LONGEST_NAME ? name.substring(0, LONGEST_NAME) : name;

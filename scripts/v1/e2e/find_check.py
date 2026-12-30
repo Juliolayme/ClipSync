@@ -47,10 +47,15 @@ def run(*command, check=True):
 
 
 def adapter():
-    return subprocess.run(
+    """Never the one that leads outside: with an address of our own it would forget what it got from DHCP, and with
+    that the way to GitHub. Every Windows computer with Docker or Hyper-V has another one."""
+    found = subprocess.run(
         ["powershell", "-NoProfile", "-Command",
-         "(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).InterfaceAlias"],
+         "(Get-NetIPInterface -AddressFamily IPv4 -ConnectionState Connected -Dhcp Disabled | "
+         "Where-Object { $_.InterfaceAlias -like 'vEthernet*' } | Select-Object -First 1).InterfaceAlias"],
         capture_output=True, text=True, check=True).stdout.strip()
+    assert found, "this computer has no virtual network to try this in"
+    return found
 
 
 def join(name, address):
