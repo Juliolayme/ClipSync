@@ -64,7 +64,7 @@ class FileService:
         self._config = config
         self._on_end = on_end  # on_end(snapshot) after each transfer that ran, on a thread of its own.
         self.signals = SignalConnection(
-            config, lambda: (self._announced_name, KIND), self._on_signal, self._on_frame, self._on_connection)
+            config, self._describe, self._on_signal, self._on_frame, self._on_connection)
         self.stopping = False
         self._lock = threading.Lock()  # Guards the transfers and the ids already used.
         self._transfers = []  # Oldest first, the ended ones included.
@@ -77,7 +77,7 @@ class FileService:
         self._progress_at = 0
         self._told_at = {}  # Device id: when it heard that its messages cannot be read.
         self._rename_waiting = False
-        self._announced_name = self.device_name
+        self._announced_name = None  # What the others know this one as.
         self._sender = threading.Thread(target=self._send_queued, name="FilesQueue", daemon=True)
 
     def start(self):
@@ -139,6 +139,12 @@ class FileService:
             "receive": self._config.data["receive_files"], "folder": saving.receive_folder(self._config),
             "transfers": self.transfers(),
         }
+
+    def _describe(self):
+        # Asked for only here, on a thread of its own: Windows can take many seconds to tell a computer's name.
+        if self._announced_name is None:
+            self._announced_name = self.device_name
+        return self._announced_name, KIND
 
     def rename(self, name):
         """An empty name means the computer's own. Returns False when it could not be saved."""
