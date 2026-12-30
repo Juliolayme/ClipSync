@@ -139,6 +139,7 @@ NativeModules.HomeServer = {
   check: jest.fn(async () => phone.home.state),
   learn: jest.fn(async () => {}),
   forget: jest.fn(async () => { phone.home.state = 'free'; }),
+  isStranger: jest.fn(async url => phone.home.strangerAt === url),
   networks: jest.fn(async () => phone.home.networks),
   findAgain: jest.fn(async () => phone.home.found),
   moveTo: jest.fn(async url => { write('server_url', url); write('server_moved', 'true'); phone.home.state = 'proven'; }),

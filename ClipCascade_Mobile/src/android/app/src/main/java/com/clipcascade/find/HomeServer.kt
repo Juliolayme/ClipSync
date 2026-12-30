@@ -73,10 +73,29 @@ internal class HomeServer(
 
     /** Before signing in and after signing out. The id stays known, to name the server in the list. */
     fun forget() {
-        if (saved[ID].isNotEmpty()) saved[KNOWN] = saved[ID]
+        if (saved[ID].isNotEmpty()) {
+            saved[KNOWN] = saved[ID]
+            saved[KNOWN_AT] = url()
+        }
         saved[ID] = ""
         saved[BEFORE] = ""
         proof = null
+    }
+
+    /**
+     * Whether another device than before answers at an address where this app was signed in. Before the password
+     * goes there again, a person has to say that the server was set up anew.
+     */
+    fun isStranger(url: String): Boolean {
+        val (id, at) = if (saved[ID].isNotEmpty()) saved[ID] to url() else saved[KNOWN] to saved[KNOWN_AT]
+        if (id.isEmpty() || url.trimEnd('/') != at || homeHost(at) == null) return false
+        return try {
+            askWho(at) != id
+        } catch (_: NotProven) {
+            true
+        } catch (_: IOException) {
+            false // Signing in says so.
+        }
     }
 
     /** Where the server is now, or null. Takes some seconds. */
@@ -133,6 +152,7 @@ internal class HomeServer(
     companion object {
         const val ID = "server_id"
         const val KNOWN = "server_known"
+        const val KNOWN_AT = "server_known_at"
         const val BEFORE = "server_url_before"
         const val MOVED = "server_moved"
         const val TRUST_MS = 15_000

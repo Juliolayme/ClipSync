@@ -146,6 +146,10 @@ STRINGS = {
             "or tell the person who runs the server."
         ),
         "login_error.unknown": "Could not sign in. Check the server address and your network, then try again.",
+        "login_error.other_server": (
+            "This is not the server you used at this address before. Your password was not sent. "
+            "If you have just set up your server anew, sign in once more. If not, choose your server from the list."
+        ),
         "login_error.sync_failed": (
             "Your username and password are right, but syncing could not start. "
             "If the server is behind another web server, it must also allow WebSocket connections."
@@ -783,6 +787,10 @@ STRINGS = {
             "Máy chủ đang gặp sự cố (mã {status}). Thử lại sau, hoặc báo cho người quản lý máy chủ."
         ),
         "login_error.unknown": "Chưa đăng nhập được. Kiểm tra địa chỉ máy chủ và mạng rồi thử lại.",
+        "login_error.other_server": (
+            "Đây không phải máy chủ bạn từng dùng ở địa chỉ này. Mật khẩu chưa được gửi đi. "
+            "Nếu bạn vừa cài lại máy chủ, hãy bấm đăng nhập lần nữa. Nếu không, hãy chọn máy chủ của bạn trong danh sách."
+        ),
         "login_error.sync_failed": (
             "Tên đăng nhập và mật khẩu đúng, nhưng chưa bắt đầu đồng bộ được. "
             "Nếu máy chủ nằm sau một máy chủ web khác thì máy đó phải cho phép kết nối WebSocket."

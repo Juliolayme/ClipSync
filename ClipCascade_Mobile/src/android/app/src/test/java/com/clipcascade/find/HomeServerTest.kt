@@ -233,6 +233,25 @@ class HomeServerTest {
         assertEquals(new.url, settings["server_url"])
     }
 
+    @Test fun thePasswordNeedsAYesForAnotherServerAtTheSameAddress() {
+        val server = Device("127.0.0.2", key = Key())
+        settings["server_url"] = server.url
+        assertFalse(home.isStranger(server.url))
+        home.learn()
+        assertFalse(home.isStranger(server.url))
+        server.stop()
+        assertFalse("nobody there", home.isStranger(server.url))
+        val port = server.url.substringAfterLast(':').toInt()
+        val other = Device("127.0.0.2", port, Key())
+        assertTrue(home.isStranger(server.url))
+        home.forget()
+        assertTrue(home.isStranger("${server.url}/"))
+        assertFalse(home.isStranger("http://127.0.0.3:$port"))
+        other.stop()
+        Device("127.0.0.2", port)
+        assertTrue("no server at all", home.isStranger(server.url))
+    }
+
     @Test fun anotherNetworkNeedsAnotherProof() {
         val server = Device("127.0.0.2", key = Key())
         settings["server_url"] = server.url

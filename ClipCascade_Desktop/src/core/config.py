@@ -22,7 +22,7 @@ class Config:
         "hide_login_success_dialog", "use_keyring",
         "language", "history_enabled", "history_hotkey",
         "receive_files", "device_name", "update_choice",
-        "server_id", "server_known",
+        "server_id", "server_known", "server_known_at",
     })
 
     def __init__(self, file_name=DATA_FILE_NAME):
@@ -66,7 +66,7 @@ class Config:
             "device_name": "",  # What those devices call this one; empty for the computer's name
         }
         # The server at home, to find it again when its address changes (finding/home_server.py).
-        self.data.update(server_id="", server_known="", server_url_before="")
+        self.data.update(server_id="", server_known="", server_known_at="", server_url_before="")
         self._saved_data = self.data.copy()
         self._secret_ref = None
         self._stale_ref = None  # An entry that an older version of the app no longer used.

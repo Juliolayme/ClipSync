@@ -46,8 +46,24 @@ def find_again(server_id, before):
 def forget(config):
     """Before signing in and after signing out. The id stays known, to name the server in the list."""
     data = config.data
-    data.update(server_known=data["server_id"] or data["server_known"], server_id="", server_url_before="")
+    if data["server_id"]:
+        data.update(server_known=data["server_id"], server_known_at=data["server_url"].rstrip("/"))
+    data.update(server_id="", server_url_before="")
     identity.forget_proofs()
+
+
+def is_stranger(config, url):
+    """Whether another device than before answers at an address where this app was signed in. Before the
+    password goes there again, a person has to say that the server was set up anew."""
+    data, url = config.data, url.rstrip("/")
+    if url != data["server_known_at"] or not identity.is_home_server(url):
+        return False
+    try:
+        return identity.ask_who(url) != data["server_known"]
+    except identity.NotProven:
+        return True
+    except identity.Unreachable:
+        return False  # Signing in says so.
 
 
 class HomeServer:

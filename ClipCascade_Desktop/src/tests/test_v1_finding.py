@@ -339,6 +339,36 @@ class TestMoving(HomeCase):
         self.assertTrue(self.manager.connect()[0])
         self.assertEqual(self.config.data["server_id"], new.key.id)
 
+    def test_the_password_needs_a_second_yes_for_another_server_at_the_same_address(self):
+        """Or a stranger at the old address only has to wait until somebody signs in again."""
+        from core.application import Application
+
+        old = self.add(HomeServer("127.0.0.2", Key()))
+        self.signed_in(old.url)
+        self.remove(old)
+        app = mock.Mock(config=self.config, spec=["config", "_sign_in"])
+        app._sign_in.return_value = None
+
+        def sign_in(url=old.url):
+            self.config.data.update(server_url=url, password="x")
+            return Application._sign_in_with_form_data(app)
+
+        self.assertIsNone(sign_in(), "nobody there: signing in says so")
+        self.config.data["server_id"] = old.key.id
+        for make in (lambda: HomeServer("127.0.0.2", Key(), old.port), lambda: Device("127.0.0.2", old.port)):
+            stranger = self.add(make())
+            self.config.data.update(server_id=old.key.id)
+            app._sign_in.reset_mock()
+            self.assertEqual(sign_in().kind, "other_server")
+            app._sign_in.assert_not_called()
+            self.assertEqual((stranger.secrets, self.config.data["password"]), ([], "x"))
+            self.assertIsNone(sign_in())
+            app._sign_in.assert_called_once_with("x")
+            self.remove(stranger)
+        self.add(HomeServer("127.0.0.2", old.key, old.port))
+        self.config.data["server_id"] = old.key.id
+        self.assertIsNone(sign_in(), "the same one again")
+
     def test_older_servers_and_other_addresses_stay_as_they_were(self):
         server = self.add(HomeServer("127.0.0.2", None))
         self.signed_in(server.url)

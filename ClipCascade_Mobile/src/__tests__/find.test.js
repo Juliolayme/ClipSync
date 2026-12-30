@@ -146,6 +146,29 @@ describe('the sign-in screen', () => {
     expect(HomeServer.forget.mock.invocationCallOrder[0]).toBeLessThan(NativeBridgeModule.clearCookies.mock.invocationCallOrder[0]);
   });
 
+  test('another server at the address used before is asked about first', async () => {
+    phone.home.strangerAt = OLD;
+    await start();
+    await shows(STRINGS.en['login.intro']);
+    for (const [index, value] of ['192.168.1.10:8080', 'an', 'mật khẩu'].entries()) {
+      await act(async () => field(index).onChangeText(value));
+    }
+    const press = async label => {
+      await until(() => Alert.alert.mock.calls.length, 'the question');
+      const [title, , buttons] = Alert.alert.mock.calls.pop();
+      expect(title).toBe(STRINGS.en['login.strangerTitle']);
+      await act(async () => buttons.find(({text}) => text === label).onPress());
+    };
+    await act(async () => { field(2).onSubmitEditing(); });
+    await press(STRINGS.en['common.cancel']);
+    await pass(5);
+    expect(requests).toEqual([]);
+    expect(HomeServer.forget).not.toHaveBeenCalled();
+    await act(async () => { field(2).onSubmitEditing(); });
+    await press(STRINGS.en['login.strangerAction']);
+    await shows(STRINGS.en['sync.start']);
+  });
+
   test('a remembered password goes to nobody who did not prove to be the server', async () => {
     phone.write('server_url', OLD);
     phone.write('username', 'an');

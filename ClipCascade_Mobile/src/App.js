@@ -803,6 +803,14 @@ export default function App() {
     return agreed;
   };
 
+  // Another device than before answers at an address where this phone was signed in.
+  const agreesToStranger = address => new Promise(resolve => {
+    Alert.alert(t('login.strangerTitle'), t('login.strangerText', {server: address.replace(/^http:\/\//, '')}), [
+      {text: t('common.cancel'), style: 'cancel', onPress: () => resolve(false)},
+      {text: t('login.strangerAction'), onPress: () => resolve(true)},
+    ], {cancelable: true, onDismiss: () => resolve(false)});
+  });
+
   // Tries again only while the server may still answer.
   const signInAt = async (values, passwordHash, plain = '') => {
     await NativeModules.ServerTlsModule.configure(values.server_url, values.ssl_ca_bundle);
@@ -875,6 +883,7 @@ export default function App() {
       // Nobody typed https:// here, so the app may offer http:// after it failed.
       const guessed = address.plain !== '' && address.plain !== serverUrl;
       if (address.plain === serverUrl && !(await agreesToPlain(serverUrl))) return;
+      if (!saved && (await NativeModules.HomeServer.isStranger(serverUrl)) && !(await agreesToStranger(serverUrl))) return;
       if (saved) {
         // Nobody chose anything now, so the password goes only to the server that is known.
         if (!['free', 'proven'].includes(await NativeModules.HomeServer.check())) {

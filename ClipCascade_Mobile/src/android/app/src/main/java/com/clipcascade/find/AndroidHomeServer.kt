@@ -80,6 +80,9 @@ class AndroidHomeServerModule(context: ReactApplicationContext) : ReactContextBa
     fun forget(promise: Promise) = answer(promise) { forget(); null }
 
     @ReactMethod
+    fun isStranger(url: String, promise: Promise) = answer(promise) { isStranger(url) }
+
+    @ReactMethod
     fun findAgain(promise: Promise) = answer(promise) { findAgain() }
 
     /** The networks at home as one text, to see whether they have changed. Empty without any. */
