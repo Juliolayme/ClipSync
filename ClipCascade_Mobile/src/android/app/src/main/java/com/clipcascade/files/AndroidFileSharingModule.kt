@@ -196,15 +196,20 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
     @ReactMethod
     fun openDownloads(promise: Promise) = open(inDownloads(AndroidStorage.FOLDER_NAME), promise)
 
-    /** A folder that was received: "downloads/Ảnh Đà Lạt", or its address in the folder the person chose. */
+    /** The folder the person chose, or one that was received: "downloads/Ảnh Đà Lạt", or its address in the chosen one. */
     @ReactMethod
-    fun openFolder(folder: String, promise: Promise) = open(
-        if (folder.startsWith("${AndroidStorage.DOWNLOADS}/")) {
-            inDownloads(AndroidStorage.FOLDER_NAME + folder.removePrefix(AndroidStorage.DOWNLOADS))
-        } else {
-            Uri.parse(folder)
-        }, promise,
-    )
+    fun openFolder(folder: String, promise: Promise) {
+        val address = Uri.parse(folder)
+        open(
+            when {
+                folder.startsWith("${AndroidStorage.DOWNLOADS}/") ->
+                    inDownloads(AndroidStorage.FOLDER_NAME + folder.removePrefix(AndroidStorage.DOWNLOADS))
+                DocumentsContract.isTreeUri(address) && !DocumentsContract.isDocumentUri(context, address) ->
+                    DocumentsContract.buildDocumentUriUsingTree(address, DocumentsContract.getTreeDocumentId(address))
+                else -> address
+            }, promise,
+        )
+    }
 
     private fun inDownloads(path: String) = DocumentsContract.buildDocumentUri(
         "com.android.externalstorage.documents", "primary:${Environment.DIRECTORY_DOWNLOADS}/$path",
@@ -213,18 +218,30 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
     private fun open(address: Uri, promise: Promise) {
         UiThreadUtil.runOnUiThread {
             val screen: Context = currentActivity ?: context
-            val folder = Intent(Intent.ACTION_VIEW).setDataAndType(address, DocumentsContract.Document.MIME_TYPE_DIR)
             // Only for a folder this app was given. Android refuses to pass on access that nobody has.
-            if (DocumentsContract.isTreeUri(address)) folder.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val isGiven = DocumentsContract.isTreeUri(address)
+            val folder = Intent(Intent.ACTION_VIEW).setDataAndType(address, DocumentsContract.Document.MIME_TYPE_DIR)
+            // Not every phone has an app that shows a folder. The picker and the list of downloads can do it too.
+            val instead = if (isGiven) {
+                Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .putExtra(DocumentsContract.EXTRA_INITIAL_URI, address)
+            } else {
+                Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+            }
+            for (intent in listOf(folder, instead)) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (isGiven) intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
             try {
                 try {
-                    screen.startActivity(folder.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    // Asked for a folder, the Files app of Android 8 and 9 ends itself.
+                    screen.startActivity(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) folder else instead)
                 } catch (_: ActivityNotFoundException) {
-                    screen.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    screen.startActivity(instead)
                 }
                 promise.resolve(null)
             } catch (error: Exception) {
-                promise.reject("OPEN_FOLDER_ERROR", "Unable to open Downloads", error)
+                promise.reject("OPEN_FOLDER_ERROR", "Unable to open the folder", error)
             }
         }
     }

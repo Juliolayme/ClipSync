@@ -350,7 +350,15 @@ class Computer:
             if time.time() - heard[0] > (SILENCE if self.phone_id == phone_id else SILENCE_OF_A_NEW_ID):
                 raise Broken("silent")
 
+        def watch():
+            """Sending itself may be what hangs."""
+            while not saved.is_set() and not broken.wait(0.5):
+                if sent > written[0] and time.time() - heard[0] > 2 + (SILENCE if self.phone_id == phone_id else SILENCE_OF_A_NEW_ID):
+                    carrier.close()
+                    return
+
         threading.Thread(target=listen, daemon=True).start()
+        threading.Thread(target=watch, daemon=True).start()
         try:
             if index < 0:
                 entries = [[name, len(data)] for name, data in files]

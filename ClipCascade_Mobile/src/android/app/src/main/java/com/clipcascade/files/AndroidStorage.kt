@@ -1,6 +1,7 @@
 package com.clipcascade.files
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
@@ -47,7 +48,15 @@ internal class AndroidStorage(
 
     /** What a crash or a dead battery left behind. */
     fun removeLeftover() {
-        val part = saved.getValue(partKey)?.takeIf { it.isNotEmpty() }?.let(Uri::parse) ?: return
+        val noted = saved.getValue(partKey)?.takeIf { it.isNotEmpty() } ?: return
+        if (noted.startsWith(FOLDERS)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                noted.removePrefix(FOLDERS).split('\n').forEach { runCatching { removeUnfinished(it) } }
+            }
+            saved.setValue(partKey, "")
+            return
+        }
+        val part = Uri.parse(noted)
         runCatching {
             when {
                 part.scheme == "file" -> File(part.path!!).delete()
@@ -59,6 +68,22 @@ internal class AndroidStorage(
         }
         saved.setValue(partKey, "")
     }
+
+    /** Files that this app has not finished in a folder of Downloads. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun removeUnfinished(place: String) {
+        @Suppress("DEPRECATION") // What replaces it came with Android 11.
+        val all = MediaStore.setIncludePending(MediaStore.Downloads.EXTERNAL_CONTENT_URI)
+        val columns = arrayOf(MediaStore.MediaColumns._ID)
+        resolver.query(all, columns, "${inside(place).first} AND ${MediaStore.MediaColumns.IS_PENDING} = 1", inside(place).second, null)?.use {
+            while (it.moveToNext()) resolver.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, it.getLong(0)), null, null)
+        }
+    }
+
+    /** The condition for everything in a folder. "0" comes right behind "/". */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun inside(place: String) =
+        "${MediaStore.MediaColumns.RELATIVE_PATH} >= ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} < ?" to arrayOf("$place/", "${place}0")
 
     private fun isPending(uri: Uri): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
         resolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_PENDING), null, null, null)
@@ -75,23 +100,23 @@ internal class AndroidStorage(
     private fun partName() = ".clipcascade-${UUID.randomUUID().toString().take(8)}$PART_ENDING"
 
     /**
-     * [place] is where the unfinished file lies, noted down until it is finished or gone. With [many] files
-     * the note stays until the next one: removeLeftover() leaves finished files alone, and writing takes time.
+     * [place] is where the unfinished file lies, noted down until it is finished or gone. A note takes as long as
+     * a small file, so for files in a folder it stays until the next one: removeLeftover() leaves finished files alone.
      */
     private inner class PartFile(
-        private val place: Uri, private val output: OutputStream, private val publish: () -> Unit, private val delete: () -> Unit,
-        private val many: Boolean = false,
+        private val place: String, private val output: OutputStream, private val publish: () -> Unit, private val delete: () -> Unit,
+        private val inFolder: Boolean,
     ) : Part {
         init {
-            note(place.toString())
+            note(place)
         }
 
         override fun write(bytes: ByteArray, offset: Int, length: Int) = saving { output.write(bytes, offset, length) }
 
         override fun keep() = saving {
-            timed("close") { output.close() }
-            timed("publish") { publish() }
-            if (!many) forget()
+            output.close()
+            publish()
+            if (!inFolder) forget()
         }
 
         override fun discard() {
@@ -101,31 +126,16 @@ internal class AndroidStorage(
         }
 
         private fun forget() {
-            if (saved.getValue(partKey) == place.toString()) note("")
+            if (saved.getValue(partKey) == place) note("")
         }
     }
 
     @Volatile private var noted: String? = null
 
-    private fun note(place: String) = timed("note") {
-        if (place != noted) {
-            noted = place
-            saved.setValue(partKey, place)
-        }
-    }
-
-    private val times = HashMap<String, Long>()
-    private fun <T> timed(what: String, action: () -> T): T {
-        val start = System.nanoTime()
-        try { return action() } finally {
-            times[what] = (times[what] ?: 0) + System.nanoTime() - start
-            val count = (times["n $what"] ?: 0) + 1
-            times["n $what"] = count
-            if (what == "publish" && count % 200 == 0L) {
-                android.util.Log.i("FileSharing", "TIMES " + times.filterKeys { !it.startsWith("n ") }.map { "${it.key} ${it.value / 1000 / count} us" })
-                times.clear()
-            }
-        }
+    private fun note(place: String) {
+        if (place == noted) return
+        noted = place
+        saved.setValue(partKey, place)
     }
 
     /** Folders of one transfer: where each top folder went, and which folders are there already. */
@@ -216,18 +226,18 @@ internal class AndroidStorage(
         override fun create(path: String): Part = saving {
             val inFolder = FilePaths.isInFolder(path)
             val parent = if (inFolder) folders.of(path) else directory.uri
-            val file = timed("insert") { DocumentsContract.createDocument(resolver, parent, UNKNOWN_TYPE, partName()) } ?: throw IOException("No file")
+            val file = DocumentsContract.createDocument(resolver, parent, UNKNOWN_TYPE, partName()) ?: throw IOException("No file")
             val delete = { DocumentsContract.deleteDocument(resolver, file) }
             try {
                 PartFile(
-                    file, timed("open") { resolver.openOutputStream(file) } ?: throw IOException("No access"),
+                    file.toString(), resolver.openOutputStream(file) ?: throw IOException("No access"),
                     publish = {
                         // In a folder of its own no name is taken. Android itself never puts a file over another one.
                         val name = if (inFolder) path.substringAfterLast('/')
                             else unused(path) { it.lowercase(Locale.ROOT) in names }.also { names.add(it.lowercase(Locale.ROOT)) }
                         DocumentsContract.renameDocument(resolver, file, name) ?: throw IOException("No new name")
                     },
-                    delete = { delete() }, many = inFolder,
+                    delete = { delete() }, inFolder,
                 )
             } catch (error: Exception) {
                 runCatching { delete() }
@@ -264,33 +274,38 @@ internal class AndroidStorage(
             }
         }
 
-        /** What this app knows of, also on Android 10, where it cannot look into the folder. "0" comes right behind "/". */
+        /** What this app knows of, also on Android 10, where it cannot look into the folder. */
         private fun holdsFiles(place: String): Boolean = resolver.query(
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
-            "${MediaStore.MediaColumns.RELATIVE_PATH} >= ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} < ?", arrayOf("$place/", "${place}0"), null,
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID), inside(place).first, inside(place).second, null,
         )?.use { it.count > 0 } == true
 
-        override fun reserve(folders: List<String>) = this.folders.reserve(folders)
+        /** One note for all files of the transfer. */
+        private var unfinished = ""
+
+        override fun reserve(folders: List<String>) {
+            this.folders.reserve(folders)
+            unfinished = FOLDERS + folders.joinToString("\n") { "$base/${this.folders.nameOf(it)}" }
+        }
         override fun removeEmptyFolders() = folders.removeEmpty()
         override fun folderOf(top: String) = "$DOWNLOADS/${folders.nameOf(top)}"
 
         override fun create(path: String): Part = saving {
             val inFolder = FilePaths.isInFolder(path)
             val name = path.substringAfterLast('/')
-            val uri = timed("insert") { resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, typeOf(name))
                 put(MediaStore.MediaColumns.RELATIVE_PATH, if (inFolder) folders.of(path) else base)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }) } ?: throw IOException("No file")
+            }) ?: throw IOException("No file")
             try {
                 PartFile(
-                    uri, timed("open") { resolver.openOutputStream(uri) } ?: throw IOException("No access"),
+                    if (inFolder) unfinished else uri.toString(), resolver.openOutputStream(uri) ?: throw IOException("No access"),
                     publish = {
                         val shown = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                         if (resolver.update(uri, shown, null, null) != 1) throw IOException("Not published")
                     },
-                    delete = { resolver.delete(uri, null, null) }, many = inFolder,
+                    delete = { resolver.delete(uri, null, null) }, inFolder,
                 )
             } catch (error: Exception) {
                 resolver.delete(uri, null, null)
@@ -338,13 +353,13 @@ internal class AndroidStorage(
             val parent = if (inFolder) folders.of(path) else directory
             val file = if (inFolder) sharedPart else File(directory, partName())
             PartFile(
-                Uri.fromFile(file), FileOutputStream(file),
+                Uri.fromFile(file).toString(), FileOutputStream(file),
                 publish = {
                     val target = File(parent, unused(path.substringAfterLast('/')) { File(parent, it).exists() })
                     if (!file.renameTo(target)) throw IOException("No new name")
                     MediaScannerConnection.scanFile(context, arrayOf(target.path), null, null)
                 },
-                delete = { file.delete() }, many = inFolder,
+                delete = { file.delete() }, inFolder,
             )
         }
     }
@@ -369,6 +384,9 @@ internal class AndroidStorage(
 
         /** So many folders with the same name are not there by accident. */
         private const val MOST_NAMES = 10_000
+
+        /** A note about folders instead of a single file. */
+        private const val FOLDERS = "folders:"
         private const val PART_ENDING = ".part"
         private const val UNKNOWN_TYPE = "application/octet-stream"
     }

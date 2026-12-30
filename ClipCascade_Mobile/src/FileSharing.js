@@ -221,11 +221,8 @@ export const dismissTransfer = id => {
   notifee.cancelNotification(`ClipCascade_File_${id}`).catch(() => {});
 };
 
-export const openReceivedFolder = folder => {
-  if (!folder || folder === DOWNLOADS) return native.openDownloads();
-  if (folder.startsWith(`${DOWNLOADS}/`) || folder.includes('/document/')) return native.openFolder(folder);
-  return NativeModules.NativeBridgeModule.openDownloadDirectory(folder);
-};
+export const openReceivedFolder = folder =>
+  (!folder || folder === DOWNLOADS ? native.openDownloads() : native.openFolder(folder));
 
 export const phoneModel = () => native?.getModelSync() ?? '';
 export const deviceNameChanged = () => native?.rename();

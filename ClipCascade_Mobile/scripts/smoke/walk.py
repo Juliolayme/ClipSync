@@ -1688,6 +1688,10 @@ class Walk:
             problem(f"{name} is not what was sent")
         return result
 
+    def is_film(self, result):
+        """Before Android 10 the address this walk shares a file by says nothing about its name."""
+        return isinstance(result, list) and [data for _, data in result] == [self.film] and (SDK < 29 or result[0][0] == "phim về.bin")
+
     def digest(self, name):
         return (shell("sha256sum", f"{self.downloads}/{name}", timeout=120).split() or [None])[0]
 
@@ -1758,7 +1762,7 @@ class Walk:
             problem("The notification does not say that sending waits")
         self.computer.hurry.set()
         airplane_mode(False)
-        if self.files_go_on(receiving) != [("phim về.bin", self.film)]:
+        if not self.is_film(self.files_go_on(receiving)):
             problem("The computer did not get the file")
         reveal(t("share.sent.one"))
 
@@ -1777,9 +1781,9 @@ class Walk:
             print("power:", shell("cmd", "deviceidle", "get", "deep").strip(), shell("cmd", "deviceidle", "get", "light").strip())
             shell("svc", "wifi", "disable")
             time.sleep(3)
-            print("network now:", re.search(r"Active default network: .*", shell("dumpsys", "connectivity")))
+            print(*re.findall(r"Active default network: .*", shell("dumpsys", "connectivity")))
             result = self.files_go_on(work, "phim trong túi.bin" if direction == "in" else None)
-            if result != ("saved" if direction == "in" else [("phim về.bin", self.film)]):
+            if not (result == "saved" if direction == "in" else self.is_film(result)):
                 problem(f"With the screen off and another network it did not go on ({direction})")
             shell("cmd", "deviceidle", "unforce")
             shell("svc", "wifi", "enable")
@@ -1818,9 +1822,6 @@ class Walk:
         if (said := sending.join(90)) != "user":
             problem(f"The computer was not told that the person cancelled: {said}")
 
-    def print_times(self):
-        print("\n".join(line for line in adb("logcat", "-d", "-s", "FileSharing").decode(errors="replace").splitlines() if "TIMES" in line))
-
     def in_folder(self, folder):
         found = shell("find", f"{self.downloads}/{folder}", "-type", "f", timeout=120).splitlines()
         return {line.removeprefix(f"{self.downloads}/") for line in found}
@@ -1849,11 +1850,11 @@ class Walk:
         wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder in another app")
         time.sleep(3)
         nodes = screen("folder-opened", layout=False)
-        if not any("Ngày 1" in (n.text, n.label) for n in nodes):
+        # The Files app of Android 9 can only show the downloads.
+        if SDK >= 29 and not any("Ngày 1" in (n.text, n.label) for n in nodes):
             problem("Another place than the folder opened")
         self.folder_files = files
         launch()
-        self.print_times()
         # The same again goes beside it, also after a break in the middle.
         sending = self.in_background(lambda: self.computer.send(files, folder="Ảnh Đà Lạt", pace=0.02))
         time.sleep(6)
@@ -1866,32 +1867,34 @@ class Walk:
             problem("The second folder is not the same")
 
     def pick_the_folder(self, *path):
-        """In Android's own picker, from the storage of the phone down."""
-        shell("am", "force-stop", self.picker)
         open_tab("home")
         if not find(read_nodes(), t("share.pickFolder")):
             tap_node(reveal(t("share.title")))
-        tap_node(reveal(t("share.pickFolder")))
+        self.use_the_picker(t("share.pickFolder"), *path)
+
+    def use_the_picker(self, button, *path):
+        """Android's own picker for folders. Without its memory it opens at the same place each time."""
+        shell("pm", "clear", self.picker)
+        tap_node(reveal(button))
         wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder picker")
         time.sleep(3)
         nodes = screen("folder-picker", layout=False)
-        # It opens where it was last, or in the downloads.
         path = list(path)
         shown = next((name for name in path if find(nodes, name)), None)
-        if shown:
-            path = path[path.index(shown):]
-        else:
-            # The storage of the phone is in the drawer, under the name of the phone.
+        if not shown:
+            # The storage of the phone, or on older versions the downloads, are in the drawer.
             opener = next((n for n in nodes if n.kind == "ImageButton" and n.center[0] < 200 and n.center[1] < 400), None)
             if opener:
-                finger_tap(opener)
+                tap_node(opener)
                 time.sleep(2)
-                nodes = screen("folder-picker-drawer", layout=False)
-            model = shell("getprop", "ro.product.model").strip()
-            root = next((n for n in nodes if n.id == "title" and model in n.text), None) or fail("The storage of the phone is not in the picker")
-            finger_tap(root)
+            nodes = screen("folder-picker-drawer", layout=False)
+            places = [shell("getprop", "ro.product.model").strip(), "Downloads", "Tệp đã tải xuống", "Nội dung tải xuống"]
+            root = next((n for place in places for n in nodes if n.id == "title" and n.text.startswith(place)), None)
+            finger_tap(root or fail("No place in the picker leads to the folder"))
             time.sleep(2)
-        for name in path:
+            nodes = read_nodes()
+            shown = next((name for name in path if find(nodes, name)), None) or fail("The folder is not in the picker")
+        for name in path[path.index(shown):]:
             finger_tap(reveal(name))
             time.sleep(2)
         screen("folder-picker-inside", layout=False)
@@ -1900,11 +1903,41 @@ class Walk:
         time.sleep(2)
         if (allow := next((n for n in read_nodes() if n.id == "button1" and n.package != APP), None)):
             finger_tap(allow)
+        time.sleep(1)
 
     @property
     def picker(self):
         return next(name for name in ("com.google.android.documentsui", "com.android.documentsui")
                     if f"package:{name}\n" in shell("pm", "list", "packages", name) + "\n")
+
+    def a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done(self):
+        open_tab("home")
+        files = [("Hỏng/xong.txt", b"done"), ("Hỏng/dở.bin", self.film)]
+        sending = self.in_background(lambda: self.computer.send(files, folder="Hỏng", slow_after=9_000_000))
+        end = time.time() + 40
+        while "Hỏng/xong.txt" not in self.in_folder("Hỏng") and time.time() < end:
+            time.sleep(1)
+        time.sleep(3)
+        as_root()
+        print("while it arrives:", self.hidden_too("Hỏng"))
+        shell("kill", "-9", shell("pidof", APP).strip())
+        time.sleep(3)
+        launch()
+        node = wait_for(t("sync.start"), t("sync.connected"), timeout=60)
+        if node.text == t("sync.start"):
+            tap_node(node)
+            wait_for(t("sync.connected"), timeout=60)
+        self.computer.hurry.set()
+        # The app has forgotten the transfer, and says so.
+        if (said := sending.join(90)) != "error":
+            problem(f"After the crash the computer heard: {said}")
+        time.sleep(3)
+        if (left := self.hidden_too("Hỏng")) != {"Hỏng/xong.txt"}:
+            problem(f"After a crash there is: {left}")
+
+    def hidden_too(self, folder):
+        """With what Android and the app hide because it is not finished."""
+        return self.in_folder(folder) | {line for line in self.all_downloads() if ".part" in line or "pending" in line}
 
     def the_folder_goes_back_to_the_computer(self):
         self.pick_the_folder("Download", "ClipCascade", "Ảnh Đà Lạt")
@@ -1959,20 +1992,7 @@ class Walk:
         """A folder the person has chosen for received files, which only Android's file provider can write to."""
         shell("mkdir", "-p", "/sdcard/Download/Nhận về")
         open_tab("settings")
-        tap_node(reveal(t("settings.folderChoose")))
-        wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the folder picker")
-        time.sleep(3)
-        for name in ("Download", "Nhận về"):
-            node = find(read_nodes(), name)
-            if node:
-                finger_tap(node)
-                time.sleep(2)
-        screen("folder-for-received-files", layout=False)
-        button = next((n for n in read_nodes() if n.kind == "Button" and n.id in ("button1", "action_menu_select")), None)
-        finger_tap(button or fail("Nothing to use this folder with"))
-        time.sleep(2)
-        if (allow := next((n for n in read_nodes() if n.id == "button1" and n.package != APP), None)):
-            finger_tap(allow)
+        self.use_the_picker(t("settings.folderChoose"), "Download", "Nhận về")
         time.sleep(2)
         screen("settings-chosen-folder")
         files = self.folder_files[:3] + self.folder_files[3:203] + [("bên cạnh.txt", b"beside")]
@@ -1981,14 +2001,15 @@ class Walk:
             if (result := self.computer.send(files, folder="Ảnh Đà Lạt")) != "saved":
                 fail(f"The phone did not take the folder: {result}")
             seconds = time.time() - started
-            self.print_times()
             print(f"SPEED {len(files)} small files into a chosen folder: {seconds:.1f} s, {seconds / len(files) * 1000:.0f} ms each")
             there = {line.removeprefix("/sdcard/Download/Nhận về/") for line in shell("find", "/sdcard/Download/Nhận về", "-type", "f").splitlines()}
             wanted = {name.replace("Ảnh Đà Lạt/", f"Ảnh Đà Lạt{again}/").replace("cạnh", f"cạnh{again}") for name, _ in files}
             if not wanted <= there or any(".part" in name for name in there):
                 problem(f"Not in the chosen folder: {list(wanted - there)[:5]}, too much: {[name for name in there if '.part' in name][:5]}")
+        # Android 10 may name a folder in the list of downloads by a number only.
+        places = [f"{t('settings.folderInternal')}/Download/Nhận về", t("settings.folderChosen")]
         open_tab("home")
-        reveal(t("files.saved.other", count=len(files), folder=f"{t('settings.folderInternal')}/Download/Nhận về"))
+        wait_for(*(t("files.saved.other", count=len(files), folder=place) for place in places))
         screen("folder-in-chosen-place", "light")
 
     # The Share tab, with a server that offers it: a real page in Chrome on the
@@ -2634,6 +2655,7 @@ class Walk:
         a_folder_arrives_from_the_computer,
         the_folder_goes_back_to_the_computer,
         a_folder_goes_into_the_chosen_place,
+        a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done,
     ]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
