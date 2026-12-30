@@ -178,6 +178,7 @@ public class SecurityConfiguration {
 		var signInFailed = new SignInFailureHandler(bruteForceProtectionService);
 		return http
 				.addFilterBefore(new OlderAppSignInFilter(accountKeys, signInFailed), UsernamePasswordAuthenticationFilter.class)
+				.addFilterBefore(new PasswordChangedMeanwhileFilter(accountKeys), UsernamePasswordAuthenticationFilter.class)
 				.authorizeHttpRequests((authorize) -> authorize
 						.requestMatchers(
 								"/login",

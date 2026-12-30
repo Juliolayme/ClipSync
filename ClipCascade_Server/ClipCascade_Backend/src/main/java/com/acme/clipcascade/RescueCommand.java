@@ -9,9 +9,11 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.springframework.boot.Banner;
 import org.springframework.boot.WebApplicationType;
@@ -73,7 +75,7 @@ final class RescueCommand {
         return new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
     }
 
-    /** Answers with the exit code. */
+    /** Answers with the exit code. Options after the command are settings, as for the server itself. */
     static int run(String[] args, PrintStream out) {
         String command = args[0];
         if (!List.of(RESET, END_LOGINS).contains(command)) {
@@ -84,7 +86,8 @@ final class RescueCommand {
         // Nothing goes to the log file, which others may read.
         try (ConfigurableApplicationContext settings = new SpringApplicationBuilder(Settings.class)
                 .web(WebApplicationType.NONE).bannerMode(Banner.Mode.OFF).logStartupInfo(false)
-                .run("--logging.file.name=", "--logging.level.root=OFF", "--logging.level.org.springframework=OFF")) {
+                .run(Stream.concat(Stream.of("--logging.file.name=", "--logging.level.root=OFF", "--logging.level.org.springframework=OFF"),
+                        Arrays.stream(args).skip(1).filter(option -> !option.startsWith("--logging."))).toArray(String[]::new))) {
             return run(command, settings.getEnvironment(), out);
         }
     }

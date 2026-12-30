@@ -179,7 +179,7 @@ public class FacadeUserService {
         }
     }
 
-    @Transactional
+    /** Not in one transaction: a login with the old password must not be made between the end of the logins and the change. */
     public Users updatePassword(String username, String newPassword, SessionService sessionService) {
         if (!UserValidator.isValidUsername(username)
                 || !UserValidator.isValidPassword(newPassword)) {
@@ -187,15 +187,10 @@ public class FacadeUserService {
             return null;
         }
 
-        if (!userService.userExists(username)) {
-            return null;
-        }
-        sessionService.logoutAllSessions(username);
-
-        userInfoService.setPasswordChangeTime(username, TimeUtility.getCurrentTimeInSeconds());
-
         Users updated = userService.updatePassword(username, newPassword);
         if (updated != null) {
+            sessionService.logoutAllSessions(username);
+            userInfoService.setPasswordChangeTime(username, TimeUtility.getCurrentTimeInSeconds());
             forgetFirstPassword(updated.getRole());
         }
         return updated;

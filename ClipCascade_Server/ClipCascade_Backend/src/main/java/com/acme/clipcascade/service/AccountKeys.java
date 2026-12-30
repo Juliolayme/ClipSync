@@ -75,7 +75,9 @@ public class AccountKeys {
 
     /** Null when there is no such user. Capital letters count. */
     public Account find(String username) {
-        return username == null ? null : jdbc.query(READ, ACCOUNT, username).stream().findFirst().orElse(null);
+        // Nobody can have such a name, and not every database takes a question about it.
+        boolean possible = username != null && username.length() <= MAX_USERNAME_LENGTH && username.indexOf('\0') < 0;
+        return !possible ? null : jdbc.query(READ, ACCOUNT, username).stream().findFirst().orElse(null);
     }
 
     public boolean isMoved(String username) {
@@ -85,9 +87,7 @@ public class AccountKeys {
 
     /** What an app has to know before it can send a password. Null: the old way. A name that nobody has gets an answer too. */
     public Settings settingsFor(String username) {
-        // Nobody can have such a name, and not every database takes a question about it.
-        boolean possible = username.length() <= MAX_USERNAME_LENGTH && username.indexOf('\0') < 0;
-        Account account = possible ? find(username) : null;
+        Account account = find(username);
         if (account == null) {
             return new Settings(KeyForms.madeUpSalt(secret(), username), KeyForms.ROUNDS);
         }

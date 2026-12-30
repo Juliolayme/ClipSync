@@ -51,6 +51,8 @@ main() {
   fi
 
   buoc "Thay dữ liệu"
+  # Từ đây làm cho xong dù cửa sổ SSH bị đóng. Dừng giữa chừng thì dữ liệu cũ đã vào mà các lần đăng nhập cũ vẫn còn.
+  trap '' HUP INT TERM
   cu=$GOC/.du-lieu-cu
   rm -rf "$cu"
   dc stop clipcascade >/dev/null 2>&1
