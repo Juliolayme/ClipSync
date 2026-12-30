@@ -16,6 +16,17 @@ if [ ${#assets[@]} -eq 0 ]; then
   exit 1
 fi
 
+# What people need. The guides call these files by these names.
+missing=0
+for name in ClipCascade.exe ClipCascade.msi ClipCascade.apk \
+  ClipCascade-Server-JRE_21.jar clipcascade-may-chu.tar.gz ClipCascade-May-chu-Windows.zip; do
+  if [ ! -s "$ASSET_DIR/$name" ]; then
+    echo "::error::$name is missing. The first release has to build windows, android and server." >&2
+    missing=1
+  fi
+done
+[ "$missing" -eq 0 ] || exit 1
+
 if release_json=$(gh release view "$TAG" --json isDraft,assets); then
   if [ "$(jq -r '.isDraft' <<<"$release_json")" = false ]; then
     for asset in "${assets[@]}"; do

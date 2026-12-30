@@ -1,4 +1,9 @@
 private/
+# Keys that sign the app. This repository is public.
+*.jks
+*.p12
+*.keystore
+!debug.keystore
 screenshots/
 /database/
 /logs/

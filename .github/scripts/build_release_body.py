@@ -7,9 +7,10 @@ Env:
     REPO          - github 'owner/repo' string (for PR link)
     RELEASE_VERSION - global release version, x.y.z
     VERSIONS_JSON - version.json contents for the platform version table
+    ASSET_DIR     - the files of the release (default: release-assets)
 
 Title format:   ClipCascade v{X.Y.Z}
-Body format:    fixed marketing template with PR-extracted "What's New".
+Body format:    fixed template with PR-extracted "What's New" and the files that are there.
 
 The PR body is expected to contain a section starting with "## Description"
 or "## What's New". Everything from that header up to the next "##" header
@@ -28,48 +29,53 @@ import os
 import re
 import sys
 import tempfile
+from pathlib import Path
 
-BODY_TEMPLATE = """# 🚀 ClipCascade v{version} Release
-
-**ClipCascade**, the lightweight, open-source clipboard sync tool, is now faster, leaner, and more powerful than ever!
-
-### 📥 Available Downloads
-| Platform              | File Name               |
-|-----------------------|-------------------------|
-| **Windows**           | Installer (`ClipCascade.msi`), Portable/Standalone Executable (`ClipCascade.exe`)—No startup option   |
-| **macOS (Apple Silicon)** | `ClipCascade-Apple_macOS.ARM_M-Series.zip` |
-| **macOS (Intel)**      | `ClipCascade-Apple_macOS.Intel-Series.zip` |
-| **Android**           | `ClipCascade.apk`       |
-| **Linux (GUI/CLI)**   | `ClipCascade_Linux.zip` / `ClipCascade_Linux.tar.xz` |
-| **Docker**            | `docker-compose.yml`    |
-
-### Platform Versions
-
-{platform_versions}
-
----
-
-### 🔑 Key Features
-* Cross-platform clipboard sync for **Windows, macOS, Linux, and Android**
-* **Dual-mode sync**: Peer-to-Server (P2S) or Peer-to-Peer (P2P)
-* Full **self-hosting** support for privacy and control
-* **End-to-end encryption** with zero-knowledge access
-* Fully configurable: set clipboard limits, encryption salt, and hash complexity
-
----
-
-### ✨ What's New in v{version}
+BODY_TEMPLATE = """## Có gì mới / What's new
 
 {whats_new}
 {pr_reference}
 
----
+## Tải về / Downloads
 
-### 🔄 How to Update
-Simply install the new version over your current one—**no uninstall needed**.
-Your login and preferences will be preserved.
-The **built-in update checker** (on the home screen or taskbar) will notify you when new versions are available.
+| Dùng cho / For | Tệp / File |
+|---|---|
+{downloads}
+
+## Cập nhật / Updating
+
+App không tự cài. Tải tệp cần dùng rồi cài đè lên bản đang dùng. **Đang dùng bản dùng thử trên Android** thì phải gỡ bản đó ra một lần rồi mới cài được bản này, và đăng nhập lại: bản dùng thử ký bằng khóa khác. Windows có thể cảnh báo vì tệp chưa ký số: bấm **More info** rồi **Run anyway**.
+
+Nothing installs itself. Download what you need and install it over what you have. **With a trial version on Android**, uninstall that once first and sign in again: trial versions are signed with another key. Windows may warn because the files carry no paid signature: choose **More info**, then **Run anyway**.
+
+{platform_versions}
+
+Dựa trên / Based on [ClipCascade](https://github.com/Sathvik-Rao/ClipCascade) của / by Sathvik Rao, [GPL-3.0]({repository}/blob/{tag}/LICENSE). Mã nguồn của bản này / Source of this version: {repository}/tree/{tag}
 """
+
+# In this order. Only what is in the release is listed.
+DOWNLOADS = (
+    ("Windows", ("ClipCascade.exe", "chạy ngay, không phải cài / runs without installing"), ("ClipCascade.msi", "bộ cài / installer")),
+    ("Android", ("ClipCascade.apk", "")),
+    ("Máy chủ trên Windows / Server on Windows", ("ClipCascade-May-chu-Windows.zip", "có sẵn Java / with its own Java")),
+    ("Máy chủ trên máy thuê Ubuntu / Server on a rented Ubuntu machine", ("clipcascade-may-chu.tar.gz", "")),
+    ("Máy chủ, cần Java 21 / Server, needs Java 21", ("ClipCascade-Server-JRE_21.jar", ""), ("docker-compose.yml", "Docker")),
+    ("macOS", ("ClipCascade-Apple_macOS.ARM_M-Series.zip", "Apple Silicon"), ("ClipCascade-Apple_macOS.Intel-Series.zip", "Intel")),
+    ("Linux", ("ClipCascade_Linux.zip", ""), ("ClipCascade_Linux.tar.xz", "")),
+)
+
+
+def list_downloads(present: set[str]) -> str:
+    rows = []
+    for use, *files in DOWNLOADS:
+        named = [f"`{name}`" + (f" ({about})" if about else "") for name, about in files if name in present]
+        if named:
+            rows.append(f"| {use} | {'<br>'.join(named)} |")
+    unknown = present - {name for _, *files in DOWNLOADS for name, _ in files}
+    if unknown:
+        sys.exit(f"::error::No description for {sorted(unknown)}. Add it to build_release_body.py.")
+    return "\n".join(rows)
+
 
 DEFAULT_WHATS_NEW = "_See PR linked below for details._"
 
@@ -129,10 +135,16 @@ def main() -> None:
         "android": "Android",
         "server": "Server / Docker",
     }
+    present = {path.name for path in Path(os.environ.get("ASSET_DIR", "release-assets")).iterdir()}
+    # The other platforms have a number in version.json too, from before this project's first release.
+    released = {
+        "windows": "ClipCascade.exe", "macos": "ClipCascade-Apple_macOS.ARM_M-Series.zip", "linux_gui": "ClipCascade_Linux.zip",
+        "linux_non_gui": "ClipCascade_Linux.zip", "android": "ClipCascade.apk", "server": "ClipCascade-Server-JRE_21.jar",
+    }
     platform_versions = "\n".join(
         ["| Platform | Version |", "|---|---|"]
         + [f"| {label} | {versions[key]} |" for key, label in platform_labels.items()
-           if key in versions]
+           if key in versions and released[key] in present]
     )
 
     whats_new = extract_whats_new(pr_body) or DEFAULT_WHATS_NEW
@@ -148,6 +160,9 @@ def main() -> None:
     body = BODY_TEMPLATE.format(
         version=release_version,
         platform_versions=platform_versions,
+        downloads=list_downloads(present),
+        repository=f"https://github.com/{repo}",
+        tag=f"v{release_version}",
         whats_new=whats_new,
         pr_reference=pr_reference,
     )

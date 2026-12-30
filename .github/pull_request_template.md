@@ -13,6 +13,12 @@ Example:
 
 _Replace this line with your release notes._
 
+## Notice (vi)
+<!-- Optional, at most 300 characters, plain text. The apps show it next to "Đã có bản mới". -->
+
+## Notice (en)
+<!-- The same in English. -->
+
 ## PR title format (required — enforced by CI)
 
 `<group>[+<group>...]: <description>`

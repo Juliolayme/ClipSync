@@ -1,8 +1,9 @@
 name: Release
 
-# Fires on every push to main. The merged PR title determines which platforms
-# are built and how versions are bumped. Non-releasing types (docs:, chore:, ...)
-# exit gracefully in the `prep` job.
+# Fires on every push to main, and nowhere else. The merged PR title determines
+# which platforms are built and how versions are bumped. Non-releasing types
+# (docs:, chore:, ...) exit gracefully in the `prep` job.
+# For the owner, in Vietnamese: docs/v1/PHAT_HANH.md.
 
 on:
   push:
@@ -23,7 +24,7 @@ jobs:
   # =====================================================================
   prep:
     runs-on: ubuntu-latest
-    if: "!contains(github.event.head_commit.message, '[skip release]')"
+    if: "github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip release]')"
     outputs:
       release:        ${{ steps.parse.outputs.release }}
       bumps_json:     ${{ steps.parse.outputs.bumps_json }}
@@ -40,6 +41,9 @@ jobs:
       build_linux_non_gui: ${{ steps.bump.outputs.build_linux_non_gui }}
       build_android:       ${{ steps.bump.outputs.build_android }}
       build_server:        ${{ steps.bump.outputs.build_server }}
+      notes:          ${{ steps.notes.outputs.notes }}
+      # Only for a project that has an account at Docker Hub.
+      docker:         ${{ steps.bump.outputs.build_server == 'true' && vars.DOCKER_IMAGE_NAME != '' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -56,34 +60,34 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          # Never inside the script itself: whoever writes a title or a message would write commands.
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          set -e
+          set -euo pipefail
           # Find the PR associated with this commit
-          PR_JSON=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" \
-            --jq '.[0] // empty')
+          PR_JSON=$(gh api "repos/$REPOSITORY/commits/$SHA/pulls" --jq '.[0] // empty')
           if [ -z "$PR_JSON" ]; then
-            echo "No PR found for commit ${{ github.sha }} — using head commit message as title."
-            TITLE="${{ github.event.head_commit.message }}"
-            # Strip everything after the first newline
-            TITLE="${TITLE%%$'\n'*}"
-            # Strip trailing " (#NUM)"
-            TITLE=$(echo "$TITLE" | sed -E 's/ *\(#[0-9]+\) *$//')
-            BODY=""
+            echo "No PR found for commit $SHA — using the commit message."
+            TITLE=$(head -n 1 <<<"$MESSAGE" | sed -E 's/ *\(#[0-9]+\) *$//')
+            BODY=$(tail -n +2 <<<"$MESSAGE")
             NUMBER=""
           else
-            TITLE=$(echo "$PR_JSON" | jq -r '.title')
-            BODY=$(echo "$PR_JSON" | jq -r '.body // ""')
-            NUMBER=$(echo "$PR_JSON" | jq -r '.number')
+            TITLE=$(jq -r '.title' <<<"$PR_JSON")
+            BODY=$(jq -r '.body // ""' <<<"$PR_JSON")
+            NUMBER=$(jq -r '.number' <<<"$PR_JSON")
           fi
           echo "title=$TITLE"
           echo "number=$NUMBER"
+          END="end-$(openssl rand -hex 16)"
           {
-            echo "title<<__END__"
+            echo "title<<$END"
             echo "$TITLE"
-            echo "__END__"
-            echo "body<<__END__"
+            echo "$END"
+            echo "body<<$END"
             echo "$BODY"
-            echo "__END__"
+            echo "$END"
             echo "number=$NUMBER"
           } >> "$GITHUB_OUTPUT"
 
@@ -117,6 +121,28 @@ jobs:
               echo "build_${k}=false" >> "$GITHUB_OUTPUT"
             fi
           done
+
+      - name: Read what the apps will say about this version
+        id: notes
+        if: steps.parse.outputs.release == 'true'
+        env:
+          PR_BODY: ${{ steps.pr.outputs.body }}
+        run: python3 .github/scripts/release_notes.py
+
+      # Before anything is built. The values themselves stay where they are.
+      - name: Look whether the keys are there
+        if: steps.parse.outputs.release == 'true'
+        env:
+          ANDROID: ${{ steps.bump.outputs.build_android }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+          ANDROID_KEYSTORE_FILENAME: ${{ vars.ANDROID_KEYSTORE_FILENAME != '' }}
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS != '' }}
+          DOCKER: ${{ steps.bump.outputs.build_server == 'true' && vars.DOCKER_IMAGE_NAME != '' }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME != '' }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+        run: bash .github/scripts/check_keys.sh
 
       - name: Validate release tag
         id: tag
@@ -413,12 +439,6 @@ jobs:
     needs: prep
     if: needs.prep.outputs.build_android == 'true'
     runs-on: ubuntu-latest
-    env:
-      KEYSTORE_FILE: ${{ vars.ANDROID_KEYSTORE_FILENAME }}
-      MYAPP_UPLOAD_STORE_FILE: ${{ vars.ANDROID_KEYSTORE_FILENAME }}
-      MYAPP_UPLOAD_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
-      MYAPP_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      MYAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -438,40 +458,32 @@ jobs:
           VERSIONS_JSON: ${{ needs.prep.outputs.versions }}
         run: python3 .github/scripts/apply_app_version.py android
 
-      - name: Decode keystore
-        run: |
-          set -e
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d \
-            > "ClipCascade_Mobile/src/android/app/${KEYSTORE_FILE}"
-          ls -la "ClipCascade_Mobile/src/android/app/${KEYSTORE_FILE}"
-
-      - name: Materialize gradle.properties from template + secrets
-        # gradle.properties is gitignored locally to keep passwords out of
-        # the repo. CI copies the tracked template and fills ALL four
-        # MYAPP_UPLOAD_* lines from variables (filename, alias) and secrets
-        # (passwords). The template ships with empty values.
-        run: |
-          set -e
-          TEMPLATE=ClipCascade_Mobile/src/android/gradle.properties.ci
-          TARGET=ClipCascade_Mobile/src/android/gradle.properties
-          cp "$TEMPLATE" "$TARGET"
-          # Delimiter | avoids issues with values containing / & etc.
-          sed -i "s|^MYAPP_UPLOAD_STORE_FILE=.*|MYAPP_UPLOAD_STORE_FILE=${MYAPP_UPLOAD_STORE_FILE}|"          "$TARGET"
-          sed -i "s|^MYAPP_UPLOAD_KEY_ALIAS=.*|MYAPP_UPLOAD_KEY_ALIAS=${MYAPP_UPLOAD_KEY_ALIAS}|"             "$TARGET"
-          sed -i "s|^MYAPP_UPLOAD_STORE_PASSWORD=.*|MYAPP_UPLOAD_STORE_PASSWORD=${MYAPP_UPLOAD_STORE_PASSWORD}|" "$TARGET"
-          sed -i "s|^MYAPP_UPLOAD_KEY_PASSWORD=.*|MYAPP_UPLOAD_KEY_PASSWORD=${MYAPP_UPLOAD_KEY_PASSWORD}|"     "$TARGET"
-          # Sanity: confirm each line has a non-empty value (without printing values)
-          for k in MYAPP_UPLOAD_STORE_FILE MYAPP_UPLOAD_KEY_ALIAS MYAPP_UPLOAD_STORE_PASSWORD MYAPP_UPLOAD_KEY_PASSWORD; do
-            grep -q "^${k}=..*" "$TARGET" || { echo "$k is empty after injection"; exit 1; }
-          done
-
       - name: npm install
         working-directory: ClipCascade_Mobile/src
         run: npm ci
 
+      # After npm, whose packages may run programs of their own.
+      - name: Put the owner's key in place
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          MYAPP_UPLOAD_STORE_FILE: ${{ vars.ANDROID_KEYSTORE_FILENAME }}
+          MYAPP_UPLOAD_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+          MYAPP_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MYAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 .github/scripts/write_signing.py
+
       - name: Build release APK
         working-directory: ClipCascade_Mobile/src/android
         run: ./gradlew --no-daemon assembleRelease
+
+      - name: Take the key away again
+        if: always()
+        env:
+          KEYSTORE_FILE: ${{ vars.ANDROID_KEYSTORE_FILENAME }}
+        run: rm -f "ClipCascade_Mobile/src/android/app/$KEYSTORE_FILE" ClipCascade_Mobile/src/android/gradle.properties
+
+      - name: Refuse the debug key of the trial builds
+        run: bash .github/scripts/check_apk_signer.sh ClipCascade_Mobile/src/android/app/build/outputs/apk/release/app-release.apk
 
       - name: Rename APK
         run: |
@@ -509,38 +521,50 @@ jobs:
       - name: Apply unpublished build versions
         env:
           VERSIONS_JSON: ${{ needs.prep.outputs.versions }}
+          DOCKER_IMAGE_NAME: ${{ vars.DOCKER_IMAGE_NAME }}
         run: python3 .github/scripts/apply_app_version.py server
 
       - name: Build jar
         working-directory: ClipCascade_Server/ClipCascade_Backend
         run: ./mvnw -B clean package -DskipTests
 
-      - name: Collect jar and docker-compose
+      - name: Collect the jar and the kit for a rented machine
+        env:
+          DOCKER: ${{ needs.prep.outputs.docker }}
         run: |
           set -e
+          mkdir server-files
           # Maven already produces ClipCascade-Server-JRE_21.jar (from pom.xml <version>)
-          cp ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar .
-          cp ClipCascade_Server/docker-compose/docker-compose.yml docker-compose.yml
-          ls -la ClipCascade-Server-JRE_21.jar docker-compose.yml
+          cp ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar server-files/
+          # The same kit that v1-server-kit.yml tries on fresh machines. PHIEN_BAN.txt in it names the commit.
+          GITHUB_SHA="$(git rev-parse HEAD)" scripts/v1/server/dong-goi.sh server-files/ClipCascade-Server-JRE_21.jar kit
+          cp kit/clipcascade-may-chu.tar.gz server-files/
+          # Without an image of this project, docker-compose.yml would start the original project's server.
+          if [ "$DOCKER" = true ]; then
+            cp ClipCascade_Server/docker-compose/docker-compose.yml server-files/
+          fi
+          ls -la server-files
 
       - uses: actions/upload-artifact@v4
         with:
           name: server
-          path: |
-            ClipCascade-Server-JRE_21.jar
-            docker-compose.yml
+          path: server-files
           if-no-files-found: error
 
       - uses: docker/setup-qemu-action@v3
+        if: needs.prep.outputs.docker == 'true'
       - uses: docker/setup-buildx-action@v3
+        if: needs.prep.outputs.docker == 'true'
 
       - uses: docker/login-action@v3
+        if: needs.prep.outputs.docker == 'true'
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push versioned multi-arch image
         id: docker_build
+        if: needs.prep.outputs.docker == 'true'
         uses: docker/build-push-action@v6
         with:
           context: ClipCascade_Server/ClipCascade_Backend
@@ -551,10 +575,60 @@ jobs:
             ${{ vars.DOCKER_IMAGE_NAME }}:${{ fromJSON(needs.prep.outputs.versions).server }}
 
   # =====================================================================
+  # SERVER FOR WINDOWS — the "May chu" folder of docs/v1/trial, with its own Java
+  # =====================================================================
+  server-windows:
+    needs: [prep, server]
+    if: needs.prep.outputs.build_server == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: server
+          path: built-server
+
+      # As in v1-trial.yml.
+      - name: Put the folder together
+        run: |
+          set -e
+          home="server-kit/May chu"
+          mkdir -p "$home"
+          cp built-server/ClipCascade-Server-JRE_21.jar scripts/v1/trial/start-server.bat "$home/"
+          cp docs/v1/trial/HUONG_DAN_CAI.md server-kit/
+          cp LICENSE server-kit/LICENSE.txt
+          jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
+            --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$home/runtime"
+          "$home/runtime/bin/java" -version
+          python -c "import shutil; shutil.make_archive('ClipCascade-May-chu-Windows', 'zip', 'server-kit')"
+          ls -la ClipCascade-May-chu-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-windows
+          path: ClipCascade-May-chu-Windows.zip
+          if-no-files-found: error
+
+  # =====================================================================
   # RELEASE — collect new + carried-over artifacts, create GitHub Release
   # =====================================================================
   release:
-    needs: [prep, windows, macos, linux, android, server]
+    needs: [prep, windows, macos, linux, android, server, server-windows]
     if: |
       always() &&
       needs.prep.result == 'success' &&
@@ -613,18 +687,18 @@ jobs:
           bash .github/scripts/publish_release.sh
 
       - name: Set up Docker promotion
-        if: needs.prep.outputs.build_server == 'true'
+        if: needs.prep.outputs.docker == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to Docker Hub for promotion
-        if: needs.prep.outputs.build_server == 'true'
+        if: needs.prep.outputs.docker == 'true'
         uses: docker/login-action@v3
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Promote published server image to latest
-        if: needs.prep.outputs.build_server == 'true'
+        if: needs.prep.outputs.docker == 'true'
         env:
           DOCKER_IMAGE_NAME: ${{ vars.DOCKER_IMAGE_NAME }}
           IMAGE_DIGEST: ${{ needs.server.outputs.image_digest }}
@@ -645,6 +719,8 @@ jobs:
         env:
           OLD_VERSIONS_JSON: ${{ needs.prep.outputs.previous_versions }}
           VERSIONS_JSON: ${{ needs.prep.outputs.versions }}
+          NOTES_JSON: ${{ needs.prep.outputs.notes }}
+          DOCKER_IMAGE_NAME: ${{ vars.DOCKER_IMAGE_NAME }}
           TAG: ${{ needs.prep.outputs.tag }}
         run: |
           set -e
