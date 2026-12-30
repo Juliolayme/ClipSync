@@ -36,7 +36,7 @@ internal object AndroidSyncPause {
     fun state(context: Context): State {
         val pause = current(context)
         val now = now(context)
-        val left = pause?.left(now) ?: 0
+        val left = pause?.left(now) ?: 0L
         val until = if (left <= 0 || left == Pause.NO_END) "" else DateFormat.getTimeFormat(context).format(Date(now.wall + left))
         return saved(context).let { State(left, until, it.getInt(KEPT, 0), it.getInt(LOST, 0)) }
     }

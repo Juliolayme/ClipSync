@@ -51,7 +51,7 @@ Giọng văn: câu ngắn, xưng hô "bạn", không từ chuyên môn. Câu bá
 
 - Mục mới nhất ở trên, mục ghim luôn nằm trên cùng. Chép lại nội dung đã có thì mục cũ lên đầu, không tạo mục trùng.
 - Tìm kiếm bỏ qua hoa thường và dấu tiếng Việt, `đ` khớp `d`.
-- Giữ tối đa 200 mục chưa ghim và 30 ngày. Mục ghim không tự xóa.
+- Giữ tối đa 1.000 mục chưa ghim trên máy tính, 500 trên điện thoại, và 30 ngày. Mục ghim không tự xóa.
 - Lưu chữ và ảnh. Tệp nhận về vẫn tải như cũ, chưa vào lịch sử.
 - Bấm một mục là chép lại, và nội dung đó được đồng bộ như khi bạn vừa chép.
 - Có công tắc tắt lịch sử. Tắt thì hỏi có xóa luôn mục cũ không.

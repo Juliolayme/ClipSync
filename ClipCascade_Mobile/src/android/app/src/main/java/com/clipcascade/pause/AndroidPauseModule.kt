@@ -17,7 +17,7 @@ class AndroidPauseModule(private val context: ReactApplicationContext) : ReactCo
         val state = AndroidSyncPause.state(context)
         return JSONObject()
             .put("paused", state.paused)
-            .put("left", if (state.left == Pause.NO_END) -1 else maxOf(0, state.left))
+            .put("left", if (state.left == Pause.NO_END) -1L else maxOf(0L, state.left))
             .put("until", state.until)
             .put("kept", state.kept)
             .put("lost", state.lost)
