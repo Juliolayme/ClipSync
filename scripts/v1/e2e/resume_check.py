@@ -331,7 +331,9 @@ def folder_through_the_server():
         see_each_other(an, binh, seconds=60)
 
 
-def twenty_thousand():
+def twenty_thousand(way):
+    """Through the server too: it closes a connection for which too many records wait, however small they are."""
+    straight(way == "tcp")
     top = source / "Hai mươi nghìn"
     shutil.rmtree(top, ignore_errors=True)
     for number in range(20_000):
@@ -357,12 +359,14 @@ def twenty_thousand():
                 asker.start()
             wait(lambda: find(an, transfer_id)["phase"] not in ("waiting", "counting"), "the end of counting", 60)
             counted = time.monotonic() - started
-            ends({an: "done", binh: "done"}, transfer_id, 400)
+            assert ends({an: "done", binh: "done"}, transfer_id, 400)["way"] == way
             seconds = time.monotonic() - started
     finally:
         stopped.set()
         for asker in askers:
-            asker.join()
+            if asker.ident is not None:
+                asker.join()
+        straight(True)
     assert sum(len(found) for _, _, found in os.walk(binh.received)) == 20_000
     empty(binh)
     shutil.rmtree(top)
@@ -468,7 +472,8 @@ def main():
     check("A folder", lambda: folder_arrives(an, binh, [], "tcp"))
     check("A folder, the line breaks", lambda: folder_arrives(binh, an, [(0, wire.cut), (200, wire.cut), (700, wire.cut)], "tcp"))
     check("A folder, the server restarts", folder_through_the_server)
-    check("A folder with 20,000 files", twenty_thousand)
+    check("A folder with 20,000 files", lambda: twenty_thousand("tcp"))
+    check("A folder with 20,000 files through the server", lambda: twenty_thousand("relay"))
     check("Version 3.11.0 on the other side", version_before)
 
 
