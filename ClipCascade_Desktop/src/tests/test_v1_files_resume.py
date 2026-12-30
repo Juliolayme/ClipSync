@@ -301,16 +301,21 @@ class TestRelay(ResumeCase):
         self.only_relay()
 
     def cut_at_frames(self, numbers, cut):
-        seen, numbers = [], set(numbers)
+        """This one record and everything after it on the same connection is lost."""
+        seen, numbers, lost, on_binary = [], set(numbers), set(), type(self.server)._on_binary
 
-        def on_frame(sender, sealed):
-            seen.append(sealed)
+        def passes(client, data):
+            use = data[16:32]
+            if use in lost:
+                return
+            seen.append(use)
             if len(seen) in numbers:
+                lost.add(use)
                 cut()
-                return []
-            return [sealed]
+            else:
+                on_binary(self.server, client, data)
 
-        self.server.on_frame = on_frame
+        self.server._on_binary = passes
 
     def test_the_server_restarts(self):
         contents, paths = self.some_files()
@@ -335,6 +340,8 @@ class TestRelay(ResumeCase):
 
     def test_a_connection_the_server_still_believes_in(self):
         """The receiver comes back under a new id while the old one is still listed. Nobody answers there."""
+        self.patch(carrier, "IDLE_SEC", 1)  # The sender only notices that nothing moves.
+        self.patch(carrier, "_TICK_SEC", 0.1)
         contents, paths = self.some_files()
         one, two = self.pair()
         ghost = {}
@@ -431,29 +438,19 @@ class TestRelay(ResumeCase):
         self.patch(transfer, "CONNECT_TIMEOUT_SEC", 0.5)
         content = os.urandom(8 * MIB)
         one, two = self.pair()
-        refused = []
 
-        def on_frame(client, sealed):
-            seen.append(sealed)
-            if len(seen) == 10:
-                self.server.drop_all()
-            if len(seen) < 10:
-                return [sealed]
-            if len(sealed) > 1000 or len(seen) > 12:
-                transfer_id = next(found for found in one._transfers if found.reason is None).use
-                if transfer_id and transfer_id not in refused:
-                    refused.append(transfer_id)
-                    client.send(1, {"type": "RELAY_REFUSED", "transfer": transfer_id, "limitBytes": 1, "usedUp": "day"})
-            return []
+        def cut():
+            self.server.used_up = True
+            self.server.drop_all()
 
-        seen = []
-        self.server.on_frame = on_frame
+        self.cut_at_frames([10], cut)
         self.send(one, two, self.write("a.bin", content))
-        wait(lambda: refused, "the server to refuse")
+        first = one._transfers[-1].id
+        wait(lambda: self.server.refused - {first}, "the server to refuse")
         self.paused(one)
         time.sleep(1.5)
         self.assertEqual(self.last(one)["phase"], "paused")
-        self.assertEqual(len(refused), 1, "it asks the server no more")
+        self.assertEqual(len(self.server.refused - {first}), 1, "it asks the server no more")
         self.patch(network, "is_nearby", lambda address: address == "127.0.0.1")
         self.assertEqual(self.finish(one, two), ("done", "done"))
         self.assertEqual(self.files(two), {"a.bin": content})

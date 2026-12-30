@@ -78,7 +78,8 @@ class FakeFileServer:
         self.messages = []  # What was passed on: (from name, to name, body).
         self.on_frame = lambda sender, sealed: [sealed]  # What the relay makes of a record.
         self.relayed = {}  # Transfer id: bytes of records.
-        self._refused = set()
+        self.used_up = False  # Whether the account may pass on nothing more today.
+        self.refused = set()  # Transfer ids.
         self._clients = {}
         self._lock = threading.RLock()
 
@@ -218,12 +219,13 @@ class FakeFileServer:
     def _on_binary(self, client, data):
         target, transfer, sealed = str(uuid.UUID(bytes=data[:16])), str(uuid.UUID(bytes=data[16:32])), data[32:]
         other = self._other(client, target)
-        if other is None or transfer in self._refused:
+        if other is None or transfer in self.refused:
             return
         size = self.relayed[transfer] = self.relayed.get(transfer, 0) + len(sealed)
-        if self.relay_limit >= 0 and size > self.relay_limit + 1024 * 1024:  # Leaves room for the seals.
-            self._refused.add(transfer)
-            client.send(TEXT, {"type": "RELAY_REFUSED", "transfer": transfer, "limitBytes": self.relay_limit})
+        if self.used_up or self.relay_limit >= 0 and size > self.relay_limit + 1024 * 1024:  # Room for the seals.
+            self.refused.add(transfer)
+            client.send(TEXT, {"type": "RELAY_REFUSED", "transfer": transfer, "limitBytes": self.relay_limit,
+                               "usedUp": "day" if self.used_up else "transfer"})
             return
         for record in self.on_frame(client, sealed):
             self._pass_on(other, BINARY, uuid.UUID(client.id).bytes + data[16:32] + record)
