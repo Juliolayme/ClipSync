@@ -487,6 +487,8 @@ Changed on top of that, while building:
 - A keyId counts as replaced only when it changed at the same address. Otherwise somebody with an `admin` on two servers would be asked for a new password each time.
 - The desktop app has no P-256 of its own yet, as it opens Share in the browser. pycryptodome, which is there already, has it.
 - Files in a packet: 512 KiB for the list, not 1 MiB, because a frame may be only twice `/max-size`.
+- Going back to an older server is checked with 3.11.0 and 3.12.0 (`scripts/ci/older_server_check.py`): the database opens and v 1 accounts notice nothing. A moved account cannot sign in there with today's apps until it gets a new password. Then it is v 1, also after the next update.
+- The page's rules for new passwords hold for v 1 accounts too. It asks for no capital letters and digits any more.
 - `/my-devices` and the "Chuyển…" line need nothing from each other: the list of devices stays as it is.
 
 The code has not been reviewed by anybody else yet.

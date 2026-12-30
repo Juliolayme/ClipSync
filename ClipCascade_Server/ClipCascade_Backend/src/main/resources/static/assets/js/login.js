@@ -1,10 +1,12 @@
 (function () {
   "use strict";
   const { t } = window.ClipCascadeI18n;
-  const { handleSubmit, showNotice, hideNotice, UserMessage } = window.ClipCascadeUI;
+  const { el, handleSubmit, showNotice, hideNotice, UserMessage } = window.ClipCascadeUI;
   const form = document.getElementById("loginForm");
   const password = document.getElementById("password");
-  const problem = document.getElementById("sign-in-problem");
+  // Not in the page as it is served, where the apps look for what went wrong.
+  const problem = el("div", { class: "notice", role: "alert", "data-form-error": true, hidden: true });
+  form.querySelector(".field").before(problem);
   let shape = null; // What the server compares. The password itself never leaves this page.
 
   handleSubmit(form, async () => {
