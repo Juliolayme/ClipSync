@@ -61,7 +61,7 @@ class ShareCryptoTest {
             val number = ByteBuffer.wrap(ShareCrypto.hkdf(root, salt, "number", 4)).getInt().toUInt() % 10000u
             assertEquals(handshake.text("number"), number.toString().padStart(4, '0'))
             val keys = handshake["keys"]!!.jsonObject
-            assertEquals(4, keys.size)
+            assertEquals(6, keys.size)
             for (name in keys.keys) assertArrayEquals(name, decode(keys.text(name)), ShareCrypto.hkdf(root, salt, name, 32))
         }
     }
@@ -78,7 +78,8 @@ class ShareCryptoTest {
                 assertArrayEquals(plain, cipher.open(nonce, sealed.copyOfRange(12, sealed.size)))
             }
             for (record in handshake.all("records")) {
-                val cipher = ShareCipher(decode(keys.text("relay ${record.text("from")}")))
+                val turn = record.number("turn")!!
+                val cipher = ShareCipher(decode(keys.text("relay ${record.text("from")}" + if (turn > 1) " $turn" else "")))
                 val nonce = ByteBuffer.allocate(12).putInt(0).putLong(record.number("count")!!).array()
                 assertArrayEquals(decode(record.text("frame")), cipher.seal(nonce, decode(record.text("record"))))
                 assertArrayEquals(decode(record.text("record")), cipher.open(nonce, decode(record.text("frame"))))

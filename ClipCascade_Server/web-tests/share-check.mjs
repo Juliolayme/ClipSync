@@ -3,7 +3,8 @@
  * ways, directly and through the server, and prints the facts about the layout that matter.
  */
 import {createHash} from 'node:crypto';
-import {closeSync, existsSync, mkdtempSync, openSync, readFileSync, statSync, writeFileSync, writeSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, writeFileSync, writeSync} from 'node:fs';
 import {networkInterfaces, tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -20,7 +21,15 @@ const noPickers = `delete window.showSaveFilePicker; delete window.showDirectory
 const catchShare = `navigator.share = async data => { window.sharedLink = data.url; };`;
 /** Straight to a disk, although nobody can press the buttons of a file picker here. */
 const diskPicker = `window.showSaveFilePicker = async ({suggestedName}) => (await navigator.storage.getDirectory()).getFileHandle(suggestedName, {create: true});`;
-const rememberPeers = `window.peers = []; window.RTCPeerConnection = class extends RTCPeerConnection { constructor(...options) { super(...options); window.peers.push(this); } };`;
+const rememberPeers = `window.peers = []; window.RTCPeerConnection = class extends RTCPeerConnection {
+  constructor(...options) { if (window.noDirect) throw new Error('no direct way'); super(...options); window.peers.push(this); } };`;
+/** Straight into a folder, as if it was chosen. */
+const folderPicker = `window.showDirectoryPicker = async () => navigator.storage.getDirectory();`;
+/** Files that are read from a slow disk, so that there is time to cut something: milliseconds for each MiB. */
+const slowDisk = `{ const {arrayBuffer} = Blob.prototype;
+  Blob.prototype.arrayBuffer = async function () { if (window.slowly) await new Promise(resolve => setTimeout(resolve, window.slowly)); return arrayBuffer.call(this); }; }`;
+const cutEverything = `window.noNetwork = true; window.sockets.at(-1).close(); window.peers.at(-1).close();`;
+const backAgain = `window.noNetwork = false; window.dispatchEvent(new Event('online'));`;
 /** A page whose line to the server can be cut, and stays cut for a while. */
 const rememberSockets = `window.sockets = []; window.WebSocket = class extends WebSocket {
   constructor(...options) { if (window.noNetwork) throw new Error('no network'); super(...options); window.sockets.push(this); } };`;
@@ -147,6 +156,15 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     }
     throw new Error(`${name} was not downloaded`);
   }
+  /** The hash of the last download with such a name. The browser puts numbers behind those it has already. */
+  async function newestDownload(page, name, size) {
+    for (let i = 0; i < 300; i++) {
+      const files = readdirSync(page.folder).filter(one => name.test(one)).map(one => path.join(page.folder, one)).sort((one, other) => statSync(other).mtimeMs - statSync(one).mtimeMs);
+      if (files.length && statSync(files[0]).size === size && Date.now() - statSync(files[0]).mtimeMs > 300) return hash(readFileSync(files[0]));
+      await sleep(100);
+    }
+    throw new Error(`Nothing like ${name} was downloaded: ${readdirSync(page.folder)}`);
+  }
   async function sendFile(from, to, file, size, {ms = 15000} = {}) {
     await choose(from, file);
     await to.waitFor(status('offered'), 'the question');
@@ -204,8 +222,8 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     },
 
     async run(account) {
-      const lan = await open('lan', {before: `${catchShare}${noPickers}${rememberPeers}${rememberSockets}`});
-      const minh = await open('minh', {before: `${noPickers}${rememberPeers}`});
+      const lan = await open('lan', {before: `${catchShare}${noPickers}${rememberPeers}${rememberSockets}${slowDisk}`});
+      const minh = await open('minh', {before: `${noPickers}${rememberPeers}${rememberSockets}`});
 
       await step('the Share page in both languages and themes, and links to it', async () => {
         await shoot(minh, 'share', '/share', {ready: waitsWithCode});
@@ -280,6 +298,89 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         console.log(`    200 MB directly, kept in memory: ${seconds.toFixed(1)} s, ${(200 / seconds).toFixed(0)} MB/s, most memory of one page ${peak} MB`);
       });
 
+      const moved = page => page.evaluate(`${newest('files')}?.querySelector('progress')?.value ?? 0`);
+      await step('200 MB go on by themselves after the network was gone in the middle, on one side and on both', async () => {
+        const large = path.join(folder, '200.bin');
+        for (const cut of [[lan], [minh], [lan, minh]]) {
+          await lan.evaluate('window.slowly = 25');
+          await choose(lan, large);
+          await minh.waitFor(status('offered'));
+          await minh.click('#share-log [data-action=accept]');
+          await minh.waitFor(`${newest('files')}?.querySelector('progress')?.value > 60 * 1024 * 1024`, 'a good part', 60000);
+          for (const page of cut) await page.evaluate(cutEverything);
+          for (const page of [lan, minh]) {
+            await page.waitFor(`document.getElementById('other-way').textContent.includes('sẽ tự gửi tiếp') && ${newest('files')}.textContent.includes('sẽ tự gửi tiếp')`, 'the sentence', 20000);
+          }
+          const before = await moved(minh);
+          await sleep(3000);
+          same(await moved(minh), before, 'what has arrived while there is no network');
+          if (cut.length === 2) { await look(lan, 'waiting-for-network'); await look(minh, 'waiting-for-network-in'); }
+          const began = Date.now();
+          for (const page of cut) await page.evaluate(backAgain);
+          await minh.waitFor(`${newest('files')}?.querySelector('progress')?.value > ${before + 5 * MiB}`, 'it to go on', 30000);
+          const seconds = (Date.now() - began) / 1000;
+          same(await moved(minh) >= before, true, 'nothing begins anew');
+          await lan.evaluate('window.slowly = 0');
+          for (const page of [lan, minh]) await page.waitFor(status('done'), 'the end', 60000);
+          same(await newestDownload(minh, /^200.*\.bin$/, 200 * MiB), hash(readFileSync(large)), 'the content');
+          console.log(`    without network on ${cut.length} side(s): goes on ${seconds.toFixed(1)} s after it is back`);
+        }
+      });
+
+      /** Five hundred small files with names in Vietnamese, in both forms that computers write them. */
+      function makeFolder(name) {
+        const top = path.join(folder, name);
+        const files = new Map();
+        for (let index = 0; index < 500; index++) {
+          const parts = [name, `Ngày ${index % 9}`, ...(index % 50 === 0 ? ['Kỷ niệm', 'Đèo Prenn', 'ảnh gốc'] : []), `${index} Phở bò, bún chả và cà phê sữa đá.txt`];
+          const own = index % 3 ? parts : [name, ...parts.slice(1).map(part => part.normalize('NFD'))];
+          mkdirSync(path.join(folder, ...own.slice(0, -1)), {recursive: true});
+          const content = index % 25 === 0 ? '' : `Tệp số ${index}\n`.repeat(index * 5);
+          writeFileSync(path.join(folder, ...own), content);
+          files.set(parts.join('/').normalize('NFC'), hash(content));
+        }
+        writeFileSync(path.join(top, '.DS_Store'), 'x');
+        return {top, files};
+      }
+      async function chooseFolder(page, top) {
+        const {result} = await page.call('Runtime.evaluate', {expression: `document.getElementById('share-folder')`});
+        await page.call('DOM.setFileInputFiles', {objectId: result.objectId, files: [top]});
+      }
+      const hoaFiles = `(async () => {
+        const all = {};
+        const walk = async (folder, before) => { for await (const [name, handle] of folder.entries()) {
+          if (handle.kind === 'directory') await walk(handle, before + name + '/');
+          else all[before + name] = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await (await handle.getFile()).arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+        } };
+        await walk(await navigator.storage.getDirectory(), '');
+        return JSON.stringify(all); })()`;
+      const {top, files: inside} = makeFolder('Ảnh Đà Lạt');
+
+      await step('a folder of 500 files with Vietnamese names arrives as a zip file, also when the network drops', async () => {
+        await chooseFolder(lan, top);
+        await minh.waitFor(status('offered'), 'the question');
+        same(await minh.evaluate(`${newest('files')}.textContent.includes('Thư mục có 500 tệp') && ${newest('files')}.textContent.includes('Ảnh Đà Lạt.zip')`), true, `what is asked: ${await minh.evaluate(`${newest('files')}.textContent`)}`);
+        await look(minh, 'folder-offer');
+        await lan.evaluate('window.slowly = 10');
+        await minh.click('#share-log [data-action=accept]');
+        await minh.waitFor(`/[1-9]\\d* \\/ 500 tệp/.test(${newest('files')}.textContent)`, 'the count of files');
+        await look(minh, 'folder-moving');
+        await minh.evaluate(cutEverything);
+        await lan.waitFor(`document.getElementById('other-way').textContent.includes('sẽ tự gửi tiếp')`, 'the sentence', 20000);
+        await minh.evaluate(backAgain);
+        for (const page of [lan, minh]) await page.waitFor(status('done'), 'the end', 60000);
+        await lan.evaluate('window.slowly = 0');
+        const zip = path.join(minh.folder, 'Ảnh Đà Lạt.zip');
+        for (let i = 0; i < 100 && !existsSync(zip); i++) await sleep(100);
+        await sleep(500);
+        const listed = JSON.parse(execFileSync('python3', ['-I', '-c', `
+import hashlib, json, sys, zipfile
+archive = zipfile.ZipFile(sys.argv[1])
+print(json.dumps({one.filename: hashlib.sha256(archive.read(one)).hexdigest() for one in archive.infolist()}))`, zip], {maxBuffer: 10 * MiB}).toString());
+        same(Object.keys(listed).length, 500, 'files');
+        for (const [name, digest] of inside) same(listed[name], digest, name);
+      });
+
       await step('leaving with files on the way asks first, and the other side is told', async () => {
         await choose(lan, path.join(folder, '200.bin'));
         await minh.waitFor(status('offered'));
@@ -328,6 +429,31 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         await call('Target.closeTarget', {targetId: hoa.target});
         await lan.waitFor(shows('ended'), 'the end', 20000);
         same(await lan.text('#end-heading'), 'Máy kia đã rời đi', 'heading after the page was closed');
+      });
+
+      await step('a folder goes straight to the disk where the browser can do that', async () => {
+        const mai = await open('mai', {before: folderPicker});
+        await pairWithDigits(lan, mai);
+        await chooseFolder(lan, top);
+        await mai.waitFor(status('offered'), 'the question');
+        same(await mai.evaluate(`${newest('files')}.textContent.includes('Bạn chọn chỗ lưu')`), true, 'what is said about the place');
+        const began = Date.now();
+        await mai.click('#share-log [data-action=accept]');
+        for (const page of [lan, mai]) await page.waitFor(status('done'), 'the end', 60000);
+        console.log(`    500 files straight to the disk: ${((Date.now() - began) / 1000).toFixed(1)} s`);
+        same(await lan.evaluate(`${newest('files')}.textContent.includes('Đã đến và lưu trên máy kia')`), true, 'what is said about it');
+        const saved = JSON.parse(await mai.evaluate(hoaFiles));
+        same(Object.keys(saved).length, 500, 'files');
+        for (const [name, digest] of inside) same(saved[name], digest, name);
+        // The same again goes beside it.
+        await chooseFolder(lan, top);
+        await mai.waitFor(status('offered'), 'the question');
+        await mai.click('#share-log [data-action=accept]');
+        await mai.waitFor(status('done'), 'the end', 60000);
+        const both = Object.keys(JSON.parse(await mai.evaluate(hoaFiles)));
+        same([both.length, both.filter(name => name.startsWith('Ảnh Đà Lạt (1)/')).length].join(), '1000,500', 'files, and those in the second folder');
+        await call('Target.closeTarget', {targetId: mai.target});
+        await lan.waitFor(shows('ended'), 'the end', 20000);
       });
 
       await step('a code outlives a broken line, and whoever opens the link meanwhile waits', async () => {
@@ -415,7 +541,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         await call('Target.closeTarget', {targetId: nam.target});
       });
 
-      const an = await open('an', {account, before: `${catchShare}${noPickers}${rememberPeers}`});
+      const an = await open('an', {account, before: `${catchShare}${noPickers}${rememberPeers}${rememberSockets}${slowDisk}`});
       await step('with an account everything goes through the server when there is no direct way', async () => {
         await an.waitFor(`document.getElementById('share-card').offsetParent !== null`, 'the way to the Share page on the home page');
         await look(an, 'home');
@@ -436,9 +562,60 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         await an.waitFor(shows('ended'), 'the end', 20000);
       });
 
+      await step('one file goes directly, then through the server, and directly again', async () => {
+        await pairWithDigits(an, minh);
+        const large = path.join(folder, '200.bin');
+        await an.evaluate('window.slowly = 25');
+        await choose(an, large);
+        await minh.waitFor(status('offered'));
+        await minh.click('#share-log [data-action=accept]');
+        // What is left has to fit through the server.
+        await minh.waitFor(`${newest('files')}?.querySelector('progress')?.value > 115 * 1024 * 1024`, 'more than half', 60000);
+        await an.evaluate('window.slowly = 150; window.noDirect = true; window.peers.at(-1).close();');
+        const goesThrough = way => page => page.waitFor(`document.getElementById('other-way').textContent.includes('${way}')`, way, 30000);
+        for (const page of [an, minh]) await goesThrough('qua máy chủ')(page);
+        const before = await moved(minh);
+        await minh.waitFor(`${newest('files')}?.querySelector('progress')?.value > ${before + 3 * MiB}`, 'some of it through the server');
+        await an.evaluate('window.noDirect = false');
+        for (const page of [an, minh]) await goesThrough('nối thẳng')(page);
+        same(await an.evaluate(`${newest('files')}.dataset.status`), 'moving', 'the file while the way changes');
+        console.log(`    through the server: ${((await moved(minh) - before) / MiB).toFixed(0)} MB of it`);
+        await an.evaluate('window.slowly = 0');
+        for (const page of [an, minh]) await page.waitFor(status('done'), 'the end', 60000);
+        same(await newestDownload(minh, /^200.*\.bin$/, 200 * MiB), hash(readFileSync(large)), 'the content');
+        await an.click('#share-leave');
+        await minh.waitFor(shows('ended'));
+      });
+
+      await step('through the server a file goes on after the line of either side broke', async () => {
+        const code = await withCode(an);
+        await an.evaluate('window.noDirect = true');
+        await withCode(minh);
+        await typeCode(minh, code);
+        await compareAndAgree(an, minh, {isTyped: true});
+        await bothReady(an, minh, 'relay');
+        await an.evaluate('window.slowly = 60');
+        await choose(an, path.join(folder, '60.bin'));
+        await minh.waitFor(status('offered'));
+        await minh.click('#share-log [data-action=accept]');
+        for (const [page, part] of [[an, 10], [minh, 25]]) {
+          await minh.waitFor(`${newest('files')}?.querySelector('progress')?.value > ${part} * 1024 * 1024`, 'a part', 30000);
+          await page.evaluate(`window.noNetwork = true; window.sockets.at(-1).close()`);
+          for (const one of [an, minh]) await one.waitFor(`document.getElementById('other-way').textContent.includes('sẽ tự gửi tiếp')`, 'the sentence', 20000);
+          await sleep(1000);
+          await page.evaluate(backAgain);
+          for (const one of [an, minh]) await one.waitFor(`document.getElementById('other-way').textContent.includes('qua máy chủ')`, 'the server', 20000);
+        }
+        for (const page of [an, minh]) await page.waitFor(status('done'), 'the end', 60000);
+        await an.evaluate('window.slowly = 0');
+        same(await newestDownload(minh, /^60.*\.bin$/, 60 * MiB), hash(readFileSync(path.join(folder, '60.bin'))), 'the content');
+        await an.click('#share-leave');
+        await minh.waitFor(shows('ended'));
+      });
+
       await step('a direct way that breaks is replaced by the server', async () => {
         await pairWithDigits(an, minh);
-        await minh.evaluate('window.peers.at(-1).close()');
+        await minh.evaluate('window.noDirect = true; window.peers.at(-1).close()');
         await an.waitFor(`document.getElementById('other-way').textContent.includes('qua máy chủ')`, 'the server', 20000);
         await minh.waitFor(`document.getElementById('other-way').textContent.includes('qua máy chủ')`, 'the server', 20000);
         await write(an, 'vẫn còn đây');

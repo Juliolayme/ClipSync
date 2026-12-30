@@ -10,7 +10,7 @@
  *     openSocket: () => WebSocket,             to /sharing
  *     createPeer: () => RTCPeerConnection,     may return null where there is no WebRTC
  *     crypto: webCrypto(window.crypto),        or the same six functions made of something else
- *     clock: {setTimeout, clearTimeout},       optional
+ *     clock: {setTimeout, clearTimeout, time}, optional. time() gives milliseconds and never goes back
  *     tries: {count: 0},                       the same object for every session of one Share screen, and after it is
  *                                              opened again: only the person sets it back
  *     askServer: () => Promise<object>,        optional: the answer of /share-info, asked when no line to the server opens
@@ -18,10 +18,11 @@
  *   });
  *   session.start();
  *
- * A file to send is {name, size, type, read(offset, length) -> Promise<Uint8Array>}. What is received
- * goes to a sink {start(index, file), write(bytes), end(index), finish(), abort(), keeps}. All of them may
- * return promises, and the next piece only comes after the last one is done. keeps is true when the files
- * are certainly saved after finish(), and not only handed to the browser's downloads.
+ * A file to send is {name, size, type, read(offset, length) -> Promise<Uint8Array>}, in a folder with its
+ * path as well. again() is optional and called before it is read from another place, because the network
+ * dropped. What is received goes to a sink {start(index, file), write(bytes), end(index), finish(), abort(),
+ * keeps}. All of them may return promises, and the next piece only comes after the last one is done. keeps
+ * is true when the files are certainly saved after finish(), and not only handed to the browser's downloads.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -40,6 +41,9 @@
   const BUFFER_BYTES = 2 * MiB; // Waiting inside the browser. More only makes stopping slower.
   const ANSWER_BYTES = 512 * KiB;
   const MAX_FILES = 200;
+  const MAX_FOLDER_FILES = 5000;
+  const MAX_PATH_PARTS = 32;
+  const MAX_PATH_BYTES = 1000;
   const MAX_TEXT = 10000;
   const MAX_CANDIDATES = 200;
   const RELAY_TAG = 16;
@@ -53,6 +57,24 @@
   const HOLD_MS = 60000; // How long the server keeps two devices together while one of them has no line.
   const HOLD_MORE_MS = 10000;
   const RETURN_MS = [500, 1000, 2000, 5000, 10000, 15000]; // Between tries to reach the server again.
+
+  // What this version can do beyond the first one. The other device hears it with the first words.
+  const CAN = ["resume", "folders"];
+  const STAY_MS = 120000; // How long two that were connected wait for any way between them.
+  const DROP_MS = 4000; // A direct way that is silent this long is given up when another one can be made.
+  const TRY_MS = 8000; // For a new direct way.
+  const MEND_MS = 300; // Both lines often break one after the other.
+  const MEND_AGAIN_MS = [2000, 5000, 10000, 20000, 30000];
+  const JUST_HEARD_MS = 2000;
+  const BETTER_MS = [5000, 60000, 300000]; // When to look for a direct way while files go through the server.
+  const STUCK_MS = 15000; // Without a word the line to the server may be dead.
+  const STILL_MS = 20000;
+  const FRESH_MS = 10000;
+  // What the server lets the two say to each other, as it comes in and as it goes out. Whoever says more is
+  // sent away, so a new way is only tried while there is plenty left.
+  const TALK_BYTES = 128 * KiB;
+  const TALK_AGAIN_MS = 300000;
+  const TRY_BYTES = 32 * KiB; // A direct way takes about 15 of it, and again what gets lost.
   // Four digits are only safe when nobody can try again and again until they happen to agree.
   const MAX_TRIES = 3;
 
@@ -170,6 +192,57 @@
     return clean || "file";
   }
 
+  /* ---- Paths of the files in a folder, see docs/v1/NEXT3.md, section 3 ---- */
+  const isClutter = (name) => /^(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(name); // Made by computers, wanted by nobody.
+  // Two names that some systems take for the same.
+  const alike = (path) => path.normalize("NFC").toUpperCase().toLowerCase();
+
+  /** Whether another device may send these paths. Anything else is no accident, so nothing is repaired. */
+  function arePaths(paths) {
+    const files = new Set();
+    const folders = new Set();
+    for (const path of paths) {
+      if (typeof path !== "string" || path !== path.normalize("NFC") || /[\u0000-\u001f\u007f\\\ud800-\udfff]/u.test(path)) return false;
+      if (/^[a-z]:/i.test(path) || utf8(path).length > MAX_PATH_BYTES) return false;
+      const parts = path.split("/");
+      if (parts.length > MAX_PATH_PARTS || parts.some((part) => part === "" || part === "." || part === "..")) return false;
+      const key = alike(path);
+      if (files.has(key)) return false;
+      files.add(key);
+      for (let end = key.indexOf("/"); end > 0; end = key.indexOf("/", end + 1)) folders.add(key.slice(0, end));
+    }
+    for (const key of files) if (folders.has(key)) return false;
+    return true;
+  }
+
+  /** One part of a path with the rules for file names, short enough for every disk. */
+  function cleanPart(part) {
+    let length = 120;
+    let clean = cleanFileName(part.normalize("NFC").replace(/[\\/]/g, "_"), length);
+    while (utf8(clean).length > 240) clean = cleanFileName(clean, length -= 20);
+    return clean;
+  }
+
+  /** The same paths as every device can save them, each one once: two that become the same get a number. */
+  function cleanPaths(paths) {
+    const split = paths.map((path) => String(path).split("/").filter((part) => part !== "").map(cleanPart));
+    const taken = new Set();
+    for (const parts of split) {
+      let folder = "";
+      for (const part of parts.slice(0, -1)) taken.add(alike(folder += `${part}/`).slice(0, -1));
+    }
+    return split.map((parts) => {
+      const folder = parts.slice(0, -1).map((part) => `${part}/`).join("");
+      const name = parts.length ? parts[parts.length - 1] : "file";
+      const dot = name.lastIndexOf(".");
+      const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+      let path = folder + name;
+      for (let number = 1; taken.has(alike(path)); number++) path = `${folder}${stem} (${number})${ending}`;
+      taken.add(alike(path));
+      return path;
+    });
+  }
+
   /* ---- Cryptography ---- */
   /** Everything this file needs, made of the browser's crypto.subtle, which only exists on HTTPS and localhost. */
   function webCrypto(source) {
@@ -204,7 +277,11 @@
     };
   }
 
-  /** The number both people compare, and the four keys. shared is the result of agree(). */
+  /**
+   * The number both people compare, and the four keys. shared is the result of agree(). relayAgain gives the
+   * key for the second, third… time that records go through the server: each time they are counted from 0, and
+   * no count may ever meet the same key twice.
+   */
   async function deriveKeys(crypto, { shared, secret, hostKey, guestKey, hostNonce, guestNonce }) {
     const salt = await crypto.sha256(concat(utf8("clipcascade share v1"), hostKey, guestKey, hostNonce, guestNonce));
     const rootKey = await crypto.hkdf(concat(shared, secret), salt, utf8("root"), 32);
@@ -215,6 +292,7 @@
       number: String(value % 10000).padStart(4, "0"),
       signal: { host: await derive("signal host", 32), guest: await derive("signal guest", 32) },
       relay: { host: await derive("relay host", 32), guest: await derive("relay guest", 32) },
+      relayAgain: (side, turn) => derive(`relay ${side} ${turn}`, 32),
     };
   }
 
@@ -289,6 +367,35 @@
   }
   const sizeOf = (files) => files.reduce((sum, file) => sum + file.size, 0);
 
+  function readList(list) {
+    const { count, bytes, name, folders } = list;
+    const isCount = (value, most) => Number.isSafeInteger(value) && value >= 1 && value <= most;
+    if (!isCount(count, MAX_FOLDER_FILES) || !isCount(folders, count) || !Number.isSafeInteger(bytes) || bytes < 0 || typeof name !== "string") {
+      throw new Error("Not a folder");
+    }
+    return { count, bytes, name: cleanPart(name), folders };
+  }
+
+  /** What is in a folder, in as many messages as it takes. */
+  function listRecords(t, files, most = JSON_BYTES - 100) {
+    const records = [];
+    let entries = [];
+    let bytes = 0;
+    const flush = () => {
+      records.push(jsonRecord({ op: "list", t, part: records.length, files: entries }));
+      entries = [];
+      bytes = 0;
+    };
+    for (const { path, size } of files) {
+      const length = utf8(JSON.stringify([path, size])).length + 1;
+      if (bytes + length > most && entries.length > 0) flush();
+      entries.push([path, size]);
+      bytes += length;
+    }
+    flush();
+    return records;
+  }
+
   /** The offer with names as long as they fit. Only 200 files with very long names need shorter ones. */
   function offerRecord(t, files) {
     for (const length of [120, 80, 50, 25]) {
@@ -300,10 +407,14 @@
   }
 
   /** What a transfer uses up of the server's limit, a little more rather than less. */
-  function relayCost(files) {
-    const total = sizeOf(files);
-    return total + Math.ceil(total / DATA_BYTES + files.length) * (5 + RELAY_TAG)
-      + (Math.ceil(total / ANSWER_BYTES) + files.length + 6) * SMALLEST_RELAY_COST + files.length * 300;
+  const relayCost = (files) => relayCostOf(sizeOf(files), files.length);
+  function relayCostOf(total, count, listBytes = 0) {
+    return total + Math.ceil(total / DATA_BYTES + count) * (5 + RELAY_TAG)
+      + (Math.ceil(total / ANSWER_BYTES) + count + 6) * SMALLEST_RELAY_COST + count * 300 + listBytes;
+  }
+  /** The same for what is left of one. */
+  function costOf({ total, moved, list, count, listed }) {
+    return relayCostOf(total, count, list ? Math.max(count * 128, (listed || []).reduce((sum, one) => sum + one.length + RELAY_TAG, 0)) : 0) - moved;
   }
 
   /** An error with a reason that a page can turn into a sentence. */
@@ -327,6 +438,7 @@
       this.isHost = options.role === "host";
       this.crypto = options.crypto;
       this.clock = options.clock || { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (timer) => clearTimeout(timer) };
+      this.time = () => (this.clock.time ? this.clock.time() : Date.now());
       this.phase = "connecting";
       this.way = null;
       this.room = null;
@@ -338,6 +450,7 @@
       this.notice = null; // Why there is a new code.
       this.isOffline = false; // While waiting: there is no line to the server right now.
       this.isAway = false; // The other device has its page or app closed or asleep right now.
+      this.isBroken = false; // The two were connected and there is no way between them right now.
       this.ending = null;
       this.usedUp = null; // "day" or "month" when that is why nothing goes through the server.
       this.relayLimit = 0;
@@ -347,6 +460,9 @@
       this.exchanged = false; // Whether this side has said enough for the other to know the number.
       this.resume = null; // With this the host gets the same room again on another line.
       this.holds = null; // With this one comes back to the other device on another line. Null when one of the two or the server cannot.
+      this.holdMs = HOLD_MS;
+      this.keeps = false; // Whether the server keeps the place also after the two are connected.
+      this.theirs = []; // What the app over there can do, see CAN.
       this.returns = 0;
       this.used = null; // The room in which somebody came.
       this.said = []; // What went to the other device, in case it gets lost with a line. Later all of it is sealed.
@@ -361,8 +477,21 @@
       this.outbox = Promise.resolve();
       this.inboxBytes = 0;
 
-      this.candidates = []; // Addresses that came before the description they belong to. Null afterwards.
-      this.candidateCount = 0;
+      this.lane = null; // The way in use, or the last one: a link, see openDirect(), or one turn through the server.
+      this.trying = null; // A direct way that is being made.
+      this.direct = null; // The one that is open.
+      this.lastTry = 0;
+      this.ice = { number: 1, early: [], count: 0 }; // Addresses that came before the description they belong to.
+      this.triedDirect = false; // Since there was no way any more.
+      this.silentTry = false; // The last try got no answer at all, so another one would only cost traffic.
+      this.mends = 0;
+      this.hasDirect = true; // False once one of the two turned out to have no WebRTC.
+      this.betterTries = 0;
+      this.relayTurn = 0;
+      this.nextRelay = null; // Host: a turn that the guest has not confirmed yet.
+      this.isRelayOpen = false; // Whether what comes through the server now belongs to the current turn.
+      this.talk = { left: TALK_BYTES, at: this.time() };
+      this.heardAt = this.time();
 
       this.sending = null; // The current or last transfer in each direction.
       this.receiving = null;
@@ -377,11 +506,15 @@
     /**
      * phase, in order: connecting, waiting (host: shows room.code and room.link), greeting, then
      * asking (host) or confirming (guest), both with the number, linking, ready, ended.
-     * While asks is true this person has to answer with approve() or reject().
+     * While asks is true this person has to answer with approve() or reject(). While isBroken is true two
+     * that are ready wait for the network, and everything goes on by itself afterwards.
      */
     get state() {
-      const { phase, way, room, other, number, asks, isTyped, notice, ending, isOffline, isAway } = this;
-      return { phase, way, room, other, number, asks, isTyped, notice, ending, isOffline, isAway, tries: this.tries.count, relayLeft: this.relayLeft() };
+      const { phase, way, room, other, number, asks, isTyped, notice, ending, isOffline, isAway, isBroken } = this;
+      return {
+        phase, way, room, other, number, asks, isTyped, notice, ending, isOffline, isAway, isBroken,
+        takesFolders: this.can("folders"), tries: this.tries.count, relayLeft: this.relayLeft(),
+      };
     }
 
     start() {
@@ -410,6 +543,7 @@
         this.toServer(this.isHost ? this.hosting() : this.joining());
       };
       socket.onmessage = ({ data }) => {
+        if (this.socket === socket) this.heardAt = this.time();
         if (typeof data !== "string") {
           const bytes = new Uint8Array(data);
           own(() => this.onRelayed(bytes), bytes.length);
@@ -424,23 +558,33 @@
     // Servers and apps that do not know "holds" leave it aside.
     hosting() {
       const resume = this.isHeld ? { resume: this.holds, paired: true } : this.resume ? { resume: this.resume } : {};
-      return { type: "HOST", version: VERSION, holds: true, ...resume };
+      return { type: "HOST", version: VERSION, holds: true, stays: true, ...resume };
     }
     joining() {
       const { id, code } = this.options.join;
-      return { type: "JOIN", version: VERSION, holds: true, ...(this.isHeld ? { resume: this.holds } : id ? { id } : { code }) };
+      return { type: "JOIN", version: VERSION, holds: true, stays: true, ...(this.isHeld ? { resume: this.holds } : id ? { id } : { code }) };
     }
 
     /** Whether the server keeps the place of this one beside the other device when its line breaks. */
-    get isHeld() { return this.holds !== null && TOGETHER.includes(this.phase); }
+    get isHeld() { return this.holds !== null && (TOGETHER.includes(this.phase) || this.stays); }
+    /** The same once they are connected. */
+    get stays() { return this.phase === "ready" && this.holds !== null && this.keeps && this.can("resume"); }
+    can(what) { return this.theirs.includes(what); }
 
     /**
      * For a page or an app that comes back to the front: while it slept, its line may have broken
      * without a word. The code stays the same, and so does the number.
      */
     refresh() {
+      if (this.stays) {
+        // Nothing is wrong with a line on which something has just come.
+        if (!this.isBroken && this.time() - this.heardAt < FRESH_MS) return;
+      } else if (!this.isHeld && (this.phase !== "waiting" || !this.resume)) return;
+      this.changeLine();
+    }
+    /** Another line instead of this one, which may be dead without a word. */
+    changeLine() {
       if (this.isHeld) this.loseLine();
-      else if (this.phase !== "waiting" || !this.resume) return;
       this.returns = 0;
       this.connect();
     }
@@ -449,7 +593,20 @@
     loseLine() {
       this.isOffline = true;
       this.pauseSteps();
-      if (!this.timers.has("back")) this.after("back", HOLD_MS, () => this.end("lost", { own: true }));
+      const name = this.phase === "ready" ? "place" : "back";
+      if (!this.timers.has(name)) this.after(name, this.holdMs, () => this.forgetPlace());
+      if (this.way === "relay") this.loseWay();
+    }
+    /** The server has given up the place of this one. A direct way does not need it. */
+    forgetPlace() {
+      this.holds = null;
+      if (this.phase !== "ready" || this.isBroken || this.way === "relay") {
+        this.end("lost", { own: true });
+        return;
+      }
+      for (const name of ["place", "return"]) this.stopTimer(name);
+      this.isOffline = this.isAway = false;
+      this.hangUp();
     }
     returnLater() {
       this.isOffline = true;
@@ -481,7 +638,7 @@
       this.tries.count = 0;
       if (this.isHost) {
         this.changed();
-        this.openDirect().catch(() => this.directFailed());
+        this.tryDirect();
         return;
       }
       if (this.isTyped) this.sendSealed({ op: "agree" });
@@ -522,22 +679,37 @@
       return id;
     }
 
-    /** Returns the number of the transfer. Events "transfer" follow. */
-    offer(files) {
+    /**
+     * Returns the number of the transfer. Events "transfer" follow. With at least one folder among them, each
+     * file has a path, and list says how the whole is called: {name, folders: how many}.
+     */
+    offer(files, list = null) {
       this.mustBeReady();
       if (isActive(this.sending)) throw new ShareProblem("busy");
+      if (this.isBroken) throw new ShareProblem("waiting");
       if (files.length < 1) throw new ShareProblem("empty");
-      if (files.length > MAX_FILES) throw new ShareProblem("tooManyFiles", { max: MAX_FILES });
+      if (list && !this.can("folders")) throw new ShareProblem("noFolders");
+      const max = list ? MAX_FOLDER_FILES : MAX_FILES;
+      if (files.length > max) throw new ShareProblem(list ? "folderTooLarge" : "tooManyFiles", { max });
       const t = this.lastSent + 2;
-      const record = offerRecord(t, files);
-      this.mustFitRelay(relayCost(files));
-      this.lastSent = t;
-      this.sending = {
-        t, direction: "out", status: "offered", by: null, reason: null, total: sizeOf(files), sent: 0, moved: 0,
-        files: files.map((file) => ({ name: cleanFileName(file.name), size: file.size, type: file.type || "" })), sources: files,
+      const transfer = {
+        t, direction: "out", status: "offered", by: null, reason: null, total: sizeOf(files), sent: 0, moved: 0, count: files.length, finished: 0,
+        list: null, isPaused: false, sources: files, listed: null, run: Promise.resolve(),
+        files: files.map((file) => ({ name: cleanFileName(file.name), size: file.size, type: file.type || "" })),
       };
-      this.sendRecord(record);
-      this.tellTransfer(this.sending);
+      if (list) {
+        const paths = cleanPaths(files.map(({ path, name }) => path || name));
+        if (!arePaths(paths)) throw new ShareProblem("badPaths");
+        transfer.files = files.map(({ size }, index) => ({ name: paths[index].split("/").pop(), path: paths[index], size, type: "" }));
+        transfer.list = { count: files.length, bytes: transfer.total, name: cleanPart(list.name), folders: list.folders };
+        transfer.listed = listRecords(t, transfer.files);
+        transfer.offer = jsonRecord({ op: "offer", t, list: transfer.list });
+      } else transfer.offer = offerRecord(t, files);
+      this.mustFitRelay(costOf(transfer));
+      this.lastSent = t;
+      this.sending = transfer;
+      this.sendRecord(transfer.offer);
+      this.tellTransfer(transfer);
       return t;
     }
 
@@ -576,7 +748,7 @@
     relayLeft() {
       if (this.way !== "relay" || this.relayLimit < 0) return null;
       const allowed = this.relayLimit + Math.floor(this.relayLimit / 1000) + 64 * KiB;
-      const reserved = [this.sending, this.receiving].filter(isActive).reduce((sum, one) => sum + relayCost(one.files) - one.moved, 0);
+      const reserved = [this.sending, this.receiving].filter((one) => isActive(one) && !one.isTooLarge).reduce((sum, one) => sum + costOf(one), 0);
       return Math.max(0, allowed - this.relayUsed - reserved);
     }
 
@@ -588,9 +760,12 @@
       this.options.listener(event);
     }
     changed() { this.tell({ type: "state", state: this.state }); }
-    /** kept: whether the files of a transfer that is done are certainly saved. */
-    tellTransfer({ t, direction, status, by, reason, total, moved, files, kept = false }) {
-      this.tell({ type: "transfer", transfer: { t, direction, status, by, reason, total, moved, files, kept } });
+    /**
+     * kept: whether the files of a transfer that is done are certainly saved. list: {count, bytes, name, folders}
+     * for a folder, whose files are only known after the yes. finished: how many files are through.
+     */
+    tellTransfer({ t, direction, status, by, reason, total, moved, files, list, finished, isPaused, isTooLarge = false, kept = false }) {
+      this.tell({ type: "transfer", transfer: { t, direction, status, by, reason, total, moved, files, list, finished, isPaused, isTooLarge, kept } });
     }
 
     /* ---- Time and order ---- */
@@ -684,7 +859,9 @@
     /** In the order of the calls, although sealing takes time. */
     send(make) {
       this.outbox = this.outbox.then(async () => {
-        if (this.socket) this.toServer(await make());
+        if (!this.socket) return;
+        const message = await make();
+        if (message && this.socket) this.toServer(message);
       }).catch((error) => this.onBroken(error));
     }
     sendSealed(message) { this.say(() => this.signalOut.seal(message)); }
@@ -694,19 +871,52 @@
       this.outbox = this.outbox.then(async () => {
         const body = await make();
         this.said.push(body);
-        if (!this.isOffline) this.pass(this.said.length);
+        // Before the other one has said how much it got, it could not tell this from what is missing.
+        if (!this.isOffline && !this.isAway && !this.sayAgain) this.pass(this.said.length);
       }).catch((error) => this.onBroken(error));
     }
     pass(i) {
-      if (this.socket) this.toServer({ type: "SIGNAL", ...(this.holds ? { i } : {}), body: this.said[i - 1] });
+      if (!this.socket) return;
+      const body = this.said[i - 1];
+      this.spend(body);
+      this.toServer({ type: "SIGNAL", ...(this.holds ? { i } : {}), body });
+    }
+    /** Counts like the server what the two say to each other. */
+    spend(body) {
+      const now = this.time();
+      const { left, at } = this.talk;
+      const more = this.keeps ? (Math.max(0, now - at) / TALK_AGAIN_MS) * TALK_BYTES : 0;
+      this.talk = { at: now, left: Math.min(TALK_BYTES, left + more) - (body ? 2 * (JSON.stringify(body).length + 60) : 0) };
+      return this.talk.left;
     }
 
     /** One of the two is on another line. Each tells the other how much has come, and hears the rest again. */
-    onBack({ relayLimitBytes, usedUp }) {
+    onBack({ relayLimitBytes, usedUp, relayedBytes, signalsLeft }) {
       this.setLimit(relayLimitBytes, usedUp);
+      const wasMine = this.isOffline;
+      if (Number.isSafeInteger(relayedBytes) && relayedBytes >= 0) this.relayUsed = relayedBytes;
       this.togetherAgain();
       this.sayAgain = this.hasGap = true;
-      this.toServer({ type: "SIGNAL", body: { op: "got", count: this.heard } });
+      if (Number.isSafeInteger(signalsLeft)) this.talk = { left: signalsLeft, at: this.time() }; // It has counted what got lost, too.
+      const got = { op: "got", count: this.heard };
+      this.spend(got);
+      this.toServer({ type: "SIGNAL", body: got });
+      // What went through the server until now may have holes.
+      const wasStarting = this.nextRelay !== null;
+      this.isRelayOpen = false;
+      this.nextRelay = null;
+      if (this.phase === "ready") {
+        if (this.way === "relay") this.loseWay();
+        this.betterTries = 0;
+        this.silentTry = false;
+        // The one who is back may have another address now. An offer that it has not answered is still good.
+        const isStillGood = this.trying && !this.trying.isDescribed && !wasMine;
+        if (this.isBroken && !isStillGood) {
+          this.triedDirect = this.way === "relay";
+          this.mends = 0;
+          this.mendSoon();
+        }
+      } else if (wasStarting) this.beginRelay();
       this.changed();
     }
     onGot({ count }) {
@@ -715,8 +925,7 @@
       this.outbox = this.outbox.then(() => { for (let i = count + 1; i <= this.said.length; i++) this.pass(i); });
     }
     togetherAgain() {
-      this.stopTimer("back");
-      this.stopTimer("away");
+      for (const name of ["back", "away", "place"]) this.stopTimer(name);
       this.returns = 0;
       this.isOffline = this.isAway = false;
       this.goOnWithSteps();
@@ -730,7 +939,10 @@
       switch (frame.type) {
         case "ROOM":
           if (!this.isHost) return;
-          if (this.isHeld && this.isOffline) this.onRoomInstead(frame);
+          if (this.phase === "ready") {
+            this.toServer({ type: "LEAVE" });
+            this.forgetPlace();
+          } else if (this.isHeld && this.isOffline) this.onRoomInstead(frame);
           else if (["connecting", "renewing", "waiting"].includes(this.phase)) this.onRoom(frame);
           break;
         case "PEER":
@@ -739,6 +951,8 @@
           this.setLimit(frame.relayLimitBytes, frame.usedUp);
           this.togetherAgain();
           this.holds = typeof frame.resume === "string" ? frame.resume : null;
+          this.keeps = this.holds !== null && Number.isSafeInteger(frame.seconds) && frame.seconds > 0 && frame.seconds <= 600;
+          this.holdMs = this.keeps ? frame.seconds * 1000 : HOLD_MS;
           this.said = [];
           this.heard = 0;
           this.notice = null;
@@ -758,13 +972,15 @@
           break;
         case "AWAY":
           if (this.isHeld) return this.waitForOther(frame.seconds);
-          if (this.phase === "ready") return this.onLeft(); // Nobody comes back to this.
+          if (this.phase === "ready") return this.onLeft({}); // Nobody comes back to this.
           if (this.isHost || (this.phase !== "connecting" && this.phase !== "greeting") || this.exchanged) return;
           this.phase = "connecting";
           this.isAway = true;
           this.changed();
           break;
         case "SIGNAL":
+          this.spend(frame.body);
+          this.silentTry = false;
           if (this.holds && frame.body && frame.body.op === "got") return this.onGot(frame.body);
           if (this.holds && Number.isSafeInteger(frame.i) && frame.i !== this.heard + 1) {
             // Heard already, or something before it got lost with a line and comes again together with it.
@@ -776,12 +992,18 @@
           return this.onSignal(frame.body);
         case "NO_ROOM":
           // Back too late: the other device has been told that this one is gone.
+          if (this.phase === "ready") return this.forgetPlace();
           return this.isHeld && this.isOffline ? this.end("lost", { own: true }) : this.end(frame.away ? "away" : "noRoom");
-        case "TOO_MANY": return this.end("tooMany", { minutes: frame.minutes, why: WAITS.includes(frame.reason) ? frame.reason : "wrong" });
+        case "TOO_MANY":
+          if (this.phase === "ready") return this.forgetPlace();
+          return this.end("tooMany", { minutes: frame.minutes, why: WAITS.includes(frame.reason) ? frame.reason : "wrong" });
         case "REJECTED": return this.end("rejected");
         case "EXPIRED": return this.end("expired");
-        case "RELAY_REFUSED": return this.end("relayUsed", { usedUp: USED_UP.includes(frame.usedUp) ? frame.usedUp : null });
-        case "LEFT": return this.onLeft();
+        case "RELAY_REFUSED":
+          this.relayLimit = 0;
+          if (this.phase === "ready" && this.can("resume") && (this.way === "direct" || this.isBroken)) return; // Said to what was still on its way.
+          return this.end("relayUsed", { usedUp: USED_UP.includes(frame.usedUp) ? frame.usedUp : null });
+        case "LEFT": return this.onLeft(frame);
         default: // Not for this version.
       }
     }
@@ -803,11 +1025,16 @@
 
     /** The other device has no line right now. Nothing it has said or shown changes. */
     waitForOther(seconds) {
-      this.stopTimer("back");
+      for (const name of ["back", "place"]) this.stopTimer(name);
       this.returns = 0;
       this.isOffline = false;
       this.isAway = true;
       this.pauseSteps();
+      if (this.phase === "ready") {
+        if (this.way === "relay") this.loseWay();
+        this.changed();
+        return;
+      }
       const ms = Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 600 ? seconds * 1000 : HOLD_MS;
       // The server says so itself, and sooner.
       this.after("away", ms + HOLD_MORE_MS, () => (this.isHost ? this.renew("left") : this.end("left")));
@@ -834,7 +1061,18 @@
       this.onRoom(frame);
     }
 
-    onLeft() {
+    /** away: it had no line for too long. Otherwise somebody has ended it. */
+    onLeft({ away = false }) {
+      if (this.phase === "ready" && this.can("resume")) {
+        this.holds = null;
+        if (this.isBroken || this.way === "relay") return this.end(away ? "lost" : "left");
+        if (!away && this.disconnected) return this.end("left");
+        this.otherLeft = !away; // Perhaps the channel still works. Without the server there is no other one after it.
+        for (const name of ["place", "return"]) this.stopTimer(name);
+        this.isOffline = this.isAway = false;
+        this.hangUp();
+        return;
+      }
       if (this.isHost && ["greeting", "asking", "renewing"].includes(this.phase)) {
         this.renew("left", { type: "HOST", version: VERSION, holds: true });
       } else if (this.way === "direct" && this.disconnected) {
@@ -848,7 +1086,7 @@
 
     onSocketClosed(opened, code) {
       this.socket = null;
-      if (this.way === "direct") return; // The two do not need the server any more.
+      if (this.way === "direct" && !this.stays) return; // The two do not need the server any more.
       if (this.phase === "waiting" && this.resume) return this.returnLater();
       if (this.isHeld) {
         this.loseLine();
@@ -895,6 +1133,7 @@
       this.notice = notice;
       this.asks = this.isAway = this.isOffline = false;
       this.other = this.number = this.keyPair = this.signalIn = this.signalOut = this.holds = this.resume = this.used = null;
+      this.theirs = [];
       return true;
     }
 
@@ -902,9 +1141,10 @@
     signal(body) { this.say(() => body); }
     introduction() {
       const { name, kind } = this.options.device;
-      return { name: cleanName(name), kind };
+      return { name: cleanName(name), kind, can: CAN };
     }
-    meet({ name, kind }) {
+    meet({ name, kind, can }) {
+      this.theirs = Array.isArray(can) ? CAN.filter((one) => can.includes(one)) : []; // Version 3.11.0 does not say.
       const known = KINDS.includes(kind) ? kind : "browser";
       this.other = { name: cleanName(name), kind: known };
     }
@@ -960,8 +1200,11 @@
       if (!this.isHost) this.signal({ op: "reveal", pub: toBase64Url(this.keyPair.publicKey), nonce: toBase64Url(this.nonce) });
       this.signalIn = new SealedMessages(this.crypto, signalIn);
       this.signalOut = new SealedMessages(this.crypto, signalOut);
-      this.relayIn = new RelayRecords(relayIn);
-      this.relayOut = new RelayRecords(relayOut);
+      this.firstRelay = { turn: 1, in: new RelayRecords(relayIn), out: new RelayRecords(relayOut) };
+      this.relayAgain = async (turn) => ({
+        turn, in: new RelayRecords(await this.crypto.cipher(await keys.relayAgain(theirs, turn))),
+        out: new RelayRecords(await this.crypto.cipher(await keys.relayAgain(mine, turn))),
+      });
       this.keyPair = this.secret = null;
       this.number = keys.number;
       this.phase = this.isHost ? "asking" : "confirming";
@@ -979,118 +1222,323 @@
         if (!this.asks) this.link();
         return;
       }
-      if (message.op === "relay" && !this.isHost) {
-        if (this.relayLimit === 0) throw new Error("There is no way through the server");
-        if (this.way !== "relay") this.useWay("relay");
-      } else if (this.way !== "relay" && (message.op === "sdp" || message.op === "ice")) {
-        await this.onDirectMessage(message);
+      const isLater = this.can("resume");
+      switch (message.op) {
+        case "relay": return this.onRelayWord(message);
+        case "sdp": case "ice":
+          if (this.way !== "relay" || isLater) await this.onDirectMessage(message);
+          return;
+        case "failed":
+          if (!isLater || !this.isHost || !this.trying || this.trying.number !== message.try) return;
+          if (message.never === true) this.hasDirect = false;
+          this.tryFailed(this.trying);
+          return;
+        case "again":
+          // Not when there is a newer way that it did not know of yet.
+          if (!isLater || !this.isHost || message.turn !== this.relayTurn || (this.direct && this.direct.number > message.try)) return;
+          this.loseWay();
+          return;
+        default: // Not for this version.
       }
     }
 
     /* ---- The way from one device to the other ---- */
-    async openDirect() {
-      const peer = this.options.createPeer();
-      if (!peer) throw new Error("There is no WebRTC here");
-      this.peer = peer;
+    /**
+     * A direct way is a link: {number, peer, channel, isDescribed, isOpen}. The first one is made after the
+     * yes, later ones with a peer connection of their own when the network has changed. The number goes along
+     * with everything that is said about a link after the first.
+     */
+    async openDirect(number) {
+      const peer = this.hasDirect ? this.options.createPeer() : null;
+      if (!peer) {
+        this.hasDirect = false;
+        throw new Error("There is no WebRTC here");
+      }
+      this.closeTry();
+      const link = { number, peer, channel: null, isDescribed: false, isOpen: false };
+      this.trying = link;
+      const again = number > 1 ? { try: number } : {};
       peer.onicecandidate = ({ candidate }) => {
-        if (candidate && this.peer === peer) this.sendSealed({ op: "ice", candidate: candidate.toJSON ? candidate.toJSON() : candidate });
+        if (candidate && this.has(link)) this.sendSealed({ op: "ice", candidate: candidate.toJSON ? candidate.toJSON() : candidate, ...again });
       };
-      peer.onconnectionstatechange = () => { if (this.peer === peer) this.watchDirect(peer.connectionState); };
+      peer.onconnectionstatechange = () => { if (this.has(link)) this.watchDirect(link, peer.connectionState); };
       if (!this.isHost) {
         peer.ondatachannel = ({ channel }) => {
-          if (this.peer === peer && !this.channel && channel.label === "clipcascade") this.useChannel(channel);
+          if (this.has(link) && !link.channel && channel.label === "clipcascade") this.useChannel(link, channel);
         };
-        return;
+        return link;
       }
-      this.giveTime("direct", DIRECT_MS, () => this.directFailed());
-      this.useChannel(peer.createDataChannel("clipcascade", { ordered: true }));
-      await peer.setLocalDescription(await peer.createOffer());
-      if (this.peer === peer) this.sendSealed({ op: "sdp", sdp: peer.localDescription.sdp });
+      this.giveTime("direct", this.phase === "ready" ? TRY_MS : DIRECT_MS, () => this.tryFailed(link));
+      try {
+        this.useChannel(link, peer.createDataChannel("clipcascade", { ordered: true }));
+        await peer.setLocalDescription(await peer.createOffer());
+        if (this.has(link)) this.sendSealed({ op: "sdp", sdp: peer.localDescription.sdp, ...again });
+      } catch (error) {
+        this.tryFailed(link);
+      }
+      return link;
     }
+    has(link) { return link === this.trying || link === this.direct; }
 
     async onDirectMessage(message) {
-      if (message.op === "sdp") {
-        if (this.gotDescription) throw new Error("A second description");
-        this.gotDescription = true;
-        try {
-          if (!this.isHost) await this.openDirect();
-          const peer = this.peer;
-          if (!peer) return;
-          await peer.setRemoteDescription({ type: this.isHost ? "answer" : "offer", sdp: String(message.sdp) });
-          if (!this.isHost) {
-            await peer.setLocalDescription(await peer.createAnswer());
-            if (this.peer === peer) this.sendSealed({ op: "sdp", sdp: peer.localDescription.sdp });
-          }
-          const early = this.candidates;
-          this.candidates = null;
-          for (const candidate of early) await this.addCandidate(candidate);
-        } catch (error) {
-          this.closeDirect(); // The host finds out when its time is over, and then decides for both.
+      const number = message.try === undefined ? 1 : message.try;
+      if (!Number.isSafeInteger(number) || number < 1 || (number > 1 && !this.can("resume"))) throw new Error("Not a number");
+      if (message.op === "ice") return this.onCandidate(number, message.candidate);
+      const isNew = !this.isHost && number > this.lastTry;
+      const link = this.trying && this.trying.number === number ? this.trying : null;
+      if (!isNew && (!link || link.isDescribed)) {
+        if (link || (this.direct && this.direct.number === number)) throw new Error("A second description");
+        return; // About one that is over.
+      }
+      if (isNew) this.lastTry = number;
+      let peer = link && link.peer;
+      try {
+        const own = link || await this.openDirect(number);
+        own.isDescribed = true;
+        ({ peer } = own);
+        await peer.setRemoteDescription({ type: this.isHost ? "answer" : "offer", sdp: String(message.sdp) });
+        if (!this.isHost) {
+          await peer.setLocalDescription(await peer.createAnswer());
+          if (this.has(own)) this.sendSealed({ op: "sdp", sdp: peer.localDescription.sdp, ...(number > 1 ? { try: number } : {}) });
         }
+        if (this.ice.number === number) {
+          for (const candidate of this.ice.early) await this.addCandidate(peer, candidate);
+          this.ice.early = null;
+        }
+      } catch (error) {
+        if (this.trying && this.trying.peer === peer) {
+          if (this.isHost) return this.tryFailed(this.trying);
+          this.closeTry();
+        }
+        // Versions before this one find out when their time is over.
+        if (!this.isHost && this.can("resume")) this.sendSealed({ op: "failed", try: number, ...(this.hasDirect ? {} : { never: true }) });
+      }
+    }
+    async onCandidate(number, candidate) {
+      if (number > this.ice.number) this.ice = { number, early: [], count: 0 };
+      if (!candidate || number !== this.ice.number || ++this.ice.count > MAX_CANDIDATES) return;
+      if (this.ice.early) {
+        this.ice.early.push(candidate);
         return;
       }
-      if (!message.candidate || ++this.candidateCount > MAX_CANDIDATES) return;
-      if (this.candidates) this.candidates.push(message.candidate);
-      else await this.addCandidate(message.candidate);
+      const link = [this.trying, this.direct].find((one) => one && one.number === number);
+      if (link) await this.addCandidate(link.peer, candidate);
     }
-    async addCandidate(candidate) {
+    async addCandidate(peer, candidate) {
       try {
-        if (this.peer) await this.peer.addIceCandidate(candidate);
+        await peer.addIceCandidate(candidate);
       } catch (error) {
         // One address that cannot be used. There are others.
       }
     }
 
-    useChannel(channel) {
-      this.channel = channel;
+    useChannel(link, channel) {
+      link.channel = channel;
       channel.binaryType = "arraybuffer";
       channel.bufferedAmountLowThreshold = BUFFER_BYTES / 2;
       channel.onbufferedamountlow = () => this.wake();
-      const open = () => { if (this.channel === channel && this.phase === "linking") this.useWay("direct"); };
+      const open = () => {
+        if (this.trying !== link || link.isOpen) return;
+        link.isOpen = true;
+        this.stopTimer("direct");
+        if (this.phase === "linking") this.useWay("direct", link);
+        // After what has come on the way before, so that it counts.
+        else this.receive(() => { if (this.trying === link) this.useWay("direct", link); });
+      };
       channel.onmessage = ({ data }) => {
-        if (this.channel !== channel) return;
+        if (!this.has(link)) return;
+        this.heardAt = this.time();
         open();
         const bytes = typeof data === "string" ? new Uint8Array(0) : new Uint8Array(data);
-        this.receive(() => { if (this.channel === channel) return this.onRecord(bytes); }, bytes.length);
+        this.receive(() => { if (this.lane === link) return this.onRecord(bytes); }, bytes.length);
       };
       channel.onopen = open;
-      channel.onclose = () => { if (this.channel === channel) this.watchDirect("closed"); };
+      channel.onclose = () => { if (this.has(link)) this.watchDirect(link, "closed"); };
       if (channel.readyState === "open") open();
     }
+    get channel() { return this.direct && this.direct.channel; }
 
-    watchDirect(connection) {
-      if (this.phase === "linking") {
-        if (connection === "failed" && this.isHost) this.directFailed();
+    watchDirect(link, connection) {
+      if (link === this.trying) {
+        if (connection !== "failed" && connection !== "closed") return;
+        if (this.isHost) this.tryFailed(link);
+        else if (this.phase === "ready") this.closeTry(); // The host makes the next one.
       } else if (this.phase === "ready" && this.way === "direct") {
         this.disconnected = connection === "disconnected";
+        const wait = this.otherLeft ? CLOSED_MS : this.can("resume") ? DROP_MS : LOST_MS;
         if (connection === "connected") this.stopTimer("lost");
-        else if (connection === "disconnected" && !this.timers.has("lost")) this.after("lost", this.otherLeft ? CLOSED_MS : LOST_MS, () => this.directLost());
+        else if (connection === "disconnected" && !this.timers.has("lost")) this.after("lost", wait, () => this.directLost());
         else if (connection === "failed" || connection === "closed") this.after("lost", CLOSED_MS, () => this.directLost());
       }
     }
-    /** It never opened. The host decides what comes next. */
-    directFailed() {
-      if (this.phase !== "linking") return;
-      if (this.relayLimit !== 0 && this.socket) this.switchToRelay();
-      else this.end("noRoute", { usedUp: this.usedUp });
+
+    /** It did not open. The host decides what comes next. */
+    tryFailed(link) {
+      if (link !== this.trying) return;
+      this.silentTry = link !== null && !link.isDescribed;
+      this.closeTry();
+      if (this.phase === "linking") {
+        if (this.relayLimit !== 0 && this.socket) this.beginRelay();
+        else this.end("noRoute", { usedUp: this.usedUp });
+      } else if (this.phase === "ready" && this.isHost) {
+        if (this.isBroken) this.mend();
+        else this.lookForBetter();
+      }
     }
     directLost() {
       if (this.otherLeft) this.end("left");
+      else if (this.can("resume") && (this.socket || this.stays)) this.loseWay();
       else if (this.relayLimit === 0 || !this.socket) this.end("lost");
-      else if (this.isHost) this.switchToRelay();
+      else if (this.isHost) this.beginRelay();
       else {
         this.closeDirect();
         this.after("direct", DIRECT_MS + FOLLOW_MS, () => this.end("lost"));
       }
     }
-    switchToRelay() {
-      this.sendSealed({ op: "relay" });
-      this.useWay("relay");
+
+    /* ---- When there is no way for a while. Only for two that both know how to go on. ---- */
+    /**
+     * Nothing gets through any more. Both keep what they have, and the host makes the next way: a direct one,
+     * or a new turn through the server when that is allowed. The guest only says what it has lost.
+     */
+    loseWay() {
+      if (this.isBroken || this.phase !== "ready") return;
+      const wasDirect = this.way === "direct";
+      this.isBroken = true;
+      this.isRelayOpen = false;
+      this.nextRelay = null;
+      this.triedDirect = !wasDirect;
+      this.silentTry = false;
+      this.mends = 0;
+      this.stopTimer("lost");
+      this.stopTimer("better");
+      // One that is just being made may be the next one.
+      const lost = this.direct;
+      this.direct = null;
+      this.closePeer(lost);
+      this.lostTry = lost ? lost.number : this.lastTry;
+      for (const transfer of [this.sending, this.receiving]) this.pauseTransfer(transfer);
+      this.wake();
+      this.after("gone", STAY_MS, () => this.end("lost", this.isOffline ? { own: true } : {}));
+      this.after("stuck", STUCK_MS, () => this.suspectLine());
+      if (wasDirect) {
+        if (!this.isHost) this.askAgain();
+        // Whatever took the direct way has often taken the line to the server too, and nobody says so.
+        if (this.stays && !this.isOffline && this.time() - this.heardAt > JUST_HEARD_MS) this.changeLine();
+      }
+      if (!this.trying) this.mendSoon();
+      this.changed();
     }
-    closeDirect() {
-      const { peer } = this;
-      this.peer = this.channel = null;
-      if (!peer) return;
+    askAgain() { this.sendSealed({ op: "again", try: this.lostTry, turn: this.relayTurn }); }
+    mendSoon() {
+      if (!this.isHost) return;
+      this.closeTry();
+      this.after("mend", MEND_MS, () => this.mend());
+    }
+    mend() {
+      if (!this.isHost || this.phase !== "ready" || !this.isBroken || this.trying || this.nextRelay) return;
+      if (this.isOffline || this.isAway || !this.socket) return; // Again once both have a line.
+      if (!this.triedDirect && this.mayTry()) {
+        this.triedDirect = true;
+        this.tryDirect();
+      } else if (this.relayLimit !== 0) this.beginRelay();
+      else {
+        const isLater = this.triedDirect;
+        this.after("mend", MEND_AGAIN_MS[isLater ? Math.min(this.mends++, MEND_AGAIN_MS.length - 1) : 0], () => {
+          this.triedDirect = false;
+          this.mend();
+        });
+      }
+    }
+    mayTry() { return this.hasDirect && !this.silentTry && this.spend() >= TRY_BYTES; }
+    tryDirect() {
+      this.openDirect(++this.lastTry).catch(() => this.tryFailed(null)); // There is no WebRTC.
+    }
+    /** Nothing comes. Perhaps it is this line, and the other device is back already and nobody can say so. */
+    suspectLine() {
+      if (!this.isBroken || !this.stays) return;
+      if (!this.isOffline) {
+        if (this.time() - this.heardAt >= (this.isAway ? 2 : 1) * STUCK_MS) this.changeLine();
+        else if (!this.isHost && !this.isAway) this.askAgain();
+      }
+      this.after("stuck", STUCK_MS, () => this.suspectLine());
+    }
+    /**
+     * The line to the server may be dead without a word, and a person who takes long to answer looks the same.
+     * So the other device is asked, and only when that brings nothing either there has to be another line.
+     */
+    watchRelay(hasAsked = false) {
+      const wait = () => (hasAsked ? FRESH_MS : isActive(this.sending) || isActive(this.receiving) || this.texts.size > 0 ? STILL_MS : 3 * STILL_MS);
+      this.after("still", hasAsked ? FRESH_MS : 5000, () => {
+        if (this.way !== "relay" || this.isBroken || !this.stays) return;
+        if (this.time() - this.heardAt < wait()) this.watchRelay();
+        else if (hasAsked) this.changeLine();
+        else {
+          this.sendRecord(jsonRecord({ op: "here", ask: true }));
+          this.watchRelay(true);
+        }
+      });
+    }
+    /** While files go through the server, which costs traffic, a direct way is looked for now and then. */
+    lookForBetter() {
+      if (!this.isHost || this.way !== "relay" || this.isBroken || !this.can("resume") || !this.hasDirect) return;
+      this.after("better", BETTER_MS[Math.min(this.betterTries, BETTER_MS.length - 1)], () => {
+        const isNeeded = isActive(this.sending) || isActive(this.receiving);
+        if (!isNeeded || !this.mayTry() || this.isOffline || this.isAway) return this.lookForBetter();
+        this.betterTries++;
+        this.tryDirect();
+      });
+    }
+
+    /* ---- Through the server ---- */
+    /**
+     * Each time records begin to go through the server is a turn, with keys of its own. The host names it, the
+     * guest confirms it, both in a sealed word, and what is relayed counts only after the word of the other side:
+     * the server passes on words and records in the order in which they came.
+     */
+    async beginRelay() {
+      if (!this.can("resume")) {
+        this.sendSealed({ op: "relay" });
+        this.useWay("relay", this.firstRelay);
+        return;
+      }
+      const turn = ++this.relayTurn;
+      this.closeTry();
+      this.nextRelay = { turn };
+      if (this.phase === "linking") this.giveTime("direct", ANSWER_MS, () => this.end("lost"));
+      try {
+        const relay = turn === 1 ? this.firstRelay : await this.relayAgain(turn);
+        if (!this.nextRelay || this.nextRelay.turn !== turn || this.phase === "ended") return;
+        this.nextRelay = relay;
+        this.sendSealed({ op: "relay", ...(turn > 1 ? { turn } : {}) });
+      } catch (error) {
+        this.onBroken(error);
+      }
+    }
+    async onRelayWord({ turn = 1 }) {
+      if (!this.can("resume")) {
+        if (this.isHost) return;
+        if (this.relayLimit === 0) throw new Error("There is no way through the server");
+        if (this.way !== "relay") this.useWay("relay", this.firstRelay);
+        return;
+      }
+      if (!Number.isSafeInteger(turn) || turn < 1) throw new Error("Not a turn");
+      if (this.isHost) {
+        if (this.nextRelay && this.nextRelay.turn === turn) this.useWay("relay", this.nextRelay);
+        return;
+      }
+      if (turn <= this.relayTurn) throw new Error("A turn for the second time");
+      if (this.phase === "linking" && this.relayLimit === 0) throw new Error("There is no way through the server");
+      this.relayTurn = turn;
+      const relay = turn === 1 ? this.firstRelay : await this.relayAgain(turn);
+      if (this.phase === "ended") return;
+      this.sendSealed({ op: "relay", turn });
+      this.useWay("relay", relay);
+    }
+
+    closePeer(link) {
+      if (!link) return;
+      const { peer } = link;
       peer.onicecandidate = peer.onconnectionstatechange = peer.ondatachannel = null;
       try {
         peer.close();
@@ -1098,27 +1546,104 @@
         // Closed already.
       }
     }
+    closeTry() {
+      const { trying } = this;
+      this.trying = null;
+      if (this.phase === "ready") this.stopTimer("direct");
+      this.closePeer(trying);
+    }
+    closeDirect() {
+      const { direct } = this;
+      this.direct = null;
+      this.closeTry();
+      this.closePeer(direct);
+    }
 
-    useWay(way) {
-      for (const name of ["direct", "lost", "back", "away", "return"]) this.stopTimer(name);
-      if (this.isOffline) this.hangUp(); // Only the two of them now. The server would not know what for.
-      this.isOffline = this.isAway = false;
-      const changedWay = this.phase === "ready";
-      if (way === "relay") this.closeDirect();
+    useWay(way, lane) {
+      for (const name of ["direct", "lost", "back", "away", "mend", "gone", "stuck", "better"]) this.stopTimer(name);
+      const wasReady = this.phase === "ready";
+      if (way === "direct") {
+        const before = this.direct;
+        this.trying = null;
+        this.direct = lane;
+        this.closePeer(before);
+      } else this.closeDirect();
+      this.disconnected = false;
+      this.nextRelay = null;
+      this.isRelayOpen = way === "relay";
+      this.lane = lane;
       this.way = way;
       this.phase = "ready";
-      if (changedWay) {
-        // Nobody knows which records still arrived. Texts are sent again, the other side knows their numbers.
-        for (const transfer of [this.sending, this.receiving]) if (isActive(transfer)) this.finish(transfer, "failed", null, "interrupted");
-        for (const record of this.texts.values()) this.sendRecord(record);
+      this.isBroken = false;
+      if (!this.stays) { // Only the two of them now. The server would not know what for.
+        this.stopTimer("return");
+        if (this.isOffline) this.hangUp();
+        this.isOffline = this.isAway = false;
+      } else if (this.isOffline && !this.timers.has("place")) this.after("place", this.holdMs, () => this.forgetPlace());
+      if (wasReady) this.sayWhatGotLost();
+      if (way === "relay" && this.can("resume")) {
+        this.watchRelay();
+        this.lookForBetter();
       }
       this.changed();
     }
 
+    /**
+     * The first words on a new way. Nobody knows which records still arrived on the one before, and nothing
+     * that comes on it now counts any more. So each side repeats what the other one may have missed, and says
+     * how far it has got. Nothing of it does harm when it is heard twice.
+     */
+    sayWhatGotLost() {
+      const isLater = this.can("resume");
+      if (!isLater) for (const transfer of [this.sending, this.receiving]) if (isActive(transfer)) this.finish(transfer, "failed", null, "interrupted");
+      for (const record of this.texts.values()) this.sendRecord(record); // The other side knows their numbers.
+      if (!isLater) return;
+      const { sending, receiving } = this;
+      if (receiving) this.sayHowFar(receiving);
+      if (!sending) return;
+      if (sending.status === "offered") {
+        this.sendRecord(sending.offer);
+        this.pauseTransfer(sending, false);
+      } else if (!isActive(sending) && sending.by === "me") this.sayStopped(sending); // Otherwise the receiver speaks first.
+    }
+    sayStopped({ t, status, reason }) {
+      this.sendRecord(jsonRecord(status === "declined" ? { op: "decline", t } : { op: "cancel", t, reason: ["user", "space"].includes(reason) ? reason : "error" }));
+    }
+    sayHowFar(transfer) {
+      const { t, status, index, files, count, list } = transfer;
+      const say = (at, offset) => this.sendRecord(jsonRecord({ op: "resume", t, index: at, offset }));
+      if (status === "done") this.sendRecord(jsonRecord({ op: "saved", t, kept: transfer.kept }));
+      else if (!isActive(transfer) && transfer.by === "me") this.sayStopped(transfer);
+      else if (status === "finishing") say(count, 0);
+      else if (status === "moving") {
+        transfer.isAgain = true;
+        transfer.answered = transfer.moved;
+        if (list && files.length === 0) {
+          transfer.entries = [];
+          transfer.parts = 0;
+          say(-1, 0);
+        } else if (index < 0) say(0, 0);
+        else say(index, files[index].size - transfer.left);
+      }
+      if (isActive(transfer)) this.pauseTransfer(transfer, false);
+    }
+    pauseTransfer(transfer, isPaused = true) {
+      if (!isActive(transfer) || transfer.isPaused === isPaused) return;
+      transfer.isPaused = isPaused;
+      if (!isPaused) transfer.isTooLarge = false;
+      this.tellTransfer(transfer);
+    }
+
     sendRecord(record) {
+      if (this.isBroken) return; // sayWhatGotLost() makes up for it.
       if (this.way === "relay") {
+        const { lane } = this;
+        const isOver = () => this.lane !== lane || this.isBroken;
         this.relayUsed += Math.max(record.length + RELAY_TAG, SMALLEST_RELAY_COST);
-        this.send(() => this.relayOut.seal(record));
+        this.send(async () => {
+          const sealed = isOver() ? null : await lane.out.seal(record);
+          return isOver() ? null : sealed;
+        });
         return;
       }
       try {
@@ -1133,9 +1658,12 @@
     }
 
     async onRelayed(bytes) {
-      if (this.way !== "relay") throw new Error("Nothing should come this way");
+      if (!this.isRelayOpen) {
+        if (this.can("resume")) return; // Left from a turn that is over.
+        throw new Error("Nothing should come this way");
+      }
       this.relayUsed += Math.max(bytes.length, SMALLEST_RELAY_COST);
-      await this.onRecord(await this.relayIn.open(bytes));
+      await this.onRecord(await this.lane.in.open(bytes));
     }
 
     /* ---- What the two tell each other once they are connected ---- */
@@ -1149,9 +1677,18 @@
           if (!transfer) return;
           transfer.status = "moving";
           this.tellTransfer(transfer);
-          this.sendFiles(transfer).catch(() => this.stop(transfer, "failed", "error"));
+          this.beginSending(transfer, transfer.list ? -1 : 0, 0);
           return;
         }
+        case "resume": return this.onResume(message);
+        case "hold": {
+          const transfer = this.incoming(message.t, "moving");
+          if (!transfer) return;
+          transfer.isTooLarge = true;
+          this.pauseTransfer(transfer);
+          return;
+        }
+        case "list": return this.onList(message);
         case "decline": {
           const transfer = this.outgoing(message.t, "offered");
           if (transfer) this.finish(transfer, "declined", "them");
@@ -1162,6 +1699,7 @@
           if (!transfer) return;
           if (!Number.isSafeInteger(message.bytes) || message.bytes < transfer.moved || message.bytes > transfer.sent) throw new Error("Not possible");
           transfer.moved = message.bytes;
+          this.countFinished(transfer);
           this.wake();
           this.tellTransfer(transfer);
           return;
@@ -1170,6 +1708,7 @@
           const transfer = this.outgoing(message.t, "finishing");
           if (!transfer) return;
           transfer.moved = transfer.total;
+          transfer.finished = transfer.count;
           transfer.kept = message.kept === true; // Older devices do not say.
           this.finish(transfer, "done");
           return;
@@ -1178,8 +1717,12 @@
         case "sent": return this.onSent(message);
         case "cancel": {
           const mine = message.t % 2 === (this.isHost ? 0 : 1);
+          if (!mine && this.can("resume") && Number.isSafeInteger(message.t) && message.t > this.lastReceived) {
+            this.lastReceived = message.t; // Its offer got lost, and then nobody wanted it any more.
+            return;
+          }
           const transfer = mine ? this.outgoing(message.t, "offered", "moving", "finishing") : this.incoming(message.t, "offered", "moving", "finishing");
-          const reason = ["error", "space"].includes(message.reason) ? message.reason : "user";
+          const reason = ["error", "space", "overLimit"].includes(message.reason) ? message.reason : "user";
           if (transfer) this.finish(transfer, reason === "user" ? "cancelled" : "failed", "them", reason);
           return;
         }
@@ -1196,6 +1739,9 @@
         }
         case "seen":
           if (this.texts.delete(message.id)) this.tell({ type: "seen", id: message.id });
+          return;
+        case "here":
+          if (message.ask === true) this.sendRecord(jsonRecord({ op: "here" }));
           return;
         case "bye": return this.end("left");
         default: // Not for this version.
@@ -1220,19 +1766,47 @@
     }
     finish(transfer, status, by = null, reason = null) {
       const { sink } = transfer;
-      Object.assign(transfer, { status, by, reason, sink: null, sources: null });
+      if (transfer === this.sending) this.stopTimer("tooLarge");
+      Object.assign(transfer, { status, by, reason, sink: null, sources: null, listed: null, isPaused: false, isTooLarge: false });
       this.wake();
       if (sink && status !== "done") Promise.resolve().then(() => sink.abort()).catch(() => {});
       this.tellTransfer(transfer);
     }
 
     /* ---- Sending files ---- */
-    async sendFiles(transfer) {
+    /** From this place on, on the way that is in use now. With index -1 the list of a folder goes first. */
+    beginSending(transfer, index, offset) {
+      const { lane } = this;
+      const isAgain = transfer.lane !== undefined;
+      const { run } = transfer;
+      transfer.lane = lane;
+      const isOver = () => transfer.status !== "moving" || this.lane !== lane || this.isBroken || transfer.isTooLarge;
+      transfer.run = (async () => {
+        await run; // It may still be reading a piece that nobody waits for any more.
+        if (isOver()) return;
+        if (isAgain && transfer.sources[Math.max(index, 0)].again) transfer.sources[Math.max(index, 0)].again();
+        await this.sendFiles(transfer, index, offset, isOver);
+      })().catch(() => { if (!isOver()) this.stop(transfer, "failed", "error"); });
+    }
+
+    async sendFiles(transfer, from, begin, isOver) {
       const { t, sources } = transfer;
-      for (let index = 0; index < sources.length; index++) {
-        this.sendRecord(jsonRecord({ op: "file", t, index }));
+      const isFull = (length) => transfer.sent - transfer.moved + length > (this.way === "relay" ? RELAY_WINDOW : DIRECT_WINDOW)
+        || this.buffered() > BUFFER_BYTES;
+      if (from < 0) {
+        for (const record of transfer.listed) {
+          while (isFull(0)) {
+            await this.sleep(50);
+            if (isOver()) return;
+          }
+          this.sendRecord(record);
+        }
+      }
+      for (let index = Math.max(from, 0); index < sources.length; index++) {
         const { size } = sources[index];
-        for (let offset = 0; offset < size;) {
+        let offset = index === from ? begin : 0;
+        this.sendRecord(jsonRecord({ op: "file", t, index, ...(offset > 0 ? { offset } : {}) }));
+        while (offset < size) {
           const length = Math.min(READ_BYTES, size - offset);
           let piece = null;
           try {
@@ -1240,18 +1814,23 @@
           } catch (error) {
             // Moved, deleted or changed since it was chosen.
           }
-          if (transfer.status !== "moving") return;
+          if (isOver()) return;
           if (!piece || piece.length !== length) return this.stop(transfer, "failed", "error", "changed");
           for (let start = 0; start < length; start += DATA_BYTES) {
             const data = piece.subarray(start, start + DATA_BYTES);
-            while (transfer.sent - transfer.moved + data.length > (this.way === "relay" ? RELAY_WINDOW : DIRECT_WINDOW) || this.buffered() > BUFFER_BYTES) {
+            while (isFull(data.length)) {
               await this.sleep(50);
-              if (transfer.status !== "moving") return;
+              if (isOver()) return;
             }
             transfer.sent += data.length;
             this.sendRecord(dataRecord(t, data));
           }
           offset += length;
+        }
+        // Empty files need no time to be read, so thousands of them would go out at once.
+        while (isFull(0)) {
+          await this.sleep(50);
+          if (isOver()) return;
         }
       }
       this.sendRecord(jsonRecord({ op: "sent", t }));
@@ -1259,18 +1838,90 @@
       this.tellTransfer(transfer);
     }
 
-    /* ---- Receiving files ---- */
-    onOffer({ t, files }) {
-      if (!Number.isSafeInteger(t) || t <= this.lastReceived || t > 0xffffffff || t % 2 !== (this.isHost ? 1 : 0) || isActive(this.receiving)) {
-        throw new Error("Not a new transfer");
+    /** The receiver has said how far it got before the way broke. That is where it goes on. */
+    onResume({ t, index, offset }) {
+      if (!this.can("resume") || !Number.isSafeInteger(t) || t > this.lastSent || t % 2 !== Math.abs(this.lastSent % 2)) throw new Error("Unknown transfer");
+      const transfer = this.sending;
+      if (!isActive(transfer) || transfer.t !== t) {
+        this.sendRecord(jsonRecord({ op: "cancel", t, reason: "user" }));
+        return;
       }
-      const list = readFiles(files);
+      if (transfer.lane === this.lane) throw new Error("It is already going on");
+      const { files, count, list } = transfer;
+      const isPlace = Number.isSafeInteger(index) && Number.isSafeInteger(offset) && offset >= 0
+        && (index === -1 ? list && offset === 0 : index === count ? offset === 0 : index >= 0 && index < count && offset <= files[index].size);
+      const at = isPlace ? files.slice(0, Math.max(index, 0)).reduce((sum, file) => sum + file.size, 0) + offset : -1;
+      if (at < transfer.moved || at > transfer.sent) throw new Error("Not possible");
+      if (index === count) {
+        if (transfer.status !== "finishing") throw new Error("Not possible");
+        this.pauseTransfer(transfer, false);
+        return;
+      }
+      transfer.status = "moving"; // Also when the yes itself got lost.
+      transfer.sent = transfer.moved = at;
+      this.countFinished(transfer);
+      transfer.isTooLarge = true; // So that it does not count as reserved.
+      const left = this.relayLeft();
+      transfer.isTooLarge = left !== null && costOf(transfer) > left;
+      if (transfer.isTooLarge) this.waitForDirect(transfer);
+      else {
+        this.stopTimer("tooLarge");
+        transfer.isPaused = false;
+        this.tellTransfer(transfer);
+        this.beginSending(transfer, index, offset);
+      }
+    }
+    /** What is left does not fit through the server, so it waits for a direct way. */
+    waitForDirect(transfer) {
+      transfer.isPaused = true;
+      this.sendRecord(jsonRecord({ op: "hold", t: transfer.t }));
+      if (!this.timers.has("tooLarge")) this.after("tooLarge", STAY_MS, () => this.stop(transfer, "failed", "overLimit"));
+      this.tellTransfer(transfer);
+    }
+
+    /** How many whole files are behind what the receiver has confirmed. */
+    countFinished(transfer) {
+      const { files, moved } = transfer;
+      let { finished, finishedBytes = 0 } = transfer;
+      if (finishedBytes > moved) finished = finishedBytes = 0;
+      while (finished < files.length && finishedBytes + files[finished].size <= moved && finished < files.length - 1) finishedBytes += files[finished++].size;
+      Object.assign(transfer, { finished, finishedBytes });
+    }
+
+    /* ---- Receiving files ---- */
+    onOffer({ t, files, list }) {
+      if (!Number.isSafeInteger(t) || t < 1 || t > 0xffffffff || t % 2 !== (this.isHost ? 1 : 0)) throw new Error("Not a new transfer");
+      if (t <= this.lastReceived && this.can("resume")) return; // Said again after the way broke.
+      if (t <= this.lastReceived || isActive(this.receiving)) throw new Error("Not a new transfer");
+      const folder = list === undefined ? null : readList(list);
+      const known = folder ? [] : readFiles(files);
       this.lastReceived = t;
       this.receiving = {
-        t, direction: "in", status: "offered", by: null, reason: null, files: list, total: sizeOf(list), moved: 0,
-        answered: 0, index: -1, left: 0, sink: null,
+        t, direction: "in", status: "offered", by: null, reason: null, files: known, total: folder ? folder.bytes : sizeOf(known), moved: 0,
+        list: folder, count: folder ? folder.count : known.length, finished: 0, isPaused: false,
+        entries: [], parts: 0, isAgain: false, answered: 0, index: -1, left: 0, sink: null,
       };
       this.tellTransfer(this.receiving);
+    }
+
+    /** What is in a folder. Everything about it is checked before the first file is made. */
+    onList({ t, part, files }) {
+      const transfer = this.incoming(t, "moving");
+      if (!transfer) return;
+      const { list, entries } = transfer;
+      const isEntry = (entry) => Array.isArray(entry) && typeof entry[0] === "string" && Number.isSafeInteger(entry[1]) && entry[1] >= 0;
+      const isNext = list && transfer.files.length === 0 && part === transfer.parts && Array.isArray(files) && files.length > 0
+        && entries.length + files.length <= list.count && files.every(isEntry);
+      if (!isNext) return this.stop(transfer, "failed", "error");
+      transfer.isAgain = false;
+      transfer.parts++;
+      entries.push(...files);
+      if (entries.length < list.count) return;
+      const paths = entries.map(([path]) => path);
+      if (!arePaths(paths) || entries.reduce((sum, [, size]) => sum + size, 0) !== list.bytes) return this.stop(transfer, "failed", "error");
+      transfer.files = cleanPaths(paths).map((path, index) => ({ name: path.split("/").pop(), path, size: entries[index][1], type: "" }));
+      transfer.entries = [];
+      this.tellTransfer(transfer);
     }
 
     /** Runs one step of saving. When it fails the transfer ends, and the other side learns why. */
@@ -1283,20 +1934,30 @@
       return isActive(transfer);
     }
 
-    async onFile({ t, index }) {
+    async onFile({ t, index, offset = 0 }) {
       const transfer = this.incoming(t, "moving");
       if (!transfer) return;
-      if (transfer.left !== 0 || index !== transfer.index + 1 || index >= transfer.files.length) return this.stop(transfer, "failed", "error");
-      if (index > 0 && !await this.save(transfer, (sink) => sink.end(index - 1))) return;
+      this.pauseTransfer(transfer, false);
+      if (transfer.isAgain) {
+        transfer.isAgain = false;
+        if (index >= 0 && index === transfer.index && offset === transfer.files[index].size - transfer.left) return; // Exactly where it broke off.
+      }
+      if (offset !== 0 || transfer.left !== 0 || index !== transfer.index + 1 || index >= transfer.files.length) return this.stop(transfer, "failed", "error");
+      if (index > 0 && !await this.endFile(transfer, index - 1)) return;
       transfer.index = index;
       transfer.left = transfer.files[index].size;
       await this.save(transfer, (sink) => sink.start(index, transfer.files[index]));
+    }
+    async endFile(transfer, index) {
+      if (!await this.save(transfer, (sink) => sink.end(index))) return false;
+      transfer.finished = index + 1;
+      return true;
     }
 
     async onData(t, data) {
       const transfer = this.incoming(t, "moving");
       if (!transfer) return;
-      if (data.length > transfer.left) return this.stop(transfer, "failed", "error");
+      if (data.length > transfer.left || transfer.isAgain) return this.stop(transfer, "failed", "error");
       if (!await this.save(transfer, (sink) => sink.write(data))) return;
       transfer.left -= data.length;
       transfer.moved += data.length;
@@ -1310,13 +1971,12 @@
     async onSent({ t }) {
       const transfer = this.incoming(t, "moving");
       if (!transfer) return;
-      if (transfer.left !== 0 || transfer.index !== transfer.files.length - 1) return this.stop(transfer, "failed", "error");
+      if (transfer.left !== 0 || transfer.isAgain || transfer.files.length === 0 || transfer.index !== transfer.files.length - 1) {
+        return this.stop(transfer, "failed", "error");
+      }
       transfer.status = "finishing";
       this.tellTransfer(transfer);
-      if (!await this.save(transfer, async (sink) => {
-        await sink.end(transfer.index);
-        if (isActive(transfer)) await sink.finish();
-      })) return;
+      if (!await this.endFile(transfer, transfer.index) || !await this.save(transfer, (sink) => sink.finish())) return;
       transfer.kept = transfer.sink.keeps === true;
       this.sendRecord(jsonRecord({ op: "saved", t, kept: transfer.kept }));
       this.finish(transfer, "done");
@@ -1336,7 +1996,7 @@
       this.phase = "ended";
       this.ending = { reason, ...detail };
       this.room = null;
-      this.asks = this.isOffline = this.isAway = false;
+      this.asks = this.isOffline = this.isAway = this.isBroken = false;
       for (const name of [...this.timers.keys()]) this.stopTimer(name);
       for (const transfer of [this.sending, this.receiving]) if (isActive(transfer)) this.finish(transfer, "failed", null, "ended");
       for (const id of this.texts.keys()) this.tell({ type: "unseen", id });
@@ -1355,8 +2015,9 @@
   }
 
   return {
-    VERSION, MAX_FILES, MAX_TEXT, Session, ShareProblem, webCrypto, makeLink, readLink, readCode, cleanName, cleanFileName,
+    VERSION, MAX_FILES, MAX_FOLDER_FILES, MAX_TEXT, Session, ShareProblem, webCrypto, makeLink, readLink, readCode, cleanName, cleanFileName,
+    isClutter, arePaths, cleanPaths,
     // For the tests and the vectors.
-    internals: { concat, utf8, fromUtf8, toBase64Url, fromBase64Url, deriveKeys, SealedMessages, RelayRecords, jsonRecord, dataRecord, readRecord, relayCost },
+    internals: { concat, utf8, fromUtf8, toBase64Url, fromBase64Url, deriveKeys, SealedMessages, RelayRecords, jsonRecord, dataRecord, readRecord, relayCost, listRecords },
   };
 });

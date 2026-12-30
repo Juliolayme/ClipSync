@@ -72,7 +72,8 @@ def handshake(scanned):
     transcript = hashlib.sha256(b"clipcascade share v1" + host_public + guest_public + HOST_NONCE + GUEST_NONCE).digest()
     root = hkdf(shared + secret, transcript, b"root", 32)
     keys = {info: hkdf(root, transcript, info.encode(), 32)
-            for info in ("signal host", "signal guest", "relay host", "relay guest")}
+            # The last two are for the second time that records go through the server.
+            for info in ("signal host", "signal guest", "relay host", "relay guest", "relay host 2", "relay guest 2")}
 
     bodies = []
     for number, (sender, message) in enumerate((
@@ -85,21 +86,25 @@ def handshake(scanned):
                        "sealed": b64u(nonce + seal(keys[f"signal {sender}"], nonce, plain.encode()))})
 
     records = []
-    for sender, count, record in (
-            ("host", 0, b"\x01" + compact({"op": "text", "id": 1, "text": "Chào bạn"}).encode()),
-            ("host", 1, b"\x02" + struct.pack(">I", 2) + bytes(range(256))),
-            ("guest", 0, b"\x01" + compact({"op": "seen", "id": 1}).encode()),
+    for sender, turn, count, record in (
+            ("host", 1, 0, b"\x01" + compact({"op": "text", "id": 1, "text": "Chào bạn"}).encode()),
+            ("host", 1, 1, b"\x02" + struct.pack(">I", 2) + bytes(range(256))),
+            ("guest", 1, 0, b"\x01" + compact({"op": "seen", "id": 1}).encode()),
             # Far on, so that both halves of the count are used.
-            ("guest", 2 ** 32 + 5, b"\x01" + compact({"op": "bye"}).encode())):
+            ("guest", 1, 2 ** 32 + 5, b"\x01" + compact({"op": "bye"}).encode()),
+            ("guest", 2, 0, b"\x01" + compact({"op": "resume", "t": 2, "index": 0, "offset": 256}).encode()),
+            ("host", 2, 0, b"\x01" + compact({"op": "file", "t": 2, "index": 0, "offset": 256}).encode())):
         nonce = bytes(4) + struct.pack(">Q", count)
-        records.append({"from": sender, "count": count, "record": b64u(record),
-                        "frame": b64u(seal(keys[f"relay {sender}"], nonce, record))})
+        name = f"relay {sender}" + (f" {turn}" if turn > 1 else "")
+        records.append({"from": sender, "turn": turn, "count": count, "record": b64u(record),
+                        "frame": b64u(seal(keys[name], nonce, record))})
 
     return {
         "scanned": scanned,
         "hello": {"op": "hello", "commit": b64u(hashlib.sha256(guest_public + GUEST_NONCE).digest()), "scanned": scanned,
-                  "name": "Chrome, Windows", "kind": "browser"},
-        "key": {"op": "key", "pub": b64u(host_public), "nonce": b64u(HOST_NONCE), "name": "Máy của Lan", "kind": "android"},
+                  "name": "Chrome, Windows", "kind": "browser", "can": ["resume", "folders"]},
+        "key": {"op": "key", "pub": b64u(host_public), "nonce": b64u(HOST_NONCE), "name": "Máy của Lan", "kind": "android",
+                "can": ["resume", "folders"]},
         "reveal": {"op": "reveal", "pub": b64u(guest_public), "nonce": b64u(GUEST_NONCE)},
         "shared": b64u(shared), "transcript": b64u(transcript), "root": b64u(root),
         "number": f"{int.from_bytes(hkdf(root, transcript, b'number', 4), 'big') % 10000:04d}",

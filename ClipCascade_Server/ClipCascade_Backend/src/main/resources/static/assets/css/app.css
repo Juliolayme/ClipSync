@@ -357,6 +357,7 @@ html[data-theme="dark"] .toast { background: #33415a; }
 .share-drop { margin-top: 20px; padding: 16px; border: 1px dashed var(--field-border); border-radius: var(--radius); text-align: center; }
 .share-drop.is-over { background: var(--info-soft); border-color: var(--link); }
 .auth .share-main .share-drop .btn-block { margin-top: 0; }
+.auth .share-main .share-drop #share-pick-folder { margin-top: 8px; }
 .auth .share-main #ready-notice { margin: 16px 0 0; }
 .share-log > li { grid-template-columns: minmax(0, 1fr); }
 .share-log > li:focus { outline: none; }

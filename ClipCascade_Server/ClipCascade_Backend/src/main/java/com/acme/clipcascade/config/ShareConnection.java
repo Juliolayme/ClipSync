@@ -38,6 +38,7 @@ class ShareConnection extends QueuedConnection {
     private long withoutRoomSince;
     private boolean relayRefused;
     private boolean comesBack;
+    private boolean stays;
 
     // Only used by the thread that reads this connection.
     private ByteArrayOutputStream parts;
@@ -95,8 +96,14 @@ class ShareConnection extends QueuedConnection {
         return comesBack;
     }
 
-    void setComesBack(boolean can) {
+    /** Whether it can do so also after the two are connected, and in the middle of a file. */
+    boolean stays() {
+        return stays;
+    }
+
+    void setComesBack(boolean can, boolean alsoLater) {
         comesBack = can;
+        stays = can && alsoLater;
     }
 
     Room<ShareConnection> room() {

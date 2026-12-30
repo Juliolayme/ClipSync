@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {readPage, Target} from './small-dom.mjs';
-import {settle, share, until, world} from './share-world.mjs';
+import {oldShare, Person, settle, share, until, world} from './share-world.mjs';
 
 const resources = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ClipCascade_Backend/src/main/resources');
 const scripts = [...readFileSync(path.join(resources, 'templates/share.html'), 'utf8').matchAll(/<script src="\/assets\/js\/([\w.-]+)"/g)].map(match => match[1]);
@@ -281,7 +281,7 @@ test('while the number is compared a broken line only shows a sentence, on both 
   await until(() => minh.byId('number-line').isShown, 'the sentence for the one without a line');
   assert.match(minh.text('number-line'), /Đang nối lại… Số vẫn giữ nguyên/);
   await until(() => lan.byId('number-line').isShown, 'the sentence for the other one');
-  assert.match(lan.text('number-line'), /Máy kia tạm mất kết nối.*1 phút/);
+  assert.match(lan.text('number-line'), /Máy kia tạm mất kết nối.*2 phút/);
   minh.document.hidden = false;
   minh.document.fire('visibilitychange');
   await until(() => !lan.byId('number-line').isShown && !minh.byId('number-line').isShown, 'both to go on');
@@ -404,6 +404,110 @@ test('files: accept, decline, stop, and only one blue button at a time', async (
   assert.match(lan.newest.textContent, /Không đọc được tệp/);
   await minh.status('failed');
   assert.match(minh.newest.textContent, /Máy kia gặp lỗi/);
+});
+
+test('while there is no network both sides say that it goes on by itself, and it does', async () => {
+  const place = world();
+  const {lan, minh} = await pair(place, {webRtc: false});
+  let go;
+  const slow = new File([new Uint8Array(3 * MiB)], 'a.bin');
+  const {slice} = slow;
+  Object.defineProperty(slow, 'slice', {value(from, to) { return from === 0 || go === true ? slice.call(slow, from, to) : {arrayBuffer: () => new Promise(resolve => { go = () => { go = true; resolve(slice.call(slow, from, to).arrayBuffer()); }; })}; }});
+  lan.choose(slow);
+  await minh.status('offered');
+  minh.press('accept');
+  await until(() => go, 'the second piece');
+  // Neither of them can reach the server for now.
+  const {connect} = place.server;
+  place.server.connect = () => { throw new Error('no network'); };
+  for (const socket of place.server.sockets) place.server.closed(socket, 1006);
+  for (const page of [lan, minh]) {
+    await until(() => page.text('other-way') === 'Đang chờ mạng, sẽ tự gửi tiếp.', 'the sentence');
+    assert.match(page.newest.textContent, /Đang chờ mạng, sẽ tự gửi tiếp/);
+    assert.equal(page.text('share-spoken'), 'Đang chờ mạng, sẽ tự gửi tiếp.');
+    assert.ok(page.newest.querySelector('[data-action=stop]') && page.byId('share-leave').isShown);
+    assert.equal(page.byId('share-pick').disabled && page.byId('share-pick-folder').disabled, true);
+    assert.equal(page.shown, 'ready');
+  }
+  minh.write('viết lúc mất mạng');
+  place.server.connect = connect;
+  for (const page of [lan, minh]) page.window.fire('online');
+  await until(() => /đi qua máy chủ/.test(lan.text('other-way')) && /đi qua máy chủ/.test(minh.text('other-way')), 'the way');
+  assert.equal(minh.text('share-spoken'), 'Đã nối lại.');
+  go();
+  await until(() => minh.downloads.length === 1, 'the file');
+  assert.equal(minh.downloads[0].size, 3 * MiB);
+  await until(() => lan.items.some(item => item.querySelector('pre')?.textContent === 'viết lúc mất mạng'), 'the text');
+});
+
+const inFolder = (path, content = path) => Object.defineProperty(new File([content], path.split('/').pop()), 'webkitRelativePath', {value: path});
+test('a folder is chosen, offered with its name and size, and arrives as one zip file', async () => {
+  const {lan, minh} = await pair(world());
+  const input = lan.byId('share-folder');
+  input.files = [inFolder('Ảnh Đà Lạt/a.jpg'), inFolder('Ảnh Đà Lạt/.DS_Store'), inFolder('Ảnh Đà Lạt/Ngày 1/b.jpg'), inFolder('Ảnh Đà Lạt/Ngày 1/Thumbs.db')];
+  input.fire('change');
+  await minh.status('offered');
+  assert.match(minh.text('share-spoken'), /muốn gửi cho bạn Ảnh Đà Lạt/);
+  assert.match(minh.newest.textContent, /Ảnh Đà Lạt.*Thư mục có 2 tệp, \d+ B.*tệp zip: Ảnh Đà Lạt\.zip/);
+  minh.press('accept');
+  await minh.status('done');
+  await lan.status('done');
+  assert.equal(minh.downloads.length, 1);
+  const names = Buffer.from(await minh.downloads[0].arrayBuffer()).toString();
+  assert.ok(names.includes('Ảnh Đà Lạt/Ngày 1/b.jpg') && !names.includes('DS_Store') && !names.includes('Thumbs'));
+  assert.equal(minh.newest.querySelectorAll('.share-buttons button').length, 1);
+  assert.match(lan.newest.textContent, /Máy kia đã nhận đủ/);
+
+  input.files = [];
+  input.fire('change');
+  await until(() => lan.text('ready-notice').includes('không có tệp nào'), 'the sentence');
+  input.files = Array.from({length: 5001}, (_, index) => inFolder(`x/${index}`, ''));
+  input.fire('change');
+  await until(() => lan.text('ready-notice').includes('tối đa 5000 tệp'), 'the limit');
+  assert.equal(lan.byId('share-pick-folder').disabled, false);
+});
+
+/** What the browser gives for something that is dropped. content is a text, or a list for a folder, or null for a file that cannot be read. */
+const entry = (name, content) => (Array.isArray(content) ? {name, isDirectory: true, createReader() {
+  let left = content;
+  return {readEntries(resolve) { const some = left.slice(0, 2); left = left.slice(2); queueMicrotask(() => resolve(some)); }};
+}} : {name, isDirectory: false, file(resolve, reject) { queueMicrotask(() => (content === null ? reject(new Error('denied')) : resolve(new File([content], name)))); }});
+const drop = (page, ...entries) => page.window.fire('drop', {dataTransfer: {types: ['Files'], items: entries.map(one => ({webkitGetAsEntry: () => one})), files: entries.map(({name}) => new File(['x'], name))}});
+
+test('folders that are dropped are read to the bottom, with single files beside them', async () => {
+  const {lan, minh} = await pair(world());
+  drop(lan, entry('Tài liệu', [entry('1.txt', '1'), entry('trống', []), entry('sâu', [entry('hơn', [entry('2.txt', '22')]), entry('3.txt', '3'), entry('desktop.ini', 'x')]), entry('hỏng', null)]), entry('lẻ.txt', 'lẻ'));
+  await minh.status('offered');
+  assert.match(minh.newest.textContent, /Tài liệu.*Thư mục có 4 tệp/);
+  assert.match(lan.text('ready-notice'), /Có 1 tệp không đọc được/);
+  minh.press('accept');
+  await minh.status('done');
+  const names = Buffer.from(await minh.downloads[0].arrayBuffer()).toString();
+  for (const path of ['Tài liệu/1.txt', 'Tài liệu/sâu/hơn/2.txt', 'Tài liệu/sâu/3.txt', 'lẻ.txt']) assert.ok(names.includes(path), path);
+  await lan.status('done');
+  drop(lan, entry('một.txt', '1'), entry('hai.txt', '2'));
+  await minh.status('offered');
+  assert.match(minh.newest.textContent, /2 tệp/);
+  assert.doesNotMatch(minh.newest.textContent, /Thư mục/);
+});
+
+test('an older version on the other side is named when somebody wants to send a folder', async () => {
+  const place = world();
+  const lan = open(place);
+  const code = await withCode(lan);
+  const minh = new Person(place, 'guest', {core: oldShare, join: {code: code.replace(' ', '')}});
+  await lan.shows('number');
+  lan.click('number-yes');
+  await minh.is('confirming');
+  minh.session.approve();
+  await lan.shows('ready');
+  lan.click('share-pick-folder');
+  assert.match(lan.text('ready-notice'), /guest device đang dùng bản cũ, chưa nhận được thư mục/);
+  drop(lan, entry('x', [entry('1', '1')]));
+  await settle();
+  assert.equal(lan.items.length, 0);
+  lan.choose(new File(['x'], 'a.txt'));
+  await until(() => minh.transfers.size === 1, 'a single file');
 });
 
 test('more than the browser can keep is said before it starts', async () => {
