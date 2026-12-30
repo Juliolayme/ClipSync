@@ -49,7 +49,6 @@ def forget(config):
     if data["server_id"]:
         data.update(server_known=data["server_id"], server_known_at=data["server_url"].rstrip("/"))
     data.update(server_id="", server_url_before="")
-    identity.forget_proofs()
 
 
 def is_stranger(config, url):
@@ -103,7 +102,6 @@ class HomeServer:
         except ConnectionError:
             return  # It does not do this. All stays as it was before there was such a thing.
         logging.info("This server can be found again when its address changes")
-        identity.remember_proof(url, server_id)
         kept = {"server_id": server_id, "server_known": server_id}
         if save:
             self._config.save_preferences(kept)
@@ -136,7 +134,6 @@ class HomeServer:
         found = find_again(server_id, data["server_url_before"])
         if found is None or (data["server_id"], data["server_url"]) != (server_id, old):
             return False  # Nothing, or somebody has signed out meanwhile.
-        identity.remember_proof(found, server_id)
         if found != old.rstrip("/"):
             logging.info("The server is at another address now")
             if not self._config.change_server_address(found):

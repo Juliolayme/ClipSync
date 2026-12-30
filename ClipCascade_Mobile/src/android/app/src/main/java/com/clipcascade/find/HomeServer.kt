@@ -13,17 +13,12 @@ internal class HomeServer(
     private val search: ServerSearch,
     private val askWho: (String) -> String = { ServerProof.askWho(it) },
     private val homeHost: (String) -> String? = ServerProof::homeHost,
-    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     /** The app's settings. */
     interface Saved {
         operator fun get(key: String): String
         operator fun set(key: String, value: String)
     }
-
-    private data class Proof(val url: String, val id: String, val networks: List<HomeNetwork>, val at: Long)
-
-    @Volatile private var proof: Proof? = null
 
     private fun url() = saved["server_url"].trim().trimEnd('/')
 
@@ -46,15 +41,12 @@ internal class HomeServer(
         "unreachable"
     }
 
+    /** No proof is ever used twice: a server can go and a stranger take its address within seconds. */
     private fun require(): Boolean {
         val url = url()
         val id = saved[ID]
         if (id.isEmpty() || homeHost(url) == null) return false
-        val networks = search.networks()
-        proof?.let { if (it.url == url && it.id == id && it.networks == networks && now() - it.at < TRUST_MS) return true }
-        proof = null
         if (askWho(url) != id) throw NotProven()
-        proof = Proof(url, id, networks, now())
         return true
     }
 
@@ -79,7 +71,6 @@ internal class HomeServer(
         }
         saved[ID] = ""
         saved[BEFORE] = ""
-        proof = null
     }
 
     /**
@@ -127,7 +118,6 @@ internal class HomeServer(
         saved[BEFORE] = old
         saved["server_url"] = url
         saved[MOVED] = "true"
-        proof = null
     }
 
     data class Offer(val name: String, val url: String, val known: Boolean)
@@ -156,7 +146,6 @@ internal class HomeServer(
         const val KNOWN_AT = "server_known_at"
         const val BEFORE = "server_url_before"
         const val MOVED = "server_moved"
-        const val TRUST_MS = 15_000
         const val MAX_CANDIDATES = 8
         const val MAX_OFFERS = 4
     }

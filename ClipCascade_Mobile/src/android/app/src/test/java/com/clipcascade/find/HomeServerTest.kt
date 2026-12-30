@@ -111,9 +111,8 @@ class HomeServerTest {
     }
 
     private val settings = Settings()
-    private var time = 0L
     private val home by lazy {
-        HomeServer(settings, search, homeHost = { url -> Regex("http://(127\\.0\\.0\\.\\d+)(:\\d+)?").matchEntire(url)?.groupValues?.get(1) }, now = { time })
+        HomeServer(settings, search, homeHost = { url -> Regex("http://(127\\.0\\.0\\.\\d+)(:\\d+)?").matchEntire(url)?.groupValues?.get(1) })
     }
 
     @Test fun sharedVectors() {
@@ -195,8 +194,6 @@ class HomeServerTest {
         assertEquals("proven", home.check())
 
         old.stop()
-        assertEquals("proven", home.check()) // For 15 seconds.
-        time += HomeServer.TRUST_MS
         assertEquals("unreachable", home.check())
         assertNull(home.findAgain())
 
@@ -221,7 +218,6 @@ class HomeServerTest {
         stranger.stop()
         Device("127.0.0.2", port = old.url.substringAfterLast(':').toInt(), key = key)
         val before = questions
-        time += HomeServer.TRUST_MS
         assertEquals("unreachable", home.check())
         assertEquals(old.url, home.findAgain())
         assertEquals(before, questions)
@@ -252,15 +248,16 @@ class HomeServerTest {
         assertEquals("no server at all", "stranger", home.checkAt(server.url))
     }
 
-    @Test fun anotherNetworkNeedsAnotherProof() {
+    /** As in the emulator, where a stranger took the address over within seconds and got the cookie. */
+    @Test fun everyRequestNeedsAProofOfItsOwn() {
         val server = Device("127.0.0.2", key = Key())
         settings["server_url"] = server.url
         home.learn()
-        assertEquals(listOf("proven", "proven"), listOf(home.check(), home.check()))
-        assertEquals(2, server.asked.size)
-        networks = listOf(HomeNetwork(ip("127.0.0.7"), 29))
-        home.check()
-        assertEquals(3, server.asked.size)
+        home.guard("127.0.0.2")
+        server.stop()
+        val stranger = Device("127.0.0.2", server.url.substringAfterLast(':').toInt())
+        assertThrows(IOException::class.java) { home.guard("127.0.0.2") }
+        assertEquals(listOf("/server-identity"), stranger.asked.toList())
     }
 
     @Test fun somebodyWhoNeverFinishesDoesNotHoldTheApp() {

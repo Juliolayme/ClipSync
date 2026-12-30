@@ -209,7 +209,6 @@ class TestMoving(HomeCase):
 
     def pass_time(self, seconds):
         self.clock += seconds
-        identity.forget_proofs()  # They count for 15 s of real time.
 
     def test_finds_it_again_and_gives_nothing_to_the_stranger_at_the_old_address(self):
         key = Key()
@@ -222,7 +221,6 @@ class TestMoving(HomeCase):
         stranger = self.add(Device("127.0.0.2", old.port))
         relay_target = self.add(HomeServer("127.0.0.3", key))
         relay = self.add(Relay("127.0.0.4", relay_target))
-        identity.forget_proofs()
 
         self.assertFalse(self.manager.connect()[0])
         self.assertTrue(self.manager.retrying_can_help)
@@ -254,6 +252,36 @@ class TestMoving(HomeCase):
         self.pass_time(21)
         self.assertTrue(self.manager.connect()[0])
         self.assertEqual((self.config.data["server_url"], len(self.network.questions)), (back.url, asked))
+
+    def test_a_stranger_who_takes_over_at_once_gets_nothing_either(self):
+        """The proof of a moment ago says nothing about who is there now."""
+        old = self.add(HomeServer("127.0.0.2", Key()))
+        self.signed_in(old.url)
+        self.assertTrue(self.manager.connect()[0])
+        self.remove(old)
+        stranger = self.add(Device("127.0.0.2", old.port))
+        self.others_try_too()
+        self.assertFalse(self.manager.connect()[0])
+        self.assertEqual((stranger.secrets, set(stranger.requests)), ([], {"/server-identity"}))
+
+    def test_a_server_that_goes_in_the_middle_of_connecting(self):
+        """Each request asks for itself, also the later ones of one attempt."""
+        old = self.add(HomeServer("127.0.0.2", Key()))
+        self.signed_in(old.url)
+
+        def take_over(answered):
+            real = old.answer
+
+            def answer(path, headers):
+                if path == answered:
+                    old.key = None  # Whoever is there from now on cannot prove it.
+                return real(path, headers)
+            return answer
+
+        old.answer = take_over("/server-mode")
+        old.secrets.clear()
+        self.assertFalse(self.manager.connect()[0])
+        self.assertEqual([path for path, _, _ in old.secrets], ["/server-mode"])
 
     def others_try_too(self):
         """Files, signing out, adding a phone and the list of receivers."""

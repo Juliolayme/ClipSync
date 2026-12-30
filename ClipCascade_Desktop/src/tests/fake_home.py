@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from finding import home_server, identity, search
+from finding import home_server, search
 
 
 def b64u(data):
@@ -153,9 +153,7 @@ def home_network(prefix=8):
             mock.patch.object(search, "ASK_AT_SEC", (0, 0.1)), mock.patch.object(search, "LISTEN_SEC", 0.4), \
             mock.patch.object(home_server, "own_addresses", return_value=["127.0.0.1"]), \
             mock.patch.object(search, "home_networks", lambda: list(networks)), \
-            mock.patch.object(identity, "home_networks", lambda: list(networks)), \
             mock.patch.object(home_server, "home_networks", lambda: list(networks)):
-        identity.forget_proofs()
         try:
             yield devices_view
         finally:
@@ -163,4 +161,3 @@ def home_network(prefix=8):
                 ear.sendto(b"", ear.getsockname())
             thread.join(2)
             ear.close()
-            identity.forget_proofs()

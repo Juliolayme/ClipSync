@@ -2868,7 +2868,7 @@ class Walk:
         wait_until(lambda _: self.saved("server_url") == f"http://{self.new}:9080", "the app to find the server", 150)
         print(f"ok: found after {time.monotonic() - started:.0f} s")
         wait_for(t("sync.serverMoved", address=f"{self.new}:9080"), t("sync.connected"), timeout=60)
-        screen("home-server-moved")
+        screen("home-server-moved", layout=False)  # The line about it lies over the page for a moment.
         wait_for(t("sync.connected"), timeout=60)
         self.peer.send("Sau khi máy chủ đổi địa chỉ")
         open_tab("history")

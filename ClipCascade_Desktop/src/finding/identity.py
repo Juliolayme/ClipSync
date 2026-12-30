@@ -8,17 +8,15 @@ import binascii
 import hashlib
 import json
 import re
-import threading
 import time
 from urllib.parse import urlsplit
 
 import requests
 
-from finding.search import home_networks, is_home_address, new_nonce
+from finding.search import is_home_address, new_nonce
 
 URL = "/server-identity"
 TIMEOUT_SEC = 3
-TRUST_SEC = 15  # A proof counts for this long, so that not every request asks again.
 _MAX_ANSWER_BYTES = 4096
 _HOME_SERVER = re.compile(r"http://(\d{1,3}(?:\.\d{1,3}){3})(?::([1-9]\d{0,4}))?")
 
@@ -96,40 +94,14 @@ def ask_who(url, verify=True):
     return server_id
 
 
-_proofs = {}  # (address, id): when it was proven, and in which networks this computer was then.
-_lock = threading.Lock()
-
-
-def forget_proofs():
-    with _lock:
-        _proofs.clear()
-
-
 def require(config):
     """The address to use for a request with the cookie or the password. Raises when that must not go there now.
 
-    Every such request asks here first. Without a kept id it is the address as it is: most servers
-    have a name and https, and older ones cannot prove anything.
+    Every such request asks here right before it is sent. No proof is ever used twice: a server can go and a
+    stranger take its address within seconds. Without a kept id it is the address as it is: most servers have a
+    name and https, and older ones cannot prove anything.
     """
     url, server_id = config.data["server_url"].rstrip("/"), config.data.get("server_id")
-    if not server_id or not is_home_server(url):
-        return url
-    networks = tuple(home_networks())
-    with _lock:
-        proof = _proofs.get((url, server_id))
-    if proof is not None and proof[1] == networks and time.monotonic() - proof[0] < TRUST_SEC:
-        return url
-    try:
-        if ask_who(url) != server_id:
-            raise NotProven("Another server is at the server's address")
-    except ConnectionError:
-        with _lock:
-            _proofs.pop((url, server_id), None)
-        raise
-    remember_proof(url, server_id, networks)
+    if server_id and is_home_server(url) and ask_who(url) != server_id:
+        raise NotProven("Another server is at the server's address")
     return url
-
-
-def remember_proof(url, server_id, networks=None):
-    with _lock:
-        _proofs[url, server_id] = time.monotonic(), tuple(home_networks()) if networks is None else networks

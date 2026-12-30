@@ -52,7 +52,7 @@ internal data class FoundServer(val name: String, val id: String, val url: Strin
 
 /** Looks for servers in the networks the phone is in, see docs/v1/GROUP3.md, "The question". Tests replace what is outside. */
 internal class ServerSearch(
-    val networks: () -> List<HomeNetwork>,
+    private val networks: () -> List<HomeNetwork>,
     private val port: Int = PORT,
     private val everybody: InetAddress = InetAddress.getByAddress(byteArrayOf(-1, -1, -1, -1)),
     private val listenMs: Long = 2000,

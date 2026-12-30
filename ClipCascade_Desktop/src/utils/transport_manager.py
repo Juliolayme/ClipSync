@@ -1,6 +1,7 @@
 """Keep tray callbacks and reconnect workers stable across transport changes."""
 import logging
 
+from finding import identity
 from finding.home_server import HomeServer
 from i18n import t
 from utils import login_errors
@@ -71,6 +72,7 @@ class TransportManager(ReconnectMixin):
             if self.disconnected:
                 selected.disconnect()
                 return False, "Websocket disconnected"
+            identity.require(self.config)  # The connection brings the cookie as well.
             result = selected.connect()
             if self.disconnected:
                 selected.disconnect()
