@@ -235,15 +235,46 @@ class TestLoginWindow(WindowCase):
                                       for column in range(width - form.theme.px(28), width - 4)], "no arrow")
             form.close()
 
-    def test_no_choice_about_updates_while_the_app_does_not_look_for_them(self):
-        def labels(form):
-            return [widget.cget("text") for widget in descendants(form) if isinstance(widget, ttk.Checkbutton)]
+    def test_a_new_version(self):
+        """A line on the first view, a result in the settings, and no window that stops anybody."""
+        from utils.update_checker import UpdateChecker
 
-        for enabled in (False, True):
-            with mock.patch("gui.login.UPDATE_CHECK_ENABLED", enabled):
-                form = self.form()
-                self.assertEqual(i18n.t("notify_update") in labels(form), enabled)
-                form.close()
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            form = self.form(update_choice={})
+            answers = [b'{"windows": "3.12.0"}', OSError(), b'{"windows": "3.13.0", "notes": {"en": "Folders"}}']
+
+            def fetch():
+                answer = answers.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+            checker, panel = UpdateChecker(self.config, "windows", "3.12.0", fetch), mock.Mock()
+            form.watch_updates(checker, panel)
+            for title in ("update_title.latest", "update_title.failed", "update_title.new"):
+                if form.show_extra:
+                    form._toggle_extra_config()
+                self.assertFalse(form.update_label.winfo_viewable())
+                form.update_check_button.invoke()
+                text = i18n.t(title, latest="3.13.0")
+                pump(form, lambda: form.update_result_label.cget("text") == text)
+                form._toggle_extra_config()
+                pump(form)
+                form.extra_canvas.yview_moveto(0.55)
+                self.inspect(form, f"login-{title.replace('_title.', '-')}-{name}", form.theme)
+            form._toggle_extra_config()
+            pump(form)
+            self.assertTrue(form.update_label.winfo_viewable())
+            self.inspect(form, f"login-update-line-{name}", form.theme)
+            form.update_row.winfo_children()[-1].invoke()
+            panel.open.assert_called_once_with()
+            self.assertIsNone(checker.claim_alert(), "this line was the notice")
+            form._change_language("en" if language == "vi" else "vi")
+            self.assertEqual(form.update_label.cget("text"), i18n.t("update_title.new", latest="3.13.0"))
+            checker.skip("3.13.0")
+            pump(form, lambda: not form.update_label.winfo_viewable())
+            form.close()
 
     def test_a_server_that_moved_shows_the_new_address_and_waits(self):
         tries = []
@@ -993,6 +1024,91 @@ class TestFilesWindow(WindowCase):
         window.receive_box.invoke()
         pump(window.root, lambda: window.error_label.winfo_ismapped())
         self.assertEqual(window.error_label.cget("text"), i18n.t("preferences_not_saved"))
+
+
+class TestUpdateWindow(WindowCase):
+    """Every state of the window about a new version, and what each button asks of the app."""
+    NEW = {
+        "result": "new", "newer": True, "current": "3.12.0", "latest": "3.13.0", "enabled": True, "page": "https://example/p",
+        "notes": {"vi": "Gửi cả thư mục. Mạng đứt thì tự gửi tiếp từ chỗ dừng.",
+                  "en": "Send whole folders. A transfer that lost the network goes on by itself."}}
+    LATEST = {**NEW, "result": "latest", "newer": False, "latest": "3.12.0", "notes": {}}
+
+    class App:
+        def __init__(self, view):
+            self.view, self.requests, self.inbox, self.answers, self.closed = view, [], [], {}, False
+
+        def send(self, request):
+            self.requests.append(request)
+            value = dict(self.view) if request["op"] == "state" else self.answers.get(request["op"])
+            self.inbox.append({"reply": request["seq"], "value": value})
+
+        def poll(self):
+            return bool(self.inbox)
+
+        def recv(self):
+            return self.inbox.pop(0)
+
+        def close(self):
+            self.closed = True
+
+    def open(self, view):
+        from gui.update_window import UpdateWindow
+
+        self.app = self.App(view)
+        window = UpdateWindow(self.app, tk.Tk())
+        self.addCleanup(window.close)
+        pump(window.root, lambda: window.view)
+        pump(window.root)
+        return window
+
+    def test_looks(self):
+        long = ("Rất nhiều chữ " * 30)[:300]
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            window = self.open(self.NEW)
+            for state, view in (
+                ("new", self.NEW), ("long", {**self.NEW, "notes": {"vi": long, "en": long}}),
+                ("bare", {**self.NEW, "notes": {}}), ("latest", self.LATEST),
+                ("checking", {**self.LATEST, "result": "checking"}), ("failed", {**self.LATEST, "result": "failed"}),
+                ("off", {**self.LATEST, "result": None, "enabled": False}),
+            ):
+                self.app.view = view
+                self.app.inbox.append({"event": "changed"})
+                pump(window.root)
+                self.inspect(window.root, f"update-{state}-{name}", window.theme)
+                accent = [b for b in descendants(window.root) if isinstance(b, ttk.Button)
+                          and b.winfo_viewable() and str(b.cget("style")) == "Accent.TButton"]
+                self.assertEqual(len(accent), 1)
+            window.close()
+
+    def test_buttons(self):
+        for button, operation in (("skip_button", "skip"), ("later_button", "later"), ("open_button", "download")):
+            window = self.open(self.NEW)
+            self.app.answers["download"] = True
+            getattr(window, button).invoke()
+            self.assertFalse(self.app.closed, "before the app has the answer")
+            pump(window.root, lambda: self.app.requests[-1]["op"] == operation)
+            deadline = time.monotonic() + 5
+            while not self.app.closed and time.monotonic() < deadline:
+                window.root.update()
+            self.assertTrue(self.app.closed)
+
+    def test_no_browser(self):
+        window = self.open(self.NEW)
+        self.app.answers["download"] = False
+        window.open_button.invoke()
+        pump(window.root, lambda: "https://example/p" in window.text_label.cget("text"))
+        self.assertFalse(self.app.closed)
+
+    def test_the_setting_and_asking_again(self):
+        window = self.open(self.LATEST)
+        self.app.answers["enable"] = True
+        window.enabled_box.invoke()
+        window.check_button.invoke()
+        pump(window.root)
+        self.assertEqual([(r["op"], r.get("enabled")) for r in self.app.requests if r["op"] != "state"],
+                         [("enable", False), ("check", None)])
 
 
 class TestLinkWindow(WindowCase):

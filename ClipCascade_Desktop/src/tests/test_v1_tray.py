@@ -56,7 +56,7 @@ class TestTrayMenu(unittest.TestCase):
         panel = self.panel = tray.TaskbarPanel.__new__(tray.TaskbarPanel)
         self.history, self.files, self.link = mock.Mock(), mock.Mock(), mock.Mock()
         panel.__dict__.update(
-            config=self.config, new_version_available=None, is_connected=True, is_disconnecting=False,
+            config=self.config, update_panel=None, version_is_latest=False, new_version="", is_connected=True, is_disconnecting=False,
             disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
             file_download_items=None, download_status="", previous_stats_items=None,
             ws_interface=self.connection, history_panel=self.history, history_hotkey="",
@@ -102,6 +102,41 @@ class TestTrayMenu(unittest.TestCase):
         self.assertEqual(self.texts()[:3], ["Đồng bộ: Đã kết nối", "Đang nhận tệp từ Máy Lan", "Lịch sử sao chép…"])
         self.rows()[1](self.panel.icon)
         self.assertEqual(self.files.open.call_count, 2)
+
+    def test_a_new_version(self):
+        def help_menu():
+            entry = next(entry for entry in self.rows() if entry.text == "Trợ giúp")
+            return [row for row in entry.submenu if row is not tray.Menu.SEPARATOR]
+
+        self.assertNotIn("Kiểm tra bản mới…", [row.text for row in help_menu()])
+        updates = self.panel.update_panel = mock.Mock()
+        checker = updates.checker
+        checker.claim_alert.return_value = None
+        checker.status = checker.offer = None
+        next(row for row in help_menu() if row.text == "Kiểm tra bản mới…")(self.panel.icon)
+        updates.check.assert_called_once_with()
+
+        checker.status = checker.offer = [True, "99.0.0", tray.APP_VERSION, tray.RELEASE_URL]
+        checker.claim_alert.return_value = checker.status
+        with mock.patch.object(tray, "NotificationManager") as notices:
+            self.panel._look_at_updates(checker)
+            notify = notices.return_value.notify
+            deadline = time.monotonic() + 5
+            while not notify.called and time.monotonic() < deadline:
+                time.sleep(0.01)
+        notify.assert_called_once_with(
+            "Đã có bản mới", "ClipCascade 99.0.0 đã ra. Mở menu ở khay để xem.", preference="update_notifications")
+        checker.claim_alert.return_value = None
+        self.assertEqual(self.texts()[-3:], ["Có bản mới 99.0.0…", "Đăng xuất và thoát", "Thoát"])
+        self.rows()[-3](self.panel.icon)
+        updates.open.assert_called_once_with()
+
+        checker.offer = None  # Skipped, or no longer wanted.
+        self.panel._look_at_updates(checker)
+        self.assertNotIn("Có bản mới 99.0.0…", self.texts())
+        checker.status = [False, tray.APP_VERSION, tray.APP_VERSION, tray.RELEASE_URL]
+        self.panel._look_at_updates(checker)
+        self.assertEqual(help_menu()[-1].text, f"Phiên bản {tray.APP_VERSION} (mới nhất)")
 
     def test_adding_a_phone(self):
         next(entry for entry in self.rows() if entry.text == "Thêm điện thoại…")(self.panel.icon)

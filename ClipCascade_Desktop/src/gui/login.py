@@ -1,8 +1,7 @@
 import logging
 import threading
-import webbrowser
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
 import gc
 import time
 import os
@@ -10,7 +9,6 @@ import os
 import i18n
 from i18n import t
 from utils.window_manager import center_window
-from utils.notification_manager import NotificationManager
 from utils.login_errors import normalize_server_url
 from core.config import Config
 from core.clipboard_limit import (
@@ -35,29 +33,42 @@ class LoginForm(GuiWindow):
         "enable_image_sharing", "enable_file_sharing", "history_enabled", "receive_files",
     )
 
-    def watch_updates(self, checker):
-        """Poll on Tk's UI thread; never touch Tk from the network worker."""
-        def poll():
-            status = checker.claim_alert(self.config.data.get("update_notifications", True))
-            if status:
-                message = t("update_message", latest=status[1], current=status[2])
-                if self.focus_displayof() is not None:
-                    if messagebox.askyesnocancel(
-                        t("update_title"), message + "\n" + t("update_open_page"),
-                        parent=self, default=messagebox.CANCEL,
-                    ) is True:
-                        webbrowser.open(status[3])
-                else:
-                    threading.Thread(
-                        target=NotificationManager(self.config).notify,
-                        args=(t("update_title"), message + " " + t("update_use_tray")),
-                        kwargs={"preference": "update_notifications"}, daemon=True,
-                    ).start()
-            # A native alert runs a nested event loop; the user may have
-            # closed the login form while it was open.
-            if self.winfo_exists():
-                self._update_poll_id = self.after(1000, poll)
-        self._update_poll_id = self.after(1000, poll)
+    def watch_updates(self, checker, panel):
+        """Show what is known about newer versions. Looked at on Tk's thread: the question runs on another."""
+        self.update_checker, self.update_panel = checker, panel
+        self.update_check_button.state(["!disabled"])
+
+        def look():
+            self._show_updates()
+            self._update_poll_id = self.after(500, look)
+
+        look()
+
+    def _show_updates(self):
+        checker = self.update_checker
+        if checker is None:
+            return
+        offer = checker.offer
+        shown = (offer[1] if offer else "", checker.result, i18n.current_language())
+        if shown == self._shown_update:
+            return
+        self._shown_update = shown
+        version, result, _ = shown
+        if version:
+            self.update_label.configure(text=t("update_title.new", latest=version))
+            self.update_row.pack(fill="x", pady=(0, self.theme.px(12)), before=self.main_footer)
+            checker.claim_alert()  # This line is the notice.
+        else:
+            self.update_row.pack_forget()
+        newer = checker.status is not None and checker.status[0]
+        self.update_result_label.configure(text="" if result is None else t(
+            f"update_title.{'new' if newer and result != 'checking' else result}",
+            latest=checker.status[1] if checker.status else ""))
+        self.update_see_button.pack_forget()
+        if newer and result != "checking":
+            self.update_see_button.pack(side="right")
+        self.update_check_button.state(["disabled" if result == "checking" else "!disabled"])
+        self._fit_window()
 
     def __init__(
         self,
@@ -76,6 +87,8 @@ class LoginForm(GuiWindow):
         self.cancelled = False
         self.busy = False
         self.show_extra = False
+        self.update_checker = self.update_panel = None
+        self._shown_update = None
 
         self.withdraw()  # Hide the window until it is laid out
         self.title("ClipCascade")
@@ -199,7 +212,15 @@ class LoginForm(GuiWindow):
             page, text=t("sign_in"), style="Accent.TButton", command=self.on_login)
         self.login_button.pack(fill="x", pady=(px(8), px(12)))
 
-        footer = ttk.Frame(page)
+        # A newer version, once one is known.
+        self.update_row = ttk.Frame(page)
+        self.update_label = ttk.Label(self.update_row, style="Small.TLabel")
+        self.update_label.pack(side="left")
+        ttk.Button(
+            self.update_row, text=t("update_see"), style="SmallLink.TButton", command=lambda: self.update_panel.open(),
+        ).pack(side="right")
+
+        footer = self.main_footer = ttk.Frame(page)
         footer.pack(fill="x")
         self.status_dot = tk.Canvas(
             footer, width=px(10), height=px(10), background=theme.surface, highlightthickness=0)
@@ -276,8 +297,8 @@ class LoginForm(GuiWindow):
         self._flag("notification", "notify_connection")
         self._flag("clipboard_notifications", "notify_received", "help_notify_received")
         self._flag("download_notifications", "notify_download")
-        if UPDATE_CHECK_ENABLED:
-            self._flag("update_notifications", "notify_update", "help_notify_update")
+        self._flag("update_notifications", "notify_update", "help_notify_update")
+        self._update_setting()
 
         self._group("group_security")
         self._check(self.cipher_var, t("enable_encryption"), "help_encryption")
@@ -292,6 +313,20 @@ class LoginForm(GuiWindow):
 
         for widget in self._descendants(self.extra_frame):
             widget.bind("<FocusIn>", self._scroll_to_focus, add="+")
+
+    def _update_setting(self):
+        """Ask now, and what came out."""
+        px = self.theme.px
+        row = ttk.Frame(self.extra_frame)
+        row.pack(fill="x", padx=(px(28), 0), pady=(px(2), px(4)))
+        self.update_check_button = ttk.Button(
+            row, text=t("update_check"), style="Small.TButton", command=lambda: self.update_checker.check_now())
+        self.update_check_button.pack(side="left")
+        self.update_check_button.state(["disabled"])  # Until watch_updates.
+        self.update_see_button = ttk.Button(
+            row, text=t("update_see"), style="SmallLink.TButton", command=lambda: self.update_panel.open())
+        self.update_result_label = ttk.Label(row, style="Muted.TLabel", wraplength=px(210))
+        self.update_result_label.pack(side="left", padx=(px(10), 0))
 
     def _group(self, title, first=False):
         px = self.theme.px
@@ -390,6 +425,10 @@ class LoginForm(GuiWindow):
         self.main_page.destroy()
         self.advanced_page.destroy()
         self._build()
+        self._shown_update = None
+        if self.update_checker is not None:
+            self.update_check_button.state(["!disabled"])
+            self._show_updates()
         self._fit_window()
 
     def _fit_window(self):

@@ -9,10 +9,11 @@ Installation and setup
 Follow the latest Linux GUI and CLI installation instructions in the project
 README, including the prerequisites and setup steps for your environment:
 
-https://github.com/Sathvik-Rao/ClipCascade?tab=readme-ov-file#%EF%B8%8F-linux-desktop-application-gui--%EF%B8%8F-linux-terminal-based-application-cli
+https://github.com/Juliolayme/ClipSync?tab=readme-ov-file#%EF%B8%8F-linux-desktop-application-gui--%EF%B8%8F-linux-terminal-based-application-cli
 
-Project:   https://github.com/Sathvik-Rao/ClipCascade
-Releases:  https://github.com/Sathvik-Rao/ClipCascade/releases
-Issues:    https://github.com/Sathvik-Rao/ClipCascade/issues
+Project:   https://github.com/Juliolayme/ClipSync
+Releases:  https://github.com/Juliolayme/ClipSync/releases
+Issues:    https://github.com/Juliolayme/ClipSync/issues
+Based on:  https://github.com/Sathvik-Rao/ClipCascade
 
 See LICENSE for license terms.

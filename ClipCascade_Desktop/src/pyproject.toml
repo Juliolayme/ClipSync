@@ -89,8 +89,8 @@ line_length = 100
 multi_line_mode = 3
 
 [project.urls]
-Homepage = "https://clipcascade.sathvik.dev/"
-Repository = "https://github.com/Sathvik-Rao/ClipCascade"
-Documentation = "https://github.com/Sathvik-Rao/ClipCascade#readme"
-Issues = "https://github.com/Sathvik-Rao/ClipCascade/issues"
-Discussions = "https://github.com/Sathvik-Rao/ClipCascade/discussions"
+Homepage = "https://github.com/Juliolayme/ClipSync"
+Repository = "https://github.com/Juliolayme/ClipSync"
+"Original project" = "https://github.com/Sathvik-Rao/ClipCascade"
+Documentation = "https://github.com/Juliolayme/ClipSync#readme"
+Issues = "https://github.com/Juliolayme/ClipSync/issues"

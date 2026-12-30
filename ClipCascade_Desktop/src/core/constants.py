@@ -213,14 +213,15 @@ WEBSOCKET_ENDPOINT = "/clipsocket"
 WEBSOCKET_ENDPOINT_P2P = "/p2psignaling"
 STUN_URL = "/stun-url"
 
-VERSION_URL = "https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/version.json"
-RELEASE_URL = "https://github.com/Sathvik-Rao/ClipCascade/releases/latest"
-# Both addresses belong to the upstream project, whose installer would replace
-# this trial build. Set to True once they point at this project's own releases.
-UPDATE_CHECK_ENABLED = False
+# This project's own versions and downloads. Never the original project's: its installer is another app
+# and would replace this one.
+PROJECT_URL = "https://github.com/Juliolayme/ClipSync"
+VERSION_URL = "https://raw.githubusercontent.com/Juliolayme/ClipSync/main/version.json"
+RELEASE_URL = f"{PROJECT_URL}/releases/latest"
+# The original project, for credit and for donations to its author.
 GITHUB_URL = "https://github.com/Sathvik-Rao/ClipCascade"
 APP_NAME = "ClipCascade"
-HELP_URL = f"{GITHUB_URL}/blob/main/README.md"
+HELP_URL = f"{PROJECT_URL}/blob/main/README.md"
 METADATA_URL = "https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/metadata.json"
 
 if PLATFORM == WINDOWS:

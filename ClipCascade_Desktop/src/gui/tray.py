@@ -48,7 +48,6 @@ class TaskbarPanel:
         on_connect_callback: callable = None,
         on_disconnect_callback: callable = None,
         on_logoff_callback: callable = None,
-        new_version_available: list = None,
         github_url: str = GITHUB_URL,
         donation_url: str = None,
         ws_interface=None,  # type= interfaces.ws_interface.WSInterface
@@ -58,11 +57,11 @@ class TaskbarPanel:
         files_panel=None,  # type= files.panel.FilesPanel
         link_panel=None,  # type= link.panel.LinkPanel
         share_page=None,  # type= utils.share_page.SharePage
+        update_panel=None,  # type= utils.update_panel.UpdatePanel
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
         self.on_logoff_callback = on_logoff_callback
-        self.new_version_available = new_version_available
         self.github_url = github_url
         self.donation_url = donation_url
         self.ws_interface = ws_interface
@@ -72,6 +71,9 @@ class TaskbarPanel:
         self.files_panel = files_panel
         self.link_panel = link_panel
         self.share_page = share_page
+        self.update_panel = update_panel
+        self.version_is_latest = False
+        self.new_version = ""  # What the menu offers to look at.
         self.share_address = None  # What the menu shows an entry for.
         self.files_status = ""  # What is being sent or received now.
         self.history_hotkey = ""  # Shown next to the menu entry once registered.
@@ -263,7 +265,6 @@ class TaskbarPanel:
             Menu: The menu for the tray icon.
         """
         # Menu items
-        latest = self.new_version_available is not None and self.new_version_available[1] == APP_VERSION
         menu_items = [
             Menu.SEPARATOR,
             # Another phone needs a sign-in here that still counts.
@@ -275,13 +276,14 @@ class TaskbarPanel:
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
                 item("homepage", t("tray_homepage"), self._open_homepage),
+                *([item("check_update", t("tray_check_update"), self._check_update)] if self.update_panel is not None else []),
                 item("logs", t("tray_logs"), self._open_logs),
                 item("folder", t("tray_folder"), self._open_program_location),
                 Menu.SEPARATOR,
                 item("github", t("tray_github"), self._open_github),
                 item("donate", t("tray_donate"), self._open_donate),
                 item(
-                    "version", t("tray_version_latest" if latest else "tray_version", version=APP_VERSION),
+                    "version", t("tray_version_latest" if self.version_is_latest else "tray_version", version=APP_VERSION),
                     None, enabled=False,
                 ),
             )),
@@ -306,15 +308,9 @@ class TaskbarPanel:
                 menu_items.insert(0, item("stop_sync", t("tray_stop_sync"), self._on_disconnect))
 
         # Add update option (before the last 3 items)
-        if self.new_version_available is not None and self.new_version_available[0]:
+        if self.new_version:
             menu_items.insert(
-                len(menu_items) - 3,
-                item(
-                    "update",
-                    t("tray_update", current=self.new_version_available[2], latest=self.new_version_available[1]),
-                    self._on_update,
-                ),
-            )
+                len(menu_items) - 3, item("update", t("tray_update", latest=self.new_version), self._on_update))
 
         # A waiting file is what a double-click should handle first.
         file_waiting = self.is_file_download_enabled and self.file_download_items is not None
@@ -423,19 +419,8 @@ class TaskbarPanel:
     def _update_stats_thread(self):
         was_connected = False
         while not self._stopped.is_set():
-            checker = getattr(self, "update_checker", None)
-            if checker:
-                if checker.status is not None and checker.status != self.new_version_available:
-                    self.new_version_available = checker.status
-                    self.update_menu()
-                status = checker.claim_alert(self.config.data.get("update_notifications", True))
-                if status:
-                    # The desktop client has no visible main window in tray mode.
-                    NotificationManager(self.config).notify(
-                        t("update_title"),
-                        t("update_message", latest=status[1], current=status[2]) + " " + t("update_use_tray"),
-                        preference="update_notifications",
-                    )
+            if self.update_panel is not None:
+                self._look_at_updates(self.update_panel.checker)
             current_stats = self.ws_interface.get_stats()
             connection_status = self._connection_status()
             stats_changed = current_stats is not None and self.previous_stats != current_stats
@@ -461,6 +446,22 @@ class TaskbarPanel:
                 self.update_menu()
             self._stopped.wait(1)
 
+    def _look_at_updates(self, checker):
+        status, offer = checker.status, checker.offer
+        latest = bool(status) and status[1] == APP_VERSION
+        new_version = offer[1] if offer else ""
+        if (latest, new_version) != (self.version_is_latest, self.new_version):
+            self.version_is_latest, self.new_version = latest, new_version
+            self.update_menu()
+        told = checker.claim_alert()
+        if told:
+            # In a thread: a notification can take seconds, and this one also shows the connection.
+            threading.Thread(
+                target=NotificationManager(self.config).notify,
+                args=(t("update_notice_title"), t("update_notice", latest=told[1])),
+                kwargs={"preference": "update_notifications"}, daemon=True,
+            ).start()
+
     def _show_tray_message(self, message, msg_type="error", timeout=None):
         if PLATFORM in (WINDOWS, MACOS) or PLATFORM.startswith(LINUX):
             NotificationManager(self.config).notify(
@@ -482,7 +483,10 @@ class TaskbarPanel:
             self._show_tray_message(t("browser_failed", url=url))
 
     def _on_update(self, icon, item):
-        self.open_webbrowser(self.new_version_available[3])
+        self.update_panel.open()
+
+    def _check_update(self, icon, item):
+        self.update_panel.check()
 
     def _on_connect(self, icon, item):
         if self.on_connect_callback:
