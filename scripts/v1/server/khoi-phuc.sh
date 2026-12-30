@@ -41,7 +41,8 @@ main() {
   chown -R "$NGUOI_CHAY:$NGUOI_CHAY" "$tam/du-lieu" && chmod 700 "$tam/du-lieu"
 
   bao "Dữ liệu đang có sẽ được sao lưu, rồi thay bằng dữ liệu trong $tep."
-  bao "Mọi tài khoản và mật khẩu sẽ theo tệp đó. Cấu hình và tên miền giữ nguyên."
+  bao "Mọi tài khoản và mật khẩu sẽ theo tệp đó: ai đổi mật khẩu sau lúc sao lưu thì dùng lại mật khẩu cũ."
+  bao "Mọi thiết bị phải đăng nhập lại. Cấu hình và tên miền giữ nguyên."
   hoi "Làm tiếp?" || { bao "Đã dừng. Chưa có gì thay đổi."; exit 0; }
   khoa
   if [ -f "$DU_LIEU/clipcascade.mv.db" ]; then
@@ -54,12 +55,16 @@ main() {
   rm -rf "$cu"
   dc stop clipcascade >/dev/null 2>&1
   mv "$DU_LIEU" "$cu" && mv "$tam/du-lieu" "$DU_LIEU" || dung "Không thay được dữ liệu. Dữ liệu cũ nằm ở $cu hoặc $DU_LIEU."
-  # Tạo lại container, vì container cũ còn gắn với thư mục cũ.
-  dc up -d --force-recreate clipcascade >/dev/null 2>&1
-  if cho_khoe; then
-    rm -rf "$cu"
-    bao "Đã khôi phục xong."
-    return
+  # Bản sao lưu còn giữ những lần đăng nhập lúc đó, cả của máy đã bị đăng xuất sau này. Bỏ hết trước khi bật.
+  if lenh_cuu_ho end-all-logins; then
+    # Tạo lại container, vì container cũ còn gắn với thư mục cũ.
+    dc up -d --force-recreate clipcascade >/dev/null 2>&1
+    if cho_khoe; then
+      rm -rf "$cu"
+      bao "Đã khôi phục xong. Hãy đăng nhập lại trên từng thiết bị, bằng mật khẩu của lúc sao lưu."
+      bao "Nếu có máy bị mất hoặc đã bỏ sau lúc đó, hãy đổi mật khẩu thêm một lần."
+      return
+    fi
   fi
   buoc "Máy chủ không chạy được với dữ liệu này, đang trả lại dữ liệu cũ"
   dc logs --tail 15 clipcascade

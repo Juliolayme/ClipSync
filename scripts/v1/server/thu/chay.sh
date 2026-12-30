@@ -141,7 +141,8 @@ run_caddy() {
   sudo $APP/khoi-phuc.sh --dong-y "$saved" || fail "khoi-phuc.sh"
   client can --user lan --password="mat khau cua lan"
   client can --user sau --password="them sau khi sao luu" --refused
-  client alive
+  client gone
+  client again --password="$password"
   head -c 200000 /dev/urandom > "$THU_WORK/hong.mv.db"
   sudo $APP/khoi-phuc.sh --dong-y "$THU_WORK/hong.mv.db" > "$THU_WORK/out" 2>&1 && fail "a broken database was accepted"
   expect "Máy chủ đang chạy với dữ liệu như trước" "$THU_WORK/out"
@@ -161,13 +162,36 @@ run_caddy() {
   (cd "$THU_WORK/nha" && CC_PORT=18090 CC_ADMIN_INITIAL_PASSWORD="mat khau o nha" exec java -jar ../clipcascade-may-chu/ClipCascade-Server-JRE_21.jar > ../nha.log 2>&1) &
   home=$!
   curl -s --retry 60 --retry-delay 1 --retry-all-errors -o /dev/null -f http://localhost:18090/health || fail "the server at home"
+  rescue() { (cd "$THU_WORK/$1" && java -jar "$THU_WORK/clipcascade-may-chu/ClipCascade-Server-JRE_21.jar" reset-admin-password) > "$THU_WORK/out" 2>&1; }
+  rescue nha && fail "the password was reset while the server was running"
+  expect "Máy chủ đang chạy" "$THU_WORK/out"
   kill $home; wait $home
+  mkdir "$THU_WORK/trong"
+  rescue trong && fail "the password was reset in a folder without a server"
+  expect "Không thấy cơ sở dữ liệu" "$THU_WORK/out"
+  [ -e "$THU_WORK/trong/database" ] && fail "a database was made in the wrong folder"
+  pass "no reset while the server is running, nor in the wrong folder"
   sudo $APP/sao-luu.sh > /dev/null || fail "backup before the move"
   before_move=$(sudo find $APP/sao-luu -name 'clipcascade-*.tar.gz' | sort | tail -1)
   sudo $APP/khoi-phuc.sh --dong-y "$THU_WORK/nha/database/clipcascade.mv.db" || fail "the database from home"
   client can --user admin --password="mat khau o nha"
   client can --user lan --password="mat khau cua lan" --refused
   sudo $APP/khoi-phuc.sh --dong-y "$before_move" > /dev/null || fail "back again"
+
+  title "A forgotten password"
+  client again --password="$password"
+  printf 'không\n' | sudo $APP/dat-lai-mat-khau.sh > "$THU_WORK/out" || fail "dat-lai-mat-khau.sh and no"
+  expect "Đã dừng. Chưa có gì thay đổi." "$THU_WORK/out"
+  client alive
+  printf 'có\n' | sudo $APP/dat-lai-mat-khau.sh > "$THU_WORK/out" 2>&1 || { cat "$THU_WORK/out"; fail "dat-lai-mat-khau.sh"; }
+  forgotten=$password
+  password=$(sed -n 's/^ *Mật khẩu mới: *\([a-z0-9]\{16\}\)$/\1/p' "$THU_WORK/out")
+  [ -n "$password" ] || { sed 's/[a-z0-9]\{16\}/(…)/' "$THU_WORK/out"; fail "no new password is shown"; }
+  sudo docker logs clipcascade-clipcascade-1 2>&1 | grep -qF "$password" && fail "the new password is in the log"
+  client gone
+  client can --user admin --password="$forgotten" --refused
+  client can --user lan --password="mat khau cua lan"
+  client again --password="$password"
 
   title "Updates"
   old=$(sudo sha256sum $APP/server.jar | cut -d' ' -f1)

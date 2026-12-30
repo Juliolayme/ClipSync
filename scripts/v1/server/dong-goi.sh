@@ -12,7 +12,7 @@ trap 'rm -rf "$work"' EXIT
 kit=$work/$name
 mkdir -p "$kit" "$out"
 
-cp "$here"/{chung,kiem-tra,cai-dat,sao-luu,khoi-phuc,cap-nhat,go-bo}.sh "$here"/compose*.yml "$here/Caddyfile" \
+cp "$here"/{chung,kiem-tra,cai-dat,sao-luu,khoi-phuc,dat-lai-mat-khau,cap-nhat,go-bo}.sh "$here"/compose*.yml "$here/Caddyfile" \
   "$here"/proxy-* "$here/cau-hinh.mau" "$kit/"
 cp "$repo/docs/v1/server/HUONG_DAN_LIGHTSAIL.md" "$kit/"
 cp "$repo/LICENSE" "$kit/LICENSE.txt"

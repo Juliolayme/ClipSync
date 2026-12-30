@@ -192,6 +192,18 @@ def alive(client, args):
     need(answer.text == "OK", "the earlier sign-in still counts")
 
 
+def gone(client, args):
+    client.load("admin")
+    answer = client.get("/validate-session")
+    need(answer.text != "OK", "the earlier sign-in counts no more")
+
+
+def again(client, args):
+    client.sign_in("admin", args.password)
+    client.save("admin")
+    alive(client, args)
+
+
 def can(client, args):
     location = client.post_login(args.user, args.password)
     ok = bool(location) and "error" not in location
@@ -209,7 +221,7 @@ def max_size(client, args):
 
 
 parser = argparse.ArgumentParser()
-parser.add_argument("what", choices=["first_look", "sockets", "add_user", "forge", "control", "alive", "can", "version", "max_size"])
+parser.add_argument("what", choices=["first_look", "sockets", "add_user", "forge", "control", "alive", "gone", "again", "can", "version", "max_size"])
 parser.add_argument("--url", required=True)
 parser.add_argument("--ca", required=True)
 parser.add_argument("--user")

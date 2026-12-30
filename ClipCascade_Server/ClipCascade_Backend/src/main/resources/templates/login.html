@@ -67,6 +67,7 @@
             <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#check" /></svg>
             <div data-i18n="login.signedOutEverywhere">You are signed out on every device.</div>
           </div>
+          <div id="sign-in-problem" class="notice" role="alert" data-form-error hidden></div>
           <div class="field">
             <label for="username" data-i18n="common.username">Username</label>
             <input type="text" id="username" name="username" class="input" autocomplete="username"
@@ -93,6 +94,8 @@
     </div>
     <script src="/assets/js/sha3.min.js" th:src="@{/assets/js/sha3.min.js}"></script>
     <script src="/assets/js/ui.js" th:src="@{/assets/js/ui.js}"></script>
+    <script src="/assets/js/keys.js" th:src="@{/assets/js/keys.js}"></script>
+    <script src="/assets/js/passwords.js" th:src="@{/assets/js/passwords.js}"></script>
     <script src="/assets/js/login.js" th:src="@{/assets/js/login.js}"></script>
   </body>
 </html>

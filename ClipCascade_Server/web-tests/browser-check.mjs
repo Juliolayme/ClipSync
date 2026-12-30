@@ -227,6 +227,13 @@ async function main() {
       ready: `document.getElementById('captchaImage').naturalWidth > 0`,
       act: page => page.click('#signupForm [type=submit]'),
     });
+    await shoot(guest, 'signup-password-made', '/signup', {act: page => page.click('#signupForm .actions button')});
+    const made = await guest.evaluate(`[document.getElementById('password'), document.getElementById('confirmPassword')].map(input => input.type + (input.value.length === 16)).join()`);
+    same(made, 'texttrue,texttrue', 'both fields after "Make a password for me"');
+    const {identifier} = await guest.call('Page.addScriptToEvaluateOnNewDocument', {source: `{ const real = window.fetch;
+      window.fetch = (url, options) => String(url).endsWith('/new-account') ? Promise.resolve(new Response('{"v":2,"rounds":1000000}')) : real(url, options); }`});
+    await shoot(guest, 'signup-own-key', '/signup', {ready: `!document.getElementById('new-account-note').hidden`});
+    await guest.call('Page.removeScriptToEvaluateOnNewDocument', {identifier});
     await shoot(guest, 'logout', '/logout');
   });
   await step('the page a scanned code opens, on a computer and on a phone', async () => {
@@ -279,13 +286,19 @@ async function main() {
       await admin.click('#add-user');
       await admin.fill('add-username-input', user);
       await admin.fill('add-password-input', password);
+      await admin.fill('add-password-confirm', password);
       await admin.click('#add-user-dialog [type=submit]');
       await admin.waitFor(`[...document.querySelectorAll('#users-body td:first-child')].some(td => td.textContent === ${JSON.stringify(user)})`, `row of ${user}`);
     }
     admin.expected.push(/status of 400/);
     await admin.click('#add-user');
     await admin.fill('add-username-input', name);
+    await admin.fill('add-password-input', '1234567890');
+    await admin.fill('add-password-confirm', '1234567890');
+    await admin.click('#add-user-dialog [type=submit]');
+    same(await admin.text('#add-user-dialog .field-error:not([hidden])'), 'Mật khẩu này hay gặp nên dễ bị đoán. Hãy chọn mật khẩu khác.', 'a password that many people use');
     await admin.fill('add-password-input', password);
+    await admin.fill('add-password-confirm', password);
     await admin.click('#add-user-dialog [type=submit]');
     await admin.waitFor(`!document.querySelector('#add-user-dialog [data-form-error]').hidden`, 'message about the taken name');
     await admin.click('#add-user-dialog [data-close]');
@@ -485,6 +498,7 @@ async function main() {
     await signIn(first, name, newPassword);
     await first.waitFor(ready);
   });
+  await step('an account with a key of its own', () => ownKey(first, admin, name, newPassword));
   await step('changing the username', () => renameAdmin(admin));
   await step('signing out', async () => {
     await first.click('#logout-link');
@@ -492,6 +506,59 @@ async function main() {
     await first.click('form [type=submit]');
     await first.waitFor(`location.pathname + location.search === '/login?logout'`);
   });
+}
+
+/** docs/v1/KEYS.md, section 9. Moving is for the apps. Here the page's own parts do it, with a key that nobody needs. */
+async function ownKey(page, admin, name, password) {
+  const [second, third] = ['Mat-Khau-Thu-Ba-2026', 'mật khẩu thứ tư'];
+  same(await page.evaluate(`(async () => {
+    const {newPassword: proof, ...settings} = await ClipCascadeKeys.newPasswordFields(${JSON.stringify(second)}, 2);
+    const random = length => ClipCascadeKeys.toB64u(crypto.getRandomValues(new Uint8Array(length)));
+    await ClipCascadeApi.send('POST', '/account-key/move', {currentPassword: sha3_512(${JSON.stringify(password)}), proof, ...settings, keyId: random(8), wrapped: random(60)});
+    return JSON.stringify(await ClipCascadeApi.getJson('/account-protection')).slice(0, 7);
+  })()`), '{"v":2,', 'the account after moving');
+  await shoot(page, 'home-own-key', '/', {ready: `${ready} && !document.getElementById('send-unavailable').hidden`,
+    act: page => page.evaluate(`document.getElementById('advanced-details').open = true`)});
+  same(await page.evaluate(`['send-form', 'log-field', 'status-note', 'send-share'].filter(id => !document.getElementById(id).hidden).join()`), '', 'what this account must not see');
+  same(await page.evaluate(apart), true, 'the page does not connect for a log that is hidden');
+
+  page.expected.push(/status of 403/);
+  await page.look(phone);
+  await page.goto('/');
+  await page.waitFor(ready);
+  await page.click('#change-password-link');
+  const change = async (current, next) => {
+    for (const [id, value] of [['current', current], ['new', next], ['confirm', next]]) await page.fill(`change-password-${id}`, value);
+    await page.click('#change-password-dialog [type=submit]');
+  };
+  await change(second, second);
+  same(await page.text('#change-password-dialog .field-error:not([hidden])'), 'Hãy chọn mật khẩu khác với mật khẩu hiện tại.', 'the same password again');
+  await change('wrong', third);
+  await page.waitFor(`document.querySelector('#change-password-dialog [data-form-error]').textContent.includes('Mật khẩu hiện tại chưa đúng')`);
+  await change(second, third);
+  await page.waitFor(`location.pathname + location.search === '/login?changed'`);
+  await signIn(page, name, second);
+  await page.waitFor(`location.search === '?error'`);
+  await signIn(page, name, third);
+  await page.waitFor(ready);
+
+  // On http:// addresses other than localhost browsers offer no crypto.subtle.
+  const {identifier} = await page.call('Page.addScriptToEvaluateOnNewDocument', {source: `Object.defineProperty(Crypto.prototype, 'subtle', {get: () => undefined})`});
+  await signIn(page, name, third);
+  same(await page.evaluate('typeof crypto.subtle'), 'undefined', 'crypto.subtle');
+  await page.waitFor(ready, 'signing in without crypto.subtle', 60000);
+  await page.call('Page.removeScriptToEvaluateOnNewDocument', {identifier});
+
+  await admin.goto('/#users');
+  const row = `[...document.querySelectorAll('#users-body tr')].find(tr => tr.cells[0].textContent === ${JSON.stringify(name)})`;
+  await admin.waitFor(row);
+  await admin.evaluate(`${row}.querySelector('.btn').click()`);
+  for (const id of ['edit-user-new-password', 'edit-user-confirm-password']) await admin.fill(id, second);
+  await admin.click('#edit-user-dialog [type=submit]');
+  await admin.waitFor(`document.querySelector('.toast')?.textContent === 'Đã lưu.'`);
+  await page.waitFor(`location.pathname === '/login'`, 'the user to be signed out');
+  await signIn(page, name, second);
+  await page.waitFor(`${ready} && !document.getElementById('send-unavailable').hidden`);
 }
 
 async function renameAdmin(admin) {

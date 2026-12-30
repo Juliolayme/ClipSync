@@ -111,6 +111,7 @@ code, pre, .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "Libera
 .btn-link:hover { background: none; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions-end { justify-content: flex-end; margin-top: 20px; }
+.field > .reveal ~ .actions { margin-top: 8px; }
 
 /* ---- Forms ---- */
 .field { margin-top: 16px; }

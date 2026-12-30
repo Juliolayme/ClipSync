@@ -34,6 +34,14 @@ test('an ended session is told to the page, and no caller can call it a connecti
   }
 });
 
+test("the server's own word for a refusal reaches the caller", async () => {
+  for (const [body, reason, minutes] of [['{"reason":"wait","minutes":3}', 'wait', 3], ['{"reason":"moved"}', 'moved', undefined],
+    ['Current password is incorrect', null, undefined], ['', null, undefined], ['null', null, undefined]]) {
+    const [, error] = await outcome(api(url => (url === '/csrf-token' ? {} : {status: 400, body})).send('PUT', '/update-password', {}));
+    assert.deepEqual([error.reason, error.minutes, error.text], [reason, minutes, body]);
+  }
+});
+
 test('a changed session is noticed while asking for the token too', async () => {
   const {send, whenSessionEnds} = api(() => ({redirectedTo: '/login'}));
   let ended = 0;

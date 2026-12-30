@@ -387,7 +387,7 @@ The page has no `crypto.subtle` on `http://` addresses other than localhost. The
 | T5 | Buttons | **Chuyển ngay** · **Để sau** | **Change now** · **Later** |
 | T6 | Done | Tài khoản đã dùng khóa mới. Bạn đăng nhập lại trên các máy khác nhé. | Your account uses the new key. Please sign in again on your other devices. |
 | T7 | Another was first | Một máy khác vừa chuyển tài khoản. Đăng nhập bằng mật khẩu đã đặt trên máy đó. | Another device has just changed your account. Sign in with the password that was set there. |
-| T8 | Waiting | Đang tạo khóa. Máy cũ có thể mất khoảng một phút, đừng đóng app. | Making the key. An older device can take about a minute. Keep the app open. |
+| T8 | Waiting | Đang tạo khóa. Máy cũ có thể mất khoảng một phút, đừng đóng app. On the page: Đợi một chút nhé. Máy cũ có thể mất khoảng một phút. | Making the key. An older device can take about a minute. Keep the app open. On the page: Just a moment. An older device can take about a minute. |
 | T9 | Stopped | Bạn cần đăng nhập lại. Mật khẩu hoặc khóa của tài khoản đã đổi, nên máy này tạm ngừng đồng bộ. | You need to sign in again. The password or the key of your account has changed, so this device has stopped syncing. |
 | T10 | Other key | Máy kia đang dùng khóa khác nên chưa đọc được nội dung. Bạn đăng xuất rồi đăng nhập lại trên máy đó. | The other device uses a different key, so its content cannot be read. Sign out and in again on that device. |
 | T11 | v 1 again | Máy này từng dùng khóa mới với tên đăng nhập này, nhưng máy chủ lại nói tài khoản dùng cách cũ. Chỉ tiếp tục nếu đây là một máy chủ khác, hoặc máy chủ vừa được khôi phục hay vừa đặt lại mật khẩu. Hãy dùng mật khẩu của lúc sao lưu. Mật khẩu đặt sau đó không còn đúng. | This device has used the new key with this username, but the server now says that the account uses the old way. Go on only if this is another server, or if the server was just restored or its password was just reset. Use the password from the time of the backup. One that was set later is no longer right. |
@@ -430,7 +430,7 @@ On `http://`, somebody on the line is in the same place as this server and can a
 
 ## 12. Test vectors
 
-`docs/v1/keys_vectors.json`, made by `scripts/v1/keys_vectors.py` with `keys_reference.py`, checked by `web-tests/keys-vectors.test.mjs` (WebCrypto, and the plain JavaScript of the page), by `KeysVectorsTests.java` and by `test_v1_keys_reference.py`. Desktop and Android have to pass all of it except `server`:
+`docs/v1/keys_vectors.json`, made by `scripts/v1/keys_vectors.py` with `keys_reference.py`, checked by `web-tests/keys-vectors.test.mjs` (WebCrypto, and the plain JavaScript of the page), by `KeyFormsTests.java` and by `test_v1_keys_reference.py`. Desktop and Android have to pass all of it except `server`:
 
 `passwords`, `badBoxes`, `refusedSettings`, `newPasswords`, `generated`, `good` and `bad` packets with the reason, and `link` with good and bad boxes. `server` has made-up salts and the box at rest.
 

@@ -64,7 +64,7 @@ sudo ./cai-dat.sh
 2. Đọc những việc bộ cài sắp làm, gõ `có` rồi Enter.
 3. Chờ vài phút. Cuối cùng màn hình hiện địa chỉ, tên `admin` và mật khẩu đầu tiên. Chép lại ngay, vì mật khẩu chỉ hiện một lần.
 
-Lỡ mất mật khẩu thì xem lại bằng `sudo cat /opt/clipcascade/du-lieu/initial_admin_password.txt`. Tệp này tự xóa khi bạn đổi mật khẩu.
+Lỡ mất mật khẩu thì xem lại bằng `sudo cat /opt/clipcascade/du-lieu/initial_admin_password.txt`. Tệp này tự xóa khi bạn đổi mật khẩu. Quên mật khẩu đã đổi thì xem mục **Khi gặp trục trặc**.
 
 ## 6. Đăng nhập lần đầu
 
@@ -97,7 +97,7 @@ sudo /opt/clipcascade/khoi-phuc.sh ~/clipcascade.mv.db
 rm ~/clipcascade.mv.db
 ```
 
-Tên và mật khẩu ở nhà giờ dùng được trên máy thuê, thay cho mật khẩu đầu tiên ở bước 5. Mỗi thiết bị đăng nhập lại một lần với địa chỉ mới. Lịch sử sao chép nằm trên từng máy nên không bị ảnh hưởng. Nếu máy chủ ở nhà còn dùng mật khẩu mặc định cũ `admin123`, hãy đổi trước khi chuyển.
+Tên và mật khẩu ở nhà giờ dùng được trên máy thuê, thay cho mật khẩu đầu tiên ở bước 5. Mỗi thiết bị phải đăng nhập lại một lần với địa chỉ mới. Lịch sử sao chép nằm trên từng máy nên không bị ảnh hưởng. Nếu máy chủ ở nhà còn dùng mật khẩu mặc định cũ `admin123`, hãy đổi trước khi chuyển.
 
 ## 9. Sao lưu
 
@@ -108,6 +108,8 @@ Tên và mật khẩu ở nhà giờ dùng được trên máy thuê, thay cho m
 | Xem các bản đang có và khôi phục | `sudo /opt/clipcascade/khoi-phuc.sh` |
 
 Máy chủ dừng khoảng nửa phút trong lúc sao lưu rồi tự chạy lại. Máy giữ 7 bản mới nhất.
+
+Sau khi khôi phục, mọi thiết bị phải đăng nhập lại, bằng mật khẩu của lúc sao lưu. Mật khẩu đặt sau lúc đó không còn đúng. Nếu có máy bị mất hoặc đã bỏ sau lúc sao lưu, hãy đổi mật khẩu thêm một lần.
 
 Bản sao lưu nằm trên chính máy đó, nên mất máy là mất luôn. Thỉnh thoảng hãy tạo snapshot trên trang Lightsail. **Bản sao lưu chứa tài khoản và phiên đăng nhập của mọi người, đừng gửi cho ai.**
 
@@ -172,6 +174,7 @@ Vì vậy hãy đặt **cảnh báo** cho lượng truyền hoặc cho tiền tr
 | Trang báo 502 | Máy chủ đang khởi động. Chờ một phút |
 | Không mở được trang, trước đó vẫn được | Chạy `sudo /opt/clipcascade/cai-dat.sh`. Lệnh này không làm mất dữ liệu |
 | Đổi địa chỉ hoặc tên miền | Sửa `CLIPCASCADE_TEN_MIEN` trong cấu hình rồi chạy lại `cai-dat.sh`. Mọi app đăng nhập lại với địa chỉ mới |
+| Quên mật khẩu của `admin` | Chạy `sudo /opt/clipcascade/dat-lai-mat-khau.sh`. Mật khẩu mới chỉ hiện một lần. Mọi thiết bị phải đăng nhập lại |
 | Bị khóa vì sai mật khẩu nhiều lần | Chờ số phút ghi trên màn hình |
 | Cần gửi nhật ký để hỏi | `sudo docker logs --tail 50 clipcascade-clipcascade-1`. Nhật ký có thể có tên đăng nhập, hãy xem qua trước khi dán |
 
