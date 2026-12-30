@@ -1,0 +1,31 @@
+name: Look at the sources of the web server
+
+# Only for a moment on this branch, removed again afterwards.
+on:
+  push:
+    branches: [feat/share-hardening-2]
+    paths: [".github/workflows/tmp-look.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21", cache: maven }
+      - run: |
+          cd ClipCascade_Server/ClipCascade_Backend
+          for a in org.apache.tomcat.embed:tomcat-embed-websocket:10.1.43 org.apache.tomcat.embed:tomcat-embed-core:10.1.43 org.springframework:spring-websocket:6.2.9; do
+            ./mvnw -B -q dependency:get -Dtransitive=false -Dartifact=$a:jar:sources
+          done
+          mkdir -p "$RUNNER_TEMP/s"; cd "$RUNNER_TEMP/s"
+          for j in $(find ~/.m2 -name '*-sources.jar'); do unzip -qo "$j"; done
+          show() { echo "=== $1"; cat "$1" | sed -e '/^import /d' -e '1,/^package/d'; }
+          W=org/apache/tomcat/websocket
+          for f in $W/server/WsHttpUpgradeHandler $W/server/WsFrameServer $W/WsFrameBase $W/WsSession $W/WsRemoteEndpointImplBase $W/server/WsRemoteEndpointImplServer $W/WsWebSocketContainer $W/Constants $W/server/UpgradeUtil $W/server/WsServerContainer org/apache/coyote/http11/upgrade/UpgradeInfo org/springframework/web/socket/server/standard/StandardWebSocketUpgradeStrategy; do show $f.java; done
+          echo "=== wait and lock"; grep -n -B4 -A14 'wait(\|registerReadInterest()' org/apache/tomcat/util/net/NioEndpoint.java org/apache/tomcat/util/net/SocketWrapperBase.java
+          echo "=== protocol"; sed -n '/class ConnectionHandler/,$p' org/apache/coyote/AbstractProtocol.java
