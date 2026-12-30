@@ -109,6 +109,7 @@ const commands = {
   send: async ({files}) => session.offer(await Promise.all(files.map(source))),
   sendFolder: async ({folder}) => session.offer(await sources(folder), {name: path.basename(folder), folders: 1}),
   cancel: ({t}) => session.cancel(t),
+  accept: ({t}) => session.accept(t, sink()),
   accepts: ({on}) => { accepts = on; },
   pause: ({ms}) => { pause = ms; },
   leave: () => session.leave(),

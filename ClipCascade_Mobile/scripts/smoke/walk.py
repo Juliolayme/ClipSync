@@ -1980,10 +1980,14 @@ class Walk:
         screen("share-folder-saved-vi", "light")
         self.check_folder(self.saved_folder(self.FOLDER), wanted, "received")
 
+        # It begins only once nobody has to read the screen, which takes long while the numbers change.
+        partner.do("accepts", on=False)
         self.pick_folder("Download", "ClipCascade", self.FOLDER)
         offered = partner.wait(type="transfer", direction="in", status="offered", timeout=60)
         if offered["list"]["count"] != len(wanted) or offered["list"]["name"] != self.FOLDER:
             problem(f"The phone offers another folder: {offered['list']}")
+        partner.do("accept", t=offered["t"])
+        partner.do("accepts", on=True)
         arrived, was_paused = {}, False
         while (event := partner.next())["type"] != "progress" or event["tenth"] < 2:
             if event["type"] == "saved":
