@@ -519,7 +519,6 @@ const en = {
   'clean.nothing': 'There is nothing to remove. The app knows no part of this link that is only for tracking.',
   'clean.signed': 'This link carries a signature or an access code. The app leaves it as it is, because any change could break it.',
 
-  'snippets.title': 'Snippets',
   'snippets.private': 'Kept only on this phone, encrypted. They are not sent to your other devices until you copy one.',
   'snippets.add': 'Add a snippet',
   'snippets.emptyTitle': 'No snippets yet',
@@ -1263,7 +1262,6 @@ const vi = {
   'clean.nothing': 'Không có gì để bỏ. Ứng dụng không thấy phần nào chỉ dùng để theo dõi trong link này.',
   'clean.signed': 'Link này có chữ ký hoặc mã truy cập. Ứng dụng để nguyên, vì sửa một chút cũng có thể làm link hỏng.',
 
-  'snippets.title': 'Mẫu câu',
   'snippets.private': 'Chỉ lưu trên điện thoại này và đã được mã hóa. Chỉ khi bạn chép, mẫu câu mới được gửi sang thiết bị khác.',
   'snippets.add': 'Thêm mẫu câu',
   'snippets.emptyTitle': 'Chưa có mẫu câu nào',

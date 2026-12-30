@@ -3,7 +3,7 @@
 import {memo, useCallback, useEffect, useState} from 'react';
 import {ActivityIndicator, Alert, FlatList, StyleSheet, View} from 'react-native';
 import {
-  Body, Button, Card, Field, Heading, PageHeader, Screen, SearchField, Small, TextButton, useSpokenFirst,
+  Body, Button, Card, Field, PageHeader, Screen, SearchField, Small, TextButton, useSpokenFirst,
 } from '../components/ui';
 import ListRow, {listStyle} from '../components/ListRow';
 import {clearSnippets, deleteSnippet, keepDraft, moveSnippetBy, refreshSnippets, saveSnippet, useSnippets} from '../Snippets';
@@ -94,8 +94,7 @@ export default function SnippetsScreen({top, onCopy, onEdit, onFill, notify}) {
       ListHeaderComponent={
         <View>
           {top}
-          <Heading style={styles.title}>{t('snippets.title')}</Heading>
-          <Small>{t('snippets.private')}</Small>
+          <Small style={styles.gap}>{t('snippets.private')}</Small>
           {status === 'ready' && <Button label={t('snippets.add')} onPress={add} />}
           {snippets.length > 0 && (
             <SearchField label={t('history.search')} clearLabel={t('history.clearSearch')} value={query} onChange={setQuery} />
@@ -228,7 +227,6 @@ export function SnippetFiller({snippet, onCopy, onBack}) {
 }
 
 const styles = StyleSheet.create({
-  title: {marginTop: 12},
   name: {fontWeight: '600'},
   loading: {marginTop: 32},
   gap: {marginTop: 8},

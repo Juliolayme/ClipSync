@@ -5,8 +5,8 @@
 // Pure and CommonJS so the plain `node --test` suite can load it.
 const RULES = require('./assets/link_cleaner.json');
 
-//                scheme       user, host, port   path        query            fragment
-const LINK = /^https?:\/\/([^\s/?#]+)([^\s?#]*)(?:\?([^\s#]*))?(?:#\S*)?$/i;
+//                scheme      user, host, port  path            query           fragment
+const LINK = /^https?:\/\/([^\s/?#]+)(?:\/[^\s?#]*)?(?:\?([^\s#]*))?(?:#\S*)?$/i;
 
 const matches = (names, name) => names.some(rule => {
   const wanted = rule.toLowerCase();
@@ -33,7 +33,7 @@ function cleanLink(text, rules = RULES) {
   const match = LINK.exec(before);
   if (!match) return {result: 'none', before, after: before, removed: []};
   const unchanged = result => ({result, before, after: before, removed: []});
-  const query = match[3];
+  const query = match[2];
   if (!query) return unchanged('nothing');
 
   const host = match[1].replace(/^.*@/, '').replace(/:\d*$/, '').replace(/\.$/, '').toLowerCase();
@@ -45,9 +45,10 @@ function cleanLink(text, rules = RULES) {
   const nameOf = part => part.split('=')[0].toLowerCase();
   if (parts.some(part => matches(rules.leave_alone, decoded(nameOf(part)).toLowerCase()))) return unchanged('signed');
 
-  const removed = parts.filter(part => matches(names, nameOf(part)));
+  const goes = part => matches(names, nameOf(part));
+  const removed = parts.filter(goes);
   if (!removed.length) return unchanged('nothing');
-  const kept = parts.filter(part => !removed.includes(part)).join('&');
+  const kept = parts.filter(part => !goes(part)).join('&');
   const start = before.indexOf('?');
   return {
     result: 'clean',

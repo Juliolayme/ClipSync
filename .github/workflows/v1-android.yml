@@ -10,6 +10,7 @@ on:
       - "docs/v1/file_share_vectors.json"
       - "docs/v1/next3_vectors.json"
       - "docs/v1/link_vectors.json"
+      - "docs/v1/link_cleaner.json"
       - "docs/v1/share_vectors.json"
       - "docs/v1/update_vectors.json"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js"
@@ -126,8 +127,13 @@ jobs:
           {"android": "Android 14, breaks and folders", "api": 34, "part": "files"},
           {"android": "Android 10, breaks and folders", "api": 29, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"}
-          ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/g1-android", "feat/g2-devices", "feat/g2-key", "feat/g3-find"]'), github.ref_name) && '[
+          ]' || contains(fromJSON('["feat/files-android", "feat/files-android-fixes", "feat/files-e2e", "feat/link-android", "feat/link-scan", "feat/g2-devices", "feat/g2-key", "feat/g3-find"]'), github.ref_name) && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
+          ]' || github.ref_name == 'feat/g1-android' && '[
+          {"android": "Android 14, short", "api": 34, "part": "short"},
+          {"android": "Android 14, pause and snippets", "api": 34, "part": "group1"},
+          {"android": "Android 11, pause and snippets", "api": 30, "part": "group1"},
+          {"android": "Android 9, pause and snippets", "api": 28, "part": "group1"}
           ]' || github.ref_name == 'feat/n3-updates' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"}
@@ -136,6 +142,8 @@ jobs:
           {"android": "Android 14, screens and problems", "api": 34, "part": "screens"},
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"},
+          {"android": "Android 14, pause and snippets", "api": 34, "part": "group1"},
+          {"android": "Android 9, pause and snippets", "api": 28, "part": "group1"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},

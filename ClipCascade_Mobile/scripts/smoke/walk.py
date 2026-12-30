@@ -36,6 +36,7 @@ for language, folder in (("en", "values"), ("vi", "values-vi")):
     for item in ET.parse(SOURCES / "android/app/src/main/res" / folder / "strings.xml").iter("string"):
         STRINGS[language][item.get("name")] = item.text
 problems = []
+UI_FOLDER = "/data/local/tmp"  # where Android writes down what is on the screen
 # A photo, small enough to keep here: 64 x 48 pixels.
 PHOTO = base64.b64decode(
     "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5mo"
@@ -93,7 +94,7 @@ def read_nodes():
     for attempt in range(8):
         # Android's own tool ends itself over some lists. Leaving out what is not important for a person helps.
         less = "--compressed" if attempt % 4 == 3 else ""
-        raw = adb("exec-out", f"f=/data/local/tmp/ui.xml; rm -f $f; uiautomator dump {less} $f >/data/local/tmp/ui.txt 2>&1; cat $f")
+        raw = adb("exec-out", f"f={UI_FOLDER}/ui.xml; rm -f $f; uiautomator dump {less} $f >{UI_FOLDER}/ui.txt 2>&1; cat $f")
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
@@ -115,7 +116,7 @@ def read_nodes():
             time.sleep(1)
             continue
         return nodes
-    print("uiautomator:", shell("cat", "/data/local/tmp/ui.txt").strip())
+    print("uiautomator:", shell("cat", f"{UI_FOLDER}/ui.txt").strip())
     print_screen()
     raise RuntimeError("The screen could not be read")
 
@@ -652,6 +653,49 @@ def copy_elsewhere(value, sensitive=False):
             return
         shell("input", "swipe", "500", "2080", "10", "2080", "120")
         time.sleep(0.8)
+
+
+def clipboard():
+    """What another app would paste now."""
+    tag = str(int(time.time() * 1000))
+    shell("am", "start", "-n", f"{APP}.cliphelper/.ClipHelper", "--ez", "show", "true", "--es", "tag", tag)
+    start = f"clipboard {tag}: "
+    wait_until(lambda nodes: any(n.text.startswith(start) for n in nodes), "the clipboard in another app")
+    return next(n.text[len(start):] for n in read_nodes() if n.text.startswith(start))
+
+
+def turn(turned):
+    shell("settings", "put", "system", "accelerometer_rotation", "0")
+    shell("settings", "put", "system", "user_rotation", str(turned))
+    time.sleep(3)
+
+
+def check_names(name):
+    """Everything that can be tapped has something for the screen reader to say."""
+    nodes = read_nodes()
+    named = {id(node) for node in nodes if node.text or node.label}
+    for node in nodes:
+        if node.text or node.label:
+            named |= {id(holder) for holder in ancestors(node)}
+    for node in nodes:
+        if node.package == APP and node.clickable and node.kind != "ScrollView" and id(node) not in named \
+                and not any(n.clickable and n.label for n in ancestors(node)):
+            problem(f"{name}: a button without a name: {node.kind} {node.box}")
+
+
+def looks(name):
+    """One state in all the ways people look at it: dark, with large text, and with the phone turned."""
+    screen(f"{name}-light", "light")
+    check_names(name)
+    dark(True)
+    screen(f"{name}-dark", "dark")
+    dark(False)
+    font_scale(1.5)
+    screen(f"{name}-large-text", "light")
+    font_scale(1.0)
+    turn(1)
+    screen(f"{name}-turned")
+    turn(0)
 
 
 def tile(status):
@@ -2822,6 +2866,433 @@ class Walk:
         tap_dialog(t("signOut.action"))
         wait_for(t("login.title"), timeout=40)
 
+    # Pausing, clean links, snippets and a full history (docs/v1/GROUP1.md).
+
+    def sending_by_itself(self):
+        """The way this version has for it: the clipboard listener up to Android 9, from then on Android's log and the overlay."""
+        if SDK >= 29 and "granted=true" not in "".join(re.findall(r"READ_LOGS: .*", shell("dumpsys", "package", APP))):
+            open_tab("home")
+            tap(t("sync.stop"))
+            wait_for(t("sync.start"), timeout=60)
+            shell("pm", "grant", APP, "android.permission.READ_LOGS")
+            shell("appops", "set", APP, "SYSTEM_ALERT_WINDOW", "allow")
+            launch()
+            if not find(read_nodes(), t("sync.stop")):
+                tap(t("sync.start"), timeout=60)
+        self.allow_log()
+        wait_for(t("sync.connected"), t("pause.on"), timeout=90)
+
+    def allow_log(self):
+        """From Android 13 on the person is asked on each start of sync."""
+        if SDK >= 33:
+            try:
+                answer_android("log_access_dialog_allow_button", timeout=15)
+            except StepFailed:
+                print("note: Android did not ask about its log")
+
+    def goes_by_itself(self, value):
+        copy_elsewhere(value)
+        expect_peer(self.peer, value, "copied, and sent by itself")
+
+    def stays_here(self, value, seconds=6):
+        copy_elsewhere(value)
+        time.sleep(seconds)
+        if self.peer.has(value):
+            problem(f"Sent although sync is paused: {value}")
+
+    def notification_of_sync(self):
+        records = shell("dumpsys", "notification", "--noredact").split("NotificationRecord(")
+        return next((record for record in records if f"pkg={APP} " in record and re.search(r"channel=ClipCascade\b(?!_)", record)), "")
+
+    def wait_notification(self, wanted, timeout=20):
+        end = time.time() + timeout
+        while wanted not in self.notification_of_sync():
+            if time.time() > end:
+                print(self.notification_of_sync()[:3000])
+                fail(f"The notification does not say: {wanted}")
+            time.sleep(1)
+        print("ok: the notification says", repr(wanted))
+
+    def choose_pause(self, choice):
+        open_tab("home")
+        tap(t("pause.action"))
+        wait_for(t("pause.choose"))
+        tap_node(reveal(choice))
+        wait_for(t("pause.on"))
+
+    def paused_nothing_is_read_or_sent(self):
+        self.sending_by_itself()
+        self.goes_by_itself("Before the pause")
+        open_tab("home")
+        tap(t("pause.action"))
+        wait_for(t("pause.choose"))
+        looks("pause-choices")
+        tap_node(reveal(t("pause.open")))
+        wait_for(t("pause.on"))
+        wait_for(t("pause.noEnd"))
+        self.wait_notification(t("notify.paused"))
+        self.peer.forget()
+        for number in range(3):
+            self.stays_here(f"Copied while paused {number}")
+        open_tab("history")
+        wait_for("Before the pause")
+        if any(n.text.startswith("Copied while paused") for n in read_nodes()):
+            problem("Something copied while paused is in the history")
+
+    def what_arrives_waits_in_the_history(self):
+        self.peer.send(self.first)
+        self.peer.send(self.second)
+        self.peer.send(gradient_png(320, 200), "image")
+        open_tab("history")
+        wait_for(t("history.imageSize", width=320, height=200))
+        marked = [n for n in read_nodes() if n.text.endswith(t("history.whilePaused"))]
+        if len(marked) != 3:
+            problem(f"{len(marked)} of 3 items carry the mark of the pause")
+        screen("history-while-paused", "light")
+        if clipboard() != "Copied while paused 2":
+            problem("Something that arrived has replaced the clipboard")
+        open_tab("home")
+        wait_for(t("pause.kept.other", count=3))
+        self.wait_notification(t("notify.cameWhilePaused.other", count=3))
+        looks("home-paused")
+
+    def a_tap_still_sends(self):
+        copy_elsewhere("Sent with a tap while paused")
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("send.result.sent"))
+        expect_peer(self.peer, "Sent with a tap while paused", "Send button while paused")
+        copy_elsewhere("Sent with the tile while paused")
+        tile("tile_ready")
+        expect_peer(self.peer, "Sent with the tile while paused", "tile while paused")
+        wait_gone(t("quick_send_sent"))
+        open_tab("history")
+        self.peer.forget()
+        tap_node(reveal(self.first))
+        expect_peer(self.peer, self.first, "copied from the history while paused")
+
+    def the_pause_outlives_the_app_and_the_phone(self):
+        self.peer.forget()
+        as_root()
+        shell("input", "keyevent", "3")
+        shell("kill", "-9", shell("pidof", APP).strip())
+        time.sleep(3)
+        launch()
+        self.allow_log()
+        wait_for(t("pause.on"), timeout=90)
+        self.stays_here("Copied after the app was ended")
+        open_tab("home")
+        tap_node(reveal(t("sync.stop")))
+        wait_for(t("pause.waitsOpen"), timeout=60)
+        screen("home-stopped-while-paused", "light")
+        tap_node(reveal(t("sync.start")))
+        self.allow_log()
+        wait_for(t("pause.on"), timeout=60)
+        self.stays_here("Copied after sync was started again")
+        # The phone itself, with sync starting by itself where Android lets it.
+        open_tab("settings")
+        tap_node(reveal(t("settings.advanced")))
+        tap_node(reveal(t("settings.boot")))
+        time.sleep(2)
+        adb("reboot")
+        time.sleep(15)
+        adb("wait-for-device", timeout=180)
+        end = time.time() + 240
+        while shell("getprop", "sys.boot_completed").strip() != "1":
+            if time.time() > end:
+                fail("The phone did not start again")
+            time.sleep(3)
+        time.sleep(25)
+        for key in ("224", "82"):  # wake up, unlock
+            shell("input", "keyevent", key)
+        time.sleep(3)
+        print("sync started with the phone:", "notifee.core.ForegroundService" in services())
+        self.stays_here("Copied after the phone was started again")
+        launch()
+        self.allow_log()
+        wait_for(t("pause.on"), timeout=120)
+        self.stays_here("Copied after the app was opened again")
+        self.peer.disconnect()
+        self.peer.connect()
+
+    def the_notification_ends_it(self):
+        open_tab("home")
+        wait_for(t("pause.linked"), timeout=60)
+        copy_elsewhere("In the clipboard when the pause ends")
+        shell("cmd", "statusbar", "expand-notifications")
+        end = time.time() + 40
+        while True:
+            nodes = [n for n in read_nodes() if n.package == "com.android.systemui"]
+            button = next((n for n in nodes if (n.text or n.label).lower() == t("pause.resume").lower()), None)
+            if button:
+                break
+            if time.time() > end:
+                screen("notifications", layout=False)
+                fail("No button in the notification")
+            # Folded: the arrow beside its text opens it.
+            text_node = next((n for n in nodes if t("notify.paused") in n.text), None)
+            arrows = [n for n in nodes if n.id in ("expand_button", "expand_button_touch_container")]
+            if text_node and arrows:
+                tap_node(min(arrows, key=lambda n: abs(n.center[1] - text_node.center[1])))
+            time.sleep(1)
+        screen("notification-paused", layout=False)
+        tap_node(button)
+        shell("cmd", "statusbar", "collapse")
+        self.wait_notification(t("notify.syncOn"))
+        time.sleep(5)
+        if self.peer.has("In the clipboard when the pause ends"):
+            problem("What was in the clipboard at the end of the pause was sent")
+        self.goes_by_itself("Copied after the pause")
+        self.peer.send("Back in the clipboard")
+        time.sleep(3)
+        if clipboard() != "Back in the clipboard":
+            problem("After the pause nothing reaches the clipboard")
+        open_tab("home")
+        wait_for(t("sync.connected"))
+
+    def more_of(self, text_of_item):
+        """Unfolds what else can be done with an item."""
+        row = reveal(text_of_item)
+        dots = [n for n in read_nodes() if n.label == t("history.more")]
+        tap_node(min(dots, key=lambda n: abs(n.center[1] - row.center[1])))
+
+    link, clean = "https://example.com/bai?id=5&utm_source=zalo&fbclid=abc#cuoi", "https://example.com/bai?id=5#cuoi"
+
+    def a_pause_of_five_minutes_begins(self):
+        self.choose_pause(t("pause.minutes", count=5))
+        self.pause_ends = time.time() + 300
+        nodes = read_nodes()
+        if not any(re.fullmatch(re.escape(t("pause.left", count=5)).replace(r"\{time\}", r"\d+:\d+.*"), n.text) for n in nodes):
+            problem(f"The time that is left is not on the first tab: {[n.text for n in nodes if n.text]}")
+        self.peer.forget()
+
+    def a_link_is_cleaned(self):
+        self.peer.send(self.link)
+        open_tab("history")
+        wait_for(self.link)
+        self.more_of(self.link)
+        wait_for(t("history.cleanLink"))
+        looks("history-more")
+        tap_node(reveal(t("history.cleanLink")))
+        wait_for(t("clean.title"))
+        for wanted in (self.link, "utm_source=zalo", "fbclid=abc", self.clean):
+            if not find(read_nodes(), wanted):
+                problem(f"Not shown before copying: {wanted}")
+        looks("clean-link")
+        tap_node(reveal(t("clean.copy")))
+        expect_peer(self.peer, self.clean, "the clean link")
+        wait_for(self.clean)
+        reveal(self.link)
+        if clipboard() != self.clean:
+            problem("The clean link is not in the clipboard")
+
+    def snippets_are_written_and_copied(self):
+        open_tab("history")
+        self.more_of(self.first)
+        tap_node(reveal(t("history.toSnippet")))
+        wait_for(t("snippets.newTitle"))
+        enter(t("snippets.fieldTitle"), "Loi chao")
+        check_keyboard()
+        hide_keyboard()
+        looks("snippet-editor")
+        tap_node(reveal(t("snippets.save")))
+        wait_gone(t("snippets.newTitle"))
+        tap(t("history.partSnippets"))
+        wait_for("Loi chao")
+        for title, value in (("Hen gap", "Hen {ten khach} luc {time}, {{khong hoi}"), ("Dia chi", "5 Duong Lang")):
+            tap(t("snippets.add"))
+            enter(t("snippets.fieldTitle"), title)
+            enter(t("snippets.fieldText"), value)
+            check_keyboard()
+            hide_keyboard()
+            tap_node(reveal(t("snippets.save")))
+            wait_for(title)
+        looks("snippets")
+        self.peer.forget()
+        tap("Dia chi")
+        expect_peer(self.peer, "5 Duong Lang", "a snippet")
+        tap("Hen gap")
+        wait_for("ten khach")
+        enter("ten khach", "Chi Lan")
+        hide_keyboard()
+        wait_until(lambda nodes: any(re.fullmatch(r"Hen Chi Lan luc \d\d:\d\d, \{khong hoi\}", n.text) for n in nodes), "the finished text")
+        looks("snippet-fill")
+        tap_node(reveal(t("snippets.copyResult")))
+        wait_gone("ten khach")
+        if not re.fullmatch(r"Hen Chi Lan luc \d\d:\d\d, \{khong hoi\}", clipboard()):
+            problem("The finished text is not in the clipboard")
+
+    def snippets(self):
+        """Their titles from the top."""
+        titles = {"Loi chao", "Hen gap", "Dia chi", "Dia chi moi"}
+        return [n.text for n in sorted(read_nodes(), key=lambda n: n.box[1]) if n.text in titles]
+
+    def open_snippets(self):
+        open_tab("history")
+        tap(t("history.partSnippets"))
+        wait_for(t("snippets.add"))
+        time.sleep(1)
+
+    def snippets_are_found_moved_and_changed(self):
+        self.open_snippets()
+        enter(t("history.search"), "duong nguyen")
+        hide_keyboard()
+        if self.snippets() != ["Loi chao"]:
+            problem(f"Search without accents found {self.snippets()}")
+        tap(t("history.clearSearch"))
+        hide_keyboard()
+        self.more_of("Dia chi")
+        tap(t("snippets.down"))
+        time.sleep(1)
+        if self.snippets() != ["Hen gap", "Dia chi", "Loi chao"]:
+            problem(f"Not in the new order: {self.snippets()}")
+        tap(t("snippets.edit"))
+        enter(t("snippets.fieldTitle"), "Dia chi moi")
+        shell("input", "keyevent", "4")  # the keyboard
+        shell("input", "keyevent", "4")
+        wait_for(t("snippets.leaveTitle"))
+        tap_dialog(t("snippets.stay"))
+        tap(t("tab.home"))
+        tap(t("tab.history"))
+        wait_for("Dia chi moi")
+        tap_node(reveal(t("snippets.save")))
+        wait_for(t("snippets.saved"))
+
+    def the_pause_runs_out_by_itself(self):
+        self.stays_here("Copied late in the pause", 2)
+        shell("input", "keyevent", "3")
+        left = self.pause_ends - time.time()
+        print(f"{left:.0f} seconds of the pause are left")
+        if left < 0:
+            problem("The steps took longer than the pause")
+        time.sleep(max(0, left - 8))
+        self.wait_notification(t("notify.pausedUntil").split("{")[0], 1)
+        time.sleep(12)
+        self.wait_notification(t("notify.syncOn"), 10)
+        if self.peer.has("Copied late in the pause"):
+            problem("What was copied during the pause was sent after it")
+        self.goes_by_itself("Copied after five minutes")
+
+    def snippets_survive_everything(self):
+        as_root()
+        kept = ["Hen gap", "Dia chi moi", "Loi chao"]
+        self.open_snippets()
+        if self.snippets() != kept:
+            problem(f"Before: {self.snippets()}")
+        # Not readable on the disk, and in a place of their own.
+        print(shell("ls", "-l", f"{self.folder}/no_backup", f"{self.folder}/no_backup/snippets"))
+        for needle in ("Duong Lang", "Loi chao", "khong hoi", "Chi Lan"):
+            found = shell("grep", "-rlF", needle, self.folder).strip()
+            if found:
+                problem(f"Readable on the disk: {found}")
+            if needle in check_log():
+                problem("A snippet is in the log")
+        tap(t("history.partHistory"))
+        tap(t("history.clear"))
+        wait_for(t("history.clearTitle"))
+        tap_dialog(t("history.clear"))
+        wait_for(t("history.emptyTitle"))
+        self.open_snippets()
+        if self.snippets() != kept:
+            problem(f"After clearing the history: {self.snippets()}")
+        # Without any room on the disk.
+        tap(t("snippets.add"))
+        enter(t("snippets.fieldText"), "Khong con cho")
+        hide_keyboard()
+        # What is on the screen goes into memory meanwhile, which only root may do.
+        global UI_FOLDER
+        UI_FOLDER = "/dev"
+        print("filling the disk:", shell("sh", "-c",
+              "f=/data/local/tmp/fill; n=0; for size in 1048576 65536 4096 1024; do "
+              "while dd if=/dev/zero of=$f.$n bs=$size count=1024 2>/dev/null; do n=$((n+1)); done; n=$((n+1)); done; df -k /data | tail -1", timeout=400).strip())
+        try:
+            tap_node(reveal(t("snippets.save")))
+            wait_for(t("snippets.saveFailed"), t("snippets.saved"))
+            screen("snippet-no-room", layout=False)
+            if find(read_nodes(), t("snippets.saved")):
+                print("note: there was still room for it")
+            elif not find(read_nodes(), "Khong con cho"):
+                problem("The text that could not be saved is gone")
+            shell("kill", "-9", shell("pidof", APP).strip())
+        finally:
+            shell("sh", "-c", "rm -f /data/local/tmp/fill.* /dev/ui.xml /dev/ui.txt")
+            UI_FOLDER = "/data/local/tmp"
+        time.sleep(3)
+        launch()
+        self.allow_log()
+        wait_for(t("tab.history"), timeout=90)
+        self.open_snippets()
+        if self.snippets() != kept:
+            problem(f"After a full disk: {self.snippets()}")
+        installed = shell("pm", "path", APP).strip().split(":", 1)[1]
+        shell("cp", installed, "/data/local/tmp/same.apk")
+        shell("pm", "install", "-r", "/data/local/tmp/same.apk", timeout=120)
+        launch()
+        self.allow_log()
+        wait_for(t("tab.history"), timeout=90)
+        self.open_snippets()
+        if self.snippets() != kept:
+            problem(f"After an update: {self.snippets()}")
+        self.more_of("Hen gap")
+        tap(t("snippets.delete"))
+        wait_for(t("snippets.deleteTitle"))
+        tap_dialog(t("snippets.delete"))
+        wait_gone("Hen gap")
+
+    def times(self, what):
+        return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
+
+    def a_full_history_is_quick(self):
+        """500 items: most short, a fifth of 1,500 and a fifth of 8,000 letters, and five very long ones."""
+        shell("setprop", "log.tag.ClipCascadeTime", "DEBUG")
+        shell("logcat", "-G", "16M")
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+        words = "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà rồi về nhà sớm nhé ".split()
+        started = time.time()
+        for number in range(505):
+            size = 200_000 if number % 101 == 50 else 8000 if number % 5 == 0 else 1500 if number % 5 == 1 else 60
+            body = f"Mục số {number}. "
+            while len(body) < size:
+                body += words[(len(body) + number) % len(words)] + " "
+            self.peer.send(body + ("kim cương" if number % 50 == 0 else "") + f" hết {number}")
+        end = time.time() + 180
+        while not self.times("add an item") or len(self.times("add an item")) < 500:
+            if time.time() > end:
+                fail(f"Only {len(self.times('add an item'))} items were added")
+            time.sleep(3)
+        print(f"505 items took {time.time() - started:.0f} s")
+        added = self.times("add an item")
+        print("adding an item, the last 50:", sorted(added[-50:]))
+        for start in ("cold", "warm", "warm"):
+            if start == "cold":
+                shell("am", "force-stop", APP)
+                launch()
+                self.allow_log()
+                wait_for(t("tab.history"), timeout=90)
+                time.sleep(5)
+            open_tab("home")
+            time.sleep(1)
+            before = len(self.times("open the history"))
+            open_tab("history")
+            wait_until(lambda nodes: any(n.text.startswith("Mục số 504.") for n in nodes), "the newest item")
+            time.sleep(1)
+            print(f"opening ({start}):", self.times("open the history")[before:])
+        print(re.findall(r"open the history: .*", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))[-1:])
+        time.sleep(6)
+        for query, wanted in (("kim cuong", "Mục số 500."), ("het 77", "Mục số 77."), ("zzzz", None)):
+            before = len(self.times("search")), len(self.times("look through long texts"))
+            enter(t("history.search"), query)
+            wait_until(lambda nodes: find(nodes, t("history.noMatchTitle")) if wanted is None
+                       else any(n.text.startswith(wanted) for n in nodes), f"what was found for {query}")
+            time.sleep(1)
+            print(f"search {query!r}: letters {self.times('search')[before[0]:]}, long texts {self.times('look through long texts')[before[1]:]}")
+        hide_keyboard()
+        opened, searched, looked = (self.times(what) for what in ("open the history", "search", "look through long texts"))
+        for what, values, limit in (("opening", opened, 300), ("a search", searched, 150), ("long texts", looked, 150)):
+            if not values or sorted(values)[len(values) // 2] > limit:
+                problem(f"Too slow or not measured, {what}: {values}, limit {limit} ms")
+
     # What each part of the walk does, in this order. The first step is needed
     # for all others.
     @staticmethod
@@ -3015,6 +3486,21 @@ class Walk:
         a_crash_in_the_middle_of_a_folder_leaves_nothing_half_done,
         the_folder_goes_back_to_the_computer,
         a_folder_goes_into_the_chosen_place,
+    ]
+    PARTS["group1"] = [
+        sign_in_and_start_sync,
+        paused_nothing_is_read_or_sent,
+        what_arrives_waits_in_the_history,
+        a_tap_still_sends,
+        the_pause_outlives_the_app_and_the_phone,
+        the_notification_ends_it,
+        a_link_is_cleaned,
+        snippets_are_written_and_copied,
+        a_pause_of_five_minutes_begins,
+        snippets_are_found_moved_and_changed,
+        the_pause_runs_out_by_itself,
+        snippets_survive_everything,
+        a_full_history_is_quick,
     ]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,

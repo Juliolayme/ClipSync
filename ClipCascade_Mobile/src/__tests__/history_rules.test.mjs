@@ -139,3 +139,12 @@ test('ages are rounded down and never negative', () => {
   assert.deepEqual(age(3 * 3_600_000 + 1), {unit: 'hours', count: 3});
   assert.deepEqual(age(2 * DAY), {unit: 'days', count: 2});
 });
+
+test('the mark of a pause stays until the item is used or comes again', () => {
+  const list = rules.addEntry([], text('a', 'one', {whilePaused: true}), NOW).entries;
+  assert.equal(list[0].whilePaused, true);
+  assert.equal(rules.parseEntries(rules.serializeEntries(list))[0].whilePaused, true);
+  assert.ok(!rules.touchEntry(list, 'a', NOW)[0].whilePaused);
+  assert.ok(!rules.addEntry(list, text('b', 'one'), NOW).entries[0].whilePaused);
+  assert.equal(rules.addEntry(list, text('b', 'one', {whilePaused: true}), NOW).entries[0].whilePaused, true);
+});
