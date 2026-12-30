@@ -90,7 +90,7 @@ class Node:
 def read_nodes():
     # An old file must never pass for the current screen.
     for _ in range(6):
-        raw = adb("exec-out", "f=/sdcard/ui.xml; rm -f $f; uiautomator dump $f >/sdcard/ui.txt 2>&1; cat $f")
+        raw = adb("exec-out", "f=/sdcard/ui.xml; rm -f $f; uiautomator dump $f >/data/local/tmp/ui.txt 2>&1; cat $f")
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
@@ -112,7 +112,7 @@ def read_nodes():
             time.sleep(1)
             continue
         return nodes
-    print("uiautomator:", shell("cat", "/sdcard/ui.txt").strip())
+    print("uiautomator:", shell("cat", "/data/local/tmp/ui.txt").strip())
     print_screen()
     raise RuntimeError("The screen could not be read")
 
@@ -1955,9 +1955,9 @@ class Walk:
         for name in path:
             finger_tap(reveal(name))
             time.sleep(2)
-        answer_android("android:id/button1")
+        answer_android("button1")
         time.sleep(1)
-        answer_android("android:id/button1")
+        answer_android("button1")
         wait_until(lambda nodes: any(n.package == APP for n in nodes), "the app again")
 
     def a_folder_goes_both_ways_and_the_network_drops(self):
