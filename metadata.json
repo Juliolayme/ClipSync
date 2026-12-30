@@ -1,6 +1,6 @@
 {
   "name": "ClipCascade",
-  "version": "https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/version.json",
+  "version": "https://raw.githubusercontent.com/Juliolayme/ClipSync/main/version.json",
   "description": "A lightweight utility to sync clipboard content seamlessly across devices with privacy and encryption.",
   "author": {
     "name": "Sathvik Rao",
@@ -30,7 +30,7 @@
     "url": "https://github.com/Sathvik-Rao/ClipCascade/discussions"
   },
   "releases": {
-    "url": "https://github.com/Sathvik-Rao/ClipCascade/releases"
+    "url": "https://github.com/Juliolayme/ClipSync/releases"
   },
   "platforms": {
     "server": {

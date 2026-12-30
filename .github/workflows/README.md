@@ -199,7 +199,8 @@ so each release page contains the complete set of downloads. Release lookup or
 download failures, missing files, and empty files fail the release job before
 publication. Errors identify any missing or empty carry-over files. A platform
 that the release before does not have is left out with a warning, so the first
-release can do without macOS and Linux. `publish_release.sh` refuses a release
+release can do without macOS and Linux (`ClipCascade_Linux.zip`,
+`ClipCascade_Linux.tar.xz`). `publish_release.sh` refuses a release
 without the files that the guides name: `ClipCascade.exe`, `ClipCascade.msi`,
 `ClipCascade.apk`, `ClipCascade-Server-JRE_21.jar`, `clipcascade-may-chu.tar.gz`
 and `ClipCascade-May-chu-Windows.zip`.
