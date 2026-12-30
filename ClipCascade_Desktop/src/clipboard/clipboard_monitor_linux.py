@@ -593,7 +593,7 @@ def _start(enable_image_monitoring=False, enable_file_monitoring=False):
 
 
 def stop():
-    global _clipboard_thread, _callback_update, _block_image_once, _run_poll, _is_gdk_running, _wl_watch_proc
+    global _ask_rule, _clipboard_thread, _callback_update, _block_image_once, _run_poll, _is_gdk_running, _wl_watch_proc
     if _clipboard_thread:
         if _is_gdk_running:
             import gi
@@ -611,7 +611,7 @@ def stop():
         _stopping.clear()
         _slow_commands.clear()
         _clipboard_thread = None
-        _callback_update = None
+        _callback_update = _ask_rule = None
         _block_image_once = False
         _wl_watch_proc = None
         logging.info("Clipboard monitor stopped")

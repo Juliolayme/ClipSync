@@ -7,7 +7,8 @@ import logging
 import os
 import sys
 
-from core.constants import LINUX, LINUX_USE_CLI_UI, PLATFORM, WINDOWS, XMODE
+from core import constants
+from core.constants import LINUX, PLATFORM, WINDOWS
 
 MAX_RULES = 100
 HERE = "here"  # Keep it in the history of this device, do not send it.
@@ -17,8 +18,10 @@ NOTHING = "nothing"  # Neither send nor keep it; it is not even read.
 def supported():
     if PLATFORM == WINDOWS:
         return True
+    if not PLATFORM.startswith(LINUX):
+        return False
     # Under Wayland the owner that X11 names is only the bridge between the two.
-    return bool(PLATFORM.startswith(LINUX) and XMODE and not LINUX_USE_CLI_UI and not os.environ.get("WAYLAND_DISPLAY"))
+    return bool(constants.XMODE and not constants.LINUX_USE_CLI_UI and not os.environ.get("WAYLAND_DISPLAY"))
 
 
 def tidy(name):

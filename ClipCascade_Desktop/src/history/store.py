@@ -402,16 +402,19 @@ class HistoryStore(SealedFile):
                 " ORDER BY pinned DESC, used_at DESC"
             ).fetchall()
             kinds = {row[0]: row[1] for row in rows}
+            if words:
+                searches = self._opened_values("search", kinds)
+                kinds = {row_id: kind for row_id, kind in kinds.items()
+                         if searches[row_id] is None or all(word in searches[row_id] for word in words)}
             previews = self._opened_values("preview", kinds)
-            searches = self._opened_values("search", kinds) if words else None
         result = []
         for row_id, kind, source, has_thumbnail, used_at, pinned in rows:
+            if row_id not in kinds:
+                continue
             shown = previews[row_id]
             if shown is None or words and searches[row_id] is None:
                 # One damaged row must not hide the others.
                 logging.warning("Clipboard history: skipped an item that could not be read")
-                continue
-            if words and not all(word in searches[row_id] for word in words):
                 continue
             result.append({
                 "id": row_id, "kind": kind, "source": source, "used_at": used_at,
@@ -434,7 +437,7 @@ class HistoryStore(SealedFile):
                 except ValueError:
                     found[row_id] = None
         if self._ready is not None:
-            self._ready[column] = found  # Without the rows that are gone.
+            known.update(found)
         return found
 
     def _read(self, row_id, field):
@@ -490,9 +493,16 @@ class HistoryStore(SealedFile):
     def delete(self, row_id):
         with self._lock:
             self._db.execute("DELETE FROM items WHERE id = ?", (row_id,))
+            self._forget_ready()
+
+    def _forget_ready(self):
+        """What was deleted does not stay in memory either."""
+        if self._ready is not None:
+            self._ready = {"preview": {}, "search": {}}
 
     def clear(self):
         """Delete everything, pinned items included, and shrink the file."""
         with self._lock:
             self._db.execute("DELETE FROM items")
+            self._forget_ready()
             self._db.execute("VACUUM")

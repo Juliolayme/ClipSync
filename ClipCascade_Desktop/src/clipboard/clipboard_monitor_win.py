@@ -297,7 +297,7 @@ def _start(enable_image_monitoring=False, enable_file_monitoring=False):
 
 
 def stop():
-    global _clipboard_thread, _hwnd, _callback_update, _block_image_once, _session
+    global _ask_rule, _clipboard_thread, _hwnd, _callback_update, _block_image_once, _session
     _session += 1
     if _clipboard_thread:
         _listening.wait(STOP_TIMEOUT)  # Before its window exists it could not be told to stop.
@@ -312,7 +312,7 @@ def stop():
             logging.warning("The clipboard monitor is still busy; going on without it")
         _clipboard_thread = None
         _hwnd = None
-        _callback_update = None
+        _callback_update = _ask_rule = None
         _block_image_once = False
         logging.info("Clipboard monitor stopped")
 

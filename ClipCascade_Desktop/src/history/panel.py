@@ -1,5 +1,6 @@
 """The history window, seen from the app. The window itself never opens the files and never sees a key."""
 import threading
+import time
 
 from utils.link_cleaner import clean
 from utils.window_process import WindowProcess
@@ -40,6 +41,8 @@ class HistoryPanel(WindowProcess):
 
     def _get_ready(self):
         self.service.keep_ready(True)
+        self.service.list()
+        time.sleep(0.3)  # The window asks for its first list now, and should not wait for the rest.
         self.service.list(".")  # Opens the texts the search looks at too.
         if not self.is_open:
             self._window_closed()
