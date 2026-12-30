@@ -291,6 +291,26 @@ class TestPauseOnTheNetwork(AppCase):
         self.app.history_panel._answer({"op": "copy", "id": item["id"]})
         self.wait(lambda: self.items(paused=True) == ["và nữa"], "the mark stays")
 
+    def test_sent_once_more_after_the_pause_it_reaches_the_clipboard(self):
+        for mode in ("P2S", "P2P"):
+            clipboard = self.connect(mode).clipboard_manager
+
+            def arrives(text):
+                if clipboard.has_clipboard_changed(text):
+                    clipboard.content_to_clipboard(text, "text")
+
+            arrives(f"trước {mode}")
+            self.app.pause.begin()
+            self.wait(lambda: self.monitor.callback is None, "still watched")
+            arrives(f"trong lúc đó {mode}")
+            self.monitor.copy("của riêng máy này")
+            self.app.pause.end()
+            self.wait(lambda: self.monitor.callback, "nobody looks after the pause")
+            for text in (f"trong lúc đó {mode}", f"trước {mode}"):
+                self.monitor.content = "text", "của riêng máy này"
+                arrives(text)
+                self.assertEqual(self.monitor.content, ("text", text), "it was taken for something that is there")
+
     def test_files_that_arrive_can_still_be_saved(self):
         """They never touch the clipboard, and the history has no place for them."""
         manager = self.connect()

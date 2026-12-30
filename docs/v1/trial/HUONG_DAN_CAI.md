@@ -8,6 +8,8 @@ Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 
 2. Thoát app ở khay hệ thống. Chép `ClipCascade.exe` mới đè lên tệp cũ rồi mở lại.
 3. Mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật.
 
+Lịch sử, cài đặt và lần đăng nhập vẫn còn. Muốn quay lại bản 3.11.0 thì chép tệp `ClipCascade.exe` và thư mục `May chu` cũ về chỗ cũ, dữ liệu vẫn dùng được, nhưng bản cũ chỉ giữ 200 mục lịch sử mới nhất. Trên điện thoại phải gỡ app rồi cài lại, nên lịch sử và mẫu câu trên điện thoại sẽ mất.
+
 Trong gói có:
 
 | Mục | Dùng cho |
@@ -57,22 +59,24 @@ Không quét được thì gõ tay: địa chỉ có dạng `http://192.168.…:
 - **Trên máy tính:** bấm chuột phải vào biểu tượng ở khay, chọn **Gửi tệp…**, chọn máy nhận, chọn tệp rồi bấm **Gửi**.
 - **Trên điện thoại:** ở màn hình chính, bấm **Gửi tệp**. Bạn cũng có thể bấm **Chia sẻ** trong app khác rồi chọn ClipCascade.
 - Tệp tự lưu vào thư mục `ClipCascade` trong thư mục tải xuống của máy nhận.
-- **Cả thư mục:** bấm **Chọn thư mục…**. Máy nhận có đúng thư mục đó, không cần nén. Hai máy đều phải dùng bản 3.12.0.
+- **Cả thư mục:** bấm **Chọn thư mục**. Máy nhận có đúng thư mục đó, không cần nén. Hai máy đều phải dùng bản 3.12.0.
 - **Mạng đứt giữa chừng:** hai máy chờ tối đa 10 phút rồi tự gửi tiếp từ chỗ dừng. Tắt app thì phải gửi lại.
 - Cùng Wi-Fi thì tệp đi thẳng, không giới hạn dung lượng. Khác mạng thì tệp đi qua máy chủ, tối đa 100 MB mỗi lần gửi.
 - Gửi giữa hai máy Windows, tường lửa có thể hỏi một lần. Chọn mạng **Private** rồi **Allow access**.
 
 ## Tạm dừng, mẫu câu và làm sạch link
 
-- **Tạm dừng:** ở khay trên máy tính, hoặc ở màn hình chính trên điện thoại. Chọn 5, 15, 30 phút hoặc đến khi bật lại. Trong lúc đó app không đọc và không gửi gì. Đồ từ máy khác tới nằm trong lịch sử.
-- **Chỉ giữ trên máy này:** ở khay chọn **Không gửi lần chép tới**, hoặc thêm chương trình vào **Chương trình không đồng bộ** trong cài đặt.
-- **Bỏ định dạng:** ở khay, giữ lại chữ và bỏ phông, màu.
-- **Làm sạch link:** mở menu của một link trong lịch sử, xem link mới rồi bấm **Chép link sạch**.
-- **Mẫu câu:** nằm cạnh lịch sử. Viết `{ngày}`, `{giờ}` để tự điền, hoặc `{tên}` để app hỏi khi chép.
+- **Tạm dừng:** trên máy tính, bấm chuột phải vào biểu tượng ở khay rồi chọn **Tạm dừng**. Trên điện thoại, khi đồng bộ đang chạy, bấm **Tạm dừng đồng bộ** ở màn hình chính. Chọn 5, 15, 30 phút hoặc đến khi bật lại. Trong lúc đó app không tự đọc và không tự gửi gì. Thứ bạn tự bấm gửi và tệp đang gửi vẫn đi. Đồ từ máy khác tới nằm trong lịch sử. Bấm **Tiếp tục đồng bộ** để bật lại sớm.
+- **Giữ riêng trên máy tính:** ở khay, vào **Nội dung tôi chép** rồi chọn **Không gửi lần chép tới**. Có chương trình không bao giờ muốn gửi thì cũng ở đó, chọn **Chương trình không đồng bộ…** rồi thêm vào.
+- **Bỏ phông và màu:** ở khay, vào **Nội dung tôi chép** rồi chọn **Bỏ định dạng nội dung vừa chép**.
+- **Link gọn hơn:** trong lịch sử, bấm **Khác** ở dòng có link (trên điện thoại là nút ba chấm), chọn **Làm sạch link**, xem link mới rồi bấm **Chép link sạch**.
+- **Đoạn hay dùng:** mở lịch sử rồi chọn **Mẫu câu**. Viết `{ngày}`, `{giờ}` để tự điền, hoặc `{tên}` để app hỏi khi chép.
 
 ## Thiết bị đang đăng nhập
 
-Trong cài đặt của app và trên trang web có danh sách các máy đang đăng nhập. Bấm **Đăng xuất máy này** để cắt một máy ngay. Mất máy thì hãy đổi mật khẩu nữa.
+Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên điện thoại, mục **Thiết bị đang đăng nhập** nằm trong **Cài đặt**. Trang web cũng có danh sách này. Bấm **Đăng xuất máy này** để cắt một máy ngay. Mất máy thì hãy đổi mật khẩu nữa, vì lịch sử, mẫu câu và khóa mã hóa cũ vẫn còn trên máy đó.
+
+Đăng xuất không xóa lịch sử và mẫu câu. Trước khi đưa máy cho người khác dùng, bạn hãy tự xóa hai phần đó.
 
 ## Khi gặp trục trặc
 
@@ -89,7 +93,7 @@ Trong cài đặt của app và trên trang web có danh sách các máy đang �
 - Địa chỉ `http://` chỉ nên dùng trong mạng nhà bạn. Muốn dùng ngoài Internet thì cần HTTPS.
 - Mỗi lần bật lại máy tính, bấm đúp **start-server.bat** trước. App nào đang mở sẽ tự nối lại, không phải nhập lại mật khẩu.
 - Sau khi cập nhật app trên điện thoại, đồng bộ tự chạy lại. Với Android 11 trở xuống, bạn bấm vào thông báo **Đồng bộ đã dừng** để bật lại.
-- App báo khi có bản mới, nhưng không tự tải hay tự cài. Muốn tắt thì bỏ chọn **Báo khi có bản mới** trong cài đặt.
+- App báo khi có bản mới, nhưng không tự tải hay tự cài. Muốn tắt thì bỏ chọn **Báo khi có bản mới**: trên điện thoại ở **Cài đặt**, trên máy tính ở khay, vào **Trợ giúp** rồi chọn **Kiểm tra bản mới…**.
 - ClipCascade dựa trên dự án mã mở của Sathvik Rao, giấy phép GPL-3.0. Bản sao giấy phép nằm trong gói.
 
 ## Chia sẻ với người khác
@@ -100,6 +104,6 @@ Dùng khi muốn gửi cho máy không đăng nhập tài khoản của bạn. H
 2. Máy thứ hai quét mã hoặc gõ 6 số.
 3. Xem hai máy có hiện cùng một số không, rồi bấm **Đồng ý** trên máy thứ nhất. Nếu gõ 6 số thì máy thứ hai cũng bấm **Có**.
 
-Trong lúc so số bạn có thể chuyển sang app khác để nhắn cho người kia, hai máy giữ kết nối thêm tối đa một phút.
+Trong lúc so số bạn có thể chuyển sang app khác để nhắn cho người kia, hai máy giữ kết nối thêm tối đa 2 phút.
 
 Máy chủ trên máy tính ở nhà chưa có HTTPS, nên lúc này chỉ thử được giữa app trên điện thoại và trình duyệt trên chính máy tính chạy máy chủ, hoặc giữa hai điện thoại có app. Khi máy chủ nằm trên Lightsail thì người kia chỉ cần trình duyệt, ở đâu cũng được.

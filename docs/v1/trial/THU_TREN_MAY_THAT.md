@@ -8,13 +8,13 @@ Mất khoảng 35 phút, chưa tính hai mục phải chờ. Ghi Đạt hoặc �
 |---|---|---|---|
 | 1 | Đang gửi một tệp lớn giữa hai máy, tắt Wi-Fi của điện thoại 20 giây rồi bật lại | Hai máy hiện đang chờ mạng rồi tự gửi tiếp, tệp mở được | |
 | 2 | Gửi một thư mục có thư mục con và tên tiếng Việt, cả hai chiều | Máy nhận có đúng thư mục đó | |
-| 3 | Tạm dừng 5 phút trên máy tính rồi chép một câu. Sau đó làm vậy trên điện thoại | Máy kia không nhận câu đó. Hết 5 phút thì đồng bộ chạy lại | |
+| 3 | Ở khay chọn **Tạm dừng**, 5 phút, rồi chép một câu. Sau đó làm vậy trên điện thoại với **Tạm dừng đồng bộ** | Máy kia không nhận câu đó. Hết 5 phút thì đồng bộ chạy lại | |
 | 4 | Đang tạm dừng ở máy tính thì chép và gửi từ điện thoại | Câu đó nằm trong lịch sử của máy tính, thứ bạn đang chép không bị thay | |
-| 5 | Ở khay chọn **Không gửi lần chép tới** rồi chép hai lần | Lần đầu không sang điện thoại, lần sau có sang | |
-| 6 | Thêm một chương trình vào **Chương trình không đồng bộ** rồi chép từ đó | Không sang điện thoại | |
-| 7 | Lưu một mẫu câu có `{ngày}` và `{tên}` rồi chép | App hỏi tên, cho xem trước, chép ra đúng | |
-| 8 | Chép một link Facebook, YouTube hoặc Shopee rồi làm sạch | Link mới ngắn hơn và vẫn mở đúng trang | |
-| 9 | Mở **Thiết bị đang đăng nhập** trên máy tính, đăng xuất điện thoại | Điện thoại báo đã bị đăng xuất, lịch sử vẫn còn | |
+| 5 | Ở khay vào **Nội dung tôi chép**, chọn **Không gửi lần chép tới** rồi chép hai lần | Lần đầu không sang điện thoại, lần sau có sang | |
+| 6 | Cũng ở đó, mở **Chương trình không đồng bộ…**, thêm một chương trình rồi chép từ đó | Không sang điện thoại | |
+| 7 | Mở lịch sử, chọn **Mẫu câu**, lưu một mẫu có `{ngày}` và `{tên}` rồi chép | App hỏi tên, cho xem trước, chép ra đúng | |
+| 8 | Chép một link Facebook, YouTube hoặc Shopee rồi chọn **Làm sạch link** trong lịch sử | Link mới ngắn hơn và vẫn mở đúng trang | |
+| 9 | Mở **Thiết bị đang đăng nhập…** ở khay, đăng xuất điện thoại | Khoảng 10 giây sau điện thoại báo **Đã bị đăng xuất**, lịch sử vẫn còn | |
 
 ## Mã QR và tab Chia sẻ, có từ bản 3.11.0
 

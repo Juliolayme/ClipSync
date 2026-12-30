@@ -270,7 +270,7 @@ export default function HistoryScreen({enabled, onEnable, notify, resend, back})
   const clean = useCallback(entry => withText(entry, link => setPage({kind: 'clean', link})), [withText]);
   const keep = useCallback(entry => withText(entry, text => {
     if (lengthOf(text) > MAX_TEXT) notify(t('history.tooLongForSnippet', {max: MAX_TEXT}), 'warn');
-    else edit(null, text);
+    else edit(null, text.replaceAll('{{', '{{{{')); // Two braces would come out as one, as in the desktop app.
   }), [edit, notify, t, withText]);
 
   const top = (

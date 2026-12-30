@@ -624,13 +624,13 @@ STRINGS = {
         "devices_sign_out_others": "Sign out all other devices",
         "devices_ask": "Sign out {name}?",
         "devices_ask_text": (
-            "It stops syncing right away and has to sign in again to go on. Its clipboard history and the old "
-            "encryption key stay on it. If you have lost this device, change your password too."
+            "It stops syncing right away and has to sign in again to go on. Its clipboard history, snippets and the "
+            "old encryption key stay on it. If you have lost this device, change your password too."
         ),
         "devices_ask_others": "Sign out all other devices?",
         "devices_ask_others_text": (
             "Only this computer stays signed in. The others stop syncing right away and have to sign in again. "
-            "Their clipboard history and the old encryption key stay on them. If you have lost a device, change "
+            "Their clipboard history, snippets and the old encryption key stay on them. If you have lost a device, change "
             "your password too."
         ),
         "devices_done": "{name} is signed out.",
@@ -704,7 +704,7 @@ STRINGS = {
         "tray_pause": "Pause",
         "pause_minutes": "{count} minutes",
         "pause_open_end": "Until I turn it back on",
-        "tray_resume": "Turn sync back on",
+        "tray_resume": "Resume sync",
         "tray_arrived": "Arrived while paused: {count}…",
         "pause_status": "Paused, {left}",
         "pause_status_open_end": "Paused until you turn it back on",
@@ -717,7 +717,7 @@ STRINGS = {
         "pause_lost.other": "{count} items arrived but could not be kept.",
         "pause_text": "Sync is paused, {left}.",
         "pause_text_open_end": "Sync is paused until you turn it back on.",
-        "pause_resume": "Turn on",
+        "pause_resume": "Resume",
         "pause_not_saved": (
             "Sync is paused, but this could not be saved. After a restart of the app it would run again."
         ),
@@ -1441,13 +1441,13 @@ STRINGS = {
         "devices_sign_out_others": "Đăng xuất mọi máy khác",
         "devices_ask": "Đăng xuất {name}?",
         "devices_ask_text": (
-            "Máy đó ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép và khóa mã hóa cũ "
-            "vẫn còn trên máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
+            "Máy đó ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép, mẫu câu và khóa "
+            "mã hóa cũ vẫn còn trên máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
         ),
         "devices_ask_others": "Đăng xuất mọi máy khác?",
         "devices_ask_others_text": (
             "Chỉ máy tính này còn đăng nhập. Các máy kia ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. "
-            "Lịch sử sao chép và khóa mã hóa cũ vẫn còn trên các máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
+            "Lịch sử sao chép, mẫu câu và khóa mã hóa cũ vẫn còn trên các máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa."
         ),
         "devices_done": "Đã đăng xuất {name}.",
         "devices_done_others": "Đã đăng xuất mọi máy khác.",
@@ -1519,7 +1519,7 @@ STRINGS = {
         "tray_pause": "Tạm dừng",
         "pause_minutes": "{count} phút",
         "pause_open_end": "Đến khi tôi bật lại",
-        "tray_resume": "Bật lại đồng bộ",
+        "tray_resume": "Tiếp tục đồng bộ",
         "tray_arrived": "Đến lúc tạm dừng: {count} mục…",
         "pause_status": "Tạm dừng, {left}",
         "pause_status_open_end": "Tạm dừng đến khi bạn bật lại",
@@ -1532,12 +1532,12 @@ STRINGS = {
         "pause_lost.other": "{count} mục đã đến nhưng không giữ lại được.",
         "pause_text": "Đang tạm dừng đồng bộ, {left}.",
         "pause_text_open_end": "Đang tạm dừng đồng bộ đến khi bạn bật lại.",
-        "pause_resume": "Bật lại",
+        "pause_resume": "Tiếp tục",
         "pause_not_saved": (
             "Đã tạm dừng, nhưng app chưa ghi nhớ được. Nếu mở lại app, đồng bộ sẽ chạy lại."
         ),
         "pause_over_title": "Đồng bộ đã bật lại",
-        "pause_over_text": "Từ giờ nội dung bạn chép lại được gửi sang các máy khác.",
+        "pause_over_text": "Từ giờ, nội dung bạn chép sẽ lại được gửi sang các máy khác.",
         "status_and_pause": "{status} · {pause}",
         "tray_just_copied": "Nội dung tôi chép",
         "tray_just_copied_armed": "Nội dung tôi chép (lần tới không gửi)",

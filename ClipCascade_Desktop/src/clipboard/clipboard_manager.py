@@ -259,6 +259,8 @@ class ClipboardManager:
             callback = self._callback
             self._stop_monitor()
             self.forget_received()
+            # Nor does anybody know whether the clipboard still holds what came or went last.
+            self.previous_clipboard_hash = 0
             self._start_monitor(callback)
 
     def _keep_or_send(self, kind, content, copy):
@@ -447,6 +449,7 @@ class ClipboardManager:
         pause = self.pause
         if not self.is_paused:
             return False
+        self.previous_clipboard_hash = 0  # It is not on the clipboard, so sent once more after the pause it is news.
         pause.arrived()
         if not self._record_history(kind, content, "remote", (PAUSED,), on_lost=pause.lost):
             pause.lost()

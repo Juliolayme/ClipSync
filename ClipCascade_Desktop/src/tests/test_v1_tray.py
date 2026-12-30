@@ -262,7 +262,10 @@ class TestTrayMenu(unittest.TestCase):
         self.connection.is_connected = False
         self.assertEqual(self.texts()[0], "Đồng bộ: Đang kết nối lại… · Tạm dừng, còn 15 phút")
         self.connection.is_connected = True
-        self.click("Bật lại đồng bộ")
+        self.panel.is_connected = False  # Stopped as well: two entries side by side, and each says what it does.
+        self.assertEqual(self.texts()[5:7], ["Tiếp tục đồng bộ", "Bật đồng bộ"])
+        self.panel.is_connected = True
+        self.click("Tiếp tục đồng bộ")
         self.assertEqual((self.texts()[:2], self.icons.call_count), (["Đồng bộ: Đã kết nối", "Lịch sử sao chép…"], 2))
 
     def test_the_icon_tells_by_its_shape(self):

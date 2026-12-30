@@ -21,6 +21,7 @@ import {recordHistory} from './ClipboardHistory';
 import {countArrival, isPaused, onPauseChanged, readPause, RESUME_ACTION} from './Pause';
 import {t} from './I18n';
 import {downloadDirectoryLabel} from './DownloadDirectory';
+import {syncDetail} from './SyncStatus';
 import {webSocketErrorMessage, webSocketCloseMessage} from './WebSocketStatus';
 import {isClipboardSyncEnabled, isTypeSharingEnabled} from './DevicePreferences';
 import {readClipboardStream, readClipboardBytes, fileUris, encodeFiles, deliverPendingShare} from './FileTransfer';
@@ -256,6 +257,7 @@ module.exports = async (inputData = null) => {
           'max_clipboard_size_local_limit_bytes',
         ];
         let settings = await getMultipleDataFromAsyncStorage(keys);
+        let leavePeers = async () => {};
         const refreshSettings = async () => {
           while (run.isCurrent() && !serviceController.signal.aborted && !transportStopped && (await getDataFromAsyncStorage('wsIsRunning')) === 'true') {
             try {
@@ -269,7 +271,10 @@ module.exports = async (inputData = null) => {
               return next;
             } catch (error) {
               if (!run.isCurrent() || serviceController.signal.aborted || transportStopped) return null;
-              await setDataInAsyncStorage('wsStatusMessage', '❌ ' + error.message + '; retrying…');
+              const message = '❌ ' + error.message + '; retrying…';
+              await setDataInAsyncStorage('wsStatusMessage', message);
+              // Signed out: nothing goes on directly either, whether or not the others have noticed.
+              if (syncDetail(message)?.kind === 'signInExpired') await leavePeers();
               await waitForRetry();
             }
           }
@@ -1269,6 +1274,12 @@ module.exports = async (inputData = null) => {
               p2pShuttingDown = false;
             }
           }
+
+          leavePeers = async () => {
+            if (!Object.keys(peerConnections).length) return;
+            await cleanupPeerConnections();
+            await p2pStatusMessageChanged();
+          };
 
           const initializeWebSocketSignalingClient = track(async () => {
             if (!signalingStopped && wsSignalingClient == null) {

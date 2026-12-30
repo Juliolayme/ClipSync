@@ -11,7 +11,7 @@ ACCOUNT, PASSWORD = "lan", "Mat-khau-2026"
 report = Report("Direct (P2P) mode, two Linux desktops")
 # Without a STUN server the check depends on nothing outside this machine.
 server = Server(18090, CC_P2P_ENABLED="true", CC_P2P_STUN_URL="")
-an, binh = apps = [App(name, language, screen=Screen()) for name, language in (("p2p-an", "vi"), ("p2p-binh", "en"))]
+an, binh = apps = [App(name, language, {"device_name": name}, Screen()) for name, language in (("p2p-an", "vi"), ("p2p-binh", "en"))]
 networks = {app: Network(server.port) for app in apps}
 
 
@@ -76,6 +76,31 @@ def restart_one():
     return f"signed in from before, linked {seconds:.1f} s after connecting"
 
 
+def signed_out():
+    """From a browser, while neither can reach the server. This one is back first, and has to leave by itself."""
+    checks.settle(an.screen, binh.screen)
+    checks.arrives(binh, an, "trước khi đăng xuất")
+    web = server.web(ACCOUNT, PASSWORD)
+    found = {device["name"]: device["id"] for device in web.get(server.url + "/my-devices", timeout=10).json()["devices"]}
+    for app in apps:
+        networks[app].down()
+    assert web.delete(f"{server.url}/my-devices/{found[an.name]}", timeout=10).status_code == 204
+    time.sleep(2)
+    assert an.ask("status")["peers"] == 1, "it already left, so this shows nothing"
+    networks[an].up()
+    started = time.monotonic()
+    wait(lambda: an.ask("status")["peers"] == 0, "the signed-out computer to leave the direct connection", 20, 0.1)
+    seconds = time.monotonic() - started
+    binh.screen.copy("sau khi đăng xuất")
+    time.sleep(4)
+    assert an.screen.text() == "trước khi đăng xuất", "it still receives"
+    an.screen.copy("từ máy đã đăng xuất")
+    networks[binh].up()
+    time.sleep(6)
+    assert binh.screen.text() == "sau khi đăng xuất", "it still sends"
+    return f"left {seconds:.1f} s after it could reach the server again"
+
+
 def main():
     pair = an, binh
     check = report.check
@@ -89,6 +114,7 @@ def main():
     check("Sync delay", lambda: checks.latency(*pair))
     check("Server away for 11 s", server_away)
     check("Restart one app", restart_one)
+    check("Signed out on another device", signed_out)
 
 
 try:

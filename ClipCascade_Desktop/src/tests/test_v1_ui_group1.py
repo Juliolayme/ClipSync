@@ -257,6 +257,15 @@ class TestSnippetsTab(HistoryWindowCase):
         pump(window.root, lambda: len(window.list.items) == 3)
         self.assertFalse(window.enabled_box.winfo_viewable() or window.clear_button.winfo_viewable())
 
+    def test_the_chosen_tab_has_room_for_its_bold_letters(self):
+        for language in i18n.LANGUAGES:
+            i18n.set_language(language)
+            window = self.open()
+            for button in window.tab_buttons.values():
+                bold = window.theme.bold.measure(button.cget("text"))
+                self.assertGreaterEqual(button.winfo_width(), bold + 2 * window.theme.px(8), msg=button.cget("text"))
+            window.close()
+
     def test_writing_one(self):
         window = self.open()
         self.key(window, "<Control-n>", window.search_entry)
@@ -447,6 +456,15 @@ class TestPausing(HistoryWindowCase):
         pump(window.root, lambda: not window.pause_bar.winfo_viewable())
         self.assertFalse(self.pause.active)
         self.assertTrue(window.pause_button.winfo_viewable())
+
+    def test_beside_the_snippets_too(self):
+        window = self.open(tab="snippets")
+        pump(window.root, lambda: window.pause_button.winfo_viewable())
+        self.pause.begin(5)  # From the tray.
+        pump(window.root, lambda: window.pause_bar.winfo_viewable())
+        window.resume_button.invoke()
+        pump(window.root, lambda: not window.pause_bar.winfo_viewable())
+        self.assertEqual(window.tab, "snippets")
 
 
 class TestSpeed(HistoryWindowCase):

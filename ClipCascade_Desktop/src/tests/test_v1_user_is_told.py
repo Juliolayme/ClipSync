@@ -71,7 +71,8 @@ class TestEndedSession(unittest.TestCase):
         notifier = mock.patch.object(transport_manager, "NotificationManager")
         self.notify = notifier.start().return_value.notify
         self.addCleanup(notifier.stop)
-        self.manager = transport_manager.TransportManager(config, self.server, self.stomp, mock.Mock())
+        self.p2p = mock.Mock()
+        self.manager = transport_manager.TransportManager(config, self.server, self.stomp, self.p2p)
 
     def status(self):
         tray = types.SimpleNamespace(is_disconnecting=False, is_connected=True, ws_interface=self.manager)
@@ -86,6 +87,7 @@ class TestEndedSession(unittest.TestCase):
         for _ in range(3):
             self.assertFalse(self.manager.connect()[0])
         self.assertEqual(self.status(), i18n.t("status_sign_in_needed"))
+        self.p2p.leave_peers.assert_called_once_with()  # What goes directly does not need the server.
         self.notify.assert_called_once()
         self.assertIn(i18n.t("tray_sign_in_again"), self.notify.call_args.kwargs["message"])
 

@@ -1227,6 +1227,21 @@ class Walk:
             tap(t("send.action"))
             wait_for(t("send.result.sent"))
             expect_peer(computer, "Straight from the phone", "direct mode")
+
+            from utils.signed_in import SignedInClient
+            account = SignedInClient(computer.config)
+            for device in account.devices():
+                if device["kind"] == "android" and device["connected"]:
+                    account.sign_out(device["id"])
+            started = time.time()
+            while computer.linked(1):
+                if time.time() - started > 40:
+                    problem("A phone that was signed out keeps its direct connection")
+                    break
+                time.sleep(0.5)
+            print(f"the phone left after {time.time() - started:.1f} s")
+            wait_for(t("sync.detail.signInExpired"), timeout=60)
+            screen("home-direct-signed-out", "light")
         finally:
             computer.disconnect()
 

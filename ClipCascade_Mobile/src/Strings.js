@@ -111,7 +111,7 @@ const en = {
 
   'signOut.action': 'Sign out',
   'signOut.title': 'Sign out?',
-  'signOut.text': 'Sync will stop on this phone. Your copy history stays on the phone.',
+  'signOut.text': 'Sync will stop on this phone. Your copy history and snippets stay on the phone.',
   'signOut.offline': 'Signed out on this phone. The server could not be reached.',
   'signOut.failed': 'Could not stop sync yet. Wait a moment, then try again.',
 
@@ -146,9 +146,9 @@ const en = {
   'devices.signOutNamed': 'Sign out this device: {name}',
   'devices.signOutOthers': 'Sign out all other devices',
   'devices.ask': 'Sign out {name}?',
-  'devices.askText': 'It stops syncing right away and has to sign in again to go on. Its clipboard history and the old encryption key stay on it. If you have lost this device, change your password too.',
+  'devices.askText': 'It stops syncing right away and has to sign in again to go on. Its clipboard history, snippets and the old encryption key stay on it. If you have lost this device, change your password too.',
   'devices.askOthers': 'Sign out all other devices?',
-  'devices.askOthersText': 'Only this phone stays signed in. The others stop syncing right away and have to sign in again. Their clipboard history and the old encryption key stay on them. If you have lost a device, change your password too.',
+  'devices.askOthersText': 'Only this phone stays signed in. The others stop syncing right away and have to sign in again. Their clipboard history, snippets and the old encryption key stay on them. If you have lost a device, change your password too.',
   'devices.done': '{name} is signed out.',
   'devices.doneOthers': 'All other devices are signed out.',
   'devices.lost': 'If you have lost a device, change your password too, because the old encryption key is still on it.',
@@ -903,7 +903,7 @@ const vi = {
 
   'signOut.action': 'Đăng xuất',
   'signOut.title': 'Đăng xuất?',
-  'signOut.text': 'Điện thoại này sẽ ngừng đồng bộ. Lịch sử sao chép vẫn còn trên máy.',
+  'signOut.text': 'Điện thoại này sẽ ngừng đồng bộ. Lịch sử sao chép và mẫu câu vẫn còn trên máy.',
   'signOut.offline': 'Đã đăng xuất trên điện thoại này. Chưa liên lạc được với máy chủ.',
   'signOut.failed': 'Đồng bộ chưa dừng hẳn. Đợi một chút rồi thử lại.',
 
@@ -938,9 +938,9 @@ const vi = {
   'devices.signOutNamed': 'Đăng xuất máy này: {name}',
   'devices.signOutOthers': 'Đăng xuất mọi máy khác',
   'devices.ask': 'Đăng xuất {name}?',
-  'devices.askText': 'Máy đó ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép và khóa mã hóa cũ vẫn còn trên máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa.',
+  'devices.askText': 'Máy đó ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép, mẫu câu và khóa mã hóa cũ vẫn còn trên máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa.',
   'devices.askOthers': 'Đăng xuất mọi máy khác?',
-  'devices.askOthersText': 'Chỉ điện thoại này còn đăng nhập. Các máy kia ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép và khóa mã hóa cũ vẫn còn trên các máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa.',
+  'devices.askOthersText': 'Chỉ điện thoại này còn đăng nhập. Các máy kia ngừng đồng bộ ngay và phải đăng nhập lại mới dùng tiếp được. Lịch sử sao chép, mẫu câu và khóa mã hóa cũ vẫn còn trên các máy đó. Nếu bạn bị mất máy, hãy đổi mật khẩu nữa.',
   'devices.done': 'Đã đăng xuất {name}.',
   'devices.doneOthers': 'Đã đăng xuất mọi máy khác.',
   'devices.lost': 'Nếu bạn bị mất máy, hãy đổi mật khẩu nữa, vì khóa mã hóa cũ vẫn còn trên máy đó.',
