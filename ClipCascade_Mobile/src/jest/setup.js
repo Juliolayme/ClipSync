@@ -44,5 +44,8 @@ jest.mock('react-native-webrtc', () => ({}));
 
 jest.mock('@react-native-clipboard/clipboard', () => ({__esModule: true, default: {setString: jest.fn()}}));
 
+// React Native's own stand-in answers `false`, and a notice would be gone after a millisecond.
+require('react-native').AccessibilityInfo.getRecommendedTimeoutMillis.mockImplementation(async ms => ms);
+
 require('./phone');
 global.XMLHttpRequest = require('./version-page').Request;
