@@ -900,9 +900,13 @@ class Incoming(Transfer):
     def _first_line(self):
         meeting = self._meet(self.id, crypto.RECEIVER, self.device)
         try:
-            self._send_message({
-                "op": "accept", "transfer": self.id, "addresses": own_addresses(), "port": meeting.port})
-            self._accepted = True
+            self._accepted = True  # First, because the line can break as soon as the other one has read it.
+            try:
+                self._send_message({
+                    "op": "accept", "transfer": self.id, "addresses": own_addresses(), "port": meeting.port})
+            except BaseException:
+                self._accepted = False
+                raise
             meeting.dial(*self._endpoint)
             return self._find_line(meeting, self.id, time.monotonic() + WAIT_FOR_SENDER_SEC)
         finally:
