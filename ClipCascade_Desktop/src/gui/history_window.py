@@ -511,8 +511,10 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         else:
             self._request("copy", self._copied, id=item["id"])
 
-    def _copy_text(self, text, item_id=None):
-        self._request("copy_text", self._copied, text=text, id=item_id)
+    def _copy_text(self, text, image=None):
+        """`image` is the item that the text was read from."""
+        about = {"id": image["id"], "here": bool(image.get("here"))} if image else {}
+        self._request("copy_text", self._copied, text=text, **about)
 
     # The menu of an item ------------------------------------------------------------
 

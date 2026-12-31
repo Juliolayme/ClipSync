@@ -74,7 +74,7 @@ class ImageTextPage:
             shown = self.read_field.get("1.0", "end-1c")
             if shown.strip():
                 self._close_prompt()
-                self._copy_text(shown, item["id"])
+                self._copy_text(shown, item)
 
         command = "Command" if self.root.tk.call("tk", "windowingsystem") == "aqua" else "Control"
         self.read_field.bind(f"<{command}-Return>", lambda event: copy() or "break")

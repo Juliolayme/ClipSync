@@ -1,4 +1,5 @@
 """The history window, seen from the app. The window itself never opens the files and never sees a key."""
+import logging
 import threading
 import time
 
@@ -30,6 +31,8 @@ class HistoryPanel(WindowProcess):
         self.pause = pause  # type= utils.pause.Pause
         self._copy, self._send_on = copy, send
         self.reader = reader or (reading.PictureReader() if reading.is_available() else None)
+        self._serving = threading.local()  # .connection is the window that this thread answers.
+        self._reads_for = None  # The window that wants what is being read.
         self._stays_prepared = False
         self._view = {}  # What the window should show first, once.
         service.add_listener(self.notify_changed)
@@ -66,8 +69,16 @@ class HistoryPanel(WindowProcess):
         self._stop_reading()
         super().close()
 
+    def _serve(self, process, connection):
+        self._serving.connection = connection
+        try:
+            super()._serve(process, connection)
+        finally:
+            if self._reads_for is connection:  # Also when the next window is open already.
+                self._reads_for = None
+                self._stop_reading()
+
     def _window_closed(self):
-        self._stop_reading()
         self.service.keep_ready(False)
         if self._stays_prepared:
             self.prepare()
@@ -100,7 +111,9 @@ class HistoryPanel(WindowProcess):
             self._copy(*found, **({"here": True} if service.is_here(item_id) else {}))
             return True
         if operation == "copy_text":  # A finished snippet, a cleaned address, or the text on the image `id`.
-            self._copy("text", request["text"], **({"here": True} if item_id and service.is_here(item_id) else {}))
+            # The image may be gone by now; the window knows whether it was only for this device.
+            here = request.get("here") or item_id and service.is_here(item_id)
+            self._copy("text", request["text"], **({"here": True} if here else {}))
             return True
         if operation == "read":
             return self._read_image(item_id, request["seq"])
@@ -139,14 +152,21 @@ class HistoryPanel(WindowProcess):
         if kind != "image" or self.reader is None:
             return {"state": "gone", "text": ""}
         text = self.service.found_text(item_id)
-        if text is not None:
+        if text:
             return {"state": reading.DONE, "text": text}
+        asked_by = self._reads_for = getattr(self._serving, "connection", self._connection)
+        job = self.reader.begin()
 
         def work():
-            state, text = self.reader.read(content)
-            if state == reading.DONE and not self.service.keep_found_text(item_id, text):
-                state, text = "gone", ""  # Deleted meanwhile, so nothing of it stays.
-            self._send({"event": "read", "number": number, "state": state, "text": text})
+            state, text = reading.FAILED, ""
+            try:
+                state, text = self.reader.read(content, job)
+                # "Nothing found" is not kept, so that a later version can find more.
+                if text and not self.service.keep_found_text(item_id, text):
+                    state, text = "gone", ""  # Deleted meanwhile, so nothing of it stays.
+            except Exception as error:  # The text can still be shown if only keeping it failed.
+                logging.error("Could not read an image or keep its text (%s)", type(error).__name__)
+            self._send({"event": "read", "number": number, "state": state, "text": text}, asked_by)
 
         threading.Thread(target=work, name="ReadImage", daemon=True).start()
         return {"state": "reading", "text": ""}

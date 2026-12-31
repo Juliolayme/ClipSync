@@ -127,15 +127,15 @@ Thử trên máy ảo Windows Server 2022 và 2025 của GitHub, không cài gì
 
 **Cách đo.** 40 ảnh tự vẽ, chữ tự viết, không có ảnh hay thông tin của ai: [ocr_trial/texts.py](ocr_trial/texts.py), [ocr_trial/pictures.py](ocr_trial/pictures.py). Con số là phần trăm chữ phải sửa tay, tính cả dấu và chữ hoa, không tính xuống dòng. Cách làm rõ ảnh được chọn trên một bộ chữ tập riêng, rồi mới đọc 40 ảnh. Chạy lại: `python docs/v1/ocr_trial/read_trial.py thư-mục`.
 
-| Nhóm | Số ảnh | Lần đọc đầu | Sau khi sửa | Mức phải đạt |
-|---|---|---|---|---|
-| Ảnh chụp màn hình và tin nhắn | 22 | 0,42% | 0,45% | 3% |
-| Trang quét | 7 | 0,19% | 0,16% | 5% |
-| Hóa đơn | 6 | 8,8% | 2,5% | |
-| Ảnh chụp nghiêng, ánh sáng lệch | 5 | 43% | 4,0% | |
-| Tất cả | 40 | 4,6% | 0,9% | |
+| Nhóm | Số ảnh | Lần đọc đầu | Sau khi sửa | Trên Windows, phông Windows | Mức phải đạt |
+|---|---|---|---|---|---|
+| Ảnh chụp màn hình và tin nhắn | 22 | 0,42% | 0,45% | 1,1% | 3% |
+| Trang quét | 7 | 0,19% | 0,16% | 1,7% | 5% |
+| Hóa đơn | 6 | 8,8% | 2,5% | 3,4% | |
+| Ảnh chụp nghiêng, ánh sáng lệch | 5 | 43% | 4,0% | 5,5% | |
+| Tất cả | 40 | 4,6% | 0,9% | 1,9% | |
 
-Cột "sau khi sửa" đo trên cùng 40 ảnh đã thấy lỗi, nên không còn khách quan như cột đầu. Với ảnh nghiêng, bộ chữ khác cho số xấu hơn: khoảng 12% trên 20 ảnh nghiêng 3 đến 13 độ và mờ dần.
+Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằng Segoe UI, Arial, Times New Roman, Consolas và Tahoma, đo trên máy của GitHub (Actions 52930856242), nên gần với ảnh thật hơn. Cột "sau khi sửa" đo trên cùng 40 ảnh đã thấy lỗi, nên không còn khách quan như cột đầu. Với ảnh nghiêng, bộ chữ khác cho số xấu hơn: khoảng 12% trên 20 ảnh nghiêng 3 đến 13 độ và mờ dần.
 
 **Đọc kém ở đâu.**
 
@@ -147,7 +147,7 @@ Cột "sau khi sửa" đo trên cùng 40 ảnh đã thấy lỗi, nên không c�
 
 - Chỉ kèm dữ liệu tiếng Việt (1,7 MB). Nó đọc tiếng Anh đúng như bộ tiếng Anh, còn thêm bộ tiếng Anh thì chữ Việt hay mất dấu hơn.
 - Thứ tự đọc do app tự xếp ([ocr/layout.py](../../ClipCascade_Desktop/src/ocr/layout.py)): Tesseract hay đọc ngang qua danh sách bên trái và trang bên phải. Giá tiền vẫn nằm cùng dòng với món hàng.
-- Chữ đã đọc được cất cùng ảnh, nên lần sau mở ra ngay, không đọc lại.
+- Chữ đã đọc được cất cùng ảnh, nên lần sau mở ra ngay, không đọc lại. Không thấy chữ thì không cất gì, để bản sau đọc lại được.
 - Ảnh "Chỉ trên máy này" thì chữ chép ra từ ảnh đó cũng chỉ ở trên máy này.
 - Chưa có trên Linux và macOS: hai bản đó không kèm Tesseract nên không hiện mục này.
 

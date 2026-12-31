@@ -4,6 +4,7 @@ import os
 import threading
 import time
 import unittest
+from unittest import mock
 
 import v1_support
 
@@ -64,6 +65,10 @@ class TestPicture(unittest.TestCase):
         ImageDraw.Draw(image).rectangle((100, 40, 180, 50), fill=(0, 0, 0, 255))
         self.assertEqual(picture.flatten(image).getpixel((5, 5)), 255)
         self.assertIsNotNone(picture.prepare(image))
+        for mode in ("RGBA", "LA"):  # White letters for a dark page.
+            image = Image.new("RGBA", (300, 100), (0, 0, 0, 0))
+            ImageDraw.Draw(image).rectangle((100, 40, 180, 50), fill=(255, 255, 255, 255))
+            self.assertIsNotNone(picture.prepare(image.convert(mode)), mode)
 
     def test_a_little_text_on_a_large_screen_is_seen(self):
         image = Image.new("RGB", (3840, 2160), "white")
@@ -73,8 +78,9 @@ class TestPicture(unittest.TestCase):
     def test_size(self):
         self.assertEqual(picture.scale_for(400, 300), 3)
         self.assertEqual(picture.scale_for(1920, 1080), 1.5)
-        for size in ((3840, 2160), (4000, 3000), (8000, 8000), (1, 64_000_000)):
+        for size in ((3840, 2160), (4000, 3000), (8000, 8000), (130, 12_000), (22_500, 60)):
             scale = picture.scale_for(*size)
+            self.assertLessEqual(max(size) * scale, 32_767)
             self.assertLessEqual(size[0] * size[1] * scale * scale, picture.MAX_PIXELS * 1.001)
 
     def test_slant_is_undone(self):
@@ -116,6 +122,11 @@ class TestLayout(unittest.TestCase):
         self.assertEqual([line for line in layout.as_text(found).splitlines() if line], [
             "TIỆM TRÀ", "Trà sen 2 58.000", "Bánh 1 9.000", "Cộng 67.000", "Cảm ơn và hẹn gặp lại quý khách"])
 
+    def test_a_form_keeps_what_was_filled_in_on_its_row(self):
+        form = (("Họ tên", "Nguyễn Văn An"), ("Địa chỉ", "Đà Nẵng"), ("Nghề nghiệp", "Giáo viên"))
+        found = [self.piece(place, row, text) for row, cells in enumerate(form) for place, text in zip((0, 300), cells)]
+        self.assertEqual(layout.as_text(found).splitlines(), [" ".join(cells) for cells in form])
+
     def test_a_conversation_keeps_its_order(self):
         found = [self.piece(0, 0, "Alo"), self.piece(400, 1, "Ừ"), self.piece(0, 2, "Đi chưa"), self.piece(400, 3, "Rồi")]
         self.assertEqual([line for line in layout.as_text(found).splitlines() if line], ["Alo", "Ừ", "Đi chưa", "Rồi"])
@@ -123,7 +134,8 @@ class TestLayout(unittest.TestCase):
     def test_a_title_over_two_columns(self):
         found = [self.piece(100, 0, "Tiêu đề chạy ngang qua cả hai cột báo", top=-40)]
         for row in range(4):
-            found += [self.piece(0, row, f"trái {row} vài chữ nữa"), self.piece(300, row, f"phải {row} vài chữ nữa")]
+            found += [self.piece(0, row, f"trái {row} thêm vài chữ nữa"),
+                      self.piece(300, row, f"phải {row} thêm vài chữ nữa")]
         lines = [line for line in layout.as_text(found).splitlines() if line]
         self.assertEqual([line.split()[0] for line in lines], ["Tiêu"] + ["trái"] * 4 + ["phải"] * 4)
 
@@ -162,6 +174,20 @@ class TestTesseract(unittest.TestCase):
     def test_a_headline_cut_out_of_a_screen(self):
         self.assertEqual(reading.read_picture(written(["GIẢM GIÁ LỚN"], size=90, width=900)), "GIẢM GIÁ LỚN")
 
+    def test_a_few_short_words(self):
+        for size in (15, 22):
+            words = reading.read_picture(written(["Chi", "VND", "Hủy", "Lưu", "12"], size=size)).split()
+            self.assertGreaterEqual(len({"Chi", "VND", "Lưu", "12"} & set(words)), 3, words)
+
+    def test_a_very_long_screenshot(self):
+        lines = [f"Dòng thứ {row} của trang rất dài" for row in range(330)]
+        text = reading.read_picture(written(lines))
+        self.assertIn("Dòng thứ 5 của", text)
+        self.assertIn("Dòng thứ 329 của", text)
+
+    def test_grain_is_not_text(self):
+        self.assertEqual(reading.read_picture(Image.effect_noise((400, 300), 50)), "")
+
     def test_nothing_to_read(self):
         self.assertEqual(reading.read_picture(Image.new("RGB", (500, 300), "white")), "")
 
@@ -171,6 +197,10 @@ class TestTesseract(unittest.TestCase):
 def _answers(connection):
     connection.recv_bytes()
     connection.send("chữ")
+
+
+def _fails(connection):
+    raise MemoryError("not for a window or a log")
 
 
 def _dies(connection):
@@ -196,11 +226,12 @@ class TestReader(unittest.TestCase):
         large = bytes(8 * 1024 * 1024)
         for work, limit, state in (
                 (_answers, 30, (service.DONE, "chữ")), (_dies, 30, (service.FAILED, "")),
+                (_fails, 30, (service.FAILED, "")),
                 (_dies_after_reading, 30, (service.FAILED, "")), (_never_answers, 2, (service.SLOW, "")),
                 (_never_listens, 2, (service.SLOW, ""))):
             reader = service.PictureReader(work, limit)
             self.assertEqual(reader.read(large), state, work.__name__)
-            self.assertIsNone(reader._process)
+            self.assertIsNone(reader._job)
 
     def test_a_damaged_picture_and_a_real_one(self):
         need_tesseract()
@@ -213,14 +244,14 @@ class TestReader(unittest.TestCase):
         thread = threading.Thread(target=lambda: results.append(reader.read(b"x")), daemon=True)
         thread.start()
         deadline = time.monotonic() + 20
-        while reader._process is None and time.monotonic() < deadline:
+        while (reader._job is None or reader._job.process is None) and time.monotonic() < deadline:
             time.sleep(0.01)
         return thread
 
     def test_stopping_and_starting_another(self):
         reader, results = service.PictureReader(_never_answers), []
         first = self.read_in_background(reader, results)
-        process = reader._process
+        process = reader._job.process
         reader.stop()
         first.join(20)
         self.assertEqual(results, [(service.STOPPED, "")])
@@ -233,6 +264,15 @@ class TestReader(unittest.TestCase):
         self.assertEqual(results[1:], [(service.STOPPED, "")])
         reader.stop()  # Nothing is running; that is fine.
 
+    def test_stopped_before_it_started(self):
+        reader = service.PictureReader(_answers)
+        job = reader.begin()
+        reader.stop()
+        self.assertEqual(reader.read(b"x", job), (service.STOPPED, ""))
+        late, current = reader.begin(), reader.begin()
+        self.assertEqual(reader.read(b"x", late), (service.STOPPED, ""), "it must not end the newer one either")
+        self.assertEqual(reader.read(b"x", current), (service.DONE, "chữ"))
+
 
 class FakeReader:
     def __init__(self, answer=(service.DONE, "HÓA ĐƠN\nTiền điện tháng 12"), wait=False):
@@ -241,9 +281,14 @@ class FakeReader:
         if not wait:
             self.go_on.set()
 
-    def read(self, content):
+    def begin(self):
+        return "job"
+
+    def read(self, content, job):
         self.read_images.append(content)
         self.go_on.wait(20)
+        if isinstance(self.answer, Exception):
+            raise self.answer
         return self.answer
 
     def stop(self):
@@ -322,22 +367,55 @@ class TestHistory(ServiceCase):
         self.start(FakeReader((service.DONE, "")))
         self.ask("read", id=self.image_id)
         self.assertEqual(self.later()["state"], "done")
-        self.assertEqual(self.ask("read", id=self.image_id), {"state": "done", "text": ""})
+        self.assertIsNone(self.history.found_text(self.image_id), "a later version may find something")
         self.assertNotIn("·", item_title(self.history.list()[-1]))
 
     def test_text_of_an_image_kept_here_stays_here(self):
         self.start(FakeReader())
         self.ask("copy_text", text="đã sửa", id=self.image_id)
         self.ask("copy_text", text="mẫu câu")
-        self.ask("copy_text", text="từ mục khác", id=self.text_id)
-        self.assertEqual(self.copied, [("đã sửa", True), ("mẫu câu", False), ("từ mục khác", False)])
+        self.ask("copy_text", text="từ mục khác", id=self.text_id, here=False)
+        self.history.delete(self.image_id)
+        self.ask("copy_text", text="ảnh đã mất", id=self.image_id, here=True)
+        self.assertEqual(self.copied, [
+            ("đã sửa", True), ("mẫu câu", False), ("từ mục khác", False), ("ảnh đã mất", True)])
+
+    def test_errors_do_not_leave_the_page_waiting(self):
+        self.start(FakeReader(OSError("no more processes")))
+        self.ask("read", id=self.image_id)
+        self.assertEqual(self.later()["state"], "failed")
+        self.start(FakeReader())
+        with mock.patch.object(self.history, "keep_found_text", side_effect=OSError("disk full")):
+            self.ask("read", id=self.image_id)
+            answer = self.later()
+        self.assertEqual((answer["state"], answer["text"][:7]), ("done", "HÓA ĐƠN"))
 
     def test_reading_ends_with_the_window_and_the_app(self):
         self.start(FakeReader())
         self.ask("read_stop")
-        self.panel._window_closed()
+        self.assertEqual(self.reader.stops, 1)
         self.panel.close()
-        self.assertEqual(self.reader.stops, 3)
+        self.assertEqual(self.reader.stops, 2)
+
+    def test_a_window_that_closes_ends_only_its_own_reading(self):
+        self.start(FakeReader(wait=True))
+        windows = []
+        for number in (1, 1):
+            app_end, window_end = multiprocessing.Pipe()
+            thread = threading.Thread(target=self.panel._serve, args=(mock.Mock(), app_end), daemon=True)
+            thread.start()
+            window_end.send({"op": "read", "seq": number, "id": self.image_id})
+            self.assertEqual(window_end.recv()["value"]["state"], "reading")
+            windows.append((window_end, thread))
+        windows[0][0].close()
+        windows[0][1].join(20)
+        self.assertEqual(self.reader.stops, 0)
+        self.reader.go_on.set()
+        self.assertTrue(windows[1][0].poll(20))
+        self.assertEqual(windows[1][0].recv()["event"], "read")
+        windows[1][0].close()
+        windows[1][1].join(20)
+        self.assertEqual(self.reader.stops, 1)
 
     def test_without_tesseract_it_is_not_offered(self):
         self.start(FakeReader())

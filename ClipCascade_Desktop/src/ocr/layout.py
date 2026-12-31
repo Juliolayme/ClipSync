@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from statistics import median
 
 MANY = 500  # More pieces than on a full screen of small text. They are read row by row, to stay quick.
+FEW_WORDS = 4  # Vietnamese syllables count as words. The lines of an article have more.
 WIDE = 1.5  # Times the height of a line. Words of one sentence never stand this far apart.
 
 
@@ -70,6 +71,15 @@ def _are_amounts(cells, others):
     return len(level) > 1 and level_numbers >= max(0.5 * len(level), 0.6 * len(numbers))
 
 
+def _are_answers(cells, others):
+    """Whether these are what was filled in next to the names of the fields, row for row and in a few words."""
+    def fits(some, rest):
+        short = sum(len(piece.text.split()) for piece in some) <= FEW_WORDS * len(some)
+        return short and sum(any(piece.beside(other) for other in rest) for piece in some) >= 0.8 * len(some)
+
+    return len(cells) > 1 and fits(cells, others) and fits(others, cells)
+
+
 def _side_by_side(one, other):
     """Two columns, and not the messages of two people, who write below each other."""
     few, many = sorted((one, other), key=len)
@@ -80,7 +90,8 @@ def _side_by_side(one, other):
 def _columns(found, height):
     result = []
     for column in _split(found, lambda piece: piece.left, lambda piece: piece.right, WIDE * height):
-        if result and (_are_amounts(column, result[-1]) or not _side_by_side(result[-1], column)):
+        if result and (_are_amounts(column, result[-1]) or _are_answers(column, result[-1])
+                       or not _side_by_side(result[-1], column)):
             result[-1] = result[-1] + column
         else:
             result.append(column)

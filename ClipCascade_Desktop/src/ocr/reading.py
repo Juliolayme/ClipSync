@@ -6,10 +6,11 @@ from ocr.layout import as_text, pieces
 from ocr.picture import prepare
 
 LANGUAGE = "vie"  # Reads English too. Adding "eng" made it lose marks in the trial and find nothing more.
-MAX_CHARS = 10_000
+MAX_CHARS = 100_000  # More than can be read on a picture of the size allowed.
 SURE = 75  # Tesseract's own confidence, 0 to 100. Text it reads correctly nearly always has more than 90.
 WELL_READ = 88  # Below this for the whole picture, it is prepared in another way and read once more.
-FEW = 4  # A line with fewer letters than this is more often an icon or a corner than text.
+NOT_GRAIN = 60  # Grass or grain, read as if it were scattered words, gives 20 to 40.
+FEW, FEW_SURE = 4, 70  # A line with fewer letters has to be this sure: often it is an icon or a corner.
 
 
 def data_folder():
@@ -22,11 +23,17 @@ def read_picture(image, folder=None, language=LANGUAGE):
     import tesserocr
 
     with tesserocr.PyTessBaseAPI(path=folder or data_folder(), lang=language, psm=tesserocr.PSM.AUTO) as api:
-        found, sure = _read(api, tesserocr.RIL, prepare(image))
+        ready = prepare(image)
+        found, sure = _read(api, tesserocr.RIL, ready)
         if sure < WELL_READ:
-            again, surer = _read(api, tesserocr.RIL, prepare(image, one_surface=True))
+            other = prepare(image, one_surface=True)
+            again, surer = _read(api, tesserocr.RIL, other)
             if _letters(again) * surer > _letters(found) * sure:
                 found = again
+            if not found:  # A few short words far apart are not a page to Tesseract.
+                api.SetPageSegMode(tesserocr.PSM.SPARSE_TEXT)
+                few, sure = _read(api, tesserocr.RIL, ready or other)
+                found = few if sure > NOT_GRAIN else []
     return as_text(found)[:MAX_CHARS]
 
 
@@ -73,5 +80,5 @@ def _without_marks(line):
     count = sum(size for size, _ in letters)
     if not count:
         return []
-    needed = SURE if count < FEW else SURE / 2
+    needed = FEW_SURE if count < FEW else SURE / 2
     return line if sum(size * sure for size, sure in letters) / count >= needed else []

@@ -6,24 +6,26 @@ from PIL import Image, ImageChops, ImageFilter, ImageStat
 FULL_WIDTH = 2200
 MIN_SCALE, MAX_SCALE = 1.5, 3
 MAX_PIXELS = 12_000_000  # More than an A4 page at 300 dots per inch. Beyond it reading only gets slower.
+MAX_SIDE = 30_000  # Tesseract refuses more than 32,767.
 MAX_SLANT = 15
 FAINTEST = 24  # Of 255. Anything closer to its surroundings is no letter.
 FEWEST_POINTS = 20
 
 
-def flatten(image):
-    """The picture in grey, with what is see-through shown on white."""
-    if image.mode in ("LA", "PA") or "transparency" in image.info:
-        image = image.convert("RGBA")
-    if image.mode == "RGBA":
-        white = Image.new("RGBA", image.size, "white")
-        image = Image.alpha_composite(white, image)
+def is_see_through(image):
+    return image.mode in ("LA", "PA", "RGBA") or "transparency" in image.info
+
+
+def flatten(image, behind="white"):
+    """The picture in grey, with this colour behind what is see-through."""
+    if is_see_through(image):
+        image = Image.alpha_composite(Image.new("RGBA", image.size, behind), image.convert("RGBA"))
     return image.convert("L")
 
 
 def scale_for(width, height):
     scale = max(MIN_SCALE, min(MAX_SCALE, FULL_WIDTH / width))
-    return min(scale, (MAX_PIXELS / (width * height)) ** 0.5)
+    return min(scale, (MAX_PIXELS / (width * height)) ** 0.5, MAX_SIDE / max(width, height))
 
 
 def _resized(image, scale):
@@ -85,7 +87,13 @@ def slant(image):
 
 def prepare(image, one_surface=False):
     """Return the picture to read, or None if there is nothing on it. See on_white for `one_surface`."""
-    image = flatten(image)
+    ready = _prepare(flatten(image), one_surface)
+    if ready is None and is_see_through(image):  # White letters, made for a dark page.
+        ready = _prepare(flatten(image, "black"), one_surface)
+    return ready
+
+
+def _prepare(image, one_surface):
     if scale_for(*image.size) < 1:  # A photo from a new phone. The rest is quicker on what will be read anyway.
         image = _resized(image, scale_for(*image.size))
     image = on_white(image, one_surface)

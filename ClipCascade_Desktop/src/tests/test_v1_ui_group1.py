@@ -248,7 +248,10 @@ class FakeReader:
         self.answer = state, text
         self.go_on, self.stops = threading.Event(), 0
 
-    def read(self, content):
+    def begin(self):
+        return "job"
+
+    def read(self, content, job):
         self.go_on.wait(20)
         return self.answer
 
