@@ -43,7 +43,7 @@ class HeldService:
         self._deleted = set()  # Ids of parcels from this device that the server still has to throw away.
         self._waiting = []  # Parcels for this device, as the server lists them.
         self._put_off = set()  # Ids of those that could not be saved. Tried again on the next connection.
-        self._told = set()  # Ids of those whose person has heard why.
+        self._told = {}  # Those whose person has heard why. Id: the reason, as a key under "files_end.".
         self._download = None
         self._outbox = queue.SimpleQueue()
         self._known = None  # The connection, the devices on it and the setting when the server was asked last.
@@ -214,12 +214,12 @@ class HeldService:
     def _look(self):
         started = time.monotonic()
         self._devices = self._signed_in.devices()
+        for_me = mine = []  # A server that was switched off has thrown everything away.
         if self.refusal is None:
             self._say_results()
             for_me, mine = self._client.list()
-        else:
-            for_me = mine = []  # A server that was switched off has thrown everything away.
-        self._take_mine(mine, started)
+        if self.refusal in (None, "held_off"):  # An older server knows nothing, also not that something is gone.
+            self._take_mine(mine, started)
         self._take_for_me(for_me)
         self.files.changed()
 
@@ -325,7 +325,8 @@ class HeldService:
         if self.holds_back or self.files.signals.state != READY:
             return None
         return next((parcel for parcel in self._waiting if parcel["id"] not in self._put_off
-                     and parcel["id"] not in self._over[TAKEN] and parcel["id"] not in self._results), None)
+                     and parcel["id"] not in self._over[TAKEN] and parcel["id"] not in self._results
+                     and not (self._client.used_up and self._told.get(parcel["id"], "").startswith("held_used_up"))), None)
 
     def _receive(self):
         while True:
@@ -378,7 +379,7 @@ class HeldService:
         self._download = None
         if download.reason == "done":
             return "saved"
-        self._told.add(download.id)
+        self._told[download.id] = download.reason
         if download.declined:
             return "declined"
         return "damaged" if download.reason == "damaged" else None

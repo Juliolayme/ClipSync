@@ -94,6 +94,8 @@ def _end_text(transfer):
         reason = "saved" if receiving else "held_saved" if held else "sent"
     elif held and reason == "space_here":
         reason = "held_space_here"
+    elif receiving and reason in ("held_used_up_day", "held_used_up_month"):
+        reason += "_here"  # It is not for the person here to try again.
     text = reason_text(
         reason, **{key: transfer.get(key) for key in ("device", "folder", "file", "limit", "used")})
     if transfer["reason"] == "done" and transfer["folders"] and not kept:

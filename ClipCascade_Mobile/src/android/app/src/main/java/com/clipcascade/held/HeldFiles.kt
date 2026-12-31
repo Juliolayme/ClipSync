@@ -157,6 +157,7 @@ internal class HeldFiles(
     private var accountBytes: Long? = null
     private var devices = emptyList<HeldDevice>()
     private var forMe = emptyList<HeldEntry>()
+    private var isUsedUp = false
     private val transfers = LinkedHashMap<String, HeldTransfer>()
 
     /** Could not be saved. Tried again with the next connection. */
@@ -249,14 +250,21 @@ internal class HeldFiles(
             val devices = asking.devices().orEmpty()
             // What moves during the question is not as the answer says.
             val held = synchronized(lock) { transfers.values.filterTo(HashSet()) { it.outgoing && (it.isHeld || it.outcome != null) } }
-            val list = if (synchronized(lock) { problem } == null) asking.list() else null
+            // A server that was switched off has thrown everything away. An older one knows nothing, also not that something is gone.
+            val list = when (synchronized(lock) { problem }) {
+                null -> asking.list()
+                "off" -> HeldList(emptyList(), emptyList(), false)
+                else -> null
+            }
             synchronized(lock) {
                 isKnown = true
                 this.devices = devices
-                forMe = list?.forMe.orEmpty().filter { it.kind == HeldEntry.DEVICE }
+                if (list != null) {
+                    forMe = list.forMe.filter { it.kind == HeldEntry.DEVICE }
+                    isUsedUp = list.isUsedUp
+                }
             }
-            // A server that was switched off has thrown everything away.
-            val over = compare(list?.mine.orEmpty().filter { it.kind == HeldEntry.DEVICE }, held)
+            val over = if (list == null) emptyList() else compare(list.mine.filter { it.kind == HeldEntry.DEVICE }, held)
             host.changed()
             receive()
             tellAgain()
@@ -449,6 +457,12 @@ internal class HeldFiles(
             tell(entry.id, "unreadable")
             return null
         }
+        // Said once, not again with each connection.
+        val before = synchronized(lock) { transfers[entry.id]?.outcome.takeIf { isUsedUp } }
+        if (before == Outcome.HELD_DAY_HERE || before == Outcome.HELD_MONTH_HERE) {
+            synchronized(lock) { left.add(entry.id) }
+            return null
+        }
         val transfer = HeldTransfer(entry.id, false, note.from, note.name, note.count, note.folders, note.bytes)
         var problem: Outcome? = null
         val storage = try {
@@ -467,7 +481,6 @@ internal class HeldFiles(
             transfer.end(problem!!)
             synchronized(lock) {
                 left.add(entry.id)
-                // Said once, not again with each connection.
                 if (transfers[entry.id]?.outcome != problem) add(transfer)
             }
             host.changed()
@@ -510,7 +523,7 @@ internal class HeldFiles(
             } catch (failure: Failure) {
                 transfer.end(stillThere(failure.outcome))
             } catch (refused: Refused) {
-                if (refused.reason != "busy") transfer.end(outcomeOf(refused) ?: Outcome.HELD_GONE)
+                if (refused.reason != "busy") transfer.end(stillThere(outcomeOf(refused) ?: Outcome.HELD_GONE))
                 else synchronized(lock) { if (transfer.outcome == null) lock.wait(limits.busy) }
             } catch (_: IOException) {
                 if (transfer.outcome != null) break
@@ -529,6 +542,8 @@ internal class HeldFiles(
     private fun stillThere(outcome: Outcome) = when (outcome) {
         Outcome.NO_SPACE -> Outcome.HELD_NO_SPACE
         Outcome.NOT_SAVED -> Outcome.HELD_NOT_SAVED
+        Outcome.HELD_DAY -> Outcome.HELD_DAY_HERE
+        Outcome.HELD_MONTH -> Outcome.HELD_MONTH_HERE
         else -> outcome
     }
 

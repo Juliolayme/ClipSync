@@ -140,11 +140,11 @@ Refusals of the others: 403 `off` for all of them, 400 `form`, 404 `gone` (`DELE
 - **Break of the network while sending:** go on where the server is (`GET /held`, or the 409) for up to 10 minutes. Quitting the app or signing out while it is `coming` ends it (`DELETE`). After a break the next request has half as many records: a `PUT` counts only as a whole, so the same size again might never get through. Uploads have a queue of their own, so that one which waits does not hold up what goes straight to another device. A parcel that is `ready` needs the sender no more.
 - **Receiving** is by itself, like files of one's own devices today (D82): on `HELD` and after connecting, one after the other, when "receive files" is on. It uses the same folder, the same rows and the same notice as other received files, with "gửi lúc máy này tắt". A break: go on with the record that is missing, on the next connection. That holds as long as the app runs. When it is closed in the middle, the parcel comes anew from the start: files that were whole already stay, so they are there twice, the second time with a number (the row says how many were saved). They are not removed, because the person may have them in use. No space: say so, leave it on the server, try again on the next connection. `taken` is said only after the last file has its final name.
 - **Hủy** on a device that is receiving says `declined`. The sender reads "{device} đã hủy".
-- Traffic that is used up while receiving, and a folder that cannot be written, count like no space.
+- Traffic that is used up while receiving (H28), and a folder that cannot be written, count like no space.
 - A note that does not open: `unreadable`, and nothing is shown here. A record that does not open is fetched once more, then `damaged`.
 - While sync is paused nothing is fetched, as for other content. What is only partly here when sync is paused or receiving is switched off stays as it is and goes on afterwards.
 - What became of a parcel here is noted down before the server is told, with the result, so that something declined does not come again after a restart. Not on the desktop what did not open: anybody can make up such notes, and nothing of it is here.
-- Something that waited and is not in the list any more, or whose server keeps nothing any more, is said (H26), never just gone from the list.
+- Something that waited and is not in the list any more, or whose server says that keeping files is switched off, is said (H26), never just gone from the list. A server that says nothing about keeping files is an older one that was put back: it knows of nothing, so everything here goes on waiting as it is, and it still counts when the newer one is back.
 - While a transfer is running on Android, the same service, processor and Wi-Fi lock as for other files.
 - **On Android:** `com/clipcascade/held`. `HeldContent.kt` (records), `HeldNotes.kt`, `HeldClient.kt` (requests) and `HeldMoves.kt` (upload and download) know nothing about devices that are off, `HeldFiles.kt` does. The list of devices is asked for with each `DEVICES`, each `HELD`, and every 10 seconds while the screen is open.
   An end that the phone has shown is deleted from the server at once, so that it is news only once. The person who cancels something that waits sees "Đang hủy…" until the server has answered, because the other device may have it by then.
@@ -197,7 +197,7 @@ Tickets are in memory only, compared in constant time, at most 500 for a link, t
 
 **The last download.** Once it is taken the link is `gone` for everybody else, its content stays for 6 h at most, until everybody with a ticket has said that they are done, and then its state is `usedUp`. In `GET /held` it is `ready` with `"downloadsLeft":0` until then. `downloadsLeft` is only there when `downloads` is not 0.
 
-**Traffic.** Records count for the account. Everything else that these requests and pages send counts for the address, in the 64 MiB that everybody may load of the public pages (SHARE.md), then 429 `wait`.
+**Traffic.** Records count for the account. Everything else that these requests and pages send counts for the address, in the 72 MiB that everybody may load of the public pages (SHARE.md), then 429 `wait`.
 
 When the traffic of the day or month is used up the pages say so and when to try again; the owner sees it as well.
 
@@ -217,7 +217,7 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 |---|---|---|
 | H1 heading | Đang tắt, máy chủ giữ giúp tối đa 24 giờ | Off now. The server keeps the files for up to 24 hours |
 | H2 | Tệp được mã hóa trên máy này. Máy chủ không đọc được, và xóa ngay khi {device} nhận xong. | Files are encrypted on this device. The server cannot read them and deletes them as soon as {device} has them. |
-| H3 | Cập nhật ClipCascade trên {device} rồi mở app một lần để dùng được. | Update ClipCascade on {device} and open it once to use this. |
+| H3 | Cập nhật ClipCascade trên {device}, bật mã hóa ở đó, rồi mở app một lần để dùng được. | Update ClipCascade on {device}, switch encryption on there, and open it once to use this. |
 | H4 | Máy chủ này chưa bật việc giữ tệp. Người quản lý máy chủ bật bằng `CC_HELD_FILES_ACCOUNT_MiB`. | This server does not keep files. Whoever runs it can switch this on with `CC_HELD_FILES_ACCOUNT_MiB`. |
 | H5 | Hãy cập nhật máy chủ để gửi được khi máy kia đang tắt. | Update the server to send to a device that is off. |
 | H6 | Bật mã hóa để gửi được khi máy kia đang tắt. | Switch encryption on to send to a device that is off. |
@@ -243,6 +243,7 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 | H25 while receiving is held back | Đang chờ vì đồng bộ hoặc nhận tệp đang tạm dừng | Waiting, because sync or receiving files is paused |
 | H26 not on the server any more | Máy chủ không còn giữ tệp này. Nếu {device} chưa nhận được thì bạn gửi lại nhé. | The server no longer has these files. If {device} has not received them, send them again. |
 | H27 button for old logins too | Hiện mọi máy đang tắt ({count}) | Show everything that is off ({count}) |
+| H28 the traffic is used up while receiving, once | Hôm nay đã hết mức truyền qua máy chủ. Máy chủ vẫn giữ tệp, tệp sẽ tự về sau. (Month: Tháng này …) | Today's traffic through the server is used up. The server still has the files. They come later. (This month's …) |
 | L1 | Ai có link này đều tải được. Chỉ gửi cho người bạn muốn. | Anybody with this link can download. Send it only to people you mean to have it. |
 | L2 | Người khác chưa mở được link từ máy chủ này, vì địa chỉ của nó là `http://`. Link cần máy chủ có HTTPS. | Others cannot open links from this server yet, because its address is `http://`. Links need a server with HTTPS. |
 | L3 | Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng `CC_LINKS_ENABLED=true`. | Links are switched off on this server. Whoever runs it can switch them on with `CC_LINKS_ENABLED=true`. |

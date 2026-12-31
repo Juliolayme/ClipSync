@@ -67,6 +67,7 @@ class HeldClient(AccountClient):
     def __init__(self, config):
         super().__init__(config)
         self._http = requests.Session()
+        self.used_up = False  # Whether the server had traffic left for the account when it gave the last list.
         # The cookie of the login goes along by hand, and none that a server sets may take its place.
         self._http.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
 
@@ -90,6 +91,7 @@ class HeldClient(AccountClient):
     def list(self):
         """What the server has for this device and from it, and how much the account has there."""
         found = self._object(self._ask("GET", URL))
+        self.used_up = "usedUp" in found
         for_me = [parcel for parcel in self._parcels(found, "forMe") if parcel.get("kind") == "device"]
         mine = [parcel for parcel in self._parcels(found, "mine") if parcel.get("kind") == "device"
                 and parcel.get("state") in STATES and isinstance(parcel.get("to"), str)]

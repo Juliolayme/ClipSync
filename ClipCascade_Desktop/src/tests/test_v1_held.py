@@ -565,6 +565,30 @@ class TestWaiting(HeldCase):
         self.server.drop_all()
         self.assertEqual(self.wait_end(desk), "held_lost")
 
+    def test_an_older_server_that_was_put_back_says_nothing(self):
+        desk = self.desk()
+        self.send(desk, self.write("a.bin", b"abc"))
+        self.wait_held(desk)
+        for held in (None, self.server.held):
+            before = desk.signals.own_id
+            self.server.held = held
+            self.server.drop_all()
+            wait(lambda: desk.signals.own_id not in (None, before), "the next connection")
+            wait(lambda: (desk.held.refusal is None) == (held is not None), "knowing the server")
+            time.sleep(0.3)
+            self.wait_held(desk)
+        self.device("Điện thoại", "lan.phone")
+        self.assertEqual(self.wait_end(desk), "done")
+
+    def test_without_encryption_nothing_is_said_to_be_lost(self):
+        desk = self.desk()
+        self.send(desk, self.write("a.bin", b"abc"))
+        self.wait_held(desk)
+        desk.config.data["cipher_enabled"] = False
+        desk.look()
+        time.sleep(0.3)
+        self.wait_held(desk)
+
     def test_cancelling_in_the_moment_when_it_is_whole(self):
         desk = self.desk()
         keep = desk.held.keep
@@ -785,6 +809,25 @@ class TestReceiving(HeldCase):
         self.server.drop("Điện thoại")
         wait(lambda: self.last(phone)["reason"] == "done", "the next connection")
         self.assertEqual(len(phone.transfers()), 1, "in the place of the first try")
+        self.assertEqual(self.read(phone.test_folder), {"a.bin": b"abc"})
+
+    def test_traffic_that_is_used_up_leaves_it_there(self):
+        self.waiting()
+        wait(lambda: self.ended, "the notice that it waits")
+        self.server.traffic = 0
+        phone = self.device("Điện thoại", "lan.phone")
+        self.assertEqual(self.wait_end(phone), "held_used_up_day")
+        self.assertEqual(present.status_text(self.last(phone)),
+                         "Today's traffic through the server is used up. The server still has the files. They come later.")
+        wait(lambda: len(self.ended) == 2, "the notice")
+        before = phone.signals.own_id
+        self.server.drop("Điện thoại")
+        wait(lambda: phone.signals.own_id not in (None, before), "the next connection")
+        time.sleep(0.5)
+        self.assertEqual(len(self.ended), 2, "once is enough")
+        self.server.traffic = None
+        self.server.drop("Điện thoại")
+        wait(lambda: self.last(phone)["reason"] == "done", "the next connection")
         self.assertEqual(self.read(phone.test_folder), {"a.bin": b"abc"})
 
     def test_a_folder_that_cannot_be_used(self):

@@ -666,7 +666,11 @@ STRINGS = {
         "files_end.held_server_full": "The server's disk is almost full, so it cannot take more now.",
         "files_end.held_used_up_day": "Today's traffic through the server is used up. Try again tomorrow.",
         "files_end.held_used_up_month": "This month's traffic through the server is used up. Try again next month.",
-        "files_end.held_cannot_take": "Update ClipCascade on {device} and open it once to use this.",
+        "files_end.held_used_up_day_here": (
+            "Today's traffic through the server is used up. The server still has the files. They come later."),
+        "files_end.held_used_up_month_here": (
+            "This month's traffic through the server is used up. The server still has the files. They come later."),
+        "files_end.held_cannot_take": "Update ClipCascade on {device}, switch encryption on there, and open it once to use this.",
         "files_end.held_off": (
             "This server does not keep files. Whoever runs it can switch this on with "
             "CC_HELD_FILES_ACCOUNT_MiB."
@@ -1685,7 +1689,11 @@ STRINGS = {
         "files_end.held_server_full": "Ổ đĩa của máy chủ gần đầy nên chưa nhận thêm được.",
         "files_end.held_used_up_day": "Hôm nay đã hết mức truyền qua máy chủ. Hãy thử lại ngày mai.",
         "files_end.held_used_up_month": "Tháng này đã hết mức truyền qua máy chủ. Hãy thử lại tháng sau.",
-        "files_end.held_cannot_take": "Cập nhật ClipCascade trên {device} rồi mở app một lần để dùng được.",
+        "files_end.held_used_up_day_here": (
+            "Hôm nay đã hết mức truyền qua máy chủ. Máy chủ vẫn giữ tệp, tệp sẽ tự về sau."),
+        "files_end.held_used_up_month_here": (
+            "Tháng này đã hết mức truyền qua máy chủ. Máy chủ vẫn giữ tệp, tệp sẽ tự về sau."),
+        "files_end.held_cannot_take": "Cập nhật ClipCascade trên {device}, bật mã hóa ở đó, rồi mở app một lần để dùng được.",
         "files_end.held_off": (
             "Máy chủ này chưa bật việc giữ tệp. Người quản lý máy chủ bật bằng "
             "CC_HELD_FILES_ACCOUNT_MiB."

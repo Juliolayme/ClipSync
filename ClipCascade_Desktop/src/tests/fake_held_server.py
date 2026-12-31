@@ -339,6 +339,7 @@ class FakeHeldServer(FakeFileServer):
     def _list(self, cookie):
         now, own = self.now(), device_id(cookie)
         return {
+            **({} if self.traffic is None or self.traffic >= PIECE + OVERHEAD else {"usedUp": "day"}),
             "forMe": [
                 {"id": parcel.id, "kind": "device", "note": parcel.asked["note"], "plainBytes": parcel.plain_bytes,
                  "secondsLeft": parcel.left(now)}

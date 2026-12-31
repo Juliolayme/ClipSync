@@ -55,7 +55,8 @@ internal class HeldEntry(
     }
 }
 
-internal class HeldList(val forMe: List<HeldEntry>, val mine: List<HeldEntry>)
+/** [isUsedUp]: the account has no traffic left for one more record. */
+internal class HeldList(val forMe: List<HeldEntry>, val mine: List<HeldEntry>, val isUsedUp: Boolean)
 
 /** docs/v1/HELD.md, section 4. Everything throws [Refused], or an IOException when nothing says what is the matter. */
 internal class HeldClient(private val requests: HeldRequests) {
@@ -85,7 +86,7 @@ internal class HeldClient(private val requests: HeldRequests) {
 
     fun list(): HeldList {
         val answer = ask("GET", "/held", read = ::json)
-        return HeldList(entries(answer, "forMe"), entries(answer, "mine"))
+        return HeldList(entries(answer, "forMe"), entries(answer, "mine"), "usedUp" in answer)
     }
 
     /** Asks for room, or for the same once more. Answers how many records the server has. */

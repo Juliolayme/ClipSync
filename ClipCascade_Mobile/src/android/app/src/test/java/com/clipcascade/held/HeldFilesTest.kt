@@ -24,6 +24,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -339,6 +340,24 @@ class HeldFilesTest {
         here.ends("heldLost")
     }
 
+    /** It knows of nothing, so it cannot say that something is gone. */
+    @Test fun anOlderServerThatWasPutBackChangesNothing() {
+        val (here, there) = two()
+        here.send(there, Memory(bytes(10), "a"))
+        here.phase("held")
+        here.goOff()
+        here.comeOn(null)
+        until("the older server is known") { here.problem() == "server" }
+        Thread.sleep(100)
+        assertNull(here.one().text("outcome"))
+        here.goOff()
+        here.comeOn()
+        Thread.sleep(100)
+        assertEquals("ready", parcel().state)
+        there.comeOn()
+        here.ends("done")
+    }
+
     @Test fun oneThatIsOnAndDoesNotTakeItIsNotCalledOff() {
         val (here, there) = two()
         here.send(there, Memory(bytes(10), "a"))
@@ -483,6 +502,27 @@ class HeldFilesTest {
         assertEquals("said once", first, there.one())
         assertEquals("ready", parcel().state)
         there.shelf.free = null
+        there.comeOn()
+        until("it arrives") { there.one().text("outcome") == "done" }
+    }
+
+    @Test fun trafficThatIsUsedUpIsSaidOnceAndLosesNothing() {
+        val (here, there) = two()
+        here.send(there, Memory(bytes(10), "a"))
+        here.phase("held")
+        server.isUsedUp = true
+        server.instead = { if ("/records/" in it.path) 429 to """{"reason":"usedUp","until":"day"}""" else null }
+        there.comeOn()
+        there.ends("heldDayHere")
+        val first = there.one()
+        server.asked.clear()
+        there.comeOn()
+        until("it was asked again") { "GET /held" in server.asked }
+        Thread.sleep(50)
+        assertEquals("said once", first, there.one())
+        assertEquals("ready", parcel().state)
+        server.isUsedUp = false
+        server.instead = { null }
         there.comeOn()
         until("it arrives") { there.one().text("outcome") == "done" }
     }

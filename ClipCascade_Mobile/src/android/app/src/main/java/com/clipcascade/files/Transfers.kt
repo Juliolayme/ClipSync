@@ -159,6 +159,8 @@ internal enum class Outcome(val code: String, val cancel: String? = null) {
     HELD_SERVER_FULL("heldServerFull"),
     HELD_DAY("heldDay"),
     HELD_MONTH("heldMonth"),
+    HELD_DAY_HERE("heldDayHere"),
+    HELD_MONTH_HERE("heldMonthHere"),
     HELD_NO_SPACE("heldNoSpace"),
     HELD_NOT_SAVED("heldNotSaved"),
 }

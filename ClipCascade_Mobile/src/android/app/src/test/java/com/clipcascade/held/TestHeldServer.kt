@@ -42,6 +42,9 @@ internal class TestHeldServer {
     @Volatile var instead: (HeldRequest) -> Pair<Int, String>? = { null }
     @Volatile var changeRecord: (Long, ByteArray) -> ByteArray = { _, record -> record }
     @Volatile var accountBytes = 2048L shl 20
+
+    /** Only says so in the list. */
+    @Volatile var isUsedUp = false
     val logins = CopyOnWriteArrayList<Login>()
     val parcels = LinkedHashMap<String, Parcel>()
     val asked = CopyOnWriteArrayList<String>()
@@ -101,7 +104,7 @@ internal class TestHeldServer {
         ))
         val all = parcels.values
         return """{"forMe":[${all.filter { it.to == login.id && it.state == "ready" }.joinToString(",") { "${JsonObject(entry(it) - "to" - "state")}" }}],
-            "mine":[${all.filter { it.sender === login }.joinToString(",") { "${entry(it)}" }}],"inboxes":[],"usedBytes":7}"""
+            "mine":[${all.filter { it.sender === login }.joinToString(",") { "${entry(it)}" }}],"inboxes":[],"usedBytes":7${if (isUsedUp) ""","usedUp":"day"""" else ""}}"""
     }
 
     private fun create(login: Login, asked: JsonObject): Pair<Int, ByteArray> {
