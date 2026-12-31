@@ -3,16 +3,18 @@
 import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
-import {Body, Button, Card, PageHeader, Screen, Small, TextButton} from '../components/ui';
+import {Body, Button, Card, Heading, PageHeader, Screen, Small, TextButton} from '../components/ui';
 import {CurrentTransfers, TransferList} from '../components/transfers';
 import {
-  describeFiles, forgetFiles, pickFiles, pickFolder, sendFiles, sendFolder, stopCounting, takeShared,
+  describeFiles, forgetFiles, holdFiles, holdFolder, lookAtHeld, pickFiles, pickFolder, sendFiles, sendFolder, stopCounting, takeShared,
 } from '../FileSharing';
-import {devicesState, folderProblem, formatBytes, splitTransfers} from '../FileSharingRules';
+import {canWait, devicesOff, devicesState, folderProblem, formatBytes, splitTransfers} from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
+import {deviceName} from '../SignedInDevices';
 import {useTheme} from '../theme';
 
 const SHOWN_NAMES = 5;
+const LOOK_MS = 10000;
 const KINDS = {windows: 'Windows', mac: 'Mac', linux: 'Linux', android: 'Android'};
 
 function ChosenFiles({files}) {
@@ -40,6 +42,35 @@ function ChosenFolder({folder}) {
       <Body numberOfLines={2} ellipsizeMode="middle">{folder.name}</Body>
       <Small>{t('share.chosen', {count: folder.files, size: formatBytes(folder.size, language)})}</Small>
       {folder.leftOut > 0 && <Small>{t('share.folderLeftOut', {count: folder.leftOut})}</Small>}
+    </View>
+  );
+}
+
+const sendLabel = ({name, kind}, t) =>
+  t('share.sendTo', {device: `${name || t('share.unnamed')}${KINDS[kind] ? ` (${KINDS[kind]})` : ''}`});
+
+// For these the server keeps the files. When it cannot, the reason stands here instead.
+function DevicesThatAreOff({sharing, disabled, onSend}) {
+  const t = useT();
+  const {problem, devices} = devicesOff(sharing);
+  const able = devices.filter(device => canWait(sharing, device));
+  return (
+    <View style={styles.off}>
+      <Heading level="section">{t('share.offTitle')}</Heading>
+      {!!problem && <Body>{t(`share.offProblem.${problem}`)}</Body>}
+      {able.length > 0 && <Small>{t('share.offText', {device: (able.length === 1 && able[0].name) || t('share.offThat')})}</Small>}
+      {devices.map(device => (
+        <Fragment key={device.id}>
+          <Button
+            label={sendLabel(device.name ? device : {name: deviceName(device, t)}, t)}
+            disabled={disabled || !canWait(sharing, device)}
+            onPress={() => onSend(device)}
+          />
+          {!problem && !device.held && (
+            <Small style={styles.help}>{t('share.offNeedsUpdate', {device: deviceName(device, t)})}</Small>
+          )}
+        </Fragment>
+      ))}
     </View>
   );
 }
@@ -111,15 +142,23 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
     if (shared.text === undefined) choose(() => describeFiles(shared.uris));
   }, [sharing.shared, choose]);
 
+  // Nobody says when a device goes off that shares only its clipboard.
+  useEffect(() => {
+    lookAtHeld();
+    const timer = setInterval(lookAtHeld, LOOK_MS);
+    return () => clearInterval(timer);
+  }, []);
+
   // Leaving without sending gives back the access to the files.
   useEffect(() => () => {
     stopCounting();
     forgetFiles(latest.current);
   }, []);
 
-  const send = async device => {
+  const send = async (device, isOff = false) => {
     try {
-      await (folder ? sendFolder(device.id, folder) : sendFiles(device.id, files));
+      if (folder) await (isOff ? holdFolder : sendFolder)(device.id, folder);
+      else await (isOff ? holdFiles : sendFiles)(device.id, files);
       latest.current = [];
       setFiles([]);
       setFolder(null);
@@ -148,6 +187,8 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
   const ready = text !== null || chosen;
   const busy = reading || counted !== null;
   const problems = folder ? sharing.devices.map(device => folderProblem(sharing, device)) : [];
+  const off = devicesOff(sharing);
+  const showsOff = off.devices.length > 0 || (state === 'alone' && !!off.problem);
   const {earlier} = splitTransfers(sharing.transfers);
   return (
     <Screen view={view}>
@@ -198,7 +239,7 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
         {toDevice && state === 'ready' && sharing.devices.map((device, index) => (
           <Fragment key={device.id}>
             <Button
-              label={t('share.sendTo', {device: `${device.name || t('share.unnamed')}${KINDS[device.kind] ? ` (${KINDS[device.kind]})` : ''}`})}
+              label={sendLabel(device, t)}
               disabled={!chosen || busy || !!problems[index]}
               onPress={() => send(device)}
             />
@@ -207,6 +248,9 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
             )}
           </Fragment>
         ))}
+        {toDevice && state !== 'sync' && showsOff && (
+          <DevicesThatAreOff sharing={sharing} disabled={!chosen || busy} onSend={device => send(device, true)} />
+        )}
         {/* These two ways take files and text only. */}
         {!!sendAsBefore && ready && !folder && (
           onByCode ? <Button label={t('pair.toAll')} disabled={reading} onPress={sendTheUsualWay} />
@@ -231,6 +275,7 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
 
 const styles = StyleSheet.create({
   help: {marginTop: 4},
+  off: {marginTop: 16},
   waiting: {flexDirection: 'row', alignItems: 'center', minHeight: 48},
   waitingText: {flex: 1, marginLeft: 12},
 });

@@ -679,7 +679,8 @@ def swipe_preview_away():
     for _ in range(10):
         if "ClipboardOverlay" not in shell("dumpsys", "window", "windows"):
             return
-        shell("input", "swipe", "500", "2080", "10", "2080", "120")
+        # Over the tabs and out of the one where it starts. Over the history it would count as a tap on an item.
+        shell("input", "swipe", "500", "2150", "10", "2150", "120")
         time.sleep(0.8)
 
 
@@ -943,11 +944,14 @@ class Walk:
 
     def pin_search_without_accents_unpin(self):
         open_tab("history")
-        row = wait_for(self.second)
+        row = reveal(self.second)
         pins = [n for n in read_nodes() if n.label == t("history.pin")]
         tap_node(min(pins, key=lambda n: abs(n.center[1] - row.center[1])))
+        for _ in range(2):
+            scroll(down=False)
         nodes = screen("history-pinned", "light")
-        if not any(n.text.startswith(t("history.pinned")) for n in nodes) or find(nodes, self.second).box[1] > find(nodes, self.first).box[1]:
+        pinned, other = find(nodes, self.second), find(nodes, self.first)  # The other one may be further down than the screen.
+        if not any(n.text.startswith(t("history.pinned")) for n in nodes) or not pinned or (other and pinned.box[1] > other.box[1]):
             problem("The pinned item is not on top")
         enter(t("history.search"), "duong nguyen")
         hide_keyboard()
@@ -1878,7 +1882,7 @@ class Walk:
         end = time.time() + 60
         while not self.computer.phone_id and time.time() < end:
             time.sleep(0.5)
-        if self.computer.phone_features != "resume folders pins":
+        if self.computer.phone_features != "resume folders pins held":
             problem(f"The phone says that it can do: {self.computer.phone_features}")
 
     def in_background(self, action):
@@ -1967,12 +1971,15 @@ class Walk:
 
     def share_saved(self, name, computer=computer_name, kind="Windows"):
         """As if it was picked in another app."""
+        self.open_saved(name)
+        tap(t("share.sendTo", device=f"{computer} ({kind})"))
+
+    def open_saved(self, name):
         rows = shell("content", "query", "--uri", "content://media/external/downloads", "--projection", "_id:_display_name")
         found = re.search(rf"_id=(\d+), _display_name={re.escape(name)}", rows)
         address = f"content://media/external/downloads/{found.group(1)}" if found else self.media_address(name)
         shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "application/octet-stream",
               "--eu", "android.intent.extra.STREAM", address)
-        tap(t("share.sendTo", device=f"{computer} ({kind})"))
 
     def media_address(self, name):
         """Before Android 10 there is no table of downloads."""
@@ -2321,7 +2328,7 @@ class Walk:
         self.real = RealComputer(f"http://localhost:{self.port}", "admin", self.password, "Máy tính thật", ADB, pins=True)
         found = self.real.phone()
         print("the computer sees", found)
-        if set(found["features"]) != {"resume", "folders", "pins"}:
+        if set(found["features"]) != {"resume", "folders", "pins", "held"}:
             problem(f"The phone says that it can do: {found['features']}")
         self.film = os.urandom(1024 * 1024) * 24
 
@@ -2517,6 +2524,112 @@ class Walk:
         if (there := self.real.has("Ảnh Đà Lạt")) != wanted:
             problem(f"The computer got another folder: {len(there)}, for example {sorted(set(there) ^ set(wanted))[:5]}")
         self.real.stop()
+
+    # Files that the server keeps for a while (docs/v1/HELD.md). The computer is still signed in, and off from here on.
+
+    def files_wait_for_a_computer_that_is_off(self):
+        from held_peer import HeldComputer, HeldServer
+
+        self.sign_out()
+        self.keeping = HeldServer(int(self.port) + 2, int(self.port))
+        self.away = HeldComputer(self.keeping.port, self.real.config)
+        sign_in(f"10.0.2.2:{self.keeping.port}", self.password, t("sync.start"), timeout=90)
+        tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=60)
+        self.the_phone_is_there()
+        self.open_saved("phim về.bin")
+        button = t("share.sendTo", device=f"{self.real.name} (Linux)")
+        off = [device for device in self.away.devices() if device["held"] and not device["connected"]]
+        for words in (t("share.offTitle"), t("share.offText", device=self.real.name if len(off) == 1 else t("share.offThat")), button):
+            reveal(words)
+        screen("send-to-a-computer-that-is-off-vi-light", "light")
+        dark(True)
+        screen("send-to-a-computer-that-is-off-vi-dark", "dark")
+        dark(False)
+        self.keeping.pace = 0.5
+        tap_node(reveal(button))
+        wait_for(t("share.heldSending"))
+        time.sleep(3)
+        airplane_mode(True)
+        wait_for(t("share.phase.paused"), timeout=30)
+        self.keeping.pace = 0
+        airplane_mode(False)
+        waits = t("share.phase.held", device=self.real.name, hours=24)
+        wait_for(waits, timeout=120)
+        screen("waiting-on-the-server-vi-light", "light")
+        if len(self.keeping.parcels) != 1:
+            problem(f"There are {len(self.keeping.parcels)} parcels on the server")
+
+        # The app ends, and knows afterwards what waits.
+        shell("am", "force-stop", APP)
+        self.sync_after_a_start()
+        self.the_phone_is_there()
+        wait_for(waits, timeout=60)
+        taken = self.away.take()
+        if [files for _, files in taken] != [{"phim về.bin": self.film}]:
+            fail(f"The computer got something else: {[note for note, _ in taken]}")
+        if taken[0][0]["bytes"] != len(self.film) or not taken[0][0]["from"]:
+            problem(f"The note says something else: {taken[0][0]}")
+        wait_for(t("share.heldTaken", device=self.real.name))
+        screen("taken-from-the-server-vi-light", "light")
+
+        self.open_saved("phim về.bin")
+        tap_node(reveal(button))
+        wait_for(waits, timeout=60)
+        tap(f"{t('share.heldCancel')}: {t('share.titleTo', device=self.real.name)}")
+        wait_for(t("share.end.cancelled"))
+        if self.keeping.parcels:
+            problem("Something stayed on the server")
+
+    def the_phone_is_there(self):
+        """Files have a connection of their own, which comes a moment later."""
+        end = time.time() + 30
+        while not self.keeping.phones:
+            if time.time() > end:
+                fail("The phone is not connected for files")
+            time.sleep(1)
+
+    def sync_after_a_start(self):
+        launch()
+        open_tab("home")
+        if find(read_nodes(), t("sync.start")):
+            tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=90)
+
+    def files_from_the_time_when_the_phone_was_off(self):
+        phone = next(device for device in self.away.devices() if device["kind"] == "android" and device["connected"])
+        shell("am", "force-stop", APP)
+        end = time.time() + 180
+        while any(device["id"] == phone["id"] and device["connected"] for device in self.away.devices()):
+            if time.time() > end:
+                fail("The phone does not count as off")
+            time.sleep(2)
+        files = {f"Ảnh tối qua/Bàn {number % 3}/ảnh {number}.txt": b"%d " % number * (number % 90) for number in range(120)}
+        files["Ảnh tối qua/phim.bin"] = self.film[:12_000_000]
+        folder = self.away.send(files, phone["id"], "Ảnh tối qua", 1)
+        single = self.away.send({"ghi chú tối qua.txt": "Nhớ mua gạo".encode()}, phone["id"], "ghi chú tối qua.txt")
+        self.sync_after_a_start()
+        wait_until(lambda nodes: "saved" == self.keeping.parcels[single]["state"], "both to arrive", 120)
+        reveal(t("files.saved.one", folder=t("share.downloads")))
+        reveal(t("files.saved.other", count=len(files), folder=f"{t('share.downloads')}/Ảnh tối qua"))
+        reveal(t("share.heldWhileOff"))
+        screen("sent-while-the-phone-was-off-vi-light", "light")
+        if (there := self.in_folder("Ảnh tối qua")) != set(files):
+            problem(f"Not the same files: {len(there)}, for example {sorted(there ^ set(files))[:5]}")
+        if self.digest("Ảnh tối qua/phim.bin") != hashlib.sha256(files["Ảnh tối qua/phim.bin"]).hexdigest():
+            problem("The large file is not what was sent")
+        if adb("exec-out", f"cat '{self.downloads}/ghi chú tối qua.txt'").decode() != "Nhớ mua gạo":
+            problem("The small file is not what was sent")
+        if t("share.heldWhileOff") not in self.notification():
+            problem("The notification does not say that it was sent while the phone was off")
+        states = [self.keeping.parcels[parcel]["state"] for parcel in (folder, single)]
+        if states != ["saved", "saved"]:
+            problem(f"The server heard {states}")
+
+        # Now the phone is there, and the server tells it at once.
+        self.the_phone_is_there()
+        self.away.send({"đến ngay.txt": b"now"}, phone["id"], "đến ngay.txt")
+        wait_until(lambda nodes: "đến ngay.txt" in self.all_downloads(), "a file that comes at once", 20)
 
     # The Share tab, with a server that offers it: a real page in Chrome on the
     # other side (directly) and the page's protocol under Node (through the server).
@@ -4655,6 +4768,8 @@ class Walk:
         breaks_on_the_way_to_the_real_computer,
         cancelled_while_the_real_computer_waits,
         a_folder_goes_both_ways_with_the_real_computer,
+        files_wait_for_a_computer_that_is_off,
+        files_from_the_time_when_the_phone_was_off,
     ]
     # An account with a key of its own, docs/v1/KEYS.md.
     PARTS["keys"] = [

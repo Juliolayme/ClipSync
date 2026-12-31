@@ -144,6 +144,7 @@ Files finished before a cancel stay. The sender opens a file only while sending 
 ## On Android from 3.12.0
 
 The app says `"features":"resume folders"` and follows NEXT3.md, sections 1 to 3. Towards a device or through a server without these words everything above stays as it is. A third word, `pins`, is for pinned items (PINS.md), whose messages travel like those about files.
+`held` says that files may wait for this login on the server ([HELD.md](HELD.md)).
 
 - **Files** (`com/clipcascade/files`): `Transfers.kt` what both directions share, `Outgoing.kt`, `Incoming.kt`, `FilePaths.kt` the rules for paths, `FolderCount.kt` what is in a folder. Only the files that start with `Android` need a phone.
 - **Network:** a default network callback closes the connections and asks the server for a new one at once, when the network goes and when it is another one. A connection that a transfer without `resume` needs is left alone.

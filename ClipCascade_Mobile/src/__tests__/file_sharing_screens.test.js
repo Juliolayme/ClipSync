@@ -310,6 +310,153 @@ test('what is on its way stands above everything else on both screens', async ()
   above(en['share.deviceTitle'], 'From FIRST');
 });
 
+/* Devices that are off, docs/v1/HELD.md */
+
+const OFF = {id: 'off-id', name: 'Máy của Lan', kind: 'android', held: true};
+const held = (devices, problem = null) => ({...READY, devices: [], held: {problem, devices}});
+
+test('files wait on the server for a device that is off', async () => {
+  phone.folders = {[PHOTOS]: {name: 'Ảnh', size: 10, files: 2, leftOut: 0}};
+  await report({...held([OFF]), devices: [PC]});
+  await press(en['share.title']);
+  expect(native.lookAtHeld).toHaveBeenCalled();
+  await shows(en['share.offTitle']);
+  await shows(translate('en', 'share.offText', {device: 'Máy của Lan'}));
+  const all = texts();
+  expect(all.indexOf('Send to DESKTOP-1 (Windows)')).toBeLessThan(all.indexOf(en['share.offTitle']));
+  expect(button('Send to Máy của Lan (Android)').props.disabled).toBe(true);
+  pick.mockResolvedValueOnce([{uri: 'content://docs/b.txt'}]);
+  await press(en['share.pick']);
+  await shows('b.txt');
+  await press('Send to Máy của Lan (Android)');
+  expect(native.hold).toHaveBeenCalledWith(OFF.id, [{uri: 'content://docs/b.txt', name: 'b.txt', size: 10}]);
+  expect(native.send).not.toHaveBeenCalled();
+  await pickAFolder();
+  await shows('Ảnh');
+  await press('Send to Máy của Lan (Android)');
+  expect(native.holdFolder).toHaveBeenCalledWith(OFF.id, PHOTOS);
+  expect(native.forget).not.toHaveBeenCalledWith([PHOTOS]);
+});
+
+test('nobody is here, but somebody who is off can get something', async () => {
+  await report(held([OFF]));
+  await press(en['share.title']);
+  await shows(en['share.pickFirst']);
+  expect(texts()).not.toContain(en['share.aloneTitle']);
+  // With nobody who can, both are said.
+  await report(held([{...OFF, held: false}, {...OFF, id: 'other', name: '', kind: 'computer', held: false}]));
+  await shows(translate('en', 'share.offNeedsUpdate', {device: 'Máy của Lan'}));
+  // As on the page with the devices.
+  await shows(translate('en', 'share.offNeedsUpdate', {device: en['devices.unnamed.computer']}));
+  expect(button(`Send to ${en['devices.unnamed.computer']}`).props.disabled).toBe(true);
+  expect(button('Send to Máy của Lan (Android)').props.disabled).toBe(true);
+  await report(held([{...OFF, held: false}]));
+  await shows(en['share.aloneTitle']);
+  expect(texts()).toContain(en['share.offTitle']);
+});
+
+test('why nothing can wait on the server is said, and only then', async () => {
+  await openWithFiles();
+  for (const problem of ['server', 'off', 'encryption']) {
+    await report(held([OFF], problem));
+    await shows(en[`share.offProblem.${problem}`]);
+    expect(button('Send to Máy của Lan (Android)').props.disabled).toBe(true);
+    expect(texts()).not.toContain(translate('en', 'share.offText', {device: 'Máy của Lan'}));
+    await report(held([], problem));
+    await shows(en[`share.offProblem.${problem}`]);
+    await report({...held([], problem), devices: [PC]});
+    expect(texts()).not.toContain(en['share.offTitle']);
+  }
+  await report({...READY, devices: [], held: null});
+  await shows(en['share.aloneTitle']);
+  expect(texts()).not.toContain(en['share.offTitle']);
+});
+
+const WAITS = {
+  ...SENDING, device: 'Máy của Lan', way: 'held', phase: 'held', hoursLeft: 24, moved: 10_000_000, speed: 0, used: 0, limit: 2_147_483_648,
+};
+
+test('what the server keeps is shown until it is over, and can be taken back', async () => {
+  AppState.currentState = 'active';
+  const waits = {...WAITS, id: `held-${number}`, since: 1};
+  await report({...held([OFF]), transfers: [{...waits, phase: 'moving'}]});
+  await shows(en['share.heldSending']);
+  await report({...held([OFF]), transfers: [{...waits, since: 2}, {...COMING, id: `in-${number}`, since: 1}]});
+  await shows('Waiting for Máy của Lan to come on. 24 h left.');
+  // The newer one on top, whoever does the work.
+  expect(texts().indexOf('To Máy của Lan')).toBeLessThan(texts().indexOf('From DESKTOP-1'));
+  expect(texts()).not.toContain(en['share.heldSending']);
+  await press(`${en['share.heldCancel']}: To Máy của Lan`);
+  expect(native.cancel).toHaveBeenCalledWith(waits.id);
+  await report({...held([OFF]), transfers: [{...waits, phase: 'cancelling'}]});
+  await shows(en['share.phase.cancelling']);
+  expect(button(`${en['share.heldCancel']}: To Máy của Lan`)).toBeUndefined();
+  expect(button(`${en['common.cancel']}: To Máy của Lan`)).toBeUndefined();
+  await report({...held([OFF]), transfers: [{...waits, outcome: 'heldFull', used: 2_000_000_000}]});
+  await shows(translate('en', 'share.end.heldFull', {used: '2.0 GB', limit: '2.1 GB'}));
+  expect(notifications().filter(({id}) => id.endsWith(waits.id))).toEqual([]);
+});
+
+test('somebody who has left the app hears what became of it', async () => {
+  AppState.currentState = 'background';
+  const waits = {...WAITS, id: `held-${number}`};
+  await report({...held([OFF]), transfers: [{...waits, phase: 'paused', secondsLeft: 540}]});
+  await until(() => notifications().length === 1, 'the word that it waits');
+  // Once all of it is on the server there is nothing to watch.
+  await report({...held([OFF]), transfers: [waits]});
+  await until(() => notifee.cancelNotification.mock.calls.length === 1, 'the notification to go');
+  await report({...held([OFF]), transfers: [{...waits, outcome: 'done', finishedFiles: 2}]});
+  await until(() => notifications().length === 2, 'the end');
+  expect(notifications()[1].body).toBe('Máy của Lan has received it.');
+});
+
+test('what was sent while this phone was off says so', async () => {
+  const coming = {...COMING, id: `held-${number}`, way: 'held'};
+  await report({...held([]), transfers: [coming]});
+  await shows(en['share.heldWhileOff']);
+  await until(() => notifications().length === 1, 'the progress');
+  expect(notifications()[0].body).toBe('2.5 MB of 10.0 MB · 1.0 MB/s');
+  await report({...held([]), transfers: [{...coming, phase: 'blocked'}]});
+  await shows(en['share.phase.blocked']);
+  await until(() => notifee.cancelNotification.mock.calls.length === 1, 'the progress to go');
+  await report({...held([]), transfers: [{...coming, outcome: 'heldNoSpace'}]});
+  await until(() => notifications().length === 2, 'the problem');
+  // Later there is room, and it is not over after all.
+  await report({...held([]), transfers: [coming]});
+  await until(() => notifications().length === 3, 'the progress again');
+  await report({...held([]), transfers: [{...coming, outcome: 'done', finishedFiles: 2}]});
+  await until(() => notifications().length === 4, 'the end');
+  expect(notifications()[3].body)
+    .toBe(`${en['share.heldWhileOff']}. 2 files saved to Downloads/ClipCascade. ${en['files.openFolder']}`);
+  expect(texts()).toContain(en['share.heldWhileOff']);
+});
+
+test('the server is asked again when files may come', async () => {
+  const {saveDevicePreference} = require('../DevicePreferences');
+  native.lookAtHeld.mockClear();
+  await act(async () => { DeviceEventEmitter.emit('SYNC_PAUSE'); });
+  expect(native.lookAtHeld).toHaveBeenCalledTimes(1);
+  await act(async () => { await saveDevicePreference('receive_files', 'true'); });
+  expect(native.lookAtHeld).toHaveBeenCalledTimes(2);
+  await act(async () => { await saveDevicePreference('send_clipboard', 'true'); });
+  expect(native.lookAtHeld).toHaveBeenCalledTimes(2);
+});
+
+test('files from the Share menu also wait for somebody who is off', async () => {
+  const {offerSharedFiles} = require('../FileSharing');
+  await report({...READY, devices: [], held: null});
+  // The app was opened by the share itself, and the server has not answered yet.
+  let offered;
+  await act(async () => { offered = offerSharedFiles(['content://docs/b.txt'], jest.fn()); });
+  await report(held([OFF]));
+  await act(async () => { expect(await offered).toBe(true); });
+  await shows('b.txt');
+  expect(button('Send to Máy của Lan (Android)').props.disabled).toBe(false);
+  // Nobody can get them this way, so they go the usual one.
+  await report(held([OFF], 'off'));
+  await act(async () => { expect(await offerSharedFiles(['content://docs/b.txt'], jest.fn())).toBe(false); });
+});
+
 test('files from the Share menu open the screen, with the old way as a choice', async () => {
   const {offerSharedFiles} = require('../FileSharing');
   const sendAsBefore = jest.fn();

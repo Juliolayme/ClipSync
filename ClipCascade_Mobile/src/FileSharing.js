@@ -7,16 +7,22 @@ import notifee from '@notifee/react-native';
 import {pick, pickDirectory} from '@react-native-documents/picker';
 import {getDataFromAsyncStorage} from './AsyncStorageManagement';
 import {downloadDirectoryLabel} from './DownloadDirectory';
-import {isMoving, isOver, isWaiting, percent, transferStatus, transferTitle, waitingTime} from './FileSharingRules';
+import {onPreferenceSaved} from './DevicePreferences';
+import {devicesState, isMoving, isOver, isWaiting, percent, transferStatus, transferTitle, transferWay, waitingTime} from './FileSharingRules';
 import {currentLanguage, t} from './I18n';
+import {onPauseChanged} from './Pause';
 
 const native = NativeModules.FileSharing;
-const NOTHING = {support: 'unknown', connected: false, self: null, seals: false, words: false, otherKey: false, devices: [], transfers: []};
+const NOTHING = {
+  support: 'unknown', connected: false, self: null, seals: false, words: false, otherKey: false, devices: [], transfers: [],
+  held: null, // {problem, devices}, the devices that are off, once the server has told them
+};
 const SETTLE_MS = 2000;
 
 const parse = json => {
   try {
-    return {...NOTHING, ...JSON.parse(json)};
+    const state = {...NOTHING, ...JSON.parse(json)};
+    return {...state, transfers: [...state.transfers].sort((one, other) => (one.since ?? 0) - (other.since ?? 0))};
   } catch {
     return NOTHING;
   }
@@ -57,6 +63,7 @@ const mark = transfers => transfers.map(transfer => ({...transfer, justEnded: ju
 const update = state => {
   const known = new Map(current.transfers.map(transfer => [transfer.id, isOver(transfer)]));
   for (const {id, outcome} of state.transfers) {
+    if (!outcome && known.get(id)) shown.delete(id); // It could not be saved, and is tried again.
     if (outcome && known.get(id) !== true && AppState.currentState === 'active') justEnded.add(id);
   }
   change({...state, transfers: mark(state.transfers)});
@@ -83,7 +90,8 @@ export const folderLabel = folder => {
 const shown = new Map(current.transfers.map(transfer => [transfer.id, 'over']));
 
 const show = (transfer, {over = false, openFolder = false} = {}) => {
-  const status = [transferStatus(transfer, t, currentLanguage(), folderLabel), waitingTime(transfer, t)].filter(Boolean).join('. ');
+  const way = over ? transferWay(transfer, t) : '';
+  const status = [way, transferStatus(transfer, t, currentLanguage(), folderLabel), waitingTime(transfer, t)].filter(Boolean).join('. ');
   return notifee.displayNotification({
     id: `ClipCascade_File_${transfer.id}`,
     title: transferTitle(transfer, t),
@@ -106,7 +114,11 @@ const notify = async transfer => {
   if (!isOver(transfer)) {
     const at = Date.now();
     const waits = isWaiting(transfer);
-    if (!waits && !isMoving(transfer)) return;
+    if (!waits && !isMoving(transfer)) {
+      // All of it is on the server, or nothing may come for now.
+      if (shown.delete(transfer.id)) await notifee.cancelNotification(`ClipCascade_File_${transfer.id}`);
+      return;
+    }
     // Sending starts in front of the person. Only when it has to wait they may have left, and want to know how it goes on.
     if (transfer.outgoing && !waits && !before) return;
     if (before && before.waits === waits && at - before.at < 1000) return;
@@ -151,7 +163,7 @@ export const stopFileSharing = async () => {
 const settled = () => new Promise(resolve => {
   let timer;
   const check = () => {
-    if (current.support !== 'no' && !current.connected) return false;
+    if (current.support !== 'no' && !(current.connected && (current.devices.length || current.held))) return false;
     clearTimeout(timer);
     listeners.delete(check);
     resolve();
@@ -169,11 +181,11 @@ const settled = () => new Promise(resolve => {
 });
 
 // Files from another app's Share menu. False when no device can take them
-// directly, so that they go the usual way.
+// directly, now or when it comes on, so that they go the usual way.
 export const offerSharedFiles = async (uris, sendAsBefore) => {
   // The app may have been opened by the share itself.
   await settled();
-  if (current.support !== 'yes' || !current.devices.length) return false;
+  if (current.support !== 'yes' || devicesState(current) !== 'ready') return false;
   change({shared: {uris, sendAsBefore}});
   return true;
 };
@@ -223,6 +235,16 @@ export const forgetFiles = files => {
 
 export const sendFiles = (deviceId, files) => native.send(deviceId, files);
 export const sendFolder = (deviceId, folder) => native.sendFolder(deviceId, folder.uri);
+
+/* For a device that is off, docs/v1/HELD.md: the server keeps the files until then. */
+
+export const holdFiles = (deviceId, files) => native.hold(deviceId, files);
+export const holdFolder = (deviceId, folder) => native.holdFolder(deviceId, folder.uri);
+export const lookAtHeld = () => native?.lookAtHeld();
+// Files may come now, or no longer.
+onPauseChanged(lookAtHeld);
+onPreferenceSaved(field => { if (field === 'receive_files') lookAtHeld(); });
+
 export const cancelTransfer = id => native.cancel(id);
 export const dismissTransfer = id => {
   // When sync is stopped, only this list still has it.

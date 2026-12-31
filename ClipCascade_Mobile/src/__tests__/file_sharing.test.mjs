@@ -9,7 +9,8 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const {STRINGS, translate} = require('../Strings.js');
 const {
-  folderProblem, formatBytes, percent, waitingTime, recentTransfers, splitTransfers, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  canWait, folderProblem, formatBytes, percent, waitingTime, recentTransfers, splitTransfers, transferTitle, fileNames, transferStatus, transferTone, transferWay,
+  devicesState,
 } = require('../FileSharingRules.js');
 
 const vi = (key, params) => translate('vi', key, params);
@@ -107,10 +108,51 @@ test('the list of devices explains why it is empty', () => {
   assert.equal(devicesState({connected: true, devices: [{id: '1'}]}), 'ready');
 });
 
+test('a device that is off counts when the server can keep something for it', () => {
+  const state = (problem, held) => ({connected: true, devices: [], held: {problem, devices: [{id: '1', held}]}});
+  assert.equal(devicesState(state(null, true)), 'ready');
+  assert.equal(devicesState(state(null, false)), 'alone');
+  assert.equal(devicesState(state('encryption', true)), 'alone');
+  assert.equal(devicesState({...state(null, true), connected: false}), 'sync');
+  assert.equal(devicesState({connected: true, devices: [], held: null}), 'alone');
+  assert.ok(canWait(state(null, true), {held: true}));
+  // The words of the engine for what is the matter.
+  const source = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/clipcascade/held/HeldFiles.kt'), 'utf8');
+  const problems = [...source.matchAll(/ -> "(\w+)"$/gm)].map(match => match[1]);
+  assert.deepEqual(problems, ['server', 'off', 'encryption']);
+  for (const problem of problems) assert.ok(STRINGS.en[`share.offProblem.${problem}`], problem);
+  const phases = /enum class HeldPhase \{([^}]*)\}/.exec(source)[1].match(/[A-Z]+/g).map(phase => phase.toLowerCase());
+  for (const phase of phases.filter(phase => phase !== 'moving')) assert.ok(STRINGS.en[`share.phase.${phase}`], phase);
+});
+
+test('what the server keeps says where it is and how it ended', () => {
+  const sent = {...transfer, outgoing: true, way: 'held', used: 1_500_000_000, limit: 2_147_483_648};
+  const way = (changes, t = vi) => transferWay({...sent, ...changes}, t);
+  assert.equal(way({}), 'Đang gửi lên máy chủ');
+  assert.equal(way({phase: 'held'}), '');
+  assert.equal(way({outgoing: false}), 'Gửi lúc máy này đang tắt');
+  assert.equal(way({outgoing: false, outcome: 'done'}, en), 'Sent while this device was off');
+  assert.equal(transferWay({...transfer, way: 'tcp'}, vi), '');
+  assert.equal(transferWay({...transfer, way: 'relay'}, vi), STRINGS.vi['share.viaServer']);
+  assert.equal(transferWay({...transfer, way: 'relay', outcome: 'done'}, vi), '');
+  assert.equal(status({...sent, phase: 'held', hoursLeft: 23}), 'Đang chờ Máy của Lan bật lên. Còn 23 giờ.');
+  assert.equal(status({...sent, outcome: 'done', finishedFiles: 1}, en, 'en'), 'Máy của Lan has received it.');
+  assert.equal(status({...sent, outcome: 'heldFull'}), 'Máy chủ đang giữ 1,5 GB trong mức 2,1 GB của bạn. Hủy bớt tệp đang chờ hoặc link rồi thử lại.');
+  assert.equal(status({...sent, outcome: 'heldExpired'}, en, 'en'), 'Máy của Lan was not on within 24 hours, so the server deleted the files. Send them again.');
+  // Nothing says how long something on the server waits for the network of this phone.
+  assert.equal(waitingTime({...sent, outgoing: false, phase: 'paused'}, vi), '');
+  assert.equal(fileNames({...sent, name: '', files: 3}, vi), 'Tệp đã gửi trước đó');
+  for (const key of Object.keys(STRINGS.vi).filter(key => key.startsWith('share.end.held'))) {
+    assert.doesNotMatch(status({...sent, outcome: key.slice(10)}), /[{}]/, key);
+  }
+});
+
 test('only the files named after Android need a phone', () => {
-  const folderPath = path.join(root, 'android/app/src/main/java/com/clipcascade/files');
-  for (const name of fs.readdirSync(folderPath)) {
-    const needsPhone = /^import (android|com\.facebook|okhttp3|org\.json)/m.test(fs.readFileSync(path.join(folderPath, name), 'utf8'));
-    assert.equal(needsPhone, name.startsWith('Android'), name);
+  for (const part of ['files', 'held']) {
+    const folderPath = path.join(root, 'android/app/src/main/java/com/clipcascade', part);
+    for (const name of fs.readdirSync(folderPath)) {
+      const needsPhone = /^import (android|com\.facebook|okhttp3|org\.json)/m.test(fs.readFileSync(path.join(folderPath, name), 'utf8'));
+      assert.equal(needsPhone, name.startsWith('Android'), name);
+    }
   }
 });

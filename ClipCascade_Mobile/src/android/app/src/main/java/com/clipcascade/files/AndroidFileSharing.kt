@@ -11,12 +11,17 @@ import android.util.Log
 import com.clipcascade.AsyncStorageBridge
 import com.clipcascade.ProtectedStorage
 import com.clipcascade.ServerRequests
+import com.clipcascade.held.AndroidHeldRequests
+import com.clipcascade.held.HeldFiles
 import com.clipcascade.keys.AndroidAccountLogin
+import com.clipcascade.pause.AndroidSyncPause
+import com.clipcascade.pause.Pause
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Call
@@ -36,6 +41,7 @@ internal class AndroidFileSharing(
 ) : FileEngine.Host {
     private val saved = AsyncStorageBridge(context)
     private val files = AndroidStorage(context, saved)
+    private val heldFiles = AndroidStorage(context, saved, "held_files_part")
     private val line = Executors.newSingleThreadScheduledExecutor { Thread(it, "FileSharing").apply { isDaemon = true } }
     /** Looked up each time, because it can move (find/HomeServer.kt). */
     private val server get() = saved.getValue("server_url").orEmpty().trim().trimEnd('/')
@@ -44,7 +50,9 @@ internal class AndroidFileSharing(
         ServerRequests.client().readTimeout(20, TimeUnit.SECONDS).pingInterval(40, TimeUnit.SECONDS).followRedirects(false).build()
     }
     private val account = AndroidAccountLogin.login(saved)
-    private val engine = FileEngine(this, if (account == null) sharedKey() else null, accountKey = account?.key)
+    private val sharedKey = if (account == null) sharedKey() else null
+    private val engine = FileEngine(this, sharedKey, accountKey = account?.key)
+    private val held = HeldFiles(HeldHost(), account?.key ?: sharedKey, { AndroidHeldRequests(client) { server } })
     @Volatile private var connection: Connection? = null
     @Volatile private var question: Call? = null
     private var retry: ScheduledFuture<*>? = null
@@ -63,11 +71,21 @@ internal class AndroidFileSharing(
         return key
     }
 
-    fun state() = JsonObject(engine.state() + ("support" to JsonPrimitive(support)))
+    /** One list for the screens: what goes to a device that is there, and what the server keeps. */
+    fun state(): JsonObject {
+        val state = engine.state()
+        val transfers = JsonArray(state["transfers"] as JsonArray + held.transfers())
+        return JsonObject(state + mapOf("support" to JsonPrimitive(support), "held" to held.state(), "transfers" to transfers))
+    }
+
+    private val reporting = Any()
+
+    /** Several threads come here, and an older state must not arrive last. */
+    private fun reportState() = synchronized(reporting) { report(state()) }
 
     /** Connects now, also when the next try was to come later. */
     fun connectNow(isFirst: Boolean = false) = onLine {
-        if (isFirst) files.removeLeftover()
+        if (isFirst) listOf(files, heldFiles).forEach { it.removeLeftover() }
         wait = FIRST_WAIT
         connect()
     }
@@ -78,6 +96,7 @@ internal class AndroidFileSharing(
     private fun networkChanged(isThere: Boolean) {
         Log.i(TAG, if (isThere) "Another network" else "No network")
         engine.networkChanged()
+        held.networkChanged()
         question?.cancel()
         onLine {
             // A device with an older app would lose its files. Its connection may still hold for a moment.
@@ -103,15 +122,16 @@ internal class AndroidFileSharing(
         if (connection != null) return
         try {
             if (account != null) checkAccount(account.keyId)
-            val limit = askServer()
+            val answer = askServer()
             // It could do it a moment ago, so this is an error page on the way, or the end of the sign-in.
-            if (limit == null && support == "yes") throw IOException("No answer")
-            support = if (limit == null) "no" else "yes"
+            if (answer == null && support == "yes") throw IOException("No answer")
+            support = if (answer == null) "no" else "yes"
             engine.changed()
-            if (limit == null) connectAfter(OLD_SERVER_WAIT) else connection = Connection(limit).also { it.open() }
+            if (answer == null) connectAfter(OLD_SERVER_WAIT) else connection = Connection(answer).also { it.open() }
         } catch (_: SignedOut) {
             Log.i(TAG, "Signed out")
             engine.signedOut()
+            held.signedOut()
             // The person has to sign in again, which starts all of this anew.
             wait = LONGEST_WAIT
             connectLater()
@@ -145,8 +165,8 @@ internal class AndroidFileSharing(
             if (answer.number("v") != 2L || answer.text("keyId") != keyId) throw SignedOut()
         }
 
-    /** How much the server passes on, or null for a server that does not know about files. */
-    private fun askServer(): Long? = newQuestion().execute().use { response ->
+    /** How much the server passes on and keeps, or null for a server that does not know about files. */
+    private fun askServer(): Offer? = newQuestion().execute().use { response ->
         if (response.code >= 500 || response.code in listOf(401, 403, 408, 429)) throw IOException("Status ${response.code}")
         if (support == "yes" && response.isRedirect && response.header("Location").orEmpty().substringBefore('?').endsWith("/login")) throw SignedOut()
         // An older server sends an error or its sign-in page.
@@ -156,9 +176,13 @@ internal class AndroidFileSharing(
             null
         }
         answer?.takeIf { it.number("version") == 1L }?.number("relayLimitBytes")
+            ?.let { Offer(it, (answer["held"] as? JsonObject)?.number("accountBytes")) }
     }
 
-    private inner class Connection(private val relayLimit: Long) : WebSocketListener(), Signal {
+    /** [heldBytes]: how much of an account the server keeps for devices that are off. Null when it cannot. */
+    private class Offer(val relayLimit: Long, val heldBytes: Long?)
+
+    private inner class Connection(private val offer: Offer) : WebSocketListener(), Signal {
         @Volatile private var socket: WebSocket? = null
         private var openedAt = Long.MAX_VALUE
         @Volatile private var revoked = false
@@ -182,7 +206,8 @@ internal class AndroidFileSharing(
                     Log.i(TAG, "Connected")
                     openedAt = SystemClock.elapsedRealtime()
                     toldName = deviceName()
-                    engine.connected(this, toldName, relayLimit)
+                    engine.connected(this, toldName, offer.relayLimit)
+                    held.connected(offer.heldBytes)
                 }
             }
         }
@@ -210,6 +235,7 @@ internal class AndroidFileSharing(
         fun forget() {
             connection = null
             engine.disconnected(this)
+            held.disconnected()
         }
     }
 
@@ -233,8 +259,20 @@ internal class AndroidFileSharing(
     fun send(deviceId: String, sources: List<Source>) = engine.send(deviceId, sources)
     fun sendFolders(deviceId: String, name: String, folders: Int, sources: List<Source>) = engine.sendFolders(deviceId, name, folders, sources)
     fun sendPins(deviceId: String, body: JsonObject) = engine.sendPins(deviceId, body)
-    fun cancel(id: String) = engine.cancel(id)
-    fun dismiss(id: String) = engine.dismiss(id)
+
+    /** For a device that is off. [folder] is the name of the folder that all of them are in. */
+    fun hold(deviceId: String, sources: List<Source>, folder: String? = null) = held.send(deviceId, sources, folder)
+    override fun lookAtHeld() = held.look()
+
+    fun cancel(id: String) {
+        engine.cancel(id)
+        held.cancel(id)
+    }
+
+    fun dismiss(id: String) {
+        engine.dismiss(id)
+        held.dismiss(id)
+    }
 
     /** Returns when nothing is being sent or saved any more. */
     fun stop() {
@@ -242,11 +280,12 @@ internal class AndroidFileSharing(
         line.shutdownNow()
         question?.cancel()
         line.awaitTermination(3, TimeUnit.SECONDS)
-        // The other device is told before the connection closes.
+        // The server, and then the other device, are told before the connection closes.
+        held.close()
         engine.close()
         connection?.close()
         support = "unknown"
-        report(state())
+        reportState()
     }
 
     /* For the engine */
@@ -264,7 +303,7 @@ internal class AndroidFileSharing(
         connect()
     }
 
-    override fun changed(state: JsonObject) = report(JsonObject(state + ("support" to JsonPrimitive(support))))
+    override fun changed(state: JsonObject) = reportState()
 
     private val processor = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ClipCascade:files").apply { setReferenceCounted(false) }
@@ -273,20 +312,46 @@ internal class AndroidFileSharing(
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
         ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ClipCascade:files")?.apply { setReferenceCounted(false) }
 
+    private val awakeFor = HashSet<Any>()
+
     /** A transfer without movement ends by itself, and one that waits for the network after ten minutes, so this cannot stay on. */
     @SuppressLint("WakelockTimeout")
-    override fun busy(on: Boolean) {
-        if (on) {
-            processor.acquire()
-            wifi?.acquire()
-        } else {
-            wifi?.release()
-            processor.release()
+    private fun stayAwake(who: Any, on: Boolean) {
+        synchronized(awakeFor) {
+            if (on) awakeFor.add(who) else awakeFor.remove(who)
+            if (awakeFor.isEmpty()) {
+                wifi?.release()
+                processor.release()
+            } else {
+                processor.acquire()
+                wifi?.acquire()
+            }
         }
+    }
+
+    override fun busy(on: Boolean) {
+        stayAwake(engine, on)
         onLine {
             active = on
             connectWithNewName()
         }
+    }
+
+    private inner class HeldHost : HeldFiles.Host {
+        override fun receivesIn(): Long? {
+            if (!mayReceive()) return null
+            val left = AndroidSyncPause.state(context).left
+            return if (left == Pause.NO_END) null else maxOf(0, left)
+        }
+
+        override fun storage() = heldFiles.open()
+        override fun deviceName() = this@AndroidFileSharing.deviceName()
+        override var taken: String
+            get() = saved.getValue("held_taken").orEmpty()
+            set(value) { saved.setValue("held_taken", value) }
+
+        override fun changed() = reportState()
+        override fun busy(on: Boolean) = stayAwake(this, on)
     }
 
     private companion object {

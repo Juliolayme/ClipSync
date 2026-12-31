@@ -141,6 +141,10 @@ Refusals of the others: 403 `off` for all of them, 400 `form`, 404 `gone` (`DELE
 - A note that does not open: `unreadable`, and nothing is shown here. A record that does not open is fetched once more, then `damaged`.
 - While sync is paused nothing is fetched, as for other content.
 - While a transfer is running on Android, the same service, processor and Wi-Fi lock as for other files.
+- **On Android:** `com/clipcascade/held`. `HeldContent.kt` (records), `HeldNotes.kt`, `HeldClient.kt` (requests) and `HeldMoves.kt` (upload and download) know nothing about devices that are off, `HeldFiles.kt` does. The list of devices is asked for with each `DEVICES`, each `HELD`, and every 10 seconds while the screen is open.
+  An end that the phone has shown is deleted from the server at once, so that it is news only once. The person who cancels something that waits sees "Đang hủy…" until the server has answered, because the other device may have it by then.
+  A parcel that is only partly here when sync is paused or receiving is switched off stays as it is and goes on afterwards. Only the first of these reasons is said: too old (H5), switched off (H4), encryption off (H6).
+  Texts of its own: "Máy chủ không còn giữ tệp này. Nếu {device} chưa nhận được thì bạn gửi lại nhé." when something that waited is not in the list any more, and "Đang chờ vì đồng bộ hoặc nhận tệp đang tạm dừng".
 
 ## 6. Links
 
