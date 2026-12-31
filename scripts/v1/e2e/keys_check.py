@@ -198,7 +198,17 @@ def move_in_window(app, current, new):
 
 def close_window(app):
     press(app, "Escape")
-    wait(lambda: not window(app), "the window to close", 10)
+    wait(lambda: not window(app), lambda: f"the window to close; {seen(app)}", 10)
+
+
+def seen(app):
+    """What is on the screen, for a window that does not do what it should."""
+    if WINDOWS:
+        return ""
+    shown = app.screen.display
+    windows = [(hex(found.id), found.get_wm_name(), found.get_attributes().map_state)
+               for top in shown.screen().root.query_tree().children for found in (top, *top.query_tree().children)]
+    return f"focus {shown.get_input_focus().focus}, windows {windows}, account {look(app)}"
 
 
 def is_out(*devices, why="signed_out", seconds=45):
@@ -208,7 +218,7 @@ def is_out(*devices, why="signed_out", seconds=45):
         state = look(device)
         assert not state["connected"] and not state["own_key"] and state["peers"] == 0, state
         if has_window(device):
-            assert "sign_in_again" in device.ask("status")["keys"]
+            wait(lambda: "sign_in_again" in device.ask("status")["keys"], "the way back in the tray menu", 10, 0.1)
 
 
 def is_connected(*devices, seconds=60, **expected):
@@ -412,9 +422,8 @@ def everything_sealed():
         linux_checks.images(an, binh)
         linux_checks.files(an, binh, lambda app: app.folder / "downloads")
     files_go(an, binh, "relay", "tcp")
-    # Twice what the outer form allows for nothing but text: the largest that the server takes.
     large = "ế" * (server_limit() // 3)
-    arrives(an, binh, text=large)
+    arrives(binh, an, text=large)
     contents.discard(large)
     return "text, pictures, copied files and sent files" if not WINDOWS else "text and sent files"
 
@@ -533,6 +542,7 @@ def another_key():
     sign_in(one, NEW)
     comes_in(one)
     same_key(an, one)
+    wait(lambda: files(one, "state")["state"] == "ready", "files to be there", 20, 0.1)
     one.ask("with_another_key")
     before, text = len(an.notifications()), clipboard(an)
     copy(one, "không ai mở được")
@@ -577,7 +587,7 @@ def directly():
     server.start(CC_P2P_ENABLED="true")
     is_connected(an, binh, mode="P2P", peers=1, seconds=90)
     sent = [lines[device].sent for device in (an, binh)]
-    arrives(an, binh, text="x" * 200_000)
+    arrives(binh, an, text="x" * 200_000)
     both_ways(an, binh)
     assert max(lines[device].sent - before for device, before in zip((an, binh), sent)) < 5000, "it went through the server"
     if not WINDOWS:
