@@ -132,9 +132,7 @@ jobs:
         # A branch for one part tries only what it needs, to save time.
         include: >-
           ${{ fromJSON(github.ref_name == 'feat/key-android' && '[
-          {"android": "Android 14, short", "api": 34, "part": "short"},
-          {"android": "Android 14, a key of its own", "api": 34, "part": "keys"},
-          {"android": "Android 9, a key of its own", "api": 28, "part": "keys"}
+          {"android": "Android 14, recorded packets", "api": 34, "part": "keys-old"}
           ]' || github.ref_name == 'feat/g2-key' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[
