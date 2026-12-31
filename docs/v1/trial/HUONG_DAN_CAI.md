@@ -47,7 +47,7 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 4. Trên điện thoại, mở ClipCascade, bấm **Quét mã** rồi đưa camera vào mã đó.
 5. Hai máy hiện cùng một số. Trên máy tính, bấm **Cho vào**. Điện thoại đăng nhập và tự bật đồng bộ.
 
-Không quét được thì tự đăng nhập. Nếu máy chủ được mở bằng **start-server.bat** và hai máy cùng Wi-Fi thì app hiện **Tìm thấy máy chủ trong mạng này**. Bấm vào tên máy là điền xong địa chỉ. Dòng nào ghi **đã điền sẵn** thì địa chỉ đó đã có trong ô rồi. Trước khi bấm, so địa chỉ đó với các địa chỉ ghi trong cửa sổ máy chủ. Không thấy thì gõ tay địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ đó (không dùng `localhost`). Tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
+Không quét được thì tự đăng nhập. Nếu máy chủ được mở bằng **start-server.bat** và hai máy cùng Wi-Fi thì app hiện **Tìm thấy máy chủ trong mạng này**. Bấm vào tên máy là điền xong địa chỉ. Dòng nào ghi "đã điền sẵn" thì địa chỉ đó đã có trong ô rồi. Trước khi bấm, so địa chỉ đó với các địa chỉ ghi trong cửa sổ máy chủ. Không thấy thì gõ tay địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ đó (không dùng `localhost`). Tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
 
 ## 5. Dùng hằng ngày
 

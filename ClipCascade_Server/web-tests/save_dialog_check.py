@@ -18,10 +18,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ClipCascade_Mobile" / "scripts" / "smoke"))
 from share_partner import Browser  # noqa: E402
 
-BM_CLICK, WM_SETTEXT = 0x00F5, 0x000C
+BM_CLICK, EM_SETSEL, EM_REPLACESEL, WM_GETTEXT = 0x00F5, 0x00B1, 0x00C2, 0x000D
 FILE_NAME, SAVE, CANCEL = 1001, 1, 2  # The controls of the system's window.
 user32 = ctypes.windll.user32
-user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_wchar_p]
+user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_ssize_t, ctypes.c_void_p]
 user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
 user32.GetDlgItem.argtypes, user32.GetDlgItem.restype = [ctypes.c_void_p, ctypes.c_int], ctypes.c_void_p
 EACH = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
@@ -64,9 +64,15 @@ def answer(place):
     if place is None:
         user32.PostMessageW(user32.GetDlgItem(window, CANCEL), BM_CLICK, None, None)
     else:
-        parts = children(window)
-        field = next(one for one, kind, _, _ in parts if kind == "Edit")
-        user32.SendMessageW(field, WM_SETTEXT, None, str(place))
+        edits = [(one, number) for one, kind, _, number in children(window) if kind == "Edit"]
+        field = next((one for one, number in edits if number == FILE_NAME), edits[0][0])
+        # As if it was typed. The window does not notice a text that is only set.
+        before, after = ctypes.create_unicode_buffer(500), ctypes.create_unicode_buffer(500)
+        user32.SendMessageW(field, WM_GETTEXT, 500, before)
+        user32.SendMessageW(field, EM_SETSEL, 0, -1)
+        user32.SendMessageW(field, EM_REPLACESEL, 1, ctypes.create_unicode_buffer(str(place)))
+        user32.SendMessageW(field, WM_GETTEXT, 500, after)
+        print(f"the window suggests {before.value!r}, now {after.value!r}; its fields: {[number for _, number in edits]}", flush=True)
         time.sleep(0.5)
         user32.PostMessageW(user32.GetDlgItem(window, SAVE), BM_CLICK, None, None)
     wait(lambda: not dialog(), "that window to close")
@@ -87,7 +93,7 @@ def digest(path):
 
 
 def main(server):
-    folder = Path(tempfile.mkdtemp())
+    folder = Path(tempfile.mkdtemp()).resolve()  # In full, without RUNNER~1.
     sent, downloads, chosen = (folder / name for name in ("gui", "tai xuong", "cho da chon"))
     for one in (sent, downloads, chosen):
         one.mkdir()
@@ -117,7 +123,11 @@ def main(server):
 
         def done(where):
             computer.wait(f"{NEWEST}.dataset.status === 'done'", 120)
-            wait(lambda: where.exists() and digest(where) == digest(file), f"{where} to be the same as what was sent", 60)
+            try:
+                wait(lambda: where.exists() and digest(where) == digest(file), f"{where} to be the same as what was sent", 30)
+            except AssertionError:
+                print("Files of this name:", [(str(one), one.stat().st_size) for one in Path.home().rglob(file.name)], flush=True)
+                raise
             print(f"ok: {file.name}, {file.stat().st_size} bytes, is the same in {where.parent.name}", flush=True)
 
         for file in files:

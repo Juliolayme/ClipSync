@@ -3412,6 +3412,9 @@ class Walk:
         enter(t("login.username"), "admin")
         enter(t("login.password"), self.password)
         shell("input", "keyevent", "66")
+        # The first sign-in at an http:// address, see sign_in().
+        if wait_for(t("login.olderWayTitle"), t("sync.start"), timeout=90).text == t("login.olderWayTitle"):
+            tap_dialog(t("login.anyway"))
         wait_for(t("sync.start"), timeout=90)
         self.peer.connect()
         tap(t("sync.start"))

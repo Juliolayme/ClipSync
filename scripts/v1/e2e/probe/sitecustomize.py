@@ -113,7 +113,7 @@ def _found(app, request):
     import gc
     for thing in gc.get_objects():
         if type(thing).__name__ == "LoginForm":
-            return list((getattr(thing, "_shown_servers", None) or [[]])[0])
+            return [url for url, _ in (getattr(thing, "_shown_servers", None) or [[]])[0]]
     return None
 
 
