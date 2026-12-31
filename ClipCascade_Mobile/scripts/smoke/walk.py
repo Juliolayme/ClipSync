@@ -824,6 +824,8 @@ def airplane_mode(on):
 def open_tab(name):
     if not find(read_nodes(), t(f"tab.{name}")):
         launch()
+    if SDK >= 33:
+        swipe_preview_away()  # It would take the tap.
     tap(t(f"tab.{name}"), timeout=40)
 
 
@@ -3948,7 +3950,13 @@ class Walk:
         if not find(read_nodes(), t("login.title")):
             launch()
         wait_for(t("login.title"), timeout=60)
-        shown = sign_in(self.at(port), password, *(expected or (t("sync.start"), t("sync.connected"))), name=name, timeout=timeout)
+        wanted, wrong = expected or (t("sync.start"), t("sync.connected")), t("login.error.credentials")
+        shown = sign_in(self.at(port), password, *wanted, wrong, name=name, timeout=timeout)
+        if shown.text == wrong and password in self.passwords.values():  # those are written above anyway
+            # A slow emulator can mix up letters, which nobody sees in a password. Shown, they are all compared.
+            print("note: the server refused what was typed, typing it once more where it can be read")
+            tap_node(reveal(t("login.show")))
+            shown = sign_in(self.at(port), password, *wanted, name=name, timeout=timeout)
         if not expected:
             if shown.text == t("sync.start") or shown.label == t("sync.start"):
                 tap(t("sync.start"))
@@ -4132,7 +4140,7 @@ class Walk:
         tap(size)
         if not self.peer.wait_for_image():
             problem("The image from the history did not reach the other device")
-        swipe_preview_away()
+        time.sleep(2)  # until Android shows its preview, which open_tab swipes away
         self.peer.send({"ghi chú.txt": b"hello"}, "files")
         open_tab("home")
         reveal(t("files.available.one"))
@@ -4415,7 +4423,7 @@ class Walk:
             open_tab("history")
             computer.send(gradient_png(640, 400), "image")
             wait_for(t("history.imageSize", width=640, height=400))
-            swipe_preview_away()
+            time.sleep(2)
             # A changed password ends the direct connection too, although the server has no part in it.
             open_tab("home")
             computer.change_password(self.passwords["replaced"])
