@@ -72,6 +72,8 @@ class TransportManager(ReconnectMixin):
         self._start_reconnect()
 
     def _connect_once(self):
+        if self.config.data.get("cookie"):
+            self._login_over = None  # Somebody has signed in since.
         self._last_error = self._login_over
         if self._login_over is not None:
             return False, str(self._login_over)  # There is nothing left to ask the server with.

@@ -271,6 +271,15 @@ class TestEveryConnection(MovingCase):
         self.stopped(self.transport(config), SIGNED_OUT)
         self.assertIsNone(config.data["accountKey"])
 
+    def test_signing_in_when_the_login_has_ended_before_the_start(self):
+        config = self.moved()
+        self.server.sessions.clear()
+        manager = self.transport(config, login_phase=True)
+        self.assertFalse(manager.connect()[0])
+        self.assertFalse(manager.connect()[0])
+        self.sign_in(config)
+        self.assertTrue(manager.connect()[0])
+
     def test_an_older_server_was_put_back_and_updated_again(self):
         config = self.moved()
         manager = self.transport(config)
