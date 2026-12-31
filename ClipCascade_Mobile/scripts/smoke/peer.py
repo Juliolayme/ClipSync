@@ -121,7 +121,9 @@ def lock_name(server, username):
     """Signs in wrongly until the server blocks the name. Returns how many tries that took."""
     session = requests.Session()
     page = session.get(server + "/login", timeout=10).text
-    wrong = CipherManager.string_to_sha3_512_lowercase_hex("wrong")
+    # For a name that does not exist the server expects what an account with its own key sends (docs/v1/KEYS.md,
+    # section 4). Anything else can never be right there, so it does not count.
+    wrong = "v2." + "A" * 43
     for number in range(1, 61):
         token = re.search(r'name="_csrf"[^>]*value="([^"]+)"', page).group(1)
         page = session.post(server + "/login", timeout=10, data={"username": username, "password": wrong, "_csrf": token}).text

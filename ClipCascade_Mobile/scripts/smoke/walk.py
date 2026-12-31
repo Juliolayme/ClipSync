@@ -4082,7 +4082,10 @@ class Walk:
                               ((None, before, before), "same"), ((None, moved, moved + "x"), "different"),
                               ((before + "x", None, moved), "wrong")):
             self.fill_form(*values)
-            wait_for(t(f"newKey.error.{wrong}"), timeout=90)
+            error = t(f"newKey.error.{wrong}")
+            if wrong == "wrong" and wait_for(t("newKey.making"), error, timeout=90).text == t("newKey.making"):
+                screen("keys-making", layout=False)
+            wait_for(error, timeout=90)
             print("ok:", t(f"newKey.error.{wrong}"))
             if wrong in ("different", "wrong"):
                 screen(f"keys-form-{wrong}", "light")
@@ -4096,12 +4099,7 @@ class Walk:
         self.open_form()
         started = time.time()
         self.fill_form(self.passwords["before"], self.passwords["moved"], self.passwords["moved"])
-        try:
-            wait_for(t("newKey.making"), timeout=5)
-            screen("keys-making", "light")
-        except StepFailed:
-            print("note: the key was made before the screen could be read")
-        wait_for(t("newKey.done"), timeout=90)
+        wait_for(t("newKey.done"), timeout=90)  # there for some seconds only
         print(f"done {time.time() - started:.0f} s after filling the form began")
         self.is_connected()
         screen("keys-done-vi-light", "light")
@@ -4596,7 +4594,7 @@ run_step("sign-in screens", signed_out_screens if part == "screens" else signed_
 if len(sys.argv) > 3:
     server_port, admin_password, helper, SERVER = sys.argv[4:8]
     adb("install", "-r", helper, check=True, timeout=120)
-    if part == "screens" or part == "keys" and SDK < 30:  # every sign-in now begins with a question to the server
+    if part == "screens" or part == "keys" and SDK >= 30:  # every sign-in now begins with a question to the server
         launch()
         run_step("sign-in errors are told apart", lambda: sign_in_errors(server_port, admin_password))
         launch()
