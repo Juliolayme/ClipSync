@@ -45,15 +45,25 @@ def read_picture(image, folder=None, language=LANGUAGE):
             elif more.sure > NOT_GRAIN:
                 found = more.found
         # A number that is hard to read is still better than one that is missing without a word.
-        numbers = [number for number in best.numbers if any(number.beside(piece) for piece in found)]
+        numbers = [number for number in _worth_adding(best.numbers, found)
+                   if any(number.beside(piece) for piece in found)] if found else []
     return as_text(found + numbers)[:MAX_CHARS]
 
 
 def _worth_adding(more, found):
-    """What of a second look is text: not one letter, which is more often a corner, but a digit can be how many
-    of something. And not the marks of letters that were read already, which are much smaller than a line."""
+    """What of a second look is text.
+
+    Not one letter, which is more often a corner, though a digit can be how many of something. Not the marks
+    of letters that were read already: they are much smaller than a line, or read as many signs and few letters.
+    """
     line = median(piece.height for piece in found)
-    return [piece for piece in more if piece.height > 0.45 * line and (len(piece.text) > 1 or piece.text.isdigit())]
+
+    def is_text(piece):
+        chars = piece.text.replace(" ", "")
+        return (piece.height > 0.45 * line and (len(chars) > 1 or chars.isdigit())
+                and sum(char.isalnum() for char in chars) > len(chars) / 2)
+
+    return [piece for piece in more if is_text(piece)]
 
 
 class _Reading:

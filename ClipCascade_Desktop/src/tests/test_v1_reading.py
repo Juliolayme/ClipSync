@@ -167,7 +167,7 @@ class TestSecondLook(unittest.TestCase):
             return layout.Piece(0, 0, 50, height, text)
 
         found = [piece("Cho rau vào sau cùng", 40), piece("tắt bếp", 38)]
-        more = [piece("4", 7), piece("` `", 6), piece("M", 30), piece("12", 26), piece("8", 26), piece("thêm chữ", 40)]
+        more = [piece("4", 7), piece("z ` `", 30), piece("M", 30), piece("12", 26), piece("8", 26), piece("thêm chữ", 40)]
         self.assertEqual([one.text for one in reading._worth_adding(more, found)], ["12", "8", "thêm chữ"])
 
 
