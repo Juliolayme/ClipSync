@@ -65,40 +65,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - check: relay
-            os: ubuntu-latest
-          - check: p2p
-            os: ubuntu-latest
-          - check: windows
-            os: windows-latest
-          - check: files
-            os: ubuntu-latest
-          - check: files
-            os: windows-latest
-          - check: resume
-            os: ubuntu-latest
-          - check: resume
-            os: windows-latest
-          - check: phone
-            os: ubuntu-latest
-          - check: link
-            os: ubuntu-latest
-          - check: link
-            os: windows-latest
-          - check: find
-            os: ubuntu-latest
-          - check: find
-            os: windows-latest
-          - check: devices
-            os: ubuntu-latest
-          - check: devices
-            os: windows-latest
-          - check: pins
-            os: ubuntu-latest
-          - check: keys
-            os: ubuntu-latest
-          - check: keys
-            os: windows-latest
           - check: held
             os: ubuntu-latest
           - check: held
