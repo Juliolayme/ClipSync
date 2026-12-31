@@ -65,12 +65,44 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - check: hammer
+          - check: relay
             os: ubuntu-latest
-          - check: hammer
-            os: ubuntu-24.04
-          - check: hammer
-            os: ubuntu-22.04
+          - check: p2p
+            os: ubuntu-latest
+          - check: windows
+            os: windows-latest
+          - check: files
+            os: ubuntu-latest
+          - check: files
+            os: windows-latest
+          - check: resume
+            os: ubuntu-latest
+          - check: resume
+            os: windows-latest
+          - check: phone
+            os: ubuntu-latest
+          - check: link
+            os: ubuntu-latest
+          - check: link
+            os: windows-latest
+          - check: find
+            os: ubuntu-latest
+          - check: find
+            os: windows-latest
+          - check: devices
+            os: ubuntu-latest
+          - check: devices
+            os: windows-latest
+          - check: pins
+            os: ubuntu-latest
+          - check: keys
+            os: ubuntu-latest
+          - check: keys
+            os: windows-latest
+          - check: held
+            os: ubuntu-latest
+          - check: held
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.check == 'held' && 45 || 25 }}
     defaults:
@@ -110,7 +142,7 @@ jobs:
           pip install -q -r "ClipCascade_Desktop/src/$list"
           python -m pip list 2>/dev/null | grep -i -E "aiortc|aioice|cryptography|pyopenssl|pystray|xlib"
       - name: Get the Kotlin compiler that comes with the app's Gradle
-        if: matrix.check == 'hammer' || matrix.check == 'phone' || matrix.check == 'held' && runner.os == 'Linux'
+        if: matrix.check == 'phone' || matrix.check == 'held' && runner.os == 'Linux'
         run: ./gradlew --version
         working-directory: ClipCascade_Mobile/src/android
       - name: Tests of the parts this check has covered
