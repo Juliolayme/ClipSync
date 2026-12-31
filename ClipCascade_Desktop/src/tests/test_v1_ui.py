@@ -1641,6 +1641,14 @@ class TestFilesWindow(WindowCase):
         pump(window.root)
         self.assertIsNotNone(window._link_rows, "back to all of them")
 
+    def test_the_keyboard_after_the_page_from_the_tray(self):
+        window = self.open(devices=[self.PHONE], links=self.links(), view="links")
+        self.assertIsNotNone(window._link_rows)
+        window._focus_before = window.root  # Where it is while the window is still being drawn.
+        window.root.focus_get().event_generate("<Escape>")
+        pump(window.root)
+        self.assertIs(window.root.focus_get(), window.choose_button)
+
     def test_what_somebody_has_sent(self):
         requests = [self.request(number) for number in range(1, 6)]
         window = self.open(devices=[self.PHONE], requests=requests)
