@@ -3951,9 +3951,9 @@ class Walk:
             self.is_connected()
 
     def is_connected(self, timeout=90):
-        """Android's question about its log can come up over the app."""
+        """The first time Android asks whether the app may send notifications."""
         if wait_for("Allow", t("sync.connected"), timeout=timeout).text == "Allow":
-            self.allow_log()
+            tap("Allow")
             wait_for(t("sync.connected"), timeout=60)
 
     def key_device(self, password):
