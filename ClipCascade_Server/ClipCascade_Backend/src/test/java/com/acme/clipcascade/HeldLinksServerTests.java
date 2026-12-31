@@ -493,19 +493,15 @@ class HeldLinksServerTests {
         laptop.delete("/inboxes/" + closed);
         Map<String, Object> parcel = Map.of("id", b64u(16), "note", b64u(300), "plainBytes", 100);
         Set<String> answers = new TreeSet<>();
-        for (String id : List.of(ended, deleted, coming, inbox, b64u(16), "x", "a".repeat(22), "%00", "..%2e", "a".repeat(5000))) {
+        for (String id : List.of(ended, deleted, coming, inbox, b64u(16), "x", "a".repeat(22), "...", "%C3%A0%20", "a".repeat(5000))) {
             for (HttpResponse<byte[]> answer : List.of(hoa.get("/open/links/" + id), hoa.post("/open/links/" + id + "/downloads"),
                     hoa.get("/open/links/" + id + "/records/0", "X-Ticket", b64u(16)))) {
-                if (answer.statusCode() != 400) { // Spring turns some spellings away before they get anywhere.
-                    answers.add(answer.statusCode() + new String(answer.body(), StandardCharsets.UTF_8) + names(answer));
-                }
+                answers.add(answer.statusCode() + new String(answer.body(), StandardCharsets.UTF_8) + names(answer));
             }
         }
         for (String id : List.of(closed, ended, deleted, b64u(16), "x")) {
             for (HttpResponse<byte[]> answer : List.of(hoa.get("/open/inboxes/" + id), hoa.json("/open/inboxes/" + id + "/parcels", parcel))) {
-                if (answer.statusCode() != 400) {
-                    answers.add(answer.statusCode() + new String(answer.body(), StandardCharsets.UTF_8) + names(answer));
-                }
+                answers.add(answer.statusCode() + new String(answer.body(), StandardCharsets.UTF_8) + names(answer));
             }
         }
         assertEquals(1, answers.size(), answers.toString());
