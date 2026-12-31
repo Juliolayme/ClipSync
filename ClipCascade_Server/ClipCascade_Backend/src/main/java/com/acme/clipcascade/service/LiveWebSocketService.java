@@ -8,7 +8,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
@@ -58,12 +57,16 @@ public class LiveWebSocketService {
         this.jdbc = jdbc;
     }
 
-    /** The logins of a user that have a connection of any kind right now. */
-    public Set<String> connectedLogins(String username) {
+    /** The logins of a user that have a connection of any kind right now, and whether one of these is for files. */
+    public Map<String, Boolean> connectedLogins(String username) {
         return sessions.values().stream()
                 .filter(session -> session.isOpen() && session.getPrincipal() != null
-                        && username.equals(session.getPrincipal().getName()))
-                .map(LiveWebSocketService::loginId).filter(Objects::nonNull).collect(Collectors.toSet());
+                        && username.equals(session.getPrincipal().getName()) && loginId(session) != null)
+                .collect(Collectors.toMap(LiveWebSocketService::loginId, LiveWebSocketService::isForFiles, Boolean::logicalOr));
+    }
+
+    private static boolean isForFiles(WebSocketSession session) {
+        return session.getUri() != null && session.getUri().getPath().endsWith("/filesharing");
     }
 
     /** When the last connection of this login ended, 0 when that is not known. */

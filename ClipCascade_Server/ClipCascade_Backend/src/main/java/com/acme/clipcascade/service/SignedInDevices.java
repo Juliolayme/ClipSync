@@ -176,7 +176,7 @@ public class SignedInDevices {
 
     /** The one that asks comes first, then those that are connected, then the others, the last used first. */
     public List<Device> list(String username, HttpSession current) {
-        Set<String> connected = liveWebSockets.connectedLogins(username);
+        Map<String, Boolean> connected = liveWebSockets.connectedLogins(username);
         List<Device> devices = new ArrayList<>();
         // Asked for on its own: what this request has changed in it is stored only at its end.
         devices.add(device(current.getId(), current::getAttribute, current.getCreationTime(), System.currentTimeMillis(),
@@ -207,12 +207,16 @@ public class SignedInDevices {
     }
 
     private Device device(String loginId, Function<String, Object> attributes, long createdAt, long lastRequestAt,
-            Collection<String> connected, boolean current) {
+            Map<String, Boolean> connected, boolean current) {
         DeviceDescription description = DeviceDescription.read(attributes.apply(DeviceDescription.SESSION_ATTRIBUTE));
         // A device that syncs makes no requests for as long as it stays connected.
         long lastUsedAt = Math.max(lastRequestAt, liveWebSockets.lastConnectedAt(loginId));
+        // A computer that went to sleep or left its network closes nothing. Its connection for files is known to be
+        // dead after two minutes, the one for the clipboard perhaps after a quarter of an hour.
+        boolean takesHeldFiles = attributes.apply(TAKES_HELD_FILES) != null;
+        boolean isThere = takesHeldFiles ? connected.getOrDefault(loginId, false) : connected.containsKey(loginId);
         return new Device(loginId, description, description.signedInAt() > 0 ? description.signedInAt() : createdAt,
-                lastUsedAt, connected.contains(loginId), current, attributes.apply(TAKES_HELD_FILES) != null);
+                lastUsedAt, isThere, current, takesHeldFiles);
     }
 
     /** Only the ids of the devices, for somebody who asks often. */

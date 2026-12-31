@@ -597,7 +597,7 @@ their own. The home page shows the list, and so do the official apps.
 | `name` | What the device calls itself, at most 64 characters, or empty. For a browser its product, such as `Chrome`. **It is text from another device:** never use it as markup. |
 | `kind` | `windows`, `mac`, `linux`, `android`, `computer` (a desktop app that has not said more yet), `browser`, or empty. |
 | `system` | Only for a browser: `windows`, `mac`, `linux`, `android`, `iphone`, `ipad`, `chromeos`, or empty. |
-| `connected` | Whether it has an open socket of any kind right now. |
+| `connected` | Whether it has an open socket of any kind right now. For a device with `held` only the one on `/filesharing` counts: a computer that goes to sleep closes nothing, and only there the server notices, after two to three minutes, that nobody answers. |
 | `current` | The device that asks. It comes first, then those that are connected, then the last used. |
 | `held` | `true` for an app that has once said `held` in the `features` of its `HELLO`: it can take [files that the server kept for it](#files-for-a-device-that-is-off). Missing for the others. |
 
