@@ -36,7 +36,8 @@ class LogoutOthersTests {
         LiveWebSocketService sockets = mock(LiveWebSocketService.class);
         SessionService sessions = new SessionService(logins, mock(UserService.class),
                 new StaticListableBeanFactory().getBeanProvider(JdbcIndexedSessionRepository.class), mock(JdbcTemplate.class),
-                sockets, links, mock(FileShareWebSocketHandler.class), mock(ShareWebSocketHandler.class));
+                sockets, links, mock(FileShareWebSocketHandler.class), mock(ShareWebSocketHandler.class),
+                mock(HeldFiles.class));
 
         sessions.logoutOthers("lan", "kept");
 

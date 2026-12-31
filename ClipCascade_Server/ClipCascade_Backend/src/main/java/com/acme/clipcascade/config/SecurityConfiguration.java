@@ -30,6 +30,7 @@ import com.acme.clipcascade.service.AccountKeys;
 import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.DeviceLinkService;
 import com.acme.clipcascade.service.FacadeUserService;
+import com.acme.clipcascade.service.HeldFiles;
 import com.acme.clipcascade.service.LiveWebSocketService;
 import com.acme.clipcascade.service.SignedInDevices;
 
@@ -171,7 +172,7 @@ public class SecurityConfiguration {
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry,
 			LiveWebSocketService liveWebSockets, DeviceLinkService deviceLinks, SignedInDevices signedInDevices,
-			AccountKeys accountKeys,
+			AccountKeys accountKeys, HeldFiles heldFiles,
 			@Value("${server.servlet.session.timeout}") Duration sessionTimeout) throws Exception {
 		var logoutRedirect = new SimpleUrlLogoutSuccessHandler();
 		logoutRedirect.setDefaultTargetUrl("/login?logout");
@@ -211,6 +212,9 @@ public class SecurityConfiguration {
 							if (request.getAttribute(LOGOUT_LOGIN_ID) instanceof String loginId) {
 								deviceLinks.endLogin(loginId);
 								liveWebSockets.disconnectLogin(loginId);
+							}
+							if (authentication != null) {
+								heldFiles.tidy(authentication.getName());
 							}
 							logoutRedirect.onLogoutSuccess(request, response, authentication);
 						}))

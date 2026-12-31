@@ -378,6 +378,22 @@ public class ClipCascadeProperties {
     @Value("${CC_TIME_ZONE:}")
     private String timeZone;
 
+    /*
+     * How much the server keeps for one account, in MiB, of files for devices that are
+     * switched off (default: 2048). They lie there sealed, for 24 hours at most. 0 turns
+     * this off. See HeldFiles and docs/v1/HELD.md.
+     */
+    @Value("${CC_HELD_FILES_ACCOUNT_MiB:2048}")
+    private long heldFilesAccountInMiB;
+
+    // The same for everybody together, in GiB (default: 20).
+    @Value("${CC_HELD_FILES_TOTAL_GiB:20}")
+    private long heldFilesTotalInGiB;
+
+    // The folder for them, which is theirs alone. They do not belong in a backup.
+    @Value("${CC_HELD_FILES_DIR:./held-files}")
+    private String heldFilesFolder;
+
     // CAPTCHA difficulty: 0 (easiest) to 100 (hardest). Default: 100.
     @Value("${CC_CAPTCHA_DIFFICULTY_PERCENT:100}")
     private int captchaDifficultyPercent;
@@ -619,6 +635,21 @@ public class ClipCascadeProperties {
         return relayMonthlyLimitInGiB <= 0 ? 0 : relayMonthlyLimitInGiB << 30;
     }
 
+    /** Nobody can bring more than the server keeps, or than may come in on a day. */
+    public long getHeldFilesAccountLimitInBytes() {
+        long most = Math.min(heldFilesAccountInMiB << 20, getHeldFilesTotalLimitInBytes());
+        long day = getFileRelayDailyLimitInBytes();
+        return Math.max(0, day < 0 ? most : Math.min(most, day));
+    }
+
+    public long getHeldFilesTotalLimitInBytes() {
+        return heldFilesTotalInGiB << 30;
+    }
+
+    public String getHeldFilesFolder() {
+        return heldFilesFolder;
+    }
+
     public String getAdminUsername() {
         return adminUsername;
     }
@@ -683,6 +714,9 @@ public class ClipCascadeProperties {
                 ",\n shareGuestRelayLimitInBytes='" + getShareGuestRelayLimitInBytes() + "'" +
                 ",\n fileRelayDailyLimitInBytes='" + getFileRelayDailyLimitInBytes() + "'" +
                 ",\n relayMonthlyLimitInBytes='" + getRelayMonthlyLimitInBytes() + "'" +
+                ",\n heldFilesAccountLimitInBytes='" + getHeldFilesAccountLimitInBytes() + "'" +
+                ",\n heldFilesTotalLimitInBytes='" + getHeldFilesTotalLimitInBytes() + "'" +
+                ",\n heldFilesFolder='" + getHeldFilesFolder() + "'" +
                 ",\n captchaDifficultyPercent='" + getCaptchaDifficultyPercent() + "'" +
                 "\n}";
     }

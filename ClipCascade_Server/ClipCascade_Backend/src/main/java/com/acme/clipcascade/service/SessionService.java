@@ -30,6 +30,7 @@ public class SessionService {
     private final DeviceLinkService deviceLinks;
     private final FileShareWebSocketHandler fileShare;
     private final ShareWebSocketHandler share;
+    private final HeldFiles heldFiles;
 
     public SessionService(
             SessionRegistry sessionRegistry,
@@ -37,7 +38,7 @@ public class SessionService {
             ObjectProvider<JdbcIndexedSessionRepository> repositories,
             JdbcTemplate jdbc, LiveWebSocketService liveWebSockets,
             DeviceLinkService deviceLinks, FileShareWebSocketHandler fileShare,
-            ShareWebSocketHandler share) {
+            ShareWebSocketHandler share, HeldFiles heldFiles) {
 
         this.sessionRegistry = sessionRegistry;
         this.userService = userService;
@@ -47,11 +48,13 @@ public class SessionService {
         this.deviceLinks = deviceLinks;
         this.fileShare = fileShare;
         this.share = share;
+        this.heldFiles = heldFiles;
     }
 
     public String logoutAllUsers() {
         deviceLinks.endAll(this::endAllSessions);
         liveWebSockets.disconnectAll();
+        heldFiles.tidy();
         return "All users have been logged out of all active sessions.";
     }
 
@@ -79,6 +82,7 @@ public class SessionService {
 
         boolean foundUser = deviceLinks.endUser(username, () -> endSessions(username));
         liveWebSockets.disconnectUser(username);
+        heldFiles.tidy(username);
 
         if (!foundUser) {
             return "No active sessions found for username: " + username;
@@ -98,6 +102,7 @@ public class SessionService {
             others.forEach(this::endSession);
             return others;
         }));
+        heldFiles.tidy(username);
     }
 
     private Set<String> loginIds(String username) {
@@ -111,12 +116,14 @@ public class SessionService {
     }
 
     /**
-     * Signs single devices out, here and now: their sessions, the codes they were showing, every connection,
-     * and the places kept for them in Share. Nothing they still have leads back to the account.
+     * Signs single devices of a user out, here and now: their sessions, the codes they were showing, every
+     * connection, the places kept for them in Share, and the files that wait for them. Nothing they still have
+     * leads back to the account.
      */
-    public void endLogins(Set<String> loginIds) {
+    public void endLogins(String username, Set<String> loginIds) {
         deviceLinks.endLogins(loginIds, () -> loginIds.forEach(this::endSession));
         endConnections(loginIds);
+        heldFiles.tidy(username);
     }
 
     private void endConnections(Set<String> loginIds) {

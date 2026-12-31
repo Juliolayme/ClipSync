@@ -45,6 +45,21 @@ CREATE TABLE IF NOT EXISTS account_protection (
     wrapped_key VARCHAR(118) -- The box with the key, which only the password opens, encrypted once more
 );
 
+-- Files that the server keeps for a while, see docs/v1/HELD.md, section 4 (Java: HeldFiles.class). What is in them lies
+-- in CC_HELD_FILES_DIR, under the id.
+CREATE TABLE IF NOT EXISTS held_parcels (
+    id VARCHAR(22) PRIMARY KEY, -- Chosen by the device that sends
+    kind VARCHAR(10) NOT NULL, -- 'device'
+    username VARCHAR(255) NOT NULL,
+    sender VARCHAR(22) NOT NULL, -- The id of the device in /my-devices
+    receiver VARCHAR(22), -- The same
+    note VARCHAR(3867) NOT NULL, -- Sealed for the receiver
+    plain_bytes BIGINT NOT NULL,
+    received INT NOT NULL, -- How many records are there
+    state VARCHAR(10) NOT NULL,
+    ends_at BIGINT NOT NULL -- In milliseconds: until when it is kept, or stays in the list once it has ended
+);
+
 -- One row with a random value of this server, for the made-up answers about names that do not exist
 CREATE TABLE IF NOT EXISTS server_secret (
     id INT PRIMARY KEY,

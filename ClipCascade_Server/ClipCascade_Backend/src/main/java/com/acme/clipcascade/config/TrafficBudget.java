@@ -26,7 +26,8 @@ import jakarta.annotation.PreDestroy;
 
 /**
  * How much of its traffic the server gives away, because a rented server has only so much each month.
- * Everything that is passed on counts twice, as received and as sent, like the provider counts it.
+ * Everything counts as it comes in and as it goes out, like the provider counts it. So what is passed on
+ * counts twice.
  * Days and months begin at midnight of CC_TIME_ZONE. What accounts and the whole server have used is
  * written to the database now and then; addresses are only ever kept in memory.
  */
@@ -144,22 +145,36 @@ public class TrafficBudget {
     }
 
     /** Null when it may be passed on, and then it counts. */
-    public synchronized UsedUp relay(String payer, int bytes) {
+    public UsedUp relay(String payer, int bytes) {
+        return spend(payer, 2L * bytes);
+    }
+
+    /** The same for traffic in one direction. */
+    public synchronized UsedUp spend(String payer, long traffic) {
+        UsedUp usedUp = tooLittleFor(payer, traffic);
+        if (usedUp == null) {
+            count(payer, traffic);
+        }
+        return usedUp;
+    }
+
+    /** Null when there is enough for so much. Nothing is counted. */
+    public synchronized UsedUp tooLittleFor(String payer, long traffic) {
         turnThePage();
-        long cost = 2L * bytes;
-        if (monthLimit > 0 && usedThisMonth() + cost > monthLimit) {
+        if (monthLimit > 0 && usedThisMonth() + traffic > monthLimit) {
             return UsedUp.MONTH;
         }
-        long today = relayedToday.getOrDefault(payer, 0L) + cost;
-        if (dayLimit >= 0 && today > dayLimit) {
-            return UsedUp.DAY;
-        }
-        countForEverybody(cost);
-        relayedToday.put(payer, today);
+        return dayLimit >= 0 && relayedToday.getOrDefault(payer, 0L) + traffic > dayLimit ? UsedUp.DAY : null;
+    }
+
+    /** Whether there is enough or not. */
+    public synchronized void count(String payer, long traffic) {
+        turnThePage();
+        countForEverybody(traffic);
+        long today = relayedToday.merge(payer, traffic, Long::sum);
         if (payer.startsWith(ACCOUNT)) {
             notWritten.put(new Row(payer, day.toString()), today);
         }
-        return null;
     }
 
     private long usedThisMonth() {

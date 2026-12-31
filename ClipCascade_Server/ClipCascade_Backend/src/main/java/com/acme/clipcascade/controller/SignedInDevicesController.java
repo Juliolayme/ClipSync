@@ -54,6 +54,9 @@ public class SignedInDevicesController {
         row.put("lastUsedAt", device.lastUsedAt());
         row.put("connected", device.connected());
         row.put("current", device.current());
+        if (device.takesHeldFiles()) {
+            row.put("held", true);
+        }
         return row;
     }
 
@@ -66,14 +69,14 @@ public class SignedInDevicesController {
         if (found.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
-        sessionService.endLogins(found);
+        sessionService.endLogins(user.getUsername(), found);
         return ResponseEntity.noContent().build();
     }
 
     /** All but the one that asks. */
     @DeleteMapping
     public ResponseEntity<Void> signOutOthers(@AuthenticationPrincipal UserPrincipal user, HttpSession login) {
-        sessionService.endLogins(signedInDevices.list(user.getUsername(), login).stream()
+        sessionService.endLogins(user.getUsername(), signedInDevices.list(user.getUsername(), login).stream()
                 .filter(device -> !device.current()).map(Device::loginId).collect(Collectors.toSet()));
         return ResponseEntity.noContent().build();
     }
