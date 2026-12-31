@@ -69,6 +69,8 @@ Encryption off: the plain object. A device that gets the other form, or cannot o
 - `{"op":"cancel","transfer":"<uuid>","reason":"user|error|space"}` either way, at any time.
 - `{"op":"resume"|"resumed",…}`, and `"list"` in place of `files` in an offer: see "Going on after a break" and "Folders".
 
+A device that is off gets no offer: what is for it waits on the server, see [HELD.md](HELD.md).
+
 After a server connection is lost a device gets a new id. A running direct transfer goes on. A `cancel` for it also counts from a
 new id: with encryption on when it opened as sealed, otherwise when the device list shows the same name and kind. Each side sends
 its own cancel to the new id too. Queued transfers find the device again by name and kind when exactly one fits. An offer

@@ -6,6 +6,7 @@ on:
     paths:
       - "ClipCascade_Desktop/**"
       - "docs/v1/find_vectors.json"
+      - "docs/v1/held_vectors.json"
       - "docs/v1/keys_vectors.json"
       - "docs/v1/pins_vectors.json"
       - "docs/v1/common_passwords.txt"

@@ -602,6 +602,58 @@ STRINGS = {
         "files_some_sent.other": "{number} files were sent before that.",
         "files_some_saved.one": "{number} file was saved before that.",
         "files_some_saved.other": "{number} files were saved before that.",
+        # What the server keeps for a device that is off (docs/v1/HELD.md, section 7)
+        "files_off": "Off now",
+        "files_off_held": "Off now. The server keeps the files for up to 24 hours",
+        "files_off_how": (
+            "Files are encrypted on this device. The server cannot read them and deletes them as soon as "
+            "{device} has them."
+        ),
+        "files_held_sending": "Sending to the server",
+        "files_held_waits": "Waiting for {device} to come on. {hours} h left.",
+        "files_held_title": "The server has the files",
+        "files_held_while_off": "Sent while this device was off",
+        "files_held_cancel": "Cancel sending",
+        "files_held_unnamed": "Files sent earlier",
+        "files_held_other_device": "The other device",
+        "files_state.cancelling": "cancelling…",
+        "files_state.held_back": "waiting, sync is paused",
+        "files_end.held_saved": "{device} has received it.",
+        "files_end.held_expired": (
+            "{device} was not on within 24 hours, so the server deleted the files. Send them "
+            "again."
+        ),
+        "files_end.held_signed_out": "{device} was signed out, so it could not get these files.",
+        "files_end.held_unreadable": (
+            "{device} uses a different key and could not open the files. Sign out and in again "
+            "there."
+        ),
+        "files_end.held_damaged": "The files were damaged on the way. Send them again.",
+        "files_end.held_full": (
+            "The server already keeps {used} of your {limit}. Cancel files that wait, or links, and try "
+            "again."
+        ),
+        "files_end.held_too_large": "Too large. This server keeps up to {limit} for each account.",
+        "files_end.held_too_many": "Too much is waiting on the server already. Cancel some of it and try again.",
+        "files_end.held_server_full": "The server's disk is almost full, so it cannot take more now.",
+        "files_end.held_used_up_day": "Today's traffic through the server is used up. Try again tomorrow.",
+        "files_end.held_used_up_month": "This month's traffic through the server is used up. Try again next month.",
+        "files_end.held_cannot_take": "Update ClipCascade on {device} and open it once to use this.",
+        "files_end.held_off": (
+            "This server does not keep files. Whoever runs it can switch this on with "
+            "CC_HELD_FILES_ACCOUNT_MiB."
+        ),
+        "files_end.held_old_server": "Update the server to send to a device that is off.",
+        "files_end.held_encryption": "Switch encryption on to send to a device that is off.",
+        "files_end.held_failed": (
+            "The files did not get to the server. Check the network on this computer, then send them "
+            "again."
+        ),
+        "files_end.held_gone": "The server no longer has these files. Send them again from {device}.",
+        "files_end.held_space_here": (
+            "This computer does not have enough free space. Make room. The server still has the files, and they "
+            "come with the next connection."
+        ),
         "files_sent_title": "Files sent",
         "files_not_sent_title": "Files not sent",
         "files_from_to.one": "“{name}” from {device} is in {folder}",
@@ -1526,6 +1578,49 @@ STRINGS = {
         "files_some_sent.other": "Trước đó đã gửi xong {number} tệp.",
         "files_some_saved.one": "Trước đó đã lưu xong {number} tệp.",
         "files_some_saved.other": "Trước đó đã lưu xong {number} tệp.",
+        # Tệp máy chủ giữ giúp khi máy kia tắt (docs/v1/HELD.md, mục 7)
+        "files_off": "Đang tắt",
+        "files_off_held": "Đang tắt, máy chủ giữ giúp tối đa 24 giờ",
+        "files_off_how": "Tệp được mã hóa trên máy này. Máy chủ không đọc được, và xóa ngay khi {device} nhận xong.",
+        "files_held_sending": "Đang gửi lên máy chủ",
+        "files_held_waits": "Đang chờ {device} bật lên. Còn {hours} giờ.",
+        "files_held_title": "Máy chủ đang giữ tệp",
+        "files_held_while_off": "Gửi lúc máy này đang tắt",
+        "files_held_cancel": "Hủy gửi",
+        "files_held_unnamed": "Tệp đã gửi trước đó",
+        "files_held_other_device": "Máy kia",
+        "files_state.cancelling": "đang hủy…",
+        "files_state.held_back": "đang chờ vì đồng bộ tạm dừng",
+        "files_end.held_saved": "{device} đã nhận.",
+        "files_end.held_expired": "{device} không bật trong 24 giờ nên máy chủ đã xóa tệp. Hãy gửi lại.",
+        "files_end.held_signed_out": "{device} đã đăng xuất nên không nhận được tệp này.",
+        "files_end.held_unreadable": (
+            "{device} không mở được tệp vì dùng khóa khác. Đăng xuất rồi đăng nhập lại trên máy "
+            "đó."
+        ),
+        "files_end.held_damaged": "Tệp bị hỏng trên đường. Hãy gửi lại.",
+        "files_end.held_full": (
+            "Máy chủ đang giữ {used} trong mức {limit} của bạn. Hủy bớt tệp đang chờ hoặc link rồi thử "
+            "lại."
+        ),
+        "files_end.held_too_large": "Tệp quá lớn. Máy chủ này giữ tối đa {limit} cho mỗi tài khoản.",
+        "files_end.held_too_many": "Đang có quá nhiều lần gửi chờ ở máy chủ. Hủy bớt rồi thử lại.",
+        "files_end.held_server_full": "Ổ đĩa của máy chủ gần đầy nên chưa nhận thêm được.",
+        "files_end.held_used_up_day": "Hôm nay đã hết mức truyền qua máy chủ. Hãy thử lại ngày mai.",
+        "files_end.held_used_up_month": "Tháng này đã hết mức truyền qua máy chủ. Hãy thử lại tháng sau.",
+        "files_end.held_cannot_take": "Cập nhật ClipCascade trên {device} rồi mở app một lần để dùng được.",
+        "files_end.held_off": (
+            "Máy chủ này chưa bật việc giữ tệp. Người quản lý máy chủ bật bằng "
+            "CC_HELD_FILES_ACCOUNT_MiB."
+        ),
+        "files_end.held_old_server": "Hãy cập nhật máy chủ để gửi được khi máy kia đang tắt.",
+        "files_end.held_encryption": "Bật mã hóa để gửi được khi máy kia đang tắt.",
+        "files_end.held_failed": "Chưa gửi được tệp lên máy chủ. Bạn kiểm tra mạng của máy này rồi gửi lại.",
+        "files_end.held_gone": "Máy chủ không còn giữ tệp này. Bạn gửi lại từ {device} nhé.",
+        "files_end.held_space_here": (
+            "Máy này không đủ chỗ trống. Bạn dọn bớt nhé. Máy chủ vẫn giữ tệp, lần kết nối sau tệp sẽ tự "
+            "về."
+        ),
         "files_sent_title": "Đã gửi tệp",
         "files_not_sent_title": "Chưa gửi được tệp",
         "files_from_to.one": "“{name}” từ {device} nằm trong {folder}",

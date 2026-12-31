@@ -23,6 +23,7 @@ from files import present
 from files.panel import FilesPanel
 from files.service import FileService
 from finding import home_server, identity
+from held.service import HeldService
 from history.panel import HistoryPanel
 from history.present import pause_arrived
 from history.service import HistoryService
@@ -96,6 +97,7 @@ class Application:
         self.file_service = None
         self.files_panel = None
         self.pins = None
+        self.held = None
         self.link_service = None
         self.link_panel = None
         self.update_checker = None
@@ -278,8 +280,10 @@ class Application:
             on_other_key=UnreadableNotice(NotificationManager(self.config)).tell)
         self.files_panel = FilesPanel(self.file_service, open_location)
         self.pins = PinSync(self.config, self.history_service, self.file_service, self.pause)
+        self.held = HeldService(self.config, self.file_service, self.pause)
         self.file_service.start()
         self.pins.start()
+        self.held.start()
 
     def _tell_file_transfer_ended(self, transfer):
         receiving = transfer["direction"] == "receive"
@@ -303,6 +307,7 @@ class Application:
     def stop_files(self):
         if self.file_service is not None:
             self.pins.stop()
+            self.held.stop()
             self.file_service.stop()
             self.files_panel.close()
 

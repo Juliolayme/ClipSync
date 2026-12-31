@@ -108,7 +108,7 @@ class TestAsking(unittest.TestCase):
                                                              "connected": "yes"}]
         self.assertEqual(self.ask("devices")["devices"], [
             {"id": key, "name": "", "kind": "", "system": "", "signedInAt": None, "lastUsedAt": None,
-             "connected": False, "current": False} for key in "ab"])
+             "connected": False, "current": False, "held": False} for key in "ab"])
         self.server.devices = "none"
         self.assertEqual(self.ask("devices"), {"error": "server"})
 

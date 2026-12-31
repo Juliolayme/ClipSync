@@ -833,7 +833,8 @@ class TestFilesWindow(WindowCase):
         def __init__(self):
             self.requests, self.inbox = [], []
             self.state = {"state": "ready", "devices": [], "name": "MÁY-BÀN-NHÀ", "receive": True,
-                          "folder": "/home/lan/Downloads/ClipCascade", "transfers": []}
+                          "folder": "/home/lan/Downloads/ClipCascade", "transfers": [],
+                          "off": {"refusal": None, "devices": []}}
             self.answers = {"send": "", "rename": True, "receive": True, "open": True}
 
         def send(self, request):
@@ -1182,6 +1183,150 @@ class TestFilesWindow(WindowCase):
         window.receive_box.invoke()
         pump(window.root, lambda: window.error_label.winfo_ismapped())
         self.assertEqual(window.error_label.cget("text"), i18n.t("preferences_not_saved"))
+
+
+    # Devices that are off, and what waits on the server --------------------------------
+
+    @staticmethod
+    def off_device(number=1, name="Máy tính bảng", kind="android", held=True, days=0):
+        return {"id": f"{number:022}", "name": name, "kind": kind, "held": held,
+                "used": time.time() - 86400 * days - 60}
+
+    def off(self, *devices, refusal=None):
+        return {"refusal": refusal, "devices": [
+            {**device, "held": device["held"] and refusal is None} for device in devices or [self.off_device()]]}
+
+    def held(self, number, **values):
+        return self.transfer(number, **{
+            "held": True, "held_back": False, "used": None, "way": "held", "limit": 2 << 30, "device": "Máy tính bảng",
+            **values})
+
+    def off_buttons(self, window):
+        return {button.device_id: button for button in descendants(window.off_list) if hasattr(button, "device_id")}
+
+    def test_devices_that_are_off_look(self):
+        paths = self.make_files("Ảnh chụp ở Đà Lạt.jpg", "video.mp4")
+        off = self.off(
+            self.off_device(1), self.off_device(2, "Máy tính ở nhà", "windows", days=1),
+            self.off_device(3, "Điện thoại cũ của Lan ở ngăn bàn phòng khách tầng hai", held=False, days=40))
+        photos = {"name": "Ảnh Đà Lạt", "folders": 1, "count": 500, "total": 1_900_000_000}
+        transfers = [
+            self.held(1, **photos, finished=123, done=470_000_000, rate=2_100_000, left=680),
+            self.held(2, phase="held", waits=23.2 * 3600),
+            self.held(3, **photos, phase="paused", waits=560, done=470_000_000, finished=123),
+            self.held(4, direction="receive", reason="done", phase="ended", finished=1, folder="/home/lan/Downloads/ClipCascade"),
+            self.held(5, reason="done", phase="ended", finished=1), self.held(6, reason="held_expired", phase="ended"),
+            self.held(7, reason="held_full", phase="ended", used=1_800_000_000),
+        ]
+        for scale in (1.0, 1.5):
+            for language, dark in LOOKS:
+                name = f"{self.look(language, dark)}-{round(scale * 100)}"
+                with mock.patch.object(tk.Misc, "winfo_fpixels", lambda *args: 96 * scale):
+                    window = self.open(devices=[self.PHONE, self.LAPTOP], off=off, transfers=transfers)
+                window.device_var.set(off["devices"][0]["id"])
+                self.choose(window, paths)
+                self.inspect(window.root, f"files-off-{name}", window.theme)
+                window.scroller.canvas.yview_moveto(1)
+                self.inspect(window.root, f"files-off-below-{name}", window.theme)
+                window.root.geometry(f"{window.theme.px(420)}x{window.theme.px(440)}")
+                window.scroller.canvas.yview_moveto(0)
+                self.inspect(window.root, f"files-off-small-{name}", window.theme)
+                window.close()
+                for refusal in ("held_old_server", "held_off", "held_encryption"):
+                    with mock.patch.object(tk.Misc, "winfo_fpixels", lambda *args: 96 * scale):
+                        window = self.open(off=self.off(refusal=refusal))
+                    self.inspect(window.root, f"files-{refusal}-{name}", window.theme)
+                    window.close()
+
+    def test_sending_to_one_that_is_off(self):
+        path, = self.make_files("a.txt")
+        window = self.open(off=self.off(self.off_device(1), self.off_device(2, held=False)))
+        self.assertFalse(window.notice.winfo_ismapped(), "there is another device, it is only off")
+        first, second = self.off_buttons(window).values()
+        self.assertEqual(window.device_var.get(), "", "that is for the person to choose")
+        self.assertFalse(window.off_how.winfo_ismapped())
+        second.invoke()
+        self.assertEqual(window.device_var.get(), "", "its app is too old")
+        first.invoke()
+        pump(window.root)
+        self.assertIn("Máy tính bảng", window.off_how.cget("text"))
+        self.assertTrue(window.off_how.winfo_ismapped())
+        self.choose(window, [path])
+        window.send_button.invoke()
+        self.assertEqual([request["device"] for request in self.app.asked("send")], [first.device_id])
+
+    def test_the_reason_instead_of_nothing(self):
+        for refusal in ("held_old_server", "held_off", "held_encryption"):
+            window = self.open(devices=[self.PHONE], off=self.off(refusal=refusal))
+            self.assertEqual(window.off_refusal.cget("text"), i18n.t(f"files_end.{refusal}"))
+            self.assertEqual(window.off_title.cget("text"), i18n.t("files_off"))
+            self.assertTrue(all(button.instate(["disabled"]) for button in self.off_buttons(window).values()))
+            self.assertEqual(window.device_var.get(), self.PHONE["id"])
+            window.close()
+
+    def set_devices(self, window, devices, *off, refusal=None):
+        listed = {"refusal": refusal, "devices": [{**one, "held": one["held"] and refusal is None} for one in off]}
+        self.app.set(devices=devices, off=listed)
+        pump(window.root, lambda: (window.state["devices"], window.state["off"]) == (devices, listed))
+        pump(window.root)
+        return window.device_var.get()
+
+    def test_the_choice_and_the_keyboard_stay(self):
+        tablet, other = self.off_device(1), self.off_device(2, "Máy cũ", "windows")
+        window = self.open(devices=[self.PHONE, self.LAPTOP], off=self.off(tablet, other))
+        button = self.off_buttons(window)[tablet["id"]]
+        button.focus_set()
+        button.invoke()
+        self.assertEqual(self.set_devices(window, [self.PHONE], other, tablet), tablet["id"])
+        self.assertEqual(window.root.focus_get().device_id, tablet["id"])
+        self.assertEqual(self.set_devices(window, [self.PHONE], tablet, refusal="held_off"), "", "not possible any more")
+        self.assertEqual(self.set_devices(window, [self.PHONE], tablet), tablet["id"])
+        # It comes on, and is the only one with this name.
+        on = {**self.LONG, "name": tablet["name"], "kind": tablet["kind"]}
+        self.assertEqual(self.set_devices(window, [self.PHONE, on], other), on["id"])
+        # The other way round it is another way to send, so the person has to choose it.
+        self.assertEqual(self.set_devices(window, [self.PHONE], tablet, other), "")
+
+    def test_a_login_with_the_name_of_one_that_is_off(self):
+        """Somebody who signed in anew has the old login there still. Files for that one would reach nobody."""
+        old = self.off_device(1, self.PHONE["name"])
+        window = self.open(devices=[self.PHONE, self.LAPTOP], off=self.off(old))
+        window.device_var.set(self.PHONE["id"])
+        self.assertEqual(self.set_devices(window, [self.LAPTOP], old), "")
+        again = {**self.PHONE, "id": self.LONG["id"]}
+        self.assertEqual(self.set_devices(window, [self.LAPTOP, again], old), again["id"])
+
+    def test_many_that_are_off(self):
+        window = self.open(off=self.off(*(self.off_device(number, f"Máy {number}", days=number) for number in range(1, 13))))
+        self.assertEqual(len(self.off_buttons(window)), 5)
+        window.off_more.invoke()
+        pump(window.root)
+        self.assertEqual(len(self.off_buttons(window)), 12)
+        self.assertFalse(window.off_more.winfo_ismapped())
+
+    def test_what_waits_on_the_server(self):
+        window = self.open(devices=[self.PHONE], transfers=[self.held(1, done=1000)])
+        row = window.rows["transfer-1"]
+        self.assertTrue(row.bar.winfo_ismapped())
+        row.button.focus_set()
+        self.app.set(transfers=[self.held(1, phase="held", waits=5000)])
+        pump(window.root, lambda: row.transfer["phase"] == "held")
+        pump(window.root)
+        self.assertEqual(row.status.cget("text"), "Waiting for Máy tính bảng to come on. 2 h left.")
+        self.assertEqual(row.button.cget("text"), i18n.t("files_held_cancel"))
+        self.assertIs(window.root.focus_get(), row.button)
+        self.assertFalse(row.bar.winfo_ismapped())
+        self.assertIsNone(window._refresh_timer, "nothing moves for a day")
+        row.button.invoke()
+        self.assertEqual([request["id"] for request in self.app.asked("cancel")], ["transfer-1"])
+        self.app.set(transfers=[self.held(1, reason="done", phase="ended", finished=1)])
+        pump(window.root, lambda: row.transfer["reason"] == "done")
+        self.assertFalse(row.button.winfo_ismapped(), "the files are on the other device")
+
+    def test_the_server_is_asked_while_the_window_is_open(self):
+        with mock.patch("gui.files_window.LOOK_MS", 50):
+            window = self.open()
+            pump(window.root, lambda: len(self.app.asked("look")) > 2)
 
 
 class TestUpdateWindow(WindowCase):

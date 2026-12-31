@@ -1,10 +1,10 @@
 """The window with the devices that are signed in. Runs in its own process; see utils/signed_in.py."""
 import sys
-import time
 import tkinter as tk
 from tkinter import ttk
 
 import i18n
+from files.present import time_of
 from gui import child_window
 from gui.files_window import Scroller
 from i18n import t
@@ -32,18 +32,6 @@ def name_of(device):
     if name:
         return name
     return t(f"devices_unnamed.{kind}" if kind in KINDS else "devices_unnamed.unknown")
-
-
-def time_of(at, now=None):
-    then, today = time.localtime(at), time.localtime(now)
-    clock = time.strftime("%H:%M", then)
-    midnight = time.mktime((today.tm_year, today.tm_mon, today.tm_mday, 0, 0, 0, 0, 0, -1))
-    yesterday = time.mktime((today.tm_year, today.tm_mon, today.tm_mday - 1, 0, 0, 0, 0, 0, -1))
-    if at >= midnight:
-        return t("devices_today", time=clock)
-    if at >= yesterday:
-        return t("devices_yesterday", time=clock)
-    return t("devices_on_day", time=clock, day=time.strftime("%d/%m/%Y", then))
 
 
 def details_of(device, now=None):
