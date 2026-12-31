@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
@@ -152,12 +153,19 @@ class SlowVisitorsTests {
         }
     }
 
-    @Test
-    void whoeverNeverReadsTakesNobodyTheServer() throws Exception {
+    static List<String> requestsWithLongAnswers() {
+        return List.of("GET /assets/images/logo.png HTTP/1.1\r\nHost: localhost\r\n",
+                // Any cookie passes for a sign-in at first, and the way to the sign-in page names the host.
+                "GET /held HTTP/1.1\r\nCookie: a=b\r\nHost: " + "a".repeat(6_000) + "\r\n");
+    }
+
+    @ParameterizedTest
+    @MethodSource("requestsWithLongAnswers")
+    void whoeverNeverReadsTakesNobodyTheServer(String request) throws Exception {
         start();
-        String picture = "GET /assets/images/logo.png HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.1\r\n\r\n";
+        String one = request + "X-Forwarded-For: 203.0.113.1\r\n\r\n";
         for (int i = 0; i < SOCKETS; i++) {
-            sockets.add(ask("203.0.113.1", picture.repeat(20) + HEALTH, ""));
+            sockets.add(ask("203.0.113.1", one.repeat(20) + HEALTH, ""));
         }
         for (int i = 0; i < 4; i++) {
             Thread.sleep(1_000);
