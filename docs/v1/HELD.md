@@ -277,7 +277,7 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 | L21 pages, 10 minutes without network | Mất mạng quá 10 phút. Phần đã xong vẫn còn, miễn là bạn chưa đóng trang này. | There was no connection for 10 minutes. Everything up to here stays as long as this page is open. |
 | L22 `/give`, stopped | Bạn đã dừng. Máy chủ không giữ lại gì. | You stopped this. Nothing of it stays on the server. |
 | L23 `/give`, at the end | Đã gửi xong. Tệp đã mã hóa và đang chờ trên máy chủ. Người kia bấm Nhận trong ClipCascade là lấy được. | Everything has arrived. It waits on the server, encrypted, until the other person presses Receive in ClipCascade. |
-| LD1 | Tạo link tải… / Tiếp… / Tạo link / Link của tôi / Tạo link nhận tệp… / Xem link / Mã QR / Sao chép link / Xóa tất cả link | Make a download link… / Next… / Make link / My links / Make a receive link… / Show link / QR code / Copy link / Delete all links |
+| LD1 | Tạo link tải… / Tiếp / Tạo link / Link của tôi / Tạo link nhận tệp… / Xem link / Mã QR / Sao chép link / Xóa tất cả link | Make a download link… / Next / Make link / My links / Make a receive link… / Show link / QR code / Copy link / Delete all links |
 | LD2 below the choice | Dành cho người không cài ClipCascade. Họ mở link bằng trình duyệt và tải tệp về. | For people without ClipCascade. They open the link in a browser and download the files. |
 | LD3 server on this computer | Máy chủ chạy trên chính máy này, nên link chỉ mở được ở đây. | The server runs on this computer, so this link opens only here. |
 | LD4 | Hãy cập nhật máy chủ để tạo được link. | Update the server to make links. |
