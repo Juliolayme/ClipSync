@@ -4557,7 +4557,7 @@ class Walk:
     # The app and the whole desktop app (whole_computer.py) over the real server, with nothing standing in for either:
     # one account before, while and after it gets a key of its own.
 
-    def whole_computer(self, port):
+    def whole_computer(self, port, name):
         """A new account of the older way, and the computer that is signed in to it."""
         from key_peer import Account, keys
         from whole_computer import WholeComputer
@@ -4565,9 +4565,9 @@ class Walk:
         server = f"http://localhost:{port}"
         admin = Account(server)
         admin.sign_in("admin", keys.fast_form(self.password))
-        admin.add_user(self.name, self.passwords["before"])
+        admin.add_user(name, self.passwords["before"])
         self.pc = WholeComputer(server, "Máy tính thật", ADB)
-        self.pc.sign_in(self.name, self.passwords["before"])
+        self.pc.sign_in(name, self.passwords["before"])
         self.pc.connected()
 
     def comes_in_with_a_code(self):
@@ -4611,6 +4611,8 @@ class Walk:
 
     def a_file_and_pins_both_ways(self, mark):
         self.one_file_each_way(self.pc, "relay", f"Tệp {mark}.bin", os.urandom(2_000_000))
+        shell("input", "keyevent", "4")  # Away from the screen for sending, which would stay over the first tab.
+
         def pinned(text, wanted):
             end = time.time() + 40
             while (text in self.pc.pinned()) != wanted:
@@ -4632,7 +4634,7 @@ class Walk:
 
         self.not_to_be_found = {keys.fast_form(password) for password in self.passwords.values()} | set(self.passwords.values())
         as_root()
-        self.whole_computer(self.port)
+        self.whole_computer(self.port, self.name)
         self.comes_in_with_a_code()
         self.texts_and_a_picture_both_ways("cách cũ", 310)
         self.a_file_and_pins_both_ways("cách cũ")
@@ -4687,7 +4689,9 @@ class Walk:
         self.sign_out()
         subprocess.run([SERVER, "start", "direct"], check=True)
         try:
-            self.whole_computer(int(self.port) + 1)
+            # Under the first name this phone would refuse the code of an account of the older way.
+            self.name = "mai"
+            self.whole_computer(int(self.port) + 1, self.name)
             self.comes_in_with_a_code()
             self.pc.connected(90, peers=1)
             self.texts_and_a_picture_both_ways("thẳng, cách cũ", 350)
