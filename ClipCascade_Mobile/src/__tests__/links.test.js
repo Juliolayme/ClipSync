@@ -310,6 +310,7 @@ test('signing out forgets what opens files from receive links', async () => {
   global.fetch = jest.fn(async () => ({ok: true, status: 200, text: async () => 'OK', json: async () => ({})}));
   await pressTab('settings');
   await press(en['signOut.action']);
+  phone.runId = null; // The service has stopped by then.
   await act(async () => { await Alert.alert.mock.calls.at(-1)[2].at(-1).onPress(); });
   await until(() => native.forgetReceiveLinks.mock.calls.length === 1, 'the keys to go');
 });
