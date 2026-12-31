@@ -4,19 +4,16 @@ and every way that moving, signing in and restoring can go wrong.
 "An" is always a real app with its windows. On Linux "Bình" is a second one; on Windows, where two would share the
 screen and the clipboard, it is the app's own code without a window (keys_device.py), like the devices at the edge.
 """
-import json
 import os
 import re
 import shutil
-import subprocess
 import sys
-import tarfile
 import threading
 import time
 
 import harness
 from file_steps import MIB, NAMES, arrives_whole, files, random_file, saved, see_each_other
-from harness import DESKTOP_SRC, REPO, WINDOWS, WORK, App, Device, Report, Server, StartedAgain, print_logs, sha3
+from harness import DESKTOP_SRC, WINDOWS, WORK, App, Device, KeyDevice, Report, Server, code_of, print_logs, sha3
 from middle import CLIPBOARD, FILES, Middle, page
 
 sys.path.append(str(DESKTOP_SRC))
@@ -32,18 +29,6 @@ MOVE = "/account-key/move"
 report = Report(f"The account's own key, {'Windows' if WINDOWS else 'Linux'}")
 server = Server(18220, CC_FILE_RELAY_DAILY_MiB="-1", CC_P2P_ENABLED="false", CC_P2P_STUN_URL="")
 secrets, contents = {OLD, NEW, NEXT, LAST, AGAIN, *map(sha3, (OLD, NEW, NEXT, LAST, AGAIN))}, set()
-
-
-class KeyDevice(Device):
-    """One more computer without a window that knows about keys: keys_device.py."""
-
-    def __init__(self, name, title):
-        super().__init__(name, "", "", "", title)
-        self.said = None
-
-    def start(self):
-        self._run(str(REPO / "scripts" / "v1" / "e2e" / "keys_device.py"), json.dumps(self.options))
-        return self
 
 
 if WINDOWS:
@@ -138,15 +123,9 @@ def sign_in(device, password, username=ACCOUNT, address=None):
 
 
 def open_sign_in(device):
-    """The way a person takes after the login has ended: the entry in the tray menu."""
     if not has_window(device):
         return
-    before = device.process
-    device.ask("click", key="sign_in_again")
-    device.port_file.unlink()
-    wait(lambda: before.poll() is not None, f"{device.name} to end", 25)
-    wait(device.port_file.exists, f"{device.name} to start again", 40)
-    device.process = StartedAgain(device.ask("pid"))
+    device.open_sign_in()
     wait(lambda: window(device), "the sign-in window", 40, 0.1)
 
 
@@ -323,19 +302,6 @@ def restore(name):
     server.start()
 
 
-def version_before():
-    """The app and its check as they were in 3.12.0."""
-    code = WORK / "keys-3.12.0"
-    shutil.rmtree(code, ignore_errors=True)
-    code.mkdir(parents=True)
-    packed = code / "code.tar"
-    subprocess.run(["git", "-C", str(REPO), "archive", "-o", str(packed), BEFORE, "ClipCascade_Desktop/src",
-                    "ClipCascade_Mobile/scripts/smoke", "scripts/v1/e2e"], check=True)
-    with tarfile.open(packed) as archive:
-        archive.extractall(code, filter="data")
-    return code
-
-
 def older_app(password, username=ACCOUNT):
     global old
     if old is not None:
@@ -351,7 +317,7 @@ def older_app(password, username=ACCOUNT):
 
 def start():
     global code_before
-    code_before = version_before()
+    code_before = code_of(BEFORE, "3.12.0")
     seconds = server.start()
     for name in (ACCOUNT, TWO, THREE, FOUR, NEVER):
         server.add_user(name, OLD)

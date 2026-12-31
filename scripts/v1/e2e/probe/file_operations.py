@@ -16,13 +16,21 @@ def _state(service, request):
 
 
 def _send(service, request):
-    device = next(found["id"] for found in service.signals.devices if found["name"] == request["to"])
+    """`off`: to one of those that are off, for which the server keeps the files. `id`: to one that was in either list."""
+    state = service.snapshot()
+    devices = state["off"]["devices"] if request.get("off") else state["devices"]
+    device = request.get("id") or next(found["id"] for found in devices if found["name"] == request["to"])
     before = {transfer["id"] for transfer in service.snapshot()["transfers"]}
     refused = service.send(device, request["paths"])
     if refused is not None:
         raise RuntimeError(f"not queued: {refused}")
     return [transfer["id"] for transfer in service.snapshot()["transfers"]
             if transfer["direction"] == "send" and transfer["id"] not in before]
+
+
+def _look(service, request):
+    """What the window does every ten seconds while it is open."""
+    service.look()
 
 
 def _cancel(service, request):
@@ -72,7 +80,7 @@ def _believe_limit(service, request):
     service.signals.relay_limit = request["limit"]
 
 
-_DO = {"state": _state, "send": _send, "cancel": _cancel, "receive": _receive, "direct": _direct, "wire": _wire,
+_DO = {"state": _state, "send": _send, "look": _look, "cancel": _cancel, "receive": _receive, "direct": _direct, "wire": _wire,
        "believe_limit": _believe_limit}
 
 

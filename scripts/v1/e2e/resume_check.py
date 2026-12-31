@@ -7,9 +7,7 @@ With E2E_NO_WINDOWS set both computers have no window, to repeat checks by hand.
 """
 import os
 import shutil
-import subprocess
 import sys
-import tarfile
 import threading
 import time
 import unicodedata
@@ -17,8 +15,8 @@ from pathlib import Path
 
 from file_steps import (
     MIB, NAMES, arrives_whole, come_back, digest, empty, ends, files, find, long_file, moving, names, nothing_left,
-    random_file, saved, see_each_other, send, source)
-from harness import REPO, WINDOWS, WORK, App, Device, MemoryWatch, Network, Report, Server, Wire, print_logs, wait
+    random_file, saved, see_each_other, send, source, tree)
+from harness import WINDOWS, WORK, App, Device, MemoryWatch, Network, Report, Server, Wire, code_of, print_logs, wait
 
 ACCOUNT, PASSWORD = "lan", "Mat-khau-2026"
 AN, BINH = "Máy của An", "Máy của Bình"
@@ -110,11 +108,6 @@ def done_whole(app, target, transfer_id, path, way=None, seconds=120):
     assert saved(target) == [path.name], saved(target)
     assert digest(target.received / path.name) == digest(path), "the file differs"
     empty(target)
-
-
-def tree(top):
-    """{path: content} of everything in a folder."""
-    return {path.relative_to(top).as_posix(): path.read_bytes() for path in top.rglob("*") if path.is_file()}
 
 
 # The checks ------------------------------------------------------------------
@@ -378,14 +371,7 @@ def twenty_thousand(way):
 
 def version_before():
     """Files go both ways as before, a break ends them as before, and a folder is not even offered."""
-    code = WORK / "before"
-    shutil.rmtree(code, ignore_errors=True)
-    code.mkdir()
-    packed = WORK / "before.tar"
-    subprocess.run(["git", "-C", str(REPO), "archive", "-o", str(packed), BEFORE, "ClipCascade_Desktop/src",
-                    "ClipCascade_Mobile/scripts/smoke", "scripts/v1/e2e"], check=True)
-    with tarfile.open(packed) as archive:
-        archive.extractall(code, filter="data")
+    code = code_of(BEFORE, "3.11.0")
     assert not (code / "ClipCascade_Desktop/src/files/folders.py").exists(), "this is not the version before"
     networks["resume-old"] = Network(server.port)
     old = Device("resume-old", networks["resume-old"].url, ACCOUNT, PASSWORD, "Máy bản cũ", clipboard=False, tree=code)

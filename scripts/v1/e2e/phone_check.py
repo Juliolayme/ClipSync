@@ -6,62 +6,17 @@ an emulator. The whole app is on the other side in the part "computer" of ClipCa
 
 Give a number to repeat the random part with it: phone_check.py 1767083025
 """
-import base64
-import json
-import os
 import random
 import shutil
-import subprocess
 import sys
-import threading
 import time
-import unicodedata
 
-from file_steps import MIB, empty, files, find, names, random_file, saved, send, source
-from harness import REPO, WORK, Device, Network, Report, Server, Wire, print_logs, wait
+from file_steps import MIB, empty, files, find, names, random_file, saved, source, tree, vietnamese_folder
+from harness import Device, Network, Report, Server, Wire, print_logs, wait
+from phone_program import NAME as PHONE, Phone
 
-ACCOUNT, PASSWORD, PC, PHONE = "lan", "Mat-khau-2026", "Máy tính", "Điện thoại"
+ACCOUNT, PASSWORD, PC = "lan", "Mat-khau-2026", "Máy tính"
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else int(time.time())
-
-
-class Phone:
-    """Speaks with the program of Phone.kt by lines of JSON."""
-
-    def __init__(self, server_url, addresses):
-        sys.path.insert(0, str(REPO / "ClipCascade_Mobile" / "scripts" / "smoke"))
-        from peer import Peer
-
-        config = Peer(server_url, ACCOUNT, PASSWORD).config.data
-        self.received = WORK / "phone" / "received"
-        shutil.rmtree(WORK / "phone", ignore_errors=True)
-        self.received.mkdir(parents=True)
-        subprocess.run([REPO / "scripts" / "v1" / "android_core_tests.sh", "--phone", WORK / "phone" / "app"], check=True)
-        self.process = subprocess.Popen(
-            ["java", "-Xmx400m", "-Dstdout.encoding=UTF-8", "-cp", (WORK / "phone" / "app" / "classpath").read_text(),
-             "com.clipcascade.files.PhoneKt"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        self._lock = threading.Lock()
-        cookie = "; ".join(f"{name}={value}" for name, value in config["cookie"].items())
-        self._write(server=server_url, cookie=cookie, name=PHONE, addresses=addresses, limit=100 * MIB, folder=str(self.received),
-                    key=base64.b64encode(config["hashed_password"]).decode())
-
-    def _write(self, **values):
-        self.process.stdin.write((json.dumps(values) + "\n").encode())
-        self.process.stdin.flush()
-
-    def ask(self, do, **values):
-        with self._lock:
-            self._write(do=do, **values)
-            answer = json.loads(self.process.stdout.readline())
-        if isinstance(answer, dict) and "error" in answer:
-            raise RuntimeError(answer["error"])
-        return answer
-
-    def transfers(self):
-        return self.ask("state")["transfers"]
-
-    def has_network(self, is_there):
-        self.ask("network", **{"is": "there" if is_there else "gone"})
-
 
 report = Report("The phone's code and the desktop's")
 server = Server(18300, JAVA_TOOL_OPTIONS="-Xmx256m", CC_FILE_RELAY_DAILY_MiB="-1")
@@ -78,7 +33,7 @@ def start():
     pc.start()
     addresses = files(pc, "direct", enabled=True)
     assert addresses, "this machine has no private address, so nothing can go directly"
-    phone = Phone(networks[PHONE].url, addresses)
+    phone = Phone(networks[PHONE].url, ACCOUNT, PASSWORD, addresses)
     files(pc, "wire", port=wire.port)
     see_each_other()
 
@@ -100,7 +55,7 @@ def begin(to_phone, path):
     if to_phone:
         send_to_phone(path)
     else:
-        phone.ask("send", to=PC, path=str(path))
+        phone.ask("send", to=PC, paths=[str(path)])
 
     def look():
         there = next((found for found in phone.transfers() if found["id"] not in known), None)
@@ -120,10 +75,6 @@ def written(look):
     return min(look()[0]["done"], look()[1]["moved"])
 
 
-def tree(top):
-    return {path.relative_to(top).as_posix(): path.read_bytes() for path in top.rglob("*") if path.is_file()}
-
-
 def arrives(to_phone, look, expected, way=None, seconds=120):
     here, there = wait(lambda: (both := look()) and both[0]["phase"] == "ended" and both[1].get("outcome") and both, "the end", seconds)
     assert (here["reason"], there["outcome"]) == ("done", "done"), (here, there)
@@ -133,20 +84,6 @@ def arrives(to_phone, look, expected, way=None, seconds=120):
     assert found.keys() == expected.keys(), sorted(found.keys() ^ expected.keys())[:6]
     assert found == expected, "a file differs"
     empty(received)
-
-
-def folder(count):
-    """Names in both Unicode forms, hidden ones, some that differ only in a letter that means the same to some systems."""
-    top = source / "Ảnh Đà Lạt"
-    shutil.rmtree(top, ignore_errors=True)
-    contents = {".gitignore": b"1", ".git/config": b"2", "Straße.txt": b"3", "Strasse.txt": b"4", "trống": b"", "phim.bin": os.urandom(5 * MIB),
-                "/".join(["sâu"] * 20) + "/đáy.txt": b"5"}
-    contents |= {f"Ngày {number % 9}/Huế {number}.txt": b"%d " % number * (number % 200) for number in range(count)}
-    for name, content in contents.items():
-        path = top / unicodedata.normalize("NFD" if name.startswith("Ngày") else "NFC", name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    return top, contents
 
 
 def both_ways(run):
@@ -194,7 +131,7 @@ def restart(to_phone):
 
 
 def a_folder(to_phone):
-    top, contents = folder(300)
+    top, contents = vietnamese_folder(300)
     for breaks in (0, 3):
         look = begin(to_phone, top)
         for _ in range(breaks):
@@ -229,7 +166,7 @@ def many_through_the_server(to_phone):
 def anything():
     """Both ways at once, while anything breaks at any time."""
     chance, count, happened = random.Random(SEED), 0, 0
-    top, contents = folder(100)
+    top, contents = vietnamese_folder(100)
     film = random_file("phim.bin", 20 * MIB)
     expected = {"phim.bin": film.read_bytes()}, {f"{top.name}/{name}": content for name, content in contents.items()}
     end = time.monotonic() + 40
