@@ -35,6 +35,8 @@ class FilesPanel(WindowProcess):
         if operation == "state":
             self._window_knows = True
             return service.snapshot()
+        if operation == "look":
+            return service.look()
         if operation == "send":
             return service.send(request["device"], request["paths"]) or ""
         if operation == "cancel":

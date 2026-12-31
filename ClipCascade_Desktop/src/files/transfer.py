@@ -124,6 +124,13 @@ class Transfer:
             meeting.close()
         self.hub.changed()
 
+    def cancel(self):
+        """By the person here."""
+        self.end("cancelled_here")
+
+    def forget(self):
+        """It has ended and is no longer in the list."""
+
     def _fail(self, error):
         """End it for an error on one of its own threads."""
         if isinstance(error, TransferError):

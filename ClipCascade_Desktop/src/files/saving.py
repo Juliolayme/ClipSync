@@ -128,9 +128,10 @@ class PartFile:
         self._hash.update(data)
         self.written += len(data)
 
-    def finish(self, expected_hash):
-        """Check the whole file and give it a free name. Returns its path."""
-        if self.written != self.size or not hmac.compare_digest(self._hash.digest(), expected_hash):
+    def finish(self, expected_hash=None):
+        """Check the whole file and give it a free name. Returns its path. No hash: every byte has been proven already."""
+        if self.written != self.size or expected_hash is not None and not hmac.compare_digest(
+                self._hash.digest(), expected_hash):
             raise TransferError("damaged")
         try:
             self._stream.close()

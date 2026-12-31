@@ -29,6 +29,7 @@ KINDS = ("windows", "mac", "linux", "android")
 RESUME, FOLDERS = "resume", "folders"  # What this app can do beyond version 1, see docs/v1/NEXT3.md.
 FEATURES = f"{RESUME} {FOLDERS}"
 PINS = "pins"  # Sharing pinned items, see docs/v1/PINS.md. Only said when messages are sealed.
+HELD = "held"  # Taking files that the server has kept, see docs/v1/HELD.md. The same goes for it.
 MAX_NAME_LENGTH = 64
 CONNECT_TIMEOUT_SEC = 10
 RETRY_REFUSED_SEC = 60  # The server is too old, or the session has ended. Only a person can change that.
@@ -60,6 +61,7 @@ class SignalConnection:
         self.own_id = None
         self._all_devices = None
         self.relay_limit = 0
+        self.held = None  # What the server says about keeping files for a while; None for an older one.
         self._stopped = threading.Event()
         self._retry_now = threading.Event()
         self._socket = None
@@ -196,6 +198,9 @@ class SignalConnection:
             return NEEDS_UPDATE
         limit = info.get("relayLimitBytes")
         self.relay_limit = limit if type(limit) is int and limit >= -1 else 0
+        held = info.get("held")
+        self.held = held if isinstance(held, dict) and all(
+            type(held.get(field)) is int and held[field] >= 0 for field in ("accountBytes", "hours")) else None
         return CONNECTING
 
     def _stay_connected(self):

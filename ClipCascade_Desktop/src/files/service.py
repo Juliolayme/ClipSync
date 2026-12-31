@@ -27,7 +27,7 @@ from files import crypto, folders, saving
 from files.devices import alike, find_again, is_only_one
 from files.errors import TransferError
 from files.signaling import (
-    FEATURES, FOLDERS, PINS, READY, RESUME, SIGN_IN, SignalConnection, clean_name, is_canonical_uuid)
+    FEATURES, FOLDERS, HELD, PINS, READY, RESUME, SIGN_IN, SignalConnection, clean_name, is_canonical_uuid)
 from files.transfer import ASKING, MOVING, PAUSED, Incoming, Outgoing, parse_endpoint
 from utils.binary_protocol import parse_safe_integral
 
@@ -72,6 +72,7 @@ class FileService:
         self.signals = SignalConnection(
             config, self._describe, self._on_signal, self._on_frame, self._on_connection, self._features)
         self.pins = None  # Hears what other devices say about pinned items (pins/service.py).
+        self.held = None  # Sends to devices that are off, and receives what came meanwhile (held/service.py).
         self.stopping = False
         self._lock = threading.Lock()  # Guards the transfers and the ids already used.
         self._transfers = []  # Oldest first, the ended ones included.
@@ -153,6 +154,7 @@ class FileService:
             "state": self.signals.state, "devices": self.signals.devices, "name": self.device_name,
             "receive": self._config.data["receive_files"], "folder": saving.receive_folder(self._config),
             "transfers": self.transfers(),
+            "off": self.held.snapshot() if self.held is not None else {"refusal": None, "devices": []},
         }
 
     def _describe(self):
@@ -162,7 +164,9 @@ class FileService:
         return self._announced_name, KIND
 
     def _features(self):
-        return f"{FEATURES} {PINS}" if self.pins is not None and self.encrypts else FEATURES
+        # These two only when messages are sealed.
+        more = [word for word, user in ((PINS, self.pins), (HELD, self.held)) if user is not None and self.encrypts]
+        return " ".join([FEATURES, *more])
 
     def rename(self, name):
         """An empty name means the computer's own. Returns False when it could not be saved."""
@@ -193,12 +197,23 @@ class FileService:
         with self._lock:
             transfer = next((found for found in self._transfers if found.id == transfer_id), None)
         if transfer is not None:
-            transfer.end("cancelled_here")
+            transfer.cancel()
 
     def clear_ended(self):
         with self._lock:
-            self._transfers = [transfer for transfer in self._transfers if transfer.reason is None]
+            ended = [transfer for transfer in self._transfers if transfer.reason is not None]
+        self._forget(ended)
         self.changed()
+
+    def _forget(self, transfers):
+        for transfer in transfers:
+            transfer.forget()
+        self.drop({transfer.id for transfer in transfers})
+
+    def look(self):
+        """Ask the server again which devices are off and what it keeps."""
+        if self.held is not None:
+            self.held.look()
 
     # Sending ----------------------------------------------------------------
 
@@ -207,7 +222,8 @@ class FileService:
         devices = self.signals.devices
         device = next((found for found in devices if found["id"] == device_id), None)
         if device is None:
-            return "gone"
+            # One that is off goes by the id of its login, which is no UUID.
+            return "gone" if self.held is None or is_canonical_uuid(device_id) else self.held.send(device_id, paths)
         if any(map(os.path.isdir, paths)):
             return self._send_folders(device, devices, paths)
         files = []
@@ -222,9 +238,7 @@ class FileService:
             transfer = Outgoing(
                 self, device, str(uuid.uuid4()), [(name, size) for _, name, size in batch],
                 [path for path, _, _ in batch], known_by_name=is_only_one(device, devices))
-            self._add(transfer)
-            self._outbox.put(transfer)
-        self.changed()
+            self.queue(transfer)
         return None
 
     def _send_folders(self, device, devices, paths):
@@ -233,12 +247,15 @@ class FileService:
             return "folders_there" if self.signals.passes_features else "folders_server"
         if not all(os.path.isdir(path) or os.path.isfile(path) for path in paths):
             return "unreadable"
-        transfer = Outgoing(
-            self, device, str(uuid.uuid4()), None, None, known_by_name=is_only_one(device, devices), chosen=list(paths))
-        self._add(transfer)
+        self.queue(Outgoing(
+            self, device, str(uuid.uuid4()), None, None, known_by_name=is_only_one(device, devices), chosen=list(paths)))
+        return None
+
+    def queue(self, transfer):
+        """It has its turn after everything that was to be sent before."""
+        self.add(transfer)
         self._outbox.put(transfer)
         self.changed()
-        return None
 
     @staticmethod
     def _batches(files):
@@ -321,16 +338,34 @@ class FileService:
 
     # Transfers --------------------------------------------------------------
 
-    def _add(self, transfer):
+    def add(self, transfer):
         with self._lock:
             self._used_ids.append(transfer.id)
             self._transfers.append(transfer)
             if transfer.direction == "receive":
                 self._received = [found for found in self._received if found.ended_at is None
                                   or time.monotonic() - found.ended_at < REMEMBER_SEC] + [transfer]
-            ended = [found for found in self._transfers if found.reason is not None]
-            for old in ended[:-MAX_KEPT]:
-                self._transfers.remove(old)
+            too_many = [found for found in self._transfers if found.reason is not None][:-MAX_KEPT]
+        self._forget(too_many)
+
+    def everything(self):
+        """The transfers themselves, oldest first."""
+        with self._lock:
+            return list(self._transfers)
+
+    def add_older(self, transfers):
+        """From before this app was started, oldest first."""
+        with self._lock:
+            self._transfers[:0] = transfers
+
+    def replace(self, transfer, other):
+        with self._lock:
+            self._transfers[self._transfers.index(transfer)] = other
+        self.changed()
+
+    def drop(self, ids):
+        with self._lock:
+            self._transfers = [transfer for transfer in self._transfers if transfer.id not in ids]
 
     def release(self, transfer):
         """The next offer may come."""
@@ -417,6 +452,8 @@ class FileService:
             self._lose(lambda transfer: transfer.device["id"] == message["id"], "gone")
         elif kind == "SIGNED_OUT":
             self._on_signed_out(message["id"])
+        elif kind == "HELD":
+            self.look()
         elif kind == "RELAY_REFUSED":
             for transfer in self._running(lambda transfer: transfer.use == message["transfer"]):
                 transfer.on_relay_refused("too_large" if message.get("usedUp", "transfer") == "transfer" else "used_up")
@@ -557,7 +594,7 @@ class FileService:
                 self, device, transfer_id, secret, files, parse_endpoint(body),
                 saving.receive_folder(self._config), listed)
             self._incoming = transfer
-            self._add(transfer)
+            self.add(transfer)
             transfer.start()
             return
         self.send_body(device_id, {"op": "decline", "transfer": transfer_id, "reason": reason})

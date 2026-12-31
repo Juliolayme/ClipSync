@@ -44,7 +44,7 @@ class SignedInClient(LinkClient):
             "id": row["id"], "name": clean_name(row["name"]) if isinstance(row.get("name"), str) else "",
             **{field: row[field] if isinstance(row.get(field), str) else "" for field in ("kind", "system")},
             **{field: _time(row.get(field), ahead) for field in ("signedInAt", "lastUsedAt")},
-            **{field: row.get(field) is True for field in ("connected", "current")},
+            **{field: row.get(field) is True for field in ("connected", "current", "held")},
         } for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str)]
 
     def sign_out(self, device_id=None):

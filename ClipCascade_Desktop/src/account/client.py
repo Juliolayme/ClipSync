@@ -63,6 +63,8 @@ def _path(url):
 
 
 class AccountClient:
+    _http = requests  # What sends. A session of requests keeps the line open for the next one.
+
     def __init__(self, config):
         self._config = config
         self._csrf = None  # (cookie, token)
@@ -78,7 +80,7 @@ class AccountClient:
         if session:
             headers["Cookie"] = RequestManager.format_cookie(self._config.data["cookie"] or {})
         try:
-            return requests.request(
+            return self._http.request(
                 method, (base or identity.require(self._config)) + path, headers=headers, timeout=timeout,
                 verify=requests_verify_arg(self._config), allow_redirects=False, **options)
         except (requests.RequestException, OSError, UnicodeError) as error:

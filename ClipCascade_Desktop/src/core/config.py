@@ -28,6 +28,7 @@ class Config:
         "language", "history_enabled", "history_hotkey",
         "receive_files", "device_name", "sync_pins", "update_choice", "pause", "program_rules", "plain_text_hotkey",
         "server_id", "server_known", "server_known_at", "accountNotes",
+        "held_over",
     })
 
     def __init__(self, file_name=DATA_FILE_NAME):
@@ -76,6 +77,7 @@ class Config:
             "sync_pins": True,  # Pinned items of the history are the same on all devices (pins/service.py)
             "receive_files": True,  # Files sent straight from the user's other devices
             "update_choice": {},  # The newer version the user was told about, and what they said (utils/update_checker.py)
+            "held_over": [],  # Ids of files kept by the server that this device is done with (held/service.py)
             "device_name": "",  # What those devices call this one; empty for the computer's name
         }
         # The server at home, to find it again when its address changes (finding/home_server.py).
