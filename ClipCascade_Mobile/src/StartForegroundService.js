@@ -1218,6 +1218,16 @@ module.exports = async (inputData = null) => {
           const pendingIce = new WeakMap();
           const dataChannelHeartbeatTimers = {};
           const keepalive = () => receiveCapabilityMessage(localReceiveLimit, line?.name);
+          // The first message of the other device says its name, and nothing is sent to it before that. It can come in
+          // before react-native-webrtc has made the channel here (PeerConnectionObserver.onDataChannel listens first and
+          // tells JavaScript later), and is lost then. The next one would come 20 s later. So it is kept by channel.
+          const earlyNames = new Map();
+          const earlyListener = hasOwnKey && DeviceEventEmitter.addListener('dataChannelReceiveMessage', ({reactTag, type, data}) => {
+            if (type !== 'text' || !data.includes('"_cc_keepalive"')) return;
+            earlyNames.delete(reactTag);
+            earlyNames.set(reactTag, data);
+            if (earlyNames.size > 64) earlyNames.delete(earlyNames.keys().next().value);
+          });
 
           // Fragment variables
           let sendingFragmentId = '';
@@ -1779,6 +1789,7 @@ module.exports = async (inputData = null) => {
             // 3) Close all DataChannels and RTCPeerConnections
             await cleanupPeerConnections();
             useLine(null);
+            if (earlyListener) earlyListener.remove();
 
             // 4) Finally, stop the foreground service
             await setDataInAsyncStorage('wsStatusMessage', '✅ Disconnected');
@@ -2156,7 +2167,7 @@ module.exports = async (inputData = null) => {
                 return;
               }
               dataChannels[remotePeerId] = channel;
-              await setupDataChannel(remotePeerId, channel);
+              await setupDataChannel(remotePeerId, channel, earlyNames.get(channel._reactTag));
             });
 
             pc.onconnectionstatechange = () => {
@@ -2337,7 +2348,7 @@ module.exports = async (inputData = null) => {
           /**
            * Set up DataChannel for remotePeerId.
            */
-          const setupDataChannel = async (remotePeerId, channel) => {
+          const setupDataChannel = async (remotePeerId, channel, early) => {
             channel.binaryType = 'arraybuffer';
             channel.onopen = track(async () => {
               if (dataChannels[remotePeerId] !== channel) return;
@@ -2363,10 +2374,12 @@ module.exports = async (inputData = null) => {
                 // Whatever it is, it is looked at in its turn.
               }
             };
-            channel.onmessage = track(e => {
+            const onMessage = track(e => {
               readName(e.data);
               return receiveMessage(e.data);
             });
+            channel.onmessage = onMessage;
+            if (early) onMessage({data: early});
 
             channel.onclose = track(async () => {
               if (dataChannels[remotePeerId] !== channel) return;
