@@ -129,19 +129,23 @@ Thử trên máy ảo Windows Server 2022 và 2025 của GitHub, không cài gì
 
 | Nhóm | Số ảnh | Lần đọc đầu | Sau khi sửa | Trên Windows, phông Windows | Mức phải đạt |
 |---|---|---|---|---|---|
-| Ảnh chụp màn hình và tin nhắn | 22 | 0,42% | 0,45% | 1,1% | 3% |
+| Ảnh chụp màn hình và tin nhắn | 22 | 0,42% | 0,45% | 0,9% | 3% |
 | Trang quét | 7 | 0,19% | 0,16% | 1,7% | 5% |
 | Hóa đơn | 6 | 8,8% | 2,5% | 3,4% | |
 | Ảnh chụp nghiêng, ánh sáng lệch | 5 | 43% | 4,0% | 5,5% | |
-| Tất cả | 40 | 4,6% | 0,9% | 1,9% | |
+| Tất cả | 40 | 4,6% | 0,9% | 1,8% | |
 
-Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằng Segoe UI, Arial, Times New Roman, Consolas và Tahoma, đo trên máy của GitHub (Actions 52930856242), nên gần với ảnh thật hơn. Cột "sau khi sửa" đo trên cùng 40 ảnh đã thấy lỗi, nên không còn khách quan như cột đầu. Với ảnh nghiêng, bộ chữ khác cho số xấu hơn: khoảng 12% trên 20 ảnh nghiêng 3 đến 13 độ và mờ dần.
+Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằng Segoe UI, Arial, Times New Roman, Consolas và Tahoma, đo trên máy của GitHub (Actions 52936129549), nên gần với ảnh thật hơn. Cột "sau khi sửa" đo trên cùng 40 ảnh đã thấy lỗi, nên không còn khách quan như cột đầu. Với ảnh nghiêng, bộ chữ khác cho số xấu hơn: khoảng 12% trên 20 ảnh nghiêng 3 đến 13 độ và mờ dần.
 
 **Đọc kém ở đâu.**
 
 - Ảnh chụp nghiêng quá 10 độ và mờ: có tấm sai quá nửa. Nghiêng quá 15 độ, chữ viết tay và ảnh lật ngược thì chưa hỗ trợ.
 - Số 0 có chấm hoặc gạch bên trong, như phông của phiếu in kim và phông lập trình, dễ thành 9. App luôn nhắc kiểm tra số tiền.
 - Chữ cực nhỏ và ảnh chỉ có vệt nhiễu: đọc lâu hơn, có thể ra vài ký tự lạ.
+
+- Lần đầu đọc trên Windows, một bảng mất cả cột số lượng vì Tesseract coi cột hẹp là hình vẽ. Giờ app nhìn lại phần còn tối sau khi đọc, và số khó đọc nằm cạnh chữ vẫn được giữ, vì thiếu số mà không báo thì tệ hơn số cần sửa.
+
+**Dung lượng:** gói tải của app Windows từ 62,0 lên 86,3 MB, thêm khoảng 24 MB. Defender trên máy của GitHub không báo gì.
 
 **Khác với kế hoạch ở trên.**
 
