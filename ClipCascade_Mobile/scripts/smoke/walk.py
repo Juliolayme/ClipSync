@@ -824,9 +824,18 @@ def airplane_mode(on):
 def open_tab(name):
     if not find(read_nodes(), t(f"tab.{name}")):
         launch()
-    if SDK >= 33:
-        swipe_preview_away()  # It would take the tap.
-    tap(t(f"tab.{name}"), timeout=40)
+    if SDK < 33:
+        tap(t(f"tab.{name}"), timeout=40)
+        return
+    # The preview of what was copied can take the tap and open Android's own editor for it.
+    for _ in range(3):
+        swipe_preview_away()
+        tap(t(f"tab.{name}"), timeout=40)
+        time.sleep(1)
+        if any(n.package == APP for n in read_nodes()):
+            return
+        print("note: something of Android is over the app, opening the app again")
+        launch()
 
 
 class Walk:
@@ -4143,7 +4152,7 @@ class Walk:
         time.sleep(2)  # until Android shows its preview, which open_tab swipes away
         self.peer.send({"ghi chú.txt": b"hello"}, "files")
         open_tab("home")
-        reveal(t("files.available.one"))
+        wait_for(t("files.available.one"))
         if self.peer.dropped:
             problem(f"The second device could not take everything: {self.peer.dropped}")
 
@@ -4433,6 +4442,7 @@ class Walk:
                     fail("The direct connection goes on after the login has ended")
                 time.sleep(0.2)
             print(f"the direct connection ended {time.time() - changed:.1f} s after the password was changed")
+            open_tab("home")
             wait_for(t("sync.detail.signInExpired"), t("sync.detail.accountChanged"), timeout=60)
             if computer.dropped:
                 problem(f"The other device could not take everything: {computer.dropped}")
