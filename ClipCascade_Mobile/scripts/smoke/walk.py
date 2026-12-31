@@ -2344,6 +2344,8 @@ class Walk:
         print_screen()
         if clipboard() == "Ghim trên máy tính":
             problem("A pinned item went to the clipboard")
+        launch()  # The clipboard is read by another app.
+        open_tab("history")
 
         # Unpinned here, it is unpinned there; what is deleted there is only unpinned here.
         tap_node(self.pin_button("Ghim trên máy tính", "history.unpin"))
