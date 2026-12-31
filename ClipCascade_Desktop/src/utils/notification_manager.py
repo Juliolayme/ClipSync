@@ -1,3 +1,4 @@
+import html
 import threading
 
 from core.constants import *
@@ -66,6 +67,9 @@ class NotificationManager:
                 if PLATFORM == WINDOWS or (
                     PLATFORM.startswith(LINUX) and not LINUX_USE_CLI_UI
                 ):
+                    if PLATFORM != WINDOWS:
+                        # Many desktops take this for HTML. A name that a stranger has chosen must not become a link or a picture.
+                        message = html.escape(message, quote=False)
                     notification.notify(
                         title=title,
                         message=message,
