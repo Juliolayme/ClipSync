@@ -1,4 +1,5 @@
 """The window that moves an account to a key of its own, and what signing in can ask (docs/v1/KEYS.md, sections 6, 8 and 10)."""
+import sys
 import threading
 import time
 import tkinter as tk
@@ -262,3 +263,30 @@ class TestQuestions(WindowCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "about X11")
+class TestClosedDialog(unittest.TestCase):
+    def test_it_leaves_the_screen_though_tk_is_not_used_again(self):
+        from Xlib import display
+
+        from gui.info import CustomDialog
+
+        def shown():
+            screen = display.Display()
+            try:
+                tops = screen.screen().root.query_tree().children
+                return [found.id for top in tops for found in (top, *top.query_tree().children)
+                        if found.get_wm_name() == "ClipCascade" and found.get_attributes().map_state == 2]
+            finally:
+                screen.close()
+
+        dialog = CustomDialog("xong", msg_type="success", timeout=700)
+        seen = []
+        looking = threading.Timer(0.4, lambda: seen.extend(shown()))
+        looking.start()
+        dialog.mainloop()
+        looking.join()
+        time.sleep(0.3)
+        self.assertTrue(seen)
+        self.assertEqual(shown(), [])
