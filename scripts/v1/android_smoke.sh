@@ -82,6 +82,7 @@ PY
     echo "::error::The server did not start"; tail -50 "$OUT/server.log"; exit 1
   fi
   python3 "$SMOKE/peer.py" http://localhost:8080 admin "$PASSWORD"
+  if [ "$PART" = keys ]; then python3 "$SMOKE/key_peer.py" http://localhost:8080 "$PASSWORD"; fi
   if [[ $PART == *direct ]]; then
     "$SERVER" start direct
     python3 "$SMOKE/peer.py" http://localhost:8081 admin "$PASSWORD" direct

@@ -574,17 +574,41 @@ def signed_out_screens():
     wait_for(text("vi", "login.title"), timeout=30)
 
 
+def paste_over(value):
+    """For letters that `input text` cannot type. The value is on the clipboard already."""
+    shell("input", "keyevent", "279")
+    time.sleep(0.6)
+    box = next((n for n in read_nodes() if n.focused and n.kind == "EditText"), None)
+    if not box or len(box.text) != len(value):
+        fail("Could not paste into the box")
+
+
 def fill_sign_in(server, name, password):
+    pasted = not password.isascii()
+    if pasted:
+        copy_elsewhere(password, sensitive=True)
+        launch()
     scroll(down=False)
     enter(text("vi", "login.server"), server)
     for value in (name, password):
         shell("input", "keyevent", "66")  # Enter
         time.sleep(0.4)
-        type_over(value)
+        (paste_over if pasted and value == password else type_over)(value)
 
 
 def sign_in(server, password, *expected, name="admin", timeout=45, with_button=False):
-    """Fills the form with the keyboard only: Enter moves on and signs in."""
+    """Fills the form with the keyboard only: Enter moves on and signs in. A question about the older way to
+    sign in, which http:// addresses get the first time (docs/v1/KEYS.md, T12), is answered with yes."""
+    question = t("login.olderWayTitle")
+    shown = send_sign_in(server, password, question, *expected, name=name, timeout=timeout, with_button=with_button)
+    if question in (shown.text, shown.label) and question not in expected:
+        print("ok: asked about the older way to sign in")
+        tap_dialog(t("login.anyway"))
+        shown = wait_for(*expected, timeout=timeout)
+    return shown
+
+
+def send_sign_in(server, password, *expected, name, timeout=60, with_button=False):
     fill_sign_in(server, name, password)
     if with_button:
         check_keyboard()
@@ -751,6 +775,12 @@ def expect_peer(peer, value, what):
 
 def t(key, **values):
     return text("vi", key, **values)
+
+
+def keys_name(device):
+    from key_peer import keys
+
+    return keys.b64u(keys.key_id(device.key))
 
 
 def as_root():
@@ -3900,6 +3930,445 @@ class Walk:
         if self.page.asked != asked:
             problem("The app asked with the setting off")
 
+    # An account with a key of its own (docs/v1/KEYS.md). `name` moves; "admin" stays as it is.
+
+    name = "lan"
+    passwords = {"before": "matkhau-cu-9173", "moved": "cau-tra-va-gio-4826",
+                 "elsewhere": "Mưa rơi ở Đà Lạt 27", "replaced": "bay-con-vit-qua-duong-5"}
+
+    def at(self, port=None):
+        return f"10.0.2.2:{port or self.port}"
+
+    def sign_in_as(self, name, password, *expected, port=None, timeout=90):
+        """Until sync is on again."""
+        if not find(read_nodes(), t("login.title")):
+            launch()
+        wait_for(t("login.title"), timeout=60)
+        shown = sign_in(self.at(port), password, *(expected or (t("sync.start"), t("sync.connected"))), name=name, timeout=timeout)
+        if not expected:
+            if shown.text == t("sync.start") or shown.label == t("sync.start"):
+                tap(t("sync.start"))
+            self.is_connected()
+
+    def is_connected(self, timeout=90):
+        """Android's question about its log can come up over the app."""
+        if wait_for("Allow", t("sync.connected"), timeout=timeout).text == "Allow":
+            self.allow_log()
+            wait_for(t("sync.connected"), timeout=60)
+
+    def key_device(self, password):
+        from key_peer import KeyPeer
+
+        device = KeyPeer(f"http://localhost:{self.port}", self.name, self.passwords[password])
+        self.not_to_be_found.update(device.secrets())
+        return device
+
+    def both_ways(self, device, there, back):
+        open_tab("history")
+        device.send(there)
+        wait_for(there)
+        copy_elsewhere(back)
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("send.result.sent"))
+        expect_peer(device, back, "from the phone")
+
+    def one_look(self, name, again):
+        """Older versions have no dark mode to switch on, and the tools here cannot measure there."""
+        if SDK >= 30:
+            looks(name, again)
+        else:
+            screen(name)
+
+    def server_database(self, *, keep=None, bring_back=None):
+        """The files of the server while it is stopped, as a backup would take them."""
+        folder = Path(SERVER).parent
+        stop_server()
+        if keep:
+            shutil.copytree(folder / "database", folder / keep)
+        if bring_back:
+            shutil.rmtree(folder / "database")
+            shutil.copytree(folder / bring_back, folder / "database")
+        start_server()
+
+    def signed_out_by_the_server(self):
+        open_tab("home")
+        wait_for(t("sync.detail.signInExpired"), t("sync.detail.accountChanged"), timeout=120)
+        tap_node(reveal(t("sync.signInAgain")))
+        wait_for(t("login.title"), timeout=40)
+
+    def an_account_from_before_syncs_as_before(self):
+        from key_peer import Account, keys
+        from peer import Peer
+
+        self.not_to_be_found = {keys.fast_form(password) for password in self.passwords.values()} | {*self.passwords.values(), self.password}
+        admin = Account(f"http://localhost:{self.port}")
+        admin.sign_in("admin", keys.fast_form(self.password))
+        admin.add_user(self.name, self.passwords["before"])
+        if admin.parameters(self.name) != {"v": 1}:
+            fail("The new account is not one of the older kind")
+        self.peer = Peer(f"http://localhost:{self.port}", self.name, self.passwords["before"])
+        self.peer.connect()
+        if SDK < 29:
+            for permission in ("WRITE", "READ"):
+                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+        send_sign_in(self.at(), self.passwords["before"], t("login.olderWayTitle"), name=self.name)
+        screen("keys-older-way-question", layout=False)
+        tap_dialog(t("common.cancel"))
+        wait_gone(t("login.olderWayTitle"))
+        wait_for(t("login.title"))
+        self.sign_in_as(self.name, self.passwords["before"])
+        self.both_ways(self.peer, "Theo cách cũ, từ máy tính", "The older way, from the phone")
+        self.peer.send("Dạng cũ nhất", legacy=True)
+        open_tab("history")
+        wait_for("Dạng cũ nhất")
+        open_tab("home")
+        reveal(t("account.line"))
+        screen("keys-line-vi-light", "light")
+        open_tab("settings")
+        reveal(t("account.older"))
+        as_root()
+        if not self.saved("hashed_password") or self.saved("accountKey") or self.saved("accountKeyId"):
+            problem("The older login is not kept as before")
+
+    def open_form(self):
+        open_tab("home")
+        tap_node(reveal(t("account.line")))
+        wait_for(t("newKey.title"))
+
+    def the_form_for_the_new_key(self):
+        self.open_form()
+        self.one_look("keys-form", self.open_form_again)
+        if SDK >= 33:
+            set_language("en-US")
+            time.sleep(3)
+            tap(text("en", "tab.home"), timeout=60)
+            tap_node(reveal(text("en", "account.line")))
+            wait_for(text("en", "newKey.title"))
+            screen("keys-form-en", "light")
+            set_language("vi-VN")
+            time.sleep(3)
+            self.open_form_again()
+        tap_node(reveal(t("newKey.make")))
+        wait_for(t("newKey.made"))
+        # Nothing here prints the password that is on the screen now.
+        boxes = [n.text for n in read_nodes() if n.kind == "EditText" and re.fullmatch("[a-hjkmnp-z2-9]{16}", n.text)]
+        if not boxes or len(set(boxes)) != 1:
+            problem("The password that the app has made is not on the screen to write down")
+        tap_node(reveal(t("login.hide")))
+        reveal(t("newKey.made"))
+        screen("keys-form-made", "light")
+        tap_node(reveal(t("newKey.later")))
+        wait_for(t("account.line"))
+
+    def open_form_again(self):
+        if not find(read_nodes(), t("newKey.title")):
+            self.open_form()
+
+    def fill_form(self, *values):
+        for label, value in zip(("newKey.current", "newKey.next", "newKey.repeated"), values):
+            if value is not None:
+                enter(t(label), value)
+        hide_keyboard()
+        tap_node(reveal(t("newKey.action")))
+
+    def the_form_says_what_is_wrong(self):
+        from key_peer import keys
+
+        common = next(word for word in keys.COMMON_PASSWORDS.read_text(encoding="utf-8").split("\n") if len(word) > 9 and word.isalnum())
+        before, moved = self.passwords["before"], self.passwords["moved"]
+        self.open_form()
+        for values, wrong in (((None, moved, moved), "missing"), ((before, "ngan-qua", "ngan-qua"), "short"), ((None, common, common), "common"),
+                              ((None, before, before), "same"), ((None, moved, moved + "x"), "different"),
+                              ((before + "x", None, moved), "wrong")):
+            self.fill_form(*values)
+            wait_for(t(f"newKey.error.{wrong}"), timeout=90)
+            print("ok:", t(f"newKey.error.{wrong}"))
+            if wrong in ("different", "wrong"):
+                screen(f"keys-form-{wrong}", "light")
+        if self.peer.account_answers() != {"v": 1, "keyId": None}:
+            problem("A form that was refused has changed the account")
+        tap_node(reveal(t("newKey.later")))
+
+    def the_account_changes_to_the_new_key(self):
+        self.server_database(keep="before-the-change")
+        self.is_connected(timeout=120)
+        self.open_form()
+        started = time.time()
+        self.fill_form(self.passwords["before"], self.passwords["moved"], self.passwords["moved"])
+        try:
+            wait_for(t("newKey.making"), timeout=5)
+            screen("keys-making", "light")
+        except StepFailed:
+            print("note: the key was made before the screen could be read")
+        wait_for(t("newKey.done"), timeout=90)
+        print(f"done {time.time() - started:.0f} s after filling the form began")
+        self.is_connected()
+        screen("keys-done-vi-light", "light")
+        if find(read_nodes(), t("account.line")):
+            problem("The line is still there after the change")
+        as_root()
+        if self.saved("hashed_password") or not self.saved("accountKeyId") or not str(self.saved("accountKey")).startswith("keystore:v1:"):
+            problem("The new login is not kept as it should be")
+        print("notes:", self.saved("accountNotes"))
+        if self.peer.account_answers():
+            problem("The other device is still signed in after the change")
+        self.peer = self.key_device("moved")
+        if keys_name(self.peer) != self.saved("accountKeyId"):
+            problem("The phone and the second device have different keys")
+
+    def both_ways_with_a_second_device_of_the_new_kind(self):
+        self.peer.connect()
+        self.both_ways(self.peer, "Khóa mới: Đường Nguyễn Huệ", "With the new key, from the phone")
+        open_tab("history")
+        self.peer.send(gradient_png(320, 200), "image")
+        size = t("history.imageSize", width=320, height=200)
+        wait_for(size)
+        tap(size)
+        if not self.peer.wait_for_image():
+            problem("The image from the history did not reach the other device")
+        self.peer.send({"ghi chú.txt": b"hello"}, "files")
+        open_tab("home")
+        reveal(t("files.available.one"))
+        if self.peer.dropped:
+            problem(f"The second device could not take everything: {self.peer.dropped}")
+
+    def what_nobody_should_take_is_dropped(self):
+        self.peer.send("Chữ cũ hơn")
+        older = self.peer.last_packet
+        self.peer.send("Chữ mới hơn")
+        open_tab("history")
+        wait_for("Chữ mới hơn")
+        self.peer.last_packet = older
+        self.peer.send_again()
+        self.peer.send_readable("Ai cũng đọc được")
+        kind, size, packet, receivers = older
+        self.peer.last_packet = kind, size, packet[:25] + b"\x7f" + packet[26:], receivers  # as if by another sender
+        self.peer.send_again()
+        time.sleep(4)
+        nodes = read_nodes()
+        if find(nodes, "Ai cũng đọc được"):
+            problem("The phone took something readable")
+        if find(nodes, "Chữ cũ hơn").box[1] < find(nodes, "Chữ mới hơn").box[1] or clipboard() != "Chữ mới hơn":
+            problem("A recorded packet replaced a newer text")
+        open_tab("home")
+        if find(read_nodes(), t("account.otherKey")):
+            problem("The app speaks of another key too early")
+        self.peer.send("Bằng khóa khác", with_key=os.urandom(32))
+        reveal(t("account.otherKey"))
+        screen("keys-other-key", "light")
+        self.both_ways(self.peer, "Vẫn đồng bộ tiếp", "Still in sync")
+
+    def files_with_sealed_messages(self):
+        """The server's part for files is a stand-in here, everything else the real one."""
+        from key_peer import KeyComputer
+
+        self.sign_out()
+        port = int(self.port) + 2
+        computer = KeyComputer(port, int(self.port), self.peer.key)
+        self.sign_in_as(self.name, self.passwords["moved"], port=port)
+        for relay in (False, True):
+            result = computer.send([("ảnh khóa mới.png", gradient_png(320, 200)), ("lời nhắn.txt", b"one")], relay=relay)
+            if result != "saved":
+                fail(f"The phone did not take the files: {result}")
+        reveal(t("files.saved.other", count=2, folder=t("share.downloads")))
+        print("ok: files with sealed messages, directly and through the server")
+        self.sign_out()
+        self.sign_in_as(self.name, self.passwords["moved"])
+
+    def the_login_survives_the_end_of_the_app(self):
+        shell("input", "keyevent", "3")
+        shell("am", "force-stop", APP)
+        time.sleep(2)
+        launch()
+        self.is_connected()
+        self.both_ways(self.peer, "Sau khi mở lại", "After opening it again")
+        if find(read_nodes(), t("account.otherKey")):
+            problem("The word about another key is still there on a new connection")
+
+    def the_login_survives_an_update_or_a_new_start_of_the_phone(self):
+        if SDK >= 30:
+            self.sync_goes_on_after_an_update()
+            self.both_ways(self.peer, "Sau khi cập nhật", "After the update")
+            return
+        open_tab("settings")
+        tap_node(reveal(t("settings.advanced")))
+        tap_node(reveal(t("settings.boot")))
+        time.sleep(2)
+        adb("reboot")
+        time.sleep(15)
+        adb("wait-for-device", timeout=180)
+        end = time.time() + 240
+        while shell("getprop", "sys.boot_completed").strip() != "1":
+            if time.time() > end:
+                fail("The phone did not start again")
+            time.sleep(3)
+        # The app is not opened. The phone signs on with its key by itself.
+        print("a connection with a name after the start:", len(self.peer.wait_receivers(120)))
+        self.peer.send("Sau khi khởi động lại")
+        for key in ("224", "82"):  # wake up, unlock
+            shell("input", "keyevent", key)
+        time.sleep(3)
+        if not self.waits_on_the_clipboard("Sau khi khởi động lại"):
+            problem("What was sent after the start of the phone is not on its clipboard")
+        launch()
+        self.is_connected()
+        self.both_ways(self.peer, "Đã mở app sau khi khởi động", "After the start of the phone")
+
+    @staticmethod
+    def waits_on_the_clipboard(value, timeout=20):
+        end = time.time() + timeout
+        while clipboard() != value:
+            if time.time() > end:
+                return False
+            time.sleep(1)
+        return True
+
+    def the_key_is_another_one_all_of_a_sudden(self):
+        """As when the app ends after the server has changed the key and before the phone has written it down."""
+        as_root()
+        rewrite_saved("accountKeyId", "AAAAAAAAAAA")
+        launch()
+        wait_for(t("sync.detail.accountChanged"), timeout=90)
+        self.one_look("keys-sign-in-again", lambda: (open_tab("home"), wait_for(t("sync.detail.accountChanged"), timeout=90)))
+        self.peer.received.clear()
+        copy_elsewhere("Must stay here")
+        open_tab("home")
+        time.sleep(3)
+        if self.peer.has("Must stay here") or self.peer.receivers():
+            problem("The phone is connected although the key is another one")
+        self.signed_out_by_the_server()
+        self.sign_in_as(self.name, self.passwords["moved"])
+        self.both_ways(self.peer, "Đăng nhập lại rồi", "Signed in again")
+
+    def the_password_is_changed_on_another_device(self):
+        self.server_database(keep="with-the-first-key")
+        self.peer.disconnect()
+        first_key = self.peer.key
+        self.peer.change_password(self.passwords["elsewhere"])
+        self.signed_out_by_the_server()
+        if self.saved("accountKey"):
+            problem("The key is still kept after the login has ended")
+        # Letters with accents, so this also compares how Android and the reference work out the key.
+        self.sign_in_as(self.name, self.passwords["elsewhere"])
+        self.peer = self.key_device("elsewhere")
+        if self.peer.key == first_key or keys_name(self.peer) != self.saved("accountKeyId"):
+            problem("The new password did not bring a new key for both")
+        self.peer.connect()
+        self.both_ways(self.peer, "Mật khẩu mới, khóa mới", "New password, new key")
+
+    def a_code_brings_the_new_key(self):
+        self.sign_out()
+        code = self.peer.new_code(f"http://{self.at()}")
+        self.not_to_be_found.add(code.rsplit(",", 1)[1])
+        shell("pm", "grant", APP, "android.permission.CAMERA")
+        show_to_camera(code_png(self.peer.code))
+        tap_node(reveal(t("scan.action")))
+        wait_for(t("link.title"), timeout=60)
+        time.sleep(1)
+        tap(t("login.submit"))
+        view = self.peer.link_state("claimed")
+        wait_for(view["number"])
+        self.peer.approve(view)
+        self.is_connected()
+        screen("keys-signed-in-with-a-code", "light")
+        if keys_name(self.peer) != self.saved("accountKeyId") or self.saved("hashed_password"):
+            problem("The code did not bring the key")
+        self.both_ways(self.peer, "Đi cùng mã QR", "With the key from the code")
+
+    def the_server_goes_back_to_an_older_key(self):
+        self.peer.disconnect()
+        self.server_database(bring_back="with-the-first-key")
+        self.signed_out_by_the_server()
+        # With a code there is no password to change, so the phone only says it.
+        other = self.key_device("moved")
+        self.open_link(other.new_code(f"http://{self.at()}"))
+        wait_for(t("link.title"), timeout=60)
+        time.sleep(1)
+        tap(t("login.submit"))
+        other.approve(other.link_state("claimed"))
+        wait_for(t("link.error.replacedKey"), timeout=60)
+        screen("keys-code-with-an-older-key", "light")
+        tap(t("common.close"))
+        self.sign_in_as(self.name, self.passwords["moved"], t("newKey.replacedTitle"))
+        screen("keys-older-key", "light")
+        for label in ("newKey.next", "newKey.repeated"):
+            enter(t(label), self.passwords["replaced"])
+        hide_keyboard()
+        tap_node(reveal(t("newKey.replacedAction")))
+        if wait_for(t("sync.start"), t("sync.connected"), timeout=120).text != t("sync.connected"):
+            tap(t("sync.start"))
+        self.is_connected()
+        self.peer = self.key_device("replaced")
+        self.peer.connect()
+        self.both_ways(self.peer, "Khóa cũ đã bị thay", "The older key is gone")
+
+    def the_server_goes_back_to_before_the_change(self):
+        from link_computer import LinkComputer
+        from peer import Peer
+
+        self.peer.disconnect()
+        self.server_database(bring_back="before-the-change")
+        self.signed_out_by_the_server()
+        # A code of the older kind is no way round the question.
+        computer = LinkComputer(int(self.port) + 3, int(self.port), self.name, self.passwords["before"])
+        self.open_link(computer.new_code())
+        wait_for(t("link.title"), timeout=60)
+        time.sleep(1)
+        tap(t("login.submit"))
+        computer.wait_claimed()
+        wait_for(computer.number)
+        computer.state = "approved"
+        wait_for(t("link.error.olderCode"), timeout=60)
+        screen("keys-older-code", "light")
+        tap(t("common.close"))
+        for answer in ("common.cancel", "login.anyway"):  # asked each time
+            send_sign_in(self.at(), self.passwords["before"], t("login.olderWayTitle"), name=self.name)
+            if not any(n.text == t("login.olderWayText") for n in read_nodes()):
+                problem("The question does not say that this phone has used the new key")
+            screen("keys-older-way-again", layout=False)
+            tap_dialog(t(answer))
+            wait_gone(t("login.olderWayTitle"))
+        if wait_for(t("sync.start"), t("sync.connected"), timeout=90).text != t("sync.connected"):
+            tap(t("sync.start"))
+        self.is_connected()
+        self.peer = Peer(f"http://localhost:{self.port}", self.name, self.passwords["before"])
+        self.peer.connect()
+        self.both_ways(self.peer, "Lại theo cách cũ", "The older way once more")
+        reveal(t("account.line"))
+
+    def an_account_that_never_changed_is_as_before(self):
+        from peer import Peer
+
+        self.peer.disconnect()
+        self.sign_out()
+        self.sign_in_as("admin", self.password)
+        self.peer = Peer(f"http://localhost:{self.port}", "admin", self.password)
+        self.peer.connect()
+        self.both_ways(self.peer, "Tài khoản không đổi", "Never changed")
+        self.peer.send("Dạng cũ nhất của admin", legacy=True)
+        open_tab("history")
+        wait_for("Dạng cũ nhất của admin")
+        self.sign_out()
+        if send_sign_in(self.at(), self.password, t("login.olderWayTitle"), t("sync.start"), t("sync.connected"), name="admin",
+                        timeout=90).text == t("login.olderWayTitle"):
+            problem("The question about the older way came a second time")
+
+    def no_key_and_no_password_on_disk_or_in_a_log(self):
+        as_root()
+        log = check_log()
+        for line in log.splitlines():
+            if "A key from a password took" in line:
+                print("time:", line.split("AccountKey", 1)[-1])
+        server = (OUT / "server.log").read_text(errors="replace")
+        print(len(self.not_to_be_found), "values to look for")
+        for number, value in enumerate(sorted(self.not_to_be_found)):
+            for place, content in (("the log of the phone", log), ("the log of the server", server)):
+                if value in content:
+                    problem(f"Secret {number} is in {place}")
+            if shell("grep", "-rlF", "-e", value, self.folder).strip():
+                problem(f"Secret {number} is readable on the phone")
+
     PARTS = {
         "updates": [
             sign_in_and_start_sync,
@@ -4010,6 +4479,25 @@ class Walk:
         cancelled_while_the_real_computer_waits,
         a_folder_goes_both_ways_with_the_real_computer,
     ]
+    # An account with a key of its own, docs/v1/KEYS.md.
+    PARTS["keys"] = [
+        an_account_from_before_syncs_as_before,
+        the_form_for_the_new_key,
+        the_form_says_what_is_wrong,
+        the_account_changes_to_the_new_key,
+        both_ways_with_a_second_device_of_the_new_kind,
+        what_nobody_should_take_is_dropped,
+        files_with_sealed_messages,
+        the_login_survives_the_end_of_the_app,
+        the_login_survives_an_update_or_a_new_start_of_the_phone,
+        the_key_is_another_one_all_of_a_sudden,
+        the_password_is_changed_on_another_device,
+        a_code_brings_the_new_key,
+        the_server_goes_back_to_an_older_key,
+        the_server_goes_back_to_before_the_change,
+        an_account_that_never_changed_is_as_before,
+        no_key_and_no_password_on_disk_or_in_a_log,
+    ]
     PARTS["pause"] = [
         sign_in_and_start_sync,
         paused_nothing_is_read_or_sent,
@@ -4065,7 +4553,7 @@ run_step("sign-in screens", signed_out_screens if part == "screens" else signed_
 if len(sys.argv) > 3:
     server_port, admin_password, helper, SERVER = sys.argv[4:8]
     adb("install", "-r", helper, check=True, timeout=120)
-    if part == "screens":
+    if part == "screens" or part == "keys" and SDK < 30:  # every sign-in now begins with a question to the server
         launch()
         run_step("sign-in errors are told apart", lambda: sign_in_errors(server_port, admin_password))
         launch()

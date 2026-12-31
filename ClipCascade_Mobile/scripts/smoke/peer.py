@@ -60,6 +60,12 @@ class Peer:
     def session_get(self, path):
         return requests.get(self.config.data["server_url"] + path, timeout=10, cookies=self.config.data["cookie"])
 
+    def account_answers(self):
+        """What the server says about this login, None when it has ended."""
+        answer = requests.get(self.config.data["server_url"] + "/account-protection", timeout=10, allow_redirects=False,
+                              cookies=self.config.data["cookie"])
+        return answer.json() if answer.status_code == 200 else None
+
     def shared_key(self):
         return self.config.data["hashed_password"]
 
