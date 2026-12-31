@@ -2,6 +2,7 @@ package com.clipcascade.held
 
 import com.clipcascade.files.FileCrypto
 import com.clipcascade.files.FileNames
+import com.clipcascade.files.TAG_LENGTH
 import com.clipcascade.files.number
 import com.clipcascade.files.parseObject
 import com.clipcascade.files.text
@@ -61,6 +62,7 @@ internal class DeviceNote(accountKey: ByteArray, id: String, to: String) {
 
     /** Null when it is not for this device, or made with another key. */
     fun open(sealed: ByteArray): HeldNote? = try {
+        require(sealed.size > NONCE_LENGTH + TAG_LENGTH) { "Too short" }
         HeldNote.read(gcm(Cipher.DECRYPT_MODE, key, sealed.copyOf(NONCE_LENGTH), place).doFinal(sealed, NONCE_LENGTH, sealed.size - NONCE_LENGTH))
     } catch (_: GeneralSecurityException) {
         null
