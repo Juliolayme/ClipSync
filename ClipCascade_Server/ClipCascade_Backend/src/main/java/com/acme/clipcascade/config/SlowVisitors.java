@@ -47,6 +47,9 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
     private static final long UNWANTED_WAIT = Duration.ofSeconds(10).toNanos();
     private static final long MOST_UNWANTED = 9 << 20;
 
+    /** The longest name there is. An answer that leads to another page repeats it, and has to fit on its way unread. */
+    private static final int LONGEST_HOST = 253;
+
     static final String RETRY_AFTER_SECONDS = "5";
     private static final String VISIT = SlowVisitors.class.getName();
 
@@ -214,12 +217,14 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
         @Override
         public void service(Request request, Response response) throws Exception {
             Visit visit = new Visit(request, response);
+            if (request.serverName().getLength() > LONGEST_HOST) {
+                refuse(request, response, HttpStatus.BAD_REQUEST);
+                return;
+            }
             if (!request.isFinished() && !visit.takesPlace()) { // Before anybody makes a session for it.
-                response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
                 response.setHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
-                response.setContentLength(0);
-                request.action(ActionCode.DISABLE_SWALLOW_INPUT, null);
-                return; // Tomcat sends it, and closes the connection without reading the body.
+                refuse(request, response, HttpStatus.SERVICE_UNAVAILABLE);
+                return;
             }
             request.setInputBuffer(visit);
             request.setAttribute(VISIT, visit);
@@ -230,6 +235,13 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
                 request.setInputBuffer(visit.body); // Tomcat uses it again for the next request.
                 visit.leaves();
             }
+        }
+
+        /** Tomcat sends it, and closes the connection when there is a body, without reading that. */
+        private static void refuse(Request request, Response response, HttpStatus status) {
+            response.setStatus(status.value());
+            response.setContentLength(0);
+            request.action(ActionCode.DISABLE_SWALLOW_INPUT, null);
         }
 
         @Override
