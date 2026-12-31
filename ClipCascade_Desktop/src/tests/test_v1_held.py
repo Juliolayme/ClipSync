@@ -20,6 +20,7 @@ from account.keys import b64u, key_id, unb64u  # noqa: E402
 from fake_held_server import FakeHeldServer, device_id  # noqa: E402
 from files import folders, present, saving, signaling  # noqa: E402
 from files.errors import TransferError  # noqa: E402
+from files import service as files_service  # noqa: E402
 from files.service import FileService  # noqa: E402
 from held import client, content, notes, service, transfer  # noqa: E402
 from held.service import HeldService  # noqa: E402
@@ -389,6 +390,8 @@ class TestSending(HeldCase):
             pace.took(seconds)
             grown.append(pace.records)
         self.assertEqual(grown, [2, 4, 8, 8, 8, 4, 2, 1, 1, 2])
+        pace.broke()
+        self.assertEqual(pace.records, 1)
         desk = self.desk()
         self.send(desk, self.write("a.bin", bytes(30 * MIB)))
         self.wait_held(desk)
@@ -402,6 +405,47 @@ class TestSending(HeldCase):
         self.send(desk, self.write("a.bin", bytes(10)))
         self.assertEqual(self.wait_end(desk), "held_failed")
         self.assertEqual(self.server.parcels, {}, "and leaves nothing there")
+
+    def test_a_line_that_large_requests_do_not_survive(self):
+        """Or a proxy that lets none through. None of such a request counts, so the same size again would never do."""
+        put = self.server._put
+        largest = 3 * content.PIECE
+
+        def fails(parcel, number, body, size):
+            if len(body) > largest:
+                raise ConnectionError
+            return put(parcel, number, body, size)
+
+        self.patch(self.server, "_put", fails)
+        self.patch(self.server._http, "handle_error", lambda *args: None)
+        desk = self.desk()
+        self.send(desk, self.write("a.bin", bytes(12 * MIB)))
+        self.wait_held(desk)
+
+    def test_what_waits_for_the_network_does_not_hold_up_the_others(self):
+        desk = self.desk()
+        near = self.device("Máy tính", "lan.laptop")
+        wait(lambda: desk.signals.devices, "each other")
+        self.server.fault = lambda method, path: "before" if path.startswith("/held") else None
+        self.send(desk, self.write("a.bin", b"abc"))
+        self.send(desk, self.write("b.bin", b"def"), to=near.signals.own_id)
+        self.assertEqual(self.wait_end(desk), "done")
+        self.assertEqual(self.read(near.test_folder), {"b.bin": b"def"})
+        self.assertEqual([row["phase"] for row in desk.transfers()], ["ended", "paused"])
+        self.server.fault = lambda method, path: None
+        wait(lambda: desk.transfers()[1]["phase"] == "held", "its turn")
+
+    def test_the_other_device_is_signed_out_on_the_way(self):
+        desk = self.desk()
+
+        def fault(method, path):
+            if method == "PUT" and path.endswith("/1"):
+                self.server.parcels[path.split("/")[2]].end("signedOut", self.server.now())
+
+        self.server.fault = fault
+        self.send(desk, self.write("a.bin", bytes(4 * MIB)))
+        self.assertEqual(self.wait_end(desk), "held_signed_out")
+        wait(lambda: not self.server.parcels, "nothing stays there")
 
     def test_a_server_that_was_restarted(self):
         desk = self.desk()
@@ -487,9 +531,52 @@ class TestSending(HeldCase):
         self.assertEqual(self.last(desk)["reason"], None)
         self.server._busy["lan"] = 0
         self.wait_held(desk)
+        self.patch(transfer, "KEEP_TRYING_SEC", 0.3)
+        self.server._busy["lan"] = 10
+        self.send(desk, self.write("b.bin", b"abc"))
+        self.assertEqual(self.wait_end(desk), "held_failed", "but not for ever")
 
 
 class TestWaiting(HeldCase):
+    def test_one_that_is_on_and_does_not_take_it(self):
+        desk = self.desk()
+        self.send(desk, self.write("a.bin", b"abc"))
+        self.wait_held(desk)
+        self.device("Điện thoại", "lan.phone", receive_files=False)
+        wait(lambda: self.last(desk)["on"], "it is on")
+        self.assertEqual(present.status_text(self.last(desk)), "Waiting for Điện thoại to receive it. 24 h left.")
+
+    def test_what_the_server_has_lost_is_said(self):
+        """Also when this computer was asleep for so long that even the end is forgotten there."""
+        desk = self.desk()
+        self.send(desk, self.write("a.bin", b"abc"))
+        self.wait_held(desk)
+        self.server.parcels.clear()
+        desk.look()
+        self.assertEqual(self.wait_end(desk), "held_lost")
+        self.assertIn("If Điện thoại has not received them", present.notification(self.last(desk))[1])
+
+    def test_a_server_that_was_switched_off_keeps_nothing(self):
+        desk = self.desk()
+        self.send(desk, self.write("a.bin", b"abc"))
+        self.wait_held(desk)
+        self.server.held = {"accountBytes": 0, "hours": 24}
+        self.server.drop_all()
+        self.assertEqual(self.wait_end(desk), "held_lost")
+
+    def test_cancelling_in_the_moment_when_it_is_whole(self):
+        desk = self.desk()
+        keep = desk.held.keep
+
+        def cancelled_first(upload):
+            upload.cancel()
+            return keep(upload)
+
+        self.patch(desk.held, "keep", cancelled_first)
+        self.send(desk, self.write("a.bin", b"abc"))
+        self.assertEqual(self.wait_end(desk), "cancelled_here")
+        self.assertEqual(self.server.parcels, {})
+
     def test_cancelling(self):
         desk = self.desk()
         self.send(desk, self.write("a.bin", b"abc"))
@@ -658,11 +745,25 @@ class TestReceiving(HeldCase):
         phone = self.begun()
         phone.pause.begin()
         wait(lambda: self.last(phone)["phase"] == "paused", "the pause")
-        self.assertIn("sync is paused", present.status_text(self.last(phone)))
+        self.assertIn("sync or receiving files is paused", present.status_text(self.last(phone)))
         done = self.last(phone)["done"]
         time.sleep(0.3)
         self.assertEqual(self.last(phone)["done"], done)
         phone.pause.end()
+        self.assertEqual(self.wait_end(phone), "done")
+        self.assertEqual(self.read(phone.test_folder), {"a.bin": data})
+
+    def test_receiving_is_switched_off_in_the_middle(self):
+        data = os.urandom(20 * MIB)
+        self.waiting(data=data)
+        self.slowly()
+        phone = self.begun()
+        phone.set_receiving(False)
+        wait(lambda: self.last(phone)["phase"] == "paused", "the pause")
+        done = self.last(phone)["done"]
+        time.sleep(0.3)
+        self.assertEqual(self.last(phone)["done"], done)
+        phone.set_receiving(True)
         self.assertEqual(self.wait_end(phone), "done")
         self.assertEqual(self.read(phone.test_folder), {"a.bin": data})
 
@@ -701,6 +802,20 @@ class TestReceiving(HeldCase):
         self.assertEqual(self.wait_end(desk), "cancelled_there")
         self.assertEqual(self.read(phone.test_folder), {})
         self.assertEqual(len(phone.transfers()), 1)
+
+    def test_cancelling_here_counts_when_nobody_heard_it(self):
+        desk = self.waiting(data=bytes(20 * MIB))
+        self.server.fault = lambda method, path: (
+            "before" if path.endswith("/taken") else time.sleep(0.1) if "/records/" in path else None)
+        phone = self.begun()
+        phone.cancel(self.last(phone)["id"])
+        self.assertEqual(self.wait_end(phone), "cancelled_here")
+        wait(lambda: phone.config.data.get("held_over"), "being noted down")
+        self.quit(phone)
+        self.server.fault = lambda method, path: None
+        phone = self.device(login="lan.phone", config=phone.config)
+        self.assertEqual(self.wait_end(desk), "cancelled_there")
+        self.assertEqual(self.read(phone.test_folder), {})
 
     def test_another_key(self):
         desk = self.waiting()
@@ -809,6 +924,25 @@ class TestWhatIsPossible(HeldCase):
         self.quit(phone)
         wait(lambda: len(self.off(desk)[1]) == 2, "it has gone")
 
+    def test_old_logins_of_the_same_machine(self):
+        """The last used one of a name and kind is most likely the one that comes back."""
+        for number in range(3):
+            self.server.sign_in(f"lan.phone{number}", "Điện thoại", "android")
+        self.server.sign_in("lan.desk", "Máy bàn", "linux")
+        self.server.sign_in("lan.mac", "Máy bàn", "mac")
+        desk = self.desk()
+
+        def listed():
+            return [(one["name"], one["kind"], one["old"]) for one in desk.snapshot()["off"]["devices"]]
+
+        self.assertEqual(listed(), [
+            ("Điện thoại", "android", False), ("Máy bàn", "mac", False), ("Máy bàn", "linux", True),
+            ("Điện thoại", "android", True), ("Điện thoại", "android", True), ("Điện thoại", "android", True)])
+        self.patch(files_service, "KIND", "android")
+        self.device("Điện thoại", "lan.phone")
+        wait(lambda: len(listed()) == 5, "it has come on")
+        self.assertEqual([one for one in listed() if not one[2]], [("Máy bàn", "mac", False)])
+
     def test_the_word_for_the_others(self):
         for encrypted in (True, False):
             other = RawDevice(self.server, user="lan.other")
@@ -863,7 +997,7 @@ class TestRow(unittest.TestCase):
             "id": "a", "direction": "send", "device": "Máy B", "name": "a.pdf", "count": 12, "total": 10 * MIB,
             "done": 5 * MIB, "folders": 1, "skipped": 0, "finished": 3, "phase": "moving", "reason": None, "way": "held",
             "rate": None, "left": None, "waits": None, "file": "a.pdf", "folder": None, "limit": 2 << 30, "used": None,
-            "held": True, "held_back": False}
+            "held": True, "held_back": False, "on": False}
 
         def said(**change):
             return present.status_text({**row, **change}).replace("\u00a0", " ")
@@ -872,6 +1006,7 @@ class TestRow(unittest.TestCase):
         self.assertEqual(said(), "Đang gửi lên máy chủ · Gửi đến Máy B · 3 / 12 tệp · 5 MB / 10 MB")
         self.assertEqual(said(phase="held", waits=3601), "Đang chờ Máy B bật lên. Còn 2 giờ.")
         self.assertEqual(said(phase="held", waits=0), "Đang chờ Máy B bật lên. Còn 1 giờ.")
+        self.assertEqual(said(phase="held", waits=3600, on=True), "Đang chờ Máy B nhận. Còn 1 giờ.")
         self.assertEqual(said(reason="done"), "Máy B đã nhận.")
         self.assertEqual(said(reason="held_failed", file="x"),
                          "Chưa gửi được tệp lên máy chủ. Bạn kiểm tra mạng của máy này rồi gửi lại.",

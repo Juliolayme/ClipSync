@@ -106,7 +106,8 @@ class Upload(_Moving):
                 if there is None:
                     there = self._begin() if not self._asked else self._find_place()
                     self._show_done(there * content.PIECE)
-                    self._went_on()
+                    if not self._broken:
+                        self._went_on()
                 elif there < self._records:
                     there = self._send_records(there)
                 else:
@@ -114,8 +115,11 @@ class Upload(_Moving):
                     self.client.ready(self.id)
                     self._check_ended()
                     self.kept = self.held.keep(self)
+                    if self.reason is not None:  # Cancelled in this very moment.
+                        self.kept.cancel()
             except Refused as refused:
                 if refused.reason == "busy":
+                    self._check_time_left()
                     self._wait_for(lambda: False, BUSY_SEC)
                 elif refused.reason in ("other", "gone") and self._asked:
                     there = None
@@ -125,6 +129,7 @@ class Upload(_Moving):
                     raise TransferError(_reason_of(refused)) from None
             except NoAnswer:
                 there = None
+                self._pace.broke()
                 self._wait_or_give_up()
 
     def _look_through(self):
@@ -158,6 +163,8 @@ class Upload(_Moving):
             return self._create()  # It has not heard of it, or has thrown it away meanwhile.
         if found["state"] == "coming":
             return min(self._records, found.get("received", 0))
+        if found["state"] == "signedOut":
+            raise TransferError("held_signed_out")
         if not self._said_ready:
             raise TransferError("held_failed")
         return self._records  # It was ready, only the word of it was lost. Saying it again does no harm.
@@ -186,11 +193,14 @@ class Upload(_Moving):
         self.finished_files, done = self._source.done(plain_bytes)
         self._advance(done)
 
-    def _wait_or_give_up(self):
+    def _check_time_left(self):
         if not self._paused_until:
             self._paused_until = time.monotonic() + KEEP_TRYING_SEC
         if time.monotonic() >= self._paused_until:
             raise TransferError("held_failed")
+
+    def _wait_or_give_up(self):
+        self._check_time_left()
         self._wait_after_break(self._paused_until)
 
     def _clean_up(self):
@@ -246,7 +256,8 @@ class Kept(_Held):
         self.held.forget(self.id)
 
     def snapshot(self):
-        return {**super().snapshot(), "waits": max(0, self.until - time.monotonic()) if self.reason is None else None}
+        return {**super().snapshot(), "waits": max(0, self.until - time.monotonic()) if self.reason is None else None,
+                "on": self.held.is_on(self.device["id"])}
 
 
 class Download(_Moving):
@@ -261,7 +272,7 @@ class Download(_Moving):
         self._until = time.monotonic() + seconds_left
         self._target = None
         self._wrong = None  # The record that did not open.
-        self.held_back = False  # By a pause of the person here.
+        self.held_back = False  # By the person here.
         self.declined = False
 
     @property
@@ -279,7 +290,7 @@ class Download(_Moving):
         self._target = content.Target(self._root, self._plain_bytes)
         there, records = 0, content.records_of(self._plain_bytes)
         while there < records:
-            self._wait_while_paused()
+            self._wait_while_held_back()
             started, count = time.monotonic(), min(self._pace.records, records - there)
             try:
                 for record in self.client.records(self.id, there, count, self._plain_bytes):
@@ -296,14 +307,15 @@ class Download(_Moving):
             except NoAnswer:
                 if time.monotonic() > self._until:
                     raise TransferError("held_gone") from None
+                self._pace.broke()
                 self._wait_after_break()
 
-    def _wait_while_paused(self):
-        if not self.held.paused:
+    def _wait_while_held_back(self):
+        if not self.held.holds_back:
             return
         self.held_back = True
         self._set_phase(PAUSED)
-        while self.held.paused:
+        while self.held.holds_back:
             self._wait_for_news(None)
         self.held_back = False
         self._set_phase(MOVING)

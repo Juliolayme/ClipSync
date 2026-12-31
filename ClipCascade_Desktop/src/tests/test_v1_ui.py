@@ -1188,8 +1188,8 @@ class TestFilesWindow(WindowCase):
     # Devices that are off, and what waits on the server --------------------------------
 
     @staticmethod
-    def off_device(number=1, name="Máy tính bảng", kind="android", held=True, days=0):
-        return {"id": f"{number:022}", "name": name, "kind": kind, "held": held,
+    def off_device(number=1, name="Máy tính bảng", kind="android", held=True, days=0, old=False):
+        return {"id": f"{number:022}", "name": name, "kind": kind, "held": held, "old": old,
                 "used": time.time() - 86400 * days - 60}
 
     def off(self, *devices, refusal=None):
@@ -1198,7 +1198,8 @@ class TestFilesWindow(WindowCase):
 
     def held(self, number, **values):
         return self.transfer(number, **{
-            "held": True, "held_back": False, "used": None, "way": "held", "limit": 2 << 30, "device": "Máy tính bảng",
+            "held": True, "held_back": False, "on": False, "used": None, "way": "held", "limit": 2 << 30,
+            "device": "Máy tính bảng",
             **values})
 
     def off_buttons(self, window):
@@ -1208,7 +1209,8 @@ class TestFilesWindow(WindowCase):
         paths = self.make_files("Ảnh chụp ở Đà Lạt.jpg", "video.mp4")
         off = self.off(
             self.off_device(1), self.off_device(2, "Máy tính ở nhà", "windows", days=1),
-            self.off_device(3, "Điện thoại cũ của Lan ở ngăn bàn phòng khách tầng hai", held=False, days=40))
+            self.off_device(3, "Điện thoại cũ của Lan ở ngăn bàn phòng khách tầng hai", held=False, days=40),
+            self.off_device(4, days=60, old=True))
         photos = {"name": "Ảnh Đà Lạt", "folders": 1, "count": 500, "total": 1_900_000_000}
         transfers = [
             self.held(1, **photos, finished=123, done=470_000_000, rate=2_100_000, left=680),
@@ -1289,7 +1291,7 @@ class TestFilesWindow(WindowCase):
 
     def test_a_login_with_the_name_of_one_that_is_off(self):
         """Somebody who signed in anew has the old login there still. Files for that one would reach nobody."""
-        old = self.off_device(1, self.PHONE["name"])
+        old = self.off_device(1, self.PHONE["name"], old=True)
         window = self.open(devices=[self.PHONE, self.LAPTOP], off=self.off(old))
         window.device_var.set(self.PHONE["id"])
         self.assertEqual(self.set_devices(window, [self.LAPTOP], old), "")
@@ -1303,6 +1305,32 @@ class TestFilesWindow(WindowCase):
         pump(window.root)
         self.assertEqual(len(self.off_buttons(window)), 12)
         self.assertFalse(window.off_more.winfo_ismapped())
+
+    def test_old_logins_of_the_same_machine(self):
+        now, before, long_ago = (self.off_device(number, days=number, old=number > 1) for number in (1, 2, 3))
+        window = self.open(devices=[self.PHONE], off=self.off(now, before, long_ago))
+        self.assertEqual(list(self.off_buttons(window)), [now["id"]])
+        self.assertEqual(window.off_more.cget("text"), "Show everything that is off (3)")
+        self.off_buttons(window)[now["id"]].invoke()
+        # It comes on. Its old logins look the same, but nobody expects them.
+        on = {**self.LONG, "name": now["name"], "kind": now["kind"]}
+        self.assertEqual(self.set_devices(window, [self.PHONE, on], before, long_ago), on["id"])
+        window.off_more.invoke()
+        pump(window.root)
+        self.assertEqual(list(self.off_buttons(window)), [before["id"], long_ago["id"]])
+        # Chosen all the same, it might be another device with this name.
+        self.off_buttons(window)[before["id"]].invoke()
+        self.assertEqual(self.set_devices(window, [self.PHONE, on], long_ago), "")
+
+    def test_only_old_logins_of_this_computer(self):
+        old = self.off_device(1, "MÁY-BÀN-NHÀ", "linux", old=True)
+        window = self.open(off=self.off(old))
+        self.assertTrue(window.notice.winfo_ismapped(), "how to get another device here")
+        self.assertFalse(window.sending.winfo_ismapped())
+        window.notice_more.invoke()
+        pump(window.root)
+        self.assertEqual(list(self.off_buttons(window)), [old["id"]])
+        self.assertTrue(window.sending.winfo_ismapped())
 
     def test_what_waits_on_the_server(self):
         window = self.open(devices=[self.PHONE], transfers=[self.held(1, done=1000)])

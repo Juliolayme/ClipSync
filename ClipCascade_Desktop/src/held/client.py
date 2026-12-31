@@ -41,7 +41,11 @@ class Pace:
         if seconds < QUICK_SEC:
             self.records = min(MOST_RECORDS, self.records * 2)
         elif seconds > SLOW_SEC:
-            self.records = max(1, self.records // 2)
+            self.broke()
+
+    def broke(self):
+        """A request counts only as a whole, so on a bad line a smaller one is more likely to get through."""
+        self.records = max(1, self.records // 2)
 
 
 class _Body:
