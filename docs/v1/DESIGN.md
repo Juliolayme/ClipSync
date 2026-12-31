@@ -45,7 +45,7 @@ Tự chọn theo ngôn ngữ của máy: tiếng Việt nếu máy dùng tiếng
 | Later / Skip this version | Để sau / Bỏ qua bản này |
 | Open download page | Mở trang tải |
 | Pause / Resume sync (starting it after a stop is "Start sync") | Tạm dừng / Tiếp tục đồng bộ (sau khi dừng hẳn là "Bật đồng bộ") |
-| Only on this device / Arrived while paused | Chỉ trên máy này / Đến lúc tạm dừng |
+| Only on this device / Arrived while paused | Chỉ trên máy này / Nhận khi tạm dừng |
 | Snippets / Save as snippet | Mẫu câu / Lưu thành mẫu câu |
 | Clean link / Copy clean link | Làm sạch link / Chép link sạch |
 

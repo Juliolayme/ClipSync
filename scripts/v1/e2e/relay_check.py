@@ -126,7 +126,7 @@ def copies_while_paused():
     checks.arrives(an, binh, "trước khi tạm dừng")
     checks.settle(an.screen, binh.screen)
     an.ask("click", key="pause_15")
-    wait(lambda: an.ask("status")["state"] == "Tạm dừng, còn 15 phút", "the menu to say so", 5)
+    wait(lambda: an.ask("status")["state"].startswith("Tạm dừng đến "), "the menu to say so", 5)
     time.sleep(1)
     changes, sent = len(binh.screen.changes), networks["an"].sent
     an.screen.copy("chép khi tạm dừng 1")
@@ -138,7 +138,7 @@ def copies_while_paused():
     assert an.screen.text() == "chép khi tạm dừng 1", "what arrived replaced what was being copied"
     newest = an.history()[0]
     assert newest["source"] == "remote" and newest.get("paused"), newest
-    wait(lambda: "Đến lúc tạm dừng: 1 mục…" in an.ask("status")["menu"], "the number in the menu", 5)
+    wait(lambda: "Nhận khi tạm dừng: 1 mục…" in an.ask("status")["menu"], "the number in the menu", 5)
 
     networks["an"].cut()
     wait(lambda: not an.ask("status")["connected"], "noticing the loss", 10)

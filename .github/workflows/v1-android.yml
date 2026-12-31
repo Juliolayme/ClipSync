@@ -2,7 +2,7 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android]
+    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android, feat/polish]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
@@ -123,7 +123,7 @@ jobs:
           ${{ fromJSON(github.ref_name == 'feat/key-android' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, the server at home", "api": 34, "part": "find"}
-          ]' || github.ref_name == 'feat/g2-key' && '[
+          ]' || (github.ref_name == 'feat/g2-key' || github.ref_name == 'feat/polish') && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[
           {"android": "Android 14", "api": 34, "part": "use"},

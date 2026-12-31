@@ -104,7 +104,9 @@ export default function HomeScreen({sync, onToggle, pause, onSignIn, sending, on
   const theme = useTheme();
   const state = syncState(sync);
   const running = sync.running === 'true';
-  const paused = running && pause.paused && !sync.changing;
+  // Being signed out matters more: until the person signs in again, a pause changes nothing.
+  const signedOut = state === 'signedOut';
+  const paused = running && pause.paused && !sync.changing && !signedOut;
   const color = theme[paused ? 'warn' : TONES[state]];
   const text = {
     connected: 'sync.connectedText',
@@ -129,12 +131,12 @@ export default function HomeScreen({sync, onToggle, pause, onSignIn, sending, on
         {paused && <Body>{timeLeft(pause, t)}</Body>}
         {paused && <Body muted>{t('pause.text')}</Body>}
         {(!!text || (paused && state === 'connected')) && <Body muted>{t(paused && state === 'connected' ? 'pause.linked' : text)}</Body>}
-        {!running && pause.paused && <Body>{t(pause.open ? 'pause.waitsOpen' : 'pause.waits', {time: pause.until})}</Body>}
+        {(!running || signedOut) && pause.paused && <Body>{t(pause.open ? 'pause.waitsOpen' : 'pause.waits', {time: pause.until})}</Body>}
         <Arrivals pause={pause} />
         <Problem message={sync.message} onSignIn={onSignIn} />
         {running && <DirectConnections message={sync.direct} />}
         {running && <Problem message={directStatus(sync.direct)?.problem} onSignIn={onSignIn} />}
-        {pause.paused && <Button label={t('pause.resume')} onPress={pause.onResume} />}
+        {pause.paused && !signedOut && <Button label={t('pause.resume')} onPress={pause.onResume} />}
         {/* Only one accent button: starting comes first, then sending. */}
         <Button
           kind={running ? 'plain' : 'accent'}
@@ -142,7 +144,7 @@ export default function HomeScreen({sync, onToggle, pause, onSignIn, sending, on
           busy={sync.changing}
           onPress={onToggle}
         />
-        {running && !pause.paused && !sync.changing && <PauseChoices onStart={pause.onStart} />}
+        {running && !pause.paused && !sync.changing && !signedOut && <PauseChoices onStart={pause.onStart} />}
       </Card>
 
       <CurrentTransfers transfers={sharing.transfers} />

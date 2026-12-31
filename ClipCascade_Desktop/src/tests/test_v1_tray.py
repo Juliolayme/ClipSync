@@ -252,21 +252,36 @@ class TestTrayMenu(unittest.TestCase):
         self.with_pause()
         self.click("Tạm dừng", "15 phút")
         self.assertEqual(self.panel.pause.snapshot()["active"], True)
-        self.assertEqual(self.texts()[0], "Đồng bộ: Tạm dừng, còn 15 phút")
+        ends = time.strftime("%H:%M", time.localtime(self.panel.pause.snapshot()["until"]))
+        self.assertEqual(self.texts()[0], f"Đồng bộ: Tạm dừng đến {ends}")
         self.assertEqual(self.icons.call_count, 1, "the icon has to look different")
         self.panel.pause.arrived()
-        self.assertEqual((self.texts()[1], self.icons.call_count), ("Đến lúc tạm dừng: 1 mục…", 1))
+        self.assertEqual((self.texts()[1], self.icons.call_count), ("Nhận khi tạm dừng: 1 mục…", 1))
         self.rows()[1](self.panel.icon)
         self.history.open.assert_called_once_with()
         self.assertNotIn("Tạm dừng", self.texts())
         self.connection.is_connected = False
-        self.assertEqual(self.texts()[0], "Đồng bộ: Đang kết nối lại… · Tạm dừng, còn 15 phút")
+        self.assertEqual(self.texts()[0], f"Đồng bộ: Đang kết nối lại… · Tạm dừng đến {ends}")
         self.connection.is_connected = True
         self.panel.is_connected = False  # Stopped as well: two entries side by side, and each says what it does.
         self.assertEqual(self.texts()[5:7], ["Tiếp tục đồng bộ", "Bật đồng bộ"])
         self.panel.is_connected = True
         self.click("Tiếp tục đồng bộ")
         self.assertEqual((self.texts()[:2], self.icons.call_count), (["Đồng bộ: Đã kết nối", "Lịch sử sao chép…"], 2))
+
+    def test_the_menu_is_left_alone_as_a_pause_goes_by(self):
+        """A menu that is made anew each minute can close under the user's hand."""
+        self.with_pause()
+        now = [time.mktime((2026, 12, 30, 14, 20, 30, 0, 0, -1))]
+        self.panel.pause = pause = Pause(self.config, clock=lambda: now[0], steady=lambda: now[0])
+        self.addCleanup(pause.end)
+        with mock.patch.object(pause, "_watch"):
+            pause.begin(15)
+        said = set()
+        for _ in range(14):
+            said.add((self.texts()[0], self.panel._title()))
+            now[0] += 60.004  # The two clocks never agree to the last digit.
+        self.assertEqual(said, {("Đồng bộ: Tạm dừng đến 14:35", "ClipCascade · Tạm dừng đến 14:35")})
 
     def test_the_icon_tells_by_its_shape(self):
         self.with_pause()

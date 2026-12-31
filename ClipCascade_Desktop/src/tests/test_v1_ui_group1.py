@@ -158,6 +158,10 @@ class TestLooks(HistoryWindowCase):
 
             window._ask_delete_snippet(window.list.items[0])
             self.inspect(window.root, f"snippet-delete-{name}", window.theme)
+            window._close_prompt()
+
+            window.clear_button.invoke()
+            self.inspect(window.root, f"snippets-clear-{name}", window.theme)
             window.close()
 
     def test_many_words_to_fill_in(self):
@@ -255,7 +259,7 @@ class TestSnippetsTab(HistoryWindowCase):
         pump(window.root, lambda: self.titles(window) == ["trong lịch sử"])
         self.key(window, "<Control-Key-2>")
         pump(window.root, lambda: len(window.list.items) == 3)
-        self.assertFalse(window.enabled_box.winfo_viewable() or window.clear_button.winfo_viewable())
+        self.assertFalse(window.enabled_box.winfo_viewable())
 
     def test_the_chosen_tab_has_room_for_its_bold_letters(self):
         for language in i18n.LANGUAGES:
@@ -331,6 +335,57 @@ class TestSnippetsTab(HistoryWindowCase):
         delete = [button for button in descendants(window.prompt) if isinstance(button, ttk.Button)][-1]
         delete.invoke()
         pump(window.root, lambda: len(window.list.items) == 2)
+
+    def test_deleting_all_of_them(self):
+        window = self.open([("trong lịch sử", "local", ())], SNIPPETS, tab="snippets")
+        window.clear_button.invoke()
+        pump(window.root)
+        self.assertIn(i18n.t("snippets_clear_title"), [str(label.cget("text")) for label in descendants(window.prompt)
+                                                       if isinstance(label, ttk.Label)])
+        self.assertIsInstance(window.root.focus_get(), ttk.Button)
+        self.key(window, "<Return>")  # The safe answer has the focus.
+        self.assertIsNone(window.prompt)
+        self.assertEqual(self.snippets.snapshot()["total"], 3)
+        window.clear_button.invoke()
+        [button for button in descendants(window.prompt) if isinstance(button, ttk.Button)][-1].invoke()
+        pump(window.root, lambda: not window.list.items)
+        self.assertTrue(window.clear_button.instate(["disabled"]))
+        self.assertEqual(len(self.service.list()), 1, "the history stays")
+
+    def test_every_button_without_a_mouse(self):
+        """F6 goes round them. Tk 8.6 tells a screen reader no names, so there is nothing to give it here."""
+        window = self.open([("a", "local", ())], SNIPPETS)
+        pump(window.root, lambda: window.pause_button.winfo_viewable())
+
+        def round_trip(sequence="<F6>"):
+            seen = []
+            self.key(window, sequence, window.search_entry)
+            while window.root.focus_get() is not window.search_entry:
+                seen.append(window.root.focus_get())
+                self.key(window, sequence)
+            return seen
+
+        self.assertEqual(round_trip(), [window.enabled_box, window.pause_button, window.clear_button])
+        self.assertEqual(round_trip("<Shift-F6>"), [window.clear_button, window.pause_button, window.enabled_box])
+        window._show_tab("snippets")
+        pump(window.root, lambda: len(window.list.items) == 3)
+        self.assertEqual(round_trip(), [window.new_button, window.pause_button, window.clear_button])
+        self.pause.begin()
+        pump(window.root, lambda: window.pause_bar.winfo_viewable())
+        self.assertEqual(round_trip(), [window.new_button, window.resume_button, window.clear_button])
+        for _ in range(2):
+            self.key(window, "<F6>")
+        self.assertIs(window.root.focus_get(), window.resume_button)
+        self.key(window, "<Return>")
+        pump(window.root, lambda: not window.pause_bar.winfo_viewable())
+        self.assertFalse(self.pause.active)
+        self.assertIs(window.root.focus_get(), window.search_entry, "the button that had the keyboard is gone")
+        window._show_tab("history")
+        pump(window.root, lambda: self.titles(window) == ["a"])
+        self.key(window, "<F6>", window.search_entry)
+        self.key(window, "<Return>")
+        pump(window.root, lambda: not self.service.enabled)
+        self.assertEqual(self.copied, [], "Enter on the switch copies nothing")
 
     def test_using_one(self):
         window = self.open(snippets=[("Ngoặc", "{{a}} giữ nguyên"), ("Thư", LETTER)], tab="snippets")
@@ -462,7 +517,7 @@ class TestPausing(HistoryWindowCase):
         pump(window.root, lambda: window.pause_button.winfo_viewable())
         self.pause.begin(5)  # From the tray.
         pump(window.root, lambda: window.pause_bar.winfo_viewable())
-        window.resume_button.invoke()
+        self.key(window, "<Control-p>", window.search_entry)
         pump(window.root, lambda: not window.pause_bar.winfo_viewable())
         self.assertEqual(window.tab, "snippets")
 

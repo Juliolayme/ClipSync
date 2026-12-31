@@ -127,6 +127,8 @@ class HistoryPanel(WindowProcess):
             return snippets.delete(snippet_id)
         if operation == "snippet_move":
             return snippets.move(snippet_id, request["step"])
+        if operation == "snippets_clear":
+            return snippets.clear()
         if operation == "snippets_start_again":
             return snippets.start_again()
         raise ValueError("Unknown request")

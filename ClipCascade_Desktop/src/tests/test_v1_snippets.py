@@ -174,7 +174,8 @@ class TestSnippets(SnippetCase):
 
 class TestFileAndKey(SnippetCase):
     def test_looking_creates_nothing(self):
-        self.assertEqual(self.service().snapshot(), {"state": "ready", "items": [], "total": 0})
+        self.assertEqual(
+            self.service().snapshot(), {"state": "ready", "items": [], "total": 0, "saved": False})
         self.assertEqual((self.files(), self.keys.entries), ([], {}))
 
     def test_nothing_can_be_read_from_disk(self):
@@ -221,11 +222,51 @@ class TestFileAndKey(SnippetCase):
         service = self.service()
         self.assertEqual(service.snapshot()["state"], "key_lost")
         self.assertTrue(service.start_again())
-        self.assertEqual(service.snapshot(), {"state": "ready", "items": [], "total": 0})
+        self.assertEqual(service.snapshot(), {"state": "ready", "items": [], "total": 0, "saved": True})
         self.assertEqual(service.save("", "mới"), "")
         aside = [name for name in self.files() if name != "snippets"]
         self.assertEqual(len(aside), 1, "the old file is gone")
         self.assertEqual(self.texts(self.service()), ["mới"])
+        self.assertTrue(self.current.clear())
+        self.assertEqual((self.files(), self.current.snapshot()["saved"]), (["snippets"], False), "the old one as well")
+
+    def test_deleting_all_of_them(self):
+        service = self.service()
+        self.assertFalse(service.snapshot()["saved"])
+        self.assertTrue(service.clear())
+        self.assertEqual((self.files(), self.keys.entries), ([], {}), "nothing is made only to be emptied")
+        for number in range(30):
+            service.save("", f"mẫu {number} " + "dài " * 200)
+        before = os.path.getsize(self.path)
+        told = mock.Mock()
+        service.add_listener(told)
+        self.assertTrue(service.snapshot()["saved"])
+        self.assertTrue(service.clear())
+        told.assert_called_once_with()
+        self.assertEqual(service.snapshot(), {"state": "ready", "items": [], "total": 0, "saved": False})
+        self.assertLess(os.path.getsize(self.path), before)
+        self.assertEqual(service.save("", "mới"), "")
+        self.assertEqual(self.texts(self.service()), ["mới"])
+
+    def test_deleting_all_of_them_while_they_cannot_be_opened(self):
+        """Somebody who gives the computer away must not be stopped by a lost key."""
+        for state in ("key_lost", "damaged", "no_store"):
+            self.service().save("", "cũ")
+            if state == "key_lost":
+                self.keys.entries = {}
+            elif state == "damaged":
+                with open(self.path, "r+b") as file:
+                    file.write(b"\0" * 100)
+            else:
+                self.keys.error = RuntimeError("locked")
+            service = self.service()
+            snapshot = service.snapshot()
+            self.assertEqual((snapshot["state"], snapshot["saved"]), (state, True))
+            self.assertTrue(service.clear())
+            self.assertEqual(self.files(), [], state)
+            self.keys.error = None
+            self.assertEqual(service.snapshot(again=state == "no_store")["state"], "ready")
+            self.assertEqual(service.save("", "mới"), "")
 
     def test_a_wrong_key_and_a_damaged_file(self):
         self.service().save("", "cũ")

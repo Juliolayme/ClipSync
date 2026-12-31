@@ -125,6 +125,8 @@ class Application:
     def apply_language(self):
         # The terminal interface has no translation yet.
         i18n.set_language("en" if USE_CLI else self.config.data["language"])
+        if USE_CLI:
+            i18n.use_terminal_words()
 
     def _clipboards(self):
         """One for each transport. They share the one monitor of the clipboard."""

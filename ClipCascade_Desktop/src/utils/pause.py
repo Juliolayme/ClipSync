@@ -44,8 +44,16 @@ class Pause:
         """What the windows and the tray show."""
         with self._lock:
             record = self._record or {}
-            return {"active": self.active, "left": self.left(), "arrived": record.get("arrived", 0),
-                    "lost": record.get("lost", 0)}
+            left = self.left()
+            return {"active": self.active, "left": left, "until": self._ends_at(left),
+                    "arrived": record.get("arrived", 0), "lost": record.get("lost", 0)}
+
+    def _ends_at(self, left):
+        """The moment on the clock, or None. The same each time it is asked, unless the clock was changed."""
+        if self._record is None or left is None:
+            return None
+        until, ends = self._record["until"], self._clock() + left
+        return until if abs(ends - until) < 5 else ends
 
     def add_listener(self, callback):
         """Call back after it began, ended, or something arrived. The callback must be quick."""
