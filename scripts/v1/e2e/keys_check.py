@@ -59,6 +59,8 @@ if WINDOWS:
     binh = KeyDevice("keys-binh", BINH)
     KEYS = {"Return": win32con.VK_RETURN, "Tab": win32con.VK_TAB, "Escape": win32con.VK_ESCAPE}
 else:
+    from Xlib import X
+
     import linux_checks
     from screen import Screen, sign_in as type_sign_in
 
@@ -197,6 +199,10 @@ def move_in_window(app, current, new):
 
 
 def close_window(app):
+    if not WINDOWS:
+        # Without a window manager the keyboard belongs to the window under the pointer, and this one has become small.
+        window(app).set_input_focus(X.RevertToParent, X.CurrentTime)
+        app.screen.display.sync()
     press(app, "Escape")
     wait(lambda: not window(app), lambda: f"the window to close; {seen(app)}", 10)
 
