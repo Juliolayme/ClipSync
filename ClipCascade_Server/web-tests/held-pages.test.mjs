@@ -61,7 +61,7 @@ test('a link shows what is behind it, and the file goes to the downloads', async
   assert.deepEqual([page.text('offer-size'), page.text('offer-from'), page.text('offer-until')], ['1 MB', 'Từ máy có tên “Máy của Lan”', 'Link còn dùng được 24 giờ.']);
   assert.match(page.words, /không phải từ ClipCascade/);
   page.click('offer-download');
-  await page.shows('done', 'Đã lưu vào mục tải xuống');
+  await page.shows('done', 'trình duyệt đưa tệp vào mục tải xuống');
   assert.deepEqual([page.downloads.length, page.downloads[0].type, page.downloads[0].size], [1, 'application/octet-stream', MiB + 5]);
   page.byId('done-files').firstElementChild.click();
   assert.equal(page.downloads.length, 2, 'the button saves it again');
