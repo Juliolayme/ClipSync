@@ -170,7 +170,7 @@ class Server:
     def log(self):
         return (self.folder / "server.log").read_text(encoding="utf-8", errors="replace")
 
-    def settings(self, username):
+    def settings_of(self, username):
         """Salt and rounds of an account with a key of its own; None for others."""
         try:
             answer = requests.get(self.url + "/sign-in-parameters", timeout=10, params={"username": username}).json()
@@ -180,7 +180,7 @@ class Server:
 
     def web(self, username, password):
         """A signed-in browser: cookies and the token its requests carry."""
-        settings = self.settings(username)
+        settings = self.settings_of(username)
         session = requests.Session()
         session.trust_env = False
         page = session.get(self.url + "/login", timeout=10).text
@@ -206,7 +206,7 @@ class Server:
 
     def change_password(self, username, old, new):
         """On the web page, which does it in the way of this account."""
-        settings = self.settings(username)
+        settings = self.settings_of(username)
         if settings:
             salt = new_salt()
             forms = {"currentPassword": proof(old, *settings), "newPassword": proof(new, salt), "salt": salt, "rounds": ROUNDS}
