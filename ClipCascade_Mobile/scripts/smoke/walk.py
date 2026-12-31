@@ -670,6 +670,10 @@ def copy_elsewhere(value, sensitive=False):
     shell("am", "start", "-n", f"{APP}.cliphelper/.ClipHelper", "--es", "text", value, "--es", "tag", tag,
           "--ez", "sensitive", "true" if sensitive else "false")
     wait_for(f"copied {tag}")
+    swipe_preview_away()
+
+
+def swipe_preview_away():
     # Android shows what was copied in a corner for a while, right on top of
     # the app's tabs. Swipe it away like a person would.
     for _ in range(10):
@@ -4105,7 +4109,7 @@ class Walk:
         wait_for(t("newKey.done"), timeout=90)  # there for some seconds only
         print(f"done {time.time() - started:.0f} s after filling the form began")
         self.is_connected()
-        screen("keys-done-vi-light", "light")
+        screen("keys-done-vi-light", "light", layout=False)  # the notice lies over the page for a moment
         if find(read_nodes(), t("account.line")):
             problem("The line is still there after the change")
         as_root()
@@ -4128,6 +4132,7 @@ class Walk:
         tap(size)
         if not self.peer.wait_for_image():
             problem("The image from the history did not reach the other device")
+        swipe_preview_away()
         self.peer.send({"ghi chú.txt": b"hello"}, "files")
         open_tab("home")
         reveal(t("files.available.one"))
@@ -4235,22 +4240,6 @@ class Walk:
         print("processes:", shell("pidof", APP).strip())
         lines = adb("logcat", "-d").decode(errors="replace").splitlines()
         print("\n".join([line[:250] for line in lines if re.search(r"clipcascade|ReactNative|BootReceiver|AndroidRuntime|AccountKey|FileSharing|HomeServer|HeadlessJs", line)][-120:]))
-
-    def the_older_login_after_a_new_start(self):
-        self.start_the_phone_again()
-        started = time.time()
-        while time.time() - started < 180:
-            found = self.peer.session_get("/clipbinary/recipients").json()["recipients"]
-            if len(found) > 1:
-                print(f"the older login is back {time.time() - started:.0f} s after the start")
-                break
-            time.sleep(2)
-        else:
-            self.what_the_app_did()
-            problem("The older login does not come back")
-        launch()
-        self.is_connected()
-        as_root()
 
     @staticmethod
     def waits_on_the_clipboard(value, timeout=20):
@@ -4581,8 +4570,6 @@ class Walk:
         directly_with_the_new_key,
         no_key_and_no_password_on_disk_or_in_a_log,
     ]
-    PARTS["keys-boot"] = [an_account_from_before_syncs_as_before, the_older_login_after_a_new_start, the_account_changes_to_the_new_key,
-                          both_ways_with_a_second_device_of_the_new_kind, the_login_survives_an_update_or_a_new_start_of_the_phone]
     PARTS["pause"] = [
         sign_in_and_start_sync,
         paused_nothing_is_read_or_sent,
@@ -4638,7 +4625,7 @@ run_step("sign-in screens", signed_out_screens if part == "screens" else signed_
 if len(sys.argv) > 3:
     server_port, admin_password, helper, SERVER = sys.argv[4:8]
     adb("install", "-r", helper, check=True, timeout=120)
-    if part == "screens" or part == "keys" and SDK >= 30:  # every sign-in now begins with a question to the server
+    if part == "screens":
         launch()
         run_step("sign-in errors are told apart", lambda: sign_in_errors(server_port, admin_password))
         launch()

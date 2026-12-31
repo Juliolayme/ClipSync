@@ -2,7 +2,7 @@
 
 Everything about the key comes from keys_reference.py, which is written from the document alone, so neither the
 phone nor the desktop app is checked against itself. The frames and the connection are those of the desktop app.
-Run by hand, it moves an account and two of them talk to each other: key_peer.py <server> <admin password>
+Run by hand, it moves an account and two of them talk to each other: key_peer.py <server> <admin password> [direct]
 """
 import base64
 import hashlib
@@ -212,31 +212,44 @@ class KeyPeer(Peer):
 class KeyDirectPeer(KeyPeer):
     """The same in direct mode: the connections of the desktop app, with other content on them."""
 
+    devices = {}  # by their settings, because the desktop app's functions know only those
+
     def connect(self):
+        self.name, self.number, self.last, self.taking = os.urandom(16), 0, {}, threading.Lock()
+        self.parts, self.names = {}, {}
+        self.change_the_desktop_app()
+        self.devices[id(self.config)] = self
+        DirectPeer.connect(self)
+
+    @classmethod
+    def change_the_desktop_app(cls):
+        """It says a name, and what arrives comes here."""
+        from core import constants
+        constants.LINUX_USE_CLI_UI, constants.XMODE = True, False  # there is no window system here
         from p2p import p2p_manager
 
-        self.name, self.number, self.last, self.taking = os.urandom(16), 0, {}, threading.Lock()
-        self.parts, self.names, peer = {}, {}, self
+        if cls.devices:
+            return
         plain = p2p_manager.capability_message
-        p2p_manager.capability_message = lambda *args: json.dumps({**json.loads(plain(*args)), "session": keys.b64u(peer.name)})
+        p2p_manager.capability_message = lambda config: json.dumps(
+            {**json.loads(plain(config)), "session": keys.b64u(cls.devices[id(config)].name)})
+        p2p_manager.P2PManager._receive = lambda manager, frame, peer_id=None: cls.devices[id(manager.config)].take(frame, peer_id)
 
-        def receive(manager, frame, peer_id=None):
-            if not isinstance(frame, bytes):
-                message = json.loads(frame)
-                if message.get("_cc_keepalive"):
-                    peer.names[peer_id] = keys.unb64u(message["session"], 16)
-                else:
-                    peer._drop("readable")
-                return
-            header, part = binary.unpack(frame)
-            pieces = peer.parts.setdefault(header["metadata"]["id"], {})
-            pieces[header["metadata"]["index"]] = part
-            if len(pieces) == header["metadata"]["totalFragments"]:
-                whole = b"".join(pieces[number] for number in range(len(pieces)))
-                peer._receive(type("Frame", (), {"body": binary.pack(header, whole)}))
-
-        p2p_manager.P2PManager._receive = receive
-        DirectPeer.connect(self)
+    def take(self, frame, peer_id):
+        if not isinstance(frame, bytes):
+            message = json.loads(frame)
+            if message.get("_cc_keepalive"):
+                self.names[peer_id] = keys.unb64u(message["session"], 16)
+            else:
+                self._drop("readable")
+            return
+        header, part = binary.unpack(frame)
+        about = header["metadata"]
+        pieces = self.parts.setdefault(about["id"], {})
+        pieces[about["index"]] = part
+        if len(pieces) == about["totalFragments"]:
+            whole = b"".join(pieces[number] for number in range(len(pieces)))
+            self._receive(type("Frame", (), {"body": binary.pack(header, whole)}))
 
     disconnect, linked = DirectPeer.disconnect, DirectPeer.linked
 
@@ -314,12 +327,19 @@ if __name__ == "__main__":
     person.sign_in("try-out", keys.fast_form("an older password"))
     assert person.protection() == {"v": 1, "keyId": None}
     move(person, "an older password", "Một mật khẩu dài")
-    first, second = (KeyPeer(server, "try-out", "Một mật khẩu dài") for _ in range(2))
+    direct = sys.argv[3:] == ["direct"]
+    first, second = ((KeyDirectPeer if direct else KeyPeer)(server, "try-out", "Một mật khẩu dài") for _ in range(2))
     assert first.key == second.key
     for device in (first, second):
         device.connect()
     first.send("Xin chào")
     assert second.wait_for("Xin chào")
+    if direct:
+        second.send("Đường Nguyễn Huệ " * 5000)
+        assert first.wait_for("Đường Nguyễn Huệ " * 5000) and not first.dropped + second.dropped
+        first.disconnect(), second.disconnect()
+        print("second device with a key of its own in direct mode: ok")
+        os._exit(0)
     second.send({"a.txt": b"a"}, "files")
     second.send("Đường Nguyễn Huệ")
     assert first.wait_for("Đường Nguyễn Huệ")
