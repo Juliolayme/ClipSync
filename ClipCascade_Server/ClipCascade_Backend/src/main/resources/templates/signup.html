@@ -35,6 +35,7 @@
         <form class="card" id="signupForm" th:action="@{/signup}" method="post">
           <h1 data-i18n="signup.heading">Create an account</h1>
           <div id="errorDiv" class="notice" role="alert" data-form-error hidden></div>
+          <p id="new-account-note" class="notice notice-warn" hidden></p>
           <div class="field">
             <label for="username" data-i18n="common.username">Username</label>
             <input type="text" id="username" name="username" class="input" autocomplete="username"
@@ -45,13 +46,13 @@
           <div class="field">
             <label for="password" data-i18n="common.password">Password</label>
             <input type="password" id="password" name="password" class="input" autocomplete="new-password" required
-              minlength="8" maxlength="200" pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d).*" aria-describedby="password-hint" />
-            <p class="hint" id="password-hint" data-i18n="signup.passwordHint">At least 8 characters, with an uppercase letter, a lowercase letter and a number.</p>
+              data-rule="password" aria-describedby="password-hint" />
+            <p class="hint" id="password-hint" data-i18n="form.passwordHint">At least 10 characters.</p>
           </div>
           <div class="field">
             <label for="confirmPassword" data-i18n="signup.confirmPassword">Type the password again</label>
             <input type="password" id="confirmPassword" name="confirmPassword" class="input" autocomplete="new-password"
-              required maxlength="200" data-match="password" />
+              required data-match="password" />
           </div>
           <div class="field">
             <label for="captchaInput" data-i18n="signup.captcha">Type the characters in the picture</label>
@@ -79,6 +80,9 @@
     </div>
     <script src="/assets/js/sha3.min.js" th:src="@{/assets/js/sha3.min.js}"></script>
     <script src="/assets/js/ui.js" th:src="@{/assets/js/ui.js}"></script>
+    <script src="/assets/js/common-passwords.js" th:src="@{/assets/js/common-passwords.js}"></script>
+    <script src="/assets/js/keys.js" th:src="@{/assets/js/keys.js}"></script>
+    <script src="/assets/js/passwords.js" th:src="@{/assets/js/passwords.js}"></script>
     <script src="/assets/js/signup.js" th:src="@{/assets/js/signup.js}"></script>
   </body>
 </html>

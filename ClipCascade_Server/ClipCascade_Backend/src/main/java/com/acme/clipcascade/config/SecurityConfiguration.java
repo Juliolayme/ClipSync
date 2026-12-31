@@ -20,11 +20,13 @@ import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.logout.SimpleUrlLogoutSuccessHandler;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
+import com.acme.clipcascade.service.AccountKeys;
 import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.DeviceLinkService;
 import com.acme.clipcascade.service.FacadeUserService;
@@ -155,13 +157,28 @@ public class SecurityConfiguration {
 				.build();
 	}
 
+	/** What an app asks before it sends a password, see docs/v1/KEYS.md, section 4. */
+	@Bean
+	@Order(6)
+	public SecurityFilterChain signInParametersFilterChain(HttpSecurity http) throws Exception {
+		return http
+				.securityMatcher("/sign-in-parameters", "/sign-in-parameters/new-account")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.build();
+	}
+
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry,
 			LiveWebSocketService liveWebSockets, DeviceLinkService deviceLinks, SignedInDevices signedInDevices,
+			AccountKeys accountKeys,
 			@Value("${server.servlet.session.timeout}") Duration sessionTimeout) throws Exception {
 		var logoutRedirect = new SimpleUrlLogoutSuccessHandler();
 		logoutRedirect.setDefaultTargetUrl("/login?logout");
+		var signInFailed = new SignInFailureHandler(bruteForceProtectionService);
 		return http
+				.addFilterBefore(new OlderAppSignInFilter(accountKeys, signInFailed), UsernamePasswordAuthenticationFilter.class)
+				.addFilterBefore(new PasswordChangedMeanwhileFilter(accountKeys), UsernamePasswordAuthenticationFilter.class)
 				.authorizeHttpRequests((authorize) -> authorize
 						.requestMatchers(
 								"/login",
@@ -174,7 +191,7 @@ public class SecurityConfiguration {
 						.anyRequest().authenticated()) // All other requests require authentication
 				.formLogin(form -> form
 						.loginPage("/login") // <- custom login URL
-						.failureHandler(new SignInFailureHandler(bruteForceProtectionService)) // <- Where to go if login fails
+						.failureHandler(signInFailed) // <- Where to go if login fails
 						.successHandler(
 								new CustomAuthenticationSuccessHandler(
 										bruteForceProtectionService,

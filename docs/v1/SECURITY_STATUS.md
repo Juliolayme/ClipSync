@@ -33,7 +33,7 @@ Ngày ghi: 29/12/2026, nhánh `feat/v1-app` (phần sửa làm trên `feat/v1-se
 
 ## Còn mở
 
-- **PRE-03.** Khóa mã hóa được tạo từ tên đăng nhập và mật khẩu, nên độ an toàn phụ thuộc vào mật khẩu. Đổi cách tạo khóa thì mọi thiết bị phải đổi cùng lúc, vì vậy cần một bản thiết kế riêng.
+- **PRE-03.** Khóa mã hóa được tạo từ tên đăng nhập và mật khẩu, nên độ an toàn phụ thuộc vào mật khẩu. Đổi cách tạo khóa thì mọi thiết bị phải đổi cùng lúc, vì vậy cần một bản thiết kế riêng. Bản thiết kế nằm trong [KEYS.md](KEYS.md), đã có hai người phản biện. Máy chủ và trang web đã làm, app máy tính và Android chưa, nên hiện chưa tài khoản nào chuyển được.
 - **WIN-07.** Cần một máy Windows có Excel và Word: chép ảnh hoặc biểu đồ 5 lần liên tiếp ở mỗi ứng dụng và xem máy kia nhận đủ không.
 - **BLK-01.** Câu hỏi về giấy phép dành cho luật sư. Tài liệu này không đưa ý kiến pháp lý.
 

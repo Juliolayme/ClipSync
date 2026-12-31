@@ -34,6 +34,7 @@ import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 
 import com.acme.clipcascade.constants.ServerConstants;
 import com.acme.clipcascade.service.SignedInDevices;
+import com.acme.clipcascade.utils.KeyForms;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -228,10 +229,11 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
         }
         String name = cleanName(hello.path("name").asText());
         String features = FEATURES.matcher(hello.path("features").asText()).matches() ? hello.path("features").asText() : "";
+        String session = KeyForms.isConnectionName(hello.path("session").asText()) ? hello.path("session").asText() : "";
         // Inside the room's turn, so that all its devices get the lists in the same order.
         rooms.computeIfPresent(connection.username(), (username, room) -> {
             if (room.containsKey(connection.id())) {
-                connection.introduce(name.isEmpty() ? kind : name, kind, features);
+                connection.introduce(name.isEmpty() ? kind : name, kind, features, session);
                 connection.send(json(Map.of("type", "WELCOME", "id", connection.id())));
                 sendDevices(room);
             }

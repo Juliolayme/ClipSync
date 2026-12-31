@@ -9,6 +9,9 @@ on:
       - "ClipCascade_Mobile/src/__tests__/**"
       - "ClipCascade_Desktop/src/tests/qr_fixtures.json"
       - "docs/v1/*_vectors.json"
+      - "docs/v1/common_passwords.txt"
+      - "scripts/v1/trial/*.bat"
+      - "scripts/ci/older_server_check.py"
       - ".github/workflows/v1-server-web.yml"
 
 permissions:
@@ -75,6 +78,38 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  older-servers:
+    name: Update from ${{ matrix.version }} and back
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: 3.12.0, commit: 2fd60f4 }
+          - { version: 3.11.0, commit: 90a2c39 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Both servers with one database
+        run: |
+          git worktree add -q "$RUNNER_TEMP/older" ${{ matrix.commit }}
+          for tree in "$RUNNER_TEMP/older" .; do
+            (cd "$tree/ClipCascade_Server/ClipCascade_Backend" && ./mvnw -B -q -DskipTests package)
+          done
+          pip install -q -r ClipCascade_Server/reverse-proxy/requirements.txt pycryptodome==3.20.0
+          jar=ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+          python scripts/ci/older_server_check.py "$RUNNER_TEMP/older/$jar" "$jar"
+
   windows-first-password:
     name: First administrator password on Windows
     runs-on: windows-latest
@@ -90,4 +125,35 @@ jobs:
       - name: PRE-01 tests
         shell: bash
         working-directory: ClipCascade_Server/ClipCascade_Backend
-        run: ./mvnw -B test -Dtest=Pre01DefaultAdminSecurityTests
+        run: ./mvnw -B package -Dtest=Pre01DefaultAdminSecurityTests
+      - name: A forgotten password, with the kit's own files
+        shell: bash
+        env:
+          CLIPCASCADE_NO_PAUSE: "1"
+          PYTHONUTF8: "1"
+        run: |
+          cp scripts/v1/trial/*.bat ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar "$RUNNER_TEMP/"
+          mkdir -p "$RUNNER_TEMP/May chu" && cd "$RUNNER_TEMP/May chu"
+          mv ../*.bat ../ClipCascade-Server-JRE_21.jar . && cp -r "$JAVA_HOME" runtime
+          start() {
+            (cmd //c start-server.bat > "../$1.log" 2>&1 &)
+            curl -sf --retry 60 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:8080/health
+          }
+          start first
+          cmd //c dat-lai-mat-khau.bat > out.txt && { echo "The password was reset while the server was running"; exit 1; }
+          cat out.txt; grep -q "Máy chủ đang chạy" out.txt
+          taskkill //F //IM java.exe && sleep 2
+          cmd //c dat-lai-mat-khau.bat > out.txt || { cat out.txt; exit 1; }
+          test ! -e database/initial_admin_password.txt
+          start second
+          python - <<'PY'
+          import hashlib, http.cookiejar, re, urllib.parse, urllib.request
+          password = re.search(r"Mật khẩu mới:\s+([a-z0-9]{16})\s", open("out.txt", encoding="utf-8").read())[1]
+          page = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+          token = re.search(r'name="_csrf"[^>]*value="([^"]+)"', page.open("http://localhost:8080/login").read().decode())[1]
+          form = {"username": "admin", "password": hashlib.sha3_512(password.encode()).hexdigest(), "_csrf": token}
+          answer = page.open("http://localhost:8080/login", urllib.parse.urlencode(form).encode())
+          assert urllib.parse.urlsplit(answer.url).path == "/", answer.url
+          print("The new password works.")
+          PY
+          taskkill //F //IM java.exe

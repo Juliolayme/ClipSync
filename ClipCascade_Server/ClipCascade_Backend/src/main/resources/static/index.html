@@ -152,6 +152,14 @@
               <button type="submit" id="send" class="btn btn-primary btn-block" data-i18n="send.submit">Send</button>
               <div id="send-result" class="notice" role="status" hidden></div>
             </form>
+            <!-- In its place, for an account with a key of its own. -->
+            <div id="send-unavailable" class="stack" hidden>
+              <p data-i18n="send.ownKey">This account is always encrypted and this page does not have your key, so text cannot be sent from here.</p>
+              <div id="send-share" class="stack" hidden>
+                <p data-i18n="send.useShare">Use Share to send to another device.</p>
+                <a class="btn btn-block" href="/share" data-i18n="home.shareOpen">Open Share</a>
+              </div>
+            </div>
           </section>
         </div>
 
@@ -192,7 +200,7 @@
               <dt data-i18n="adv.maxSize">Largest item</dt>
               <dd id="max-message-size"></dd>
             </dl>
-            <div class="field">
+            <div class="field" id="log-field">
               <div class="page-title">
                 <div>
                   <h3 id="log-title" data-i18n="adv.log">Messages seen by this page</h3>
@@ -264,7 +272,9 @@
         </div>
         <div class="field">
           <label for="change-password-new" data-i18n="password.new">New password</label>
-          <input type="password" id="change-password-new" name="new" class="input" autocomplete="new-password" required />
+          <input type="password" id="change-password-new" name="new" class="input" autocomplete="new-password" required
+            data-rule="password" data-not-like="change-password-current" aria-describedby="change-password-new-hint" />
+          <p class="hint" id="change-password-new-hint" data-i18n="form.passwordHint">At least 10 characters.</p>
         </div>
         <div class="field">
           <label for="change-password-confirm" data-i18n="password.confirm">Type the new password again</label>
@@ -296,6 +306,7 @@
 
     <dialog id="add-user-dialog" aria-labelledby="add-user-title">
       <h2 id="add-user-title" data-i18n="users.addHeading">Add user</h2>
+      <p id="add-user-note" class="notice notice-warn" hidden></p>
       <form method="dialog">
         <div class="field">
           <label for="add-username-input" data-i18n="common.username">Username</label>
@@ -303,7 +314,13 @@
         </div>
         <div class="field">
           <label for="add-password-input" data-i18n="common.password">Password</label>
-          <input type="password" id="add-password-input" name="password" class="input" autocomplete="new-password" required />
+          <input type="password" id="add-password-input" name="password" class="input" autocomplete="new-password" required
+            data-rule="password" aria-describedby="add-password-input-hint" />
+          <p class="hint" id="add-password-input-hint" data-i18n="form.passwordHint">At least 10 characters.</p>
+        </div>
+        <div class="field">
+          <label for="add-password-confirm" data-i18n="signup.confirmPassword">Type the password again</label>
+          <input type="password" id="add-password-confirm" name="confirm" class="input" autocomplete="new-password" required data-match="add-password-input" />
         </div>
         <div class="field">
           <label for="add-enabled-select" data-i18n="users.enabled">Can sign in</label>
@@ -331,8 +348,12 @@
         </div>
         <div class="field">
           <label for="edit-user-new-password" data-i18n="users.newPassword">New password</label>
-          <input type="password" id="edit-user-new-password" name="password" class="input" autocomplete="new-password" aria-describedby="edit-user-new-password-hint" />
-          <p class="hint" id="edit-user-new-password-hint" data-i18n="users.newPasswordHint">Leave empty to keep the current password.</p>
+          <input type="password" id="edit-user-new-password" name="password" class="input" autocomplete="new-password" data-rule="password" aria-describedby="edit-user-new-password-hint" />
+          <p class="hint" id="edit-user-new-password-hint" data-i18n="users.newPasswordHint">Leave empty to keep the current password. A new one needs at least 10 characters.</p>
+        </div>
+        <div class="field">
+          <label for="edit-user-confirm-password" data-i18n="password.confirm">Type the new password again</label>
+          <input type="password" id="edit-user-confirm-password" name="confirm" class="input" autocomplete="new-password" data-match="edit-user-new-password" />
         </div>
         <div class="field">
           <label for="edit-user-enabled" data-i18n="users.enabled">Can sign in</label>
@@ -354,6 +375,9 @@
     <script src="/assets/js/binary-protocol.js"></script>
     <script src="/assets/js/relay-recipients.js"></script>
     <script src="/assets/js/ui.js"></script>
+    <script src="/assets/js/common-passwords.js"></script>
+    <script src="/assets/js/keys.js"></script>
+    <script src="/assets/js/passwords.js"></script>
     <script src="/assets/js/api.js"></script>
     <script src="/assets/js/devices.js"></script>
     <script src="/assets/js/signed-in.js"></script>

@@ -88,6 +88,8 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 | Đăng nhập được nhưng không nhận gì | Mục Mã hóa phải giống nhau trên mọi thiết bị, và mật khẩu phải là mật khẩu mới |
 | Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
 | Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0 trở lên, đang mở app và đăng nhập cùng tài khoản |
+| Quên mật khẩu của `admin` | Đóng cửa sổ máy chủ, bấm đúp **dat-lai-mat-khau.bat** trong thư mục `May chu`, gõ `CO` rồi Enter. Ghi lại mật khẩu mới, bật lại máy chủ. Mọi thiết bị phải đăng nhập lại |
+| Người khác quên mật khẩu | Đăng nhập trang web bằng `admin`, mở mục **Người dùng**, bấm **Sửa** và đặt mật khẩu mới cho họ |
 | Muốn làm lại từ đầu | Đóng máy chủ rồi xóa thư mục `May chu\database`. Mọi tài khoản trên máy chủ sẽ mất |
 
 ## Cần biết
@@ -97,6 +99,7 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 - Nếu bạn mở máy chủ ra Internet, hãy đặt `CC_DISCOVERY_ENABLED=false` trước khi chạy **start-server.bat**.
 - Tệp `May chu\database\server_key.pem` là chìa khóa để các app nhận ra máy chủ của bạn. Giữ nó cùng thư mục `database`, đừng gửi cho ai.
 - Mỗi lần bật lại máy tính, bấm đúp **start-server.bat** trước. App nào đang mở sẽ tự nối lại, không phải nhập lại mật khẩu.
+- Muốn giữ một bản sao lưu thì đóng cửa sổ máy chủ rồi chép thư mục `May chu\database`. Khi dùng lại bản đó, mật khẩu cũng quay về lúc sao lưu. Máy bị mất sau lúc đó lại vào được, nên hãy đổi mật khẩu thêm một lần.
 - Sau khi cập nhật app trên điện thoại, đồng bộ tự chạy lại. Với Android 11 trở xuống, bạn bấm vào thông báo **Đồng bộ đã dừng** để bật lại.
 - App báo khi có bản mới, nhưng không tự tải hay tự cài. Muốn tắt thì bỏ chọn **Báo khi có bản mới**: trên điện thoại ở **Cài đặt**, trên máy tính ở khay, vào **Trợ giúp** rồi chọn **Kiểm tra bản mới…**.
 - ClipCascade dựa trên dự án mã mở của Sathvik Rao, giấy phép GPL-3.0. Bản sao giấy phép nằm trong gói.

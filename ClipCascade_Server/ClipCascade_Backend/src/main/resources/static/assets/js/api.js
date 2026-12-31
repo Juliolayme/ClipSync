@@ -14,6 +14,12 @@
       this.status = status;
       this.text = text || "";
       this.sessionEnded = sessionEnded;
+      this.reason = null; // The server's own word for it, see docs/v1/KEYS.md, section 4.
+      try {
+        Object.assign(this, (({ reason = null, minutes }) => ({ reason, minutes }))(JSON.parse(this.text)));
+      } catch {
+        // An answer in words.
+      }
     }
   }
 

@@ -1,7 +1,9 @@
 package com.acme.clipcascade.service;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -86,11 +88,38 @@ public class SessionService {
     }
 
     /**
+     * All logins of a user but this one, and every open code for a phone. The logins are looked up with the codes
+     * locked, so that a phone that is just being let in is either among them or finds its code gone.
+     */
+    public void logoutOthers(String username, String keptLoginId) {
+        endConnections(deviceLinks.endUser(username, () -> {
+            Set<String> others = new HashSet<>(loginIds(username));
+            others.remove(keptLoginId);
+            others.forEach(this::endSession);
+            return others;
+        }));
+    }
+
+    private Set<String> loginIds(String username) {
+        if (persistentSessions != null) {
+            return persistentSessions.findByPrincipalName(username).keySet();
+        }
+        return sessionRegistry.getAllPrincipals().stream()
+                .filter(principal -> principal instanceof UserDetails user && user.getUsername().equals(username))
+                .flatMap(principal -> sessionRegistry.getAllSessions(principal, false).stream())
+                .map(SessionInformation::getSessionId).collect(Collectors.toSet());
+    }
+
+    /**
      * Signs single devices out, here and now: their sessions, the codes they were showing, every connection,
      * and the places kept for them in Share. Nothing they still have leads back to the account.
      */
     public void endLogins(Set<String> loginIds) {
         deviceLinks.endLogins(loginIds, () -> loginIds.forEach(this::endSession));
+        endConnections(loginIds);
+    }
+
+    private void endConnections(Set<String> loginIds) {
         for (String loginId : loginIds) {
             fileShare.endLogin(loginId, LiveWebSocketService.REVOKED);
             share.endLogin(loginId, LiveWebSocketService.REVOKED);

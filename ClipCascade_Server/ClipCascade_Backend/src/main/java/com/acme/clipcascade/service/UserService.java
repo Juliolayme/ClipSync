@@ -16,6 +16,7 @@ import com.acme.clipcascade.model.PageResponse;
 import com.acme.clipcascade.model.Users;
 import com.acme.clipcascade.repo.UserRepo;
 import com.acme.clipcascade.utils.HashingUtility;
+import com.acme.clipcascade.utils.KeyForms.Settings;
 import com.acme.clipcascade.utils.PagingUtility;
 import com.acme.clipcascade.utils.UserValidator;
 
@@ -25,13 +26,16 @@ public class UserService {
     private final UserRepo userRepo;
     private final BCryptPasswordEncoder bCryptPasswordEncoder;
     private final MessageDigest shaPasswordEncoder;
+    private final AccountKeys accountKeys;
     private final String defaultAdminPasswordDigest;
 
     public UserService(UserRepo userRepo,
             BCryptPasswordEncoder bCryptPasswordEncoder,
-            MessageDigest shaPasswordEncoder) {
+            MessageDigest shaPasswordEncoder,
+            AccountKeys accountKeys) {
 
         this.userRepo = userRepo;
+        this.accountKeys = accountKeys;
         this.bCryptPasswordEncoder = bCryptPasswordEncoder;
         this.shaPasswordEncoder = shaPasswordEncoder;
         this.defaultAdminPasswordDigest = HashingUtility.preHashPassword(
@@ -66,6 +70,13 @@ public class UserService {
     public Users registerUser(Users user) {
         user.setPassword(bCryptPasswordEncoder.encode(user.getPassword())); // hash password
         return userRepo.save(user); // save user
+    }
+
+    /** The password is in the form for an account with its own key, see AccountKeys. */
+    public Users registerUser(Users user, Settings settings) {
+        Users saved = registerUser(user);
+        accountKeys.add(saved.getUsername(), saved.getPassword(), settings);
+        return saved;
     }
 
     public boolean userExists(String username) {
@@ -149,6 +160,7 @@ public class UserService {
     public boolean deleteUser(String username) {
         return userRepo.findById(username).map(user -> {
             userRepo.deleteById(username);
+            accountKeys.delete(username);
             return true;
         }).orElse(false);
     }
@@ -158,15 +170,13 @@ public class UserService {
             String newUsername) {
 
         Users oldUser = userRepo.findById(oldUsername).get();
-        Users newUser = new Users(
+        // In the database itself, with the password as it is at that moment.
+        accountKeys.rename(oldUsername, newUsername);
+        return new Users(
                 newUsername,
-                oldUser.getPassword(),
+                null,
                 oldUser.getRole(),
-                oldUser.getEnabled()); // clone user with new username
-
-        userRepo.deleteById(oldUsername); // first delete the old user
-
-        return userRepo.save(newUser); // then save the new user
+                oldUser.getEnabled());
     }
 
     public boolean verifyPassword(String username, String candidatePassword) {
@@ -188,7 +198,8 @@ public class UserService {
             return null;
         }
 
-        return updateUserField(username, user -> user.setPassword(bCryptPasswordEncoder.encode(newPassword)));
+        // Refused for an account that has its own key: that needs the settings of the password too.
+        return accountKeys.changeFastForm(username, newPassword) ? userRepo.findById(username).orElse(null) : null;
     }
 
     public Users updateUserRole(String username, String role) {

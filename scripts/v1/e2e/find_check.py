@@ -49,11 +49,15 @@ def run(*command, check=True):
 def adapter():
     """Never the one that leads outside: with an address of our own it would forget what it got from DHCP, and with
     that the way to GitHub. Every Windows computer with Docker or Hyper-V has another one."""
-    found = subprocess.run(
-        ["powershell", "-NoProfile", "-Command",
-         "(Get-NetIPInterface -AddressFamily IPv4 -ConnectionState Connected -Dhcp Disabled | "
-         "Where-Object { $_.InterfaceAlias -like 'vEthernet*' } | Select-Object -First 1).InterfaceAlias"],
-        capture_output=True, text=True, check=True).stdout.strip()
+    # It can come a while after the start of the computer.
+    ends, found = time.monotonic() + 90, ""
+    while not found and time.monotonic() < ends:
+        time.sleep(1)
+        found = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "(Get-NetIPInterface -AddressFamily IPv4 -ConnectionState Connected -Dhcp Disabled | "
+             "Where-Object { $_.InterfaceAlias -like 'vEthernet*' } | Select-Object -First 1).InterfaceAlias"],
+            capture_output=True, text=True, check=True).stdout.strip()
     assert found, "this computer has no virtual network to try this in"
     return found
 

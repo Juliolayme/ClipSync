@@ -2,6 +2,7 @@ package com.acme.clipcascade.controller;
 
 import java.io.IOException;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -28,9 +29,9 @@ import com.acme.clipcascade.service.DeviceLinkService.Finish;
 import com.acme.clipcascade.service.DeviceLinkService.SignIn;
 import com.acme.clipcascade.service.DeviceLinkService.State;
 import com.acme.clipcascade.service.DeviceLinkService.Status;
+import com.acme.clipcascade.service.PasswordChangeRateLimiter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -44,14 +45,10 @@ import jakarta.servlet.http.HttpSession;
 @RequestMapping("/device-links")
 public class DeviceLinkController {
 
-    static final int MAX_BODY_BYTES = 8 << 10;
-
     private static final Logger logger = LoggerFactory.getLogger(DeviceLinkController.class);
-    // Not the server's own mapper, whose string limit follows the clipboard size setting.
-    private static final ObjectMapper JSON = new ObjectMapper();
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record LinkStatus(String state, String name, String kind, String number, String reason) {
+    public record LinkStatus(String state, String name, String kind, String number, String publicKey, String reason) {
     }
 
     /** Answered with its status alone. Spring's own errors would lead to the error page and could quote the body. */
@@ -73,19 +70,20 @@ public class DeviceLinkController {
     }
 
     @GetMapping
-    public Map<String, Integer> version() {
-        return Map.of("version", DeviceLinkService.VERSION);
+    public Map<String, Object> version() {
+        return Map.of("version", DeviceLinkService.VERSION, "contents", DeviceLinkService.CONTENTS);
     }
 
     @PostMapping
     public ResponseEntity<Map<String, Object>> create(@AuthenticationPrincipal UserPrincipal user, HttpSession login,
             HttpServletRequest request) {
         JsonNode body = read(request);
-        String box = body.path("box").asText();
-        if (!box.matches("[A-Za-z0-9_-]{38,}")) { // At least the nonce and the tag.
+        int content = body.path("v").asInt(1);
+        if (!DeviceLinkService.CONTENTS.contains(content) || content == 2 && body.has("box")) {
             throw new UnusableRequest(HttpStatus.BAD_REQUEST);
         }
-        String id = links.create(user.getUsername(), login.getId(), bytes(body, "verifier"), box);
+        String id = links.create(user.getUsername(), login.getId(), PasswordChangeRateLimiter.keyOf(login),
+                bytes(body, "verifier"), content == 2 ? null : box(body));
         return id == null ? ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build()
                 : ResponseEntity.status(HttpStatus.CREATED)
                         .body(Map.of("id", id, "expiresInSeconds", DeviceLinkService.CLAIM_SECONDS));
@@ -95,16 +93,20 @@ public class DeviceLinkController {
     public LinkStatus status(@PathVariable String id, HttpSession login) {
         Status status = links.status(id, login.getId());
         if (status.state() == State.LEFT) { // "gone" for every computer, and the reason for those that know it.
-            return new LinkStatus("gone", null, null, null, "left");
+            return new LinkStatus("gone", null, null, null, null, "left");
         }
         // To the computer the phone is let in only once its session exists.
         State state = status.state() == State.SIGNING_IN ? State.APPROVED : status.state();
-        return new LinkStatus(state.name().toLowerCase(Locale.ROOT), status.name(), status.kind(), status.number(), null);
+        return new LinkStatus(state.name().toLowerCase(Locale.ROOT), status.name(), status.kind(), status.number(),
+                status.publicKey(), null);
     }
 
     @PostMapping("/{id}/approve")
     public ResponseEntity<Void> approve(@PathVariable String id, HttpSession login, HttpServletRequest request) {
-        boolean approved = links.approve(id, login.getId(), read(request).path("number").asText());
+        JsonNode body = read(request);
+        boolean hasBox = body.has("box") || body.has("publicKey");
+        boolean approved = links.approve(id, login.getId(), body.path("number").asText(),
+                hasBox ? publicKey(body) : null, hasBox ? box(body) : null);
         return ResponseEntity.status(approved ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
     }
 
@@ -122,12 +124,14 @@ public class DeviceLinkController {
             throw new UnusableRequest(HttpStatus.BAD_REQUEST);
         }
         String name = FileShareWebSocketHandler.cleanName(body.path("name").asText());
-        Claim claim = links.claim(id, bytes(body, "claimKey"), bytes(body, "ticket"), name.isEmpty() ? kind : name, kind);
+        Claim claim = links.claim(id, bytes(body, "claimKey"), bytes(body, "ticket"), name.isEmpty() ? kind : name, kind,
+                body.has("publicKey") ? publicKey(body) : null);
         return switch (claim.result()) {
             case CLAIMED -> ResponseEntity.ok(
                     Map.of("number", claim.number(), "expiresInSeconds", DeviceLinkService.APPROVE_SECONDS));
             case TAKEN -> ResponseEntity.status(HttpStatus.CONFLICT).build();
-            case WRONG_KEY -> ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            // To an app up to 3.12.0 this means: this code cannot be read, update both apps.
+            case WRONG_KEY, NEEDS_PUBLIC_KEY -> ResponseEntity.status(HttpStatus.FORBIDDEN).build();
             case GONE -> ResponseEntity.status(HttpStatus.GONE).build();
         };
     }
@@ -150,8 +154,12 @@ public class DeviceLinkController {
         }
         boolean done = false;
         try {
-            linkSignIn.signIn(request, response, user, signIn.name(), signIn.kind());
-            byte[] answer = JSON.writeValueAsBytes(Map.of("username", signIn.username(), "box", signIn.box()));
+            linkSignIn.signIn(request, response, user, signIn.name(), signIn.kind(), signIn.countsAs());
+            Map<String, String> found = new HashMap<>(Map.of("username", signIn.username(), "box", signIn.box()));
+            if (signIn.publicKey() != null) {
+                found.put("publicKey", signIn.publicKey());
+            }
+            byte[] answer = SmallBody.JSON.writeValueAsBytes(found);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.setContentLength(answer.length);
             response.getOutputStream().write(answer);
@@ -195,15 +203,29 @@ public class DeviceLinkController {
 
     private static JsonNode read(HttpServletRequest request) {
         try {
-            byte[] body = request.getContentLengthLong() > MAX_BODY_BYTES ? null
-                    : request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
-            if (body == null || body.length > MAX_BODY_BYTES) {
-                throw new UnusableRequest(HttpStatus.PAYLOAD_TOO_LARGE);
-            }
-            return JSON.readTree(body);
+            return SmallBody.read(request);
+        } catch (SmallBody.TooLarge e) {
+            throw new UnusableRequest(HttpStatus.PAYLOAD_TOO_LARGE);
         } catch (IOException e) {
             throw new UnusableRequest(HttpStatus.BAD_REQUEST);
         }
+    }
+
+    private static String box(JsonNode body) {
+        return matching(body, "box", "[A-Za-z0-9_-]{38,}"); // At least the nonce and the tag.
+    }
+
+    /** 65 bytes that begin with 4. Whether it is on the curve is for the devices to see. */
+    private static String publicKey(JsonNode body) {
+        return matching(body, "publicKey", "B[A-P][A-Za-z0-9_-]{84}[AEIMQUYcgkosw048]");
+    }
+
+    private static String matching(JsonNode body, String field, String pattern) {
+        String text = body.path(field).asText();
+        if (!text.matches(pattern)) {
+            throw new UnusableRequest(HttpStatus.BAD_REQUEST);
+        }
+        return text;
     }
 
     /** Exactly 32 bytes in base64url without padding. */

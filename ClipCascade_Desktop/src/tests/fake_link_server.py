@@ -1,6 +1,7 @@
 """A small stand-in for the server's part of docs/v1/LINK.md, with a phone to go with it. Standard library only.
 
-Tests set the attributes of FakeLinkServer to make it misbehave.
+Tests set the attributes of FakeLinkServer to make it misbehave. It takes content v 1 and content v 2; for v 2 the
+phone says a public key at the claim, and what it gets at the yes stands in the link as "publicKey_of_computer" and "box".
 """
 import base64
 import hashlib
@@ -18,7 +19,7 @@ def unb64u(text):
 
 class FakeLinkServer:
     def __init__(self, port=0):
-        self.info = {"version": 1}
+        self.info = {"version": 1, "contents": [1, 2]}
         self.old = None  # "missing" or "login": how an older server answers.
         self.signed_in = True
         self.broken = None  # A status that every request about links gets.
@@ -92,6 +93,7 @@ class FakeLinkServer:
             for link in self.open_links:
                 link["state"] = "gone"
             link = {"id": secrets.token_urlsafe(16), "state": "waiting", **json.loads(body)}
+            assert link["verifier"] and ("box" in link) == (link.get("v", 1) == 1)
             self.links[link["id"]] = link
             return 201, {"id": link["id"], "expiresInSeconds": self.seconds}, {}
         link_id, _, action = path.removeprefix("/device-links/").partition("/")
@@ -101,27 +103,35 @@ class FakeLinkServer:
                 link["state"], link["ended"] = "gone", True
             return 204, None, {}
         if action == "approve":
-            if link["state"] != "claimed" or self.refuse_approval or json.loads(body) != {"number": link["number"]}:
+            answer = json.loads(body)
+            if link["state"] != "claimed" or self.refuse_approval or answer.pop("number") != link["number"]:
                 return 409, {"status": 409}, {}
+            if link.get("v") == 2:
+                link.update(publicKey_of_computer=answer.pop("publicKey"), box=answer.pop("box"))
+            assert not answer
             link["state"] = "done" if self.finish_by_itself else "approved"
             return 204, None, {}
-        return 200, {key: link[key] for key in ("state", "name", "kind", "number", "reason") if key in link}, {}
+        return 200, {key: link[key] for key in ("state", "name", "kind", "number", "publicKey", "reason") if key in link}, {}
 
     @staticmethod
     def leave(link):
         """The phone cancels. Then the server keeps nothing else of it."""
-        for key in ("name", "kind", "number"):
+        for key in ("name", "kind", "number", "publicKey"):
             link.pop(key, None)
         link.update(state="gone", reason="left")
 
     # The phone ---------------------------------------------------------------
 
-    def claim(self, code, name="RMX3301", kind="android"):
-        """What a phone does with a code it has read. Returns the link."""
+    def claim(self, code, name="RMX3301", kind="android", public_key=None):
+        """What a phone does with a code it has read. Returns the link. None for a phone that has to be updated first."""
         match = re.fullmatch(r"(?P<server>https?://.+)/link#1,(?P<id>[\w-]{22}),(?P<secret>[\w-]{43})(,[\d.]+)*", code)
         link = self.links[match["id"]]
         from files.crypto import derive_key
         claim_key = derive_key(unb64u(match["secret"]), b"", b"clipcascade link claim v1")
         assert link["state"] == "waiting" and hashlib.sha256(claim_key).digest() == unb64u(link["verifier"])
+        if link.get("v") == 2:
+            if public_key is None:
+                return None
+            link["publicKey"] = public_key
         link.update(state="claimed", name=name, kind=kind, number=self.number)
         return link

@@ -15,7 +15,7 @@ NGUOI_CHAY=10001 # số người dùng trong container, không có quyền gì t
 JAR_TRONG_GOI=ClipCascade-Server-JRE_21.jar
 ANH=(eclipse-temurin:21-jre-noble caddy:2-alpine)
 # Mọi tệp chương trình, trừ tệp jar. Cấu hình và dữ liệu không nằm ở đây.
-TEP=(chung.sh kiem-tra.sh cai-dat.sh sao-luu.sh khoi-phuc.sh cap-nhat.sh go-bo.sh
+TEP=(chung.sh kiem-tra.sh cai-dat.sh sao-luu.sh khoi-phuc.sh dat-lai-mat-khau.sh cap-nhat.sh go-bo.sh
   compose.yml compose.caddy.yml compose.sau-proxy.yml Caddyfile
   proxy-nginx.conf proxy-caddy.txt proxy-traefik.yml cau-hinh.mau
   HUONG_DAN_LIGHTSAIL.md LICENSE.txt PHIEN_BAN.txt)
@@ -68,6 +68,10 @@ dc() { # docker compose với đúng các tệp của kiểu cài đang dùng
   # 9>&-: tiến trình con không giữ khóa.
   docker compose --project-directory "$GOC" --env-file "$CAU_HINH" \
     -f "$GOC/compose.yml" -f "$GOC/$them" "$@" 9>&-
+}
+
+lenh_cuu_ho() { # chạy một lệnh của tệp jar trên dữ liệu đang có, lúc máy chủ đã dừng. Không mở cổng nào.
+  dc run --rm --no-deps -T clipcascade timeout 120 java -jar /app/server.jar "$1" </dev/null
 }
 
 dang_chay() {

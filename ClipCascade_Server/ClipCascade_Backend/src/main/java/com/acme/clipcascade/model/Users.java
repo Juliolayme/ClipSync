@@ -1,5 +1,7 @@
 package com.acme.clipcascade.model;
 
+import org.hibernate.annotations.DynamicUpdate;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -8,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 
 @Entity
 @Table(name = "users")
+@DynamicUpdate // Switching a user off must not write back a password that was changed meanwhile.
 public class Users {
 
     @Id

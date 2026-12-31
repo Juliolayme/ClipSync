@@ -6,6 +6,8 @@
     setIcon, el, toast, showNotice, confirmDialog, openFormDialog, UserMessage, handleSubmit, setFieldError, copyText,
   } = window.ClipCascadeUI;
   const { getJson, getPage, send, whenSessionEnds } = window.ClipCascadeApi;
+  const { newPasswordFields, signInForm } = window.ClipCascadeKeys;
+  const { parametersOf, parametersOfNewAccount, showNewAccountNote } = window.ClipCascadePasswords;
   const sync = window.ClipCascadeSync;
   const devices = window.ClipCascadeDevices;
   const byId = (id) => document.getElementById(id);
@@ -19,6 +21,7 @@
 
   let user = { username: "", role: "USER" };
   let isAdmin = false;
+  let hasOwnKey = false; // The account's key is one that this page never has, see docs/v1/KEYS.md, section 9.
   let failed = false;
   let leaving = false;
   let changingAccount = false;
@@ -58,7 +61,9 @@
     failed = false;
     renderStatus();
     try {
-      user = await getJson("/whoami");
+      let protection;
+      [user, protection] = await Promise.all([getJson("/whoami"), getJson("/account-protection", { timeout: 30000 })]);
+      hasOwnKey = protection.v !== 1;
     } catch (error) {
       console.warn("Could not load the account:", error);
       failed = true;
@@ -68,6 +73,9 @@
     isAdmin = user.role === "ADMIN";
     byId("main-tabs").hidden = !isAdmin;
     byId("change-username-link").hidden = !isAdmin;
+    byId("send-form").hidden = hasOwnKey;
+    byId("send-unavailable").hidden = !hasOwnKey;
+    byId("log-field").hidden = hasOwnKey;
     renderNames();
     if (isAdmin) await checkDefaultPassword();
     showView(false);
@@ -121,7 +129,10 @@
       .then((data) => { byId("donate-link").hidden = data.enabled !== true; })
       .catch(() => {});
     getJson("/share-info")
-      .then((data) => { byId("share-card").hidden = data.enabled !== true; })
+      .then((data) => {
+        byId("share-card").hidden = data.enabled !== true;
+        byId("send-share").hidden = data.enabled !== true || !window.isSecureContext; // Share needs https or localhost.
+      })
       .catch(() => {});
   }
 
@@ -162,7 +173,7 @@
       byId("status-title").textContent = t(view.title);
       byId("status-body").textContent = view.body;
     }
-    byId("status-note").hidden = !view.note;
+    byId("status-note").hidden = !view.note || hasOwnKey;
     byId("status-action").hidden = !view.retry;
   }
   function initStatus() {
@@ -182,7 +193,7 @@
   let watchingLog = false;
   /** The log needs a connection, and the other devices then see a device more. So only while it is on screen. */
   function updateLogWatch() {
-    const watch = byId("advanced-details").open && !byId("home-view").hidden;
+    const watch = byId("advanced-details").open && !byId("home-view").hidden && !hasOwnKey;
     if (watch === watchingLog) return;
     watchingLog = watch;
     sync.watch(watch);
@@ -303,19 +314,26 @@
   }
 
   function openChangePassword() {
-    openFormDialog(byId("change-password-dialog"), async (data) => {
+    openFormDialog(byId("change-password-dialog"), async (data, say) => {
+      const parameters = await parametersOf(user.username);
+      if (parameters.v === 2) say(t("form.working"));
       try {
         await changeAccount("PUT", "/update-password", {
-          currentPassword: sha3_512(data.get("current")),
-          newPassword: sha3_512(data.get("new")),
+          currentPassword: await signInForm(data.get("current"), parameters),
+          ...await newPasswordFields(data.get("new"), parameters.v),
         }, "changed");
       } catch (error) {
-        if (error.status === 429) throw new UserMessage(t("password.errorTooMany"));
-        if (/current password/i.test(error.text || "")) throw new UserMessage(t("password.errorCurrent"));
-        console.warn("Could not change the password:", error);
-        throw new UserMessage(t("password.errorOther"));
+        throw new UserMessage(passwordError(error));
       }
     });
+  }
+  function passwordError(error) {
+    if (error.status === 429) return error.minutes ? t("password.errorWait", { minutes: error.minutes }) : t("password.errorTooMany");
+    if (error.reason === "wrongPassword" || /current password/i.test(error.text || "")) return t("password.errorCurrent");
+    if (error.reason === "defaultPassword") return t("form.passwordCommon");
+    if (error.reason) return t("form.reloadPage"); // The account has moved, or this page is older than the server.
+    console.warn("Could not change the password:", error);
+    return t("password.errorOther");
   }
 
   function openChangeUsername() {
@@ -381,6 +399,7 @@
   /** What went wrong, in words the administrator can act on. */
   function adminError(error, key, vars) {
     if (usesDefaultPassword && error.status === 403) return t("server.locked");
+    if (error.reason) return t("form.reloadPage"); // The account has moved meanwhile, or this page is older than the server.
     // HTTP 400 is the server refusing the change; anything else is a connection or server problem.
     return error.status === 400 ? t(key, vars) : t("form.failed");
   }
@@ -414,11 +433,18 @@
   }
 
   function openAddUser() {
-    openFormDialog(byId("add-user-dialog"), async (data) => {
+    const showNote = (parameters) => showNewAccountNote(byId("add-user-note"), parameters);
+    showNote({ v: 1 });
+    parametersOfNewAccount().then(showNote).catch(() => {}); // Asked once more below.
+    openFormDialog(byId("add-user-dialog"), async (data, say) => {
       const username = data.get("username");
+      const parameters = await parametersOfNewAccount();
+      showNote(parameters);
+      if (parameters.v === 2) say(t("form.working"));
       try {
+        const { newPassword, ...settings } = await newPasswordFields(data.get("password"), parameters.v);
         await send("POST", "/admin/register-user", {
-          username, password: sha3_512(data.get("password")), role: "USER", enabled: data.get("enabled") === "true",
+          username, password: newPassword, ...settings, role: "USER", enabled: data.get("enabled") === "true",
         });
       } catch (error) {
         console.warn("Could not add the user:", error);
@@ -432,14 +458,18 @@
   function openEditUser(row) {
     const dialog = byId("edit-user-dialog");
     byId("edit-user-title").textContent = t("users.editHeading", { name: row.username });
-    openFormDialog(dialog, async (data) => {
+    openFormDialog(dialog, async (data, say) => {
       const username = row.username;
+      let password = null;
+      if (data.get("password")) {
+        const parameters = await parametersOf(username);
+        if (parameters.v === 2) say(t("form.working"));
+        password = await newPasswordFields(data.get("password"), parameters.v);
+      }
       try {
         // The new name goes last, because the other changes are addressed by the old one.
         await send("DELETE", "/admin/logout-user-session", { username });
-        if (data.get("password")) {
-          await send("PUT", "/admin/update-user-password", { username, newPassword: sha3_512(data.get("password")) });
-        }
+        if (password) await send("PUT", "/admin/update-user-password", { username, ...password });
         await send("PUT", "/admin/toggle-user-status", { username, enabled: data.get("enabled") });
         if (data.get("username")) {
           await send("PUT", "/admin/update-username", { oldUsername: username, newUsername: data.get("username") });

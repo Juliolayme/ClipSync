@@ -23,6 +23,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class ClipCascadeApplication {
 
 	public static void main(String[] args) {
+		if (RescueCommand.isCommand(args)) {
+			System.exit(RescueCommand.run(args, RescueCommand.console()));
+		}
 		SpringApplication.run(ClipCascadeApplication.class, args);
 	}
 }

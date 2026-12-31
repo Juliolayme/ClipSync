@@ -6,6 +6,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -23,7 +24,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class DeviceLinkService {
 
-    public static final int VERSION = 1;
+    public static final int VERSION = 1; // Apps up to 3.12.0 take no other.
+    /** What a phone can be given: the box of the computer, or one that is made only after the yes. */
+    public static final List<Integer> CONTENTS = List.of(1, 2);
     public static final int CLAIM_SECONDS = 120;
     public static final int APPROVE_SECONDS = 60;
     public static final int FINISH_SECONDS = 60;
@@ -38,22 +41,29 @@ public class DeviceLinkService {
         WAITING, CLAIMED, APPROVED, SIGNING_IN, DONE, LEFT, GONE
     }
 
-    /** What the computer may know. The last three are null until a phone has claimed the link. */
-    public record Status(State state, String name, String kind, String number) {
-        private static final Status GONE = new Status(State.GONE, null, null, null);
-        private static final Status LEFT = new Status(State.LEFT, null, null, null);
+    /**
+     * What the computer may know. All but the state are null until a phone has claimed the link. The public key
+     * is the phone's, for content 2 only.
+     */
+    public record Status(State state, String name, String kind, String number, String publicKey) {
+        private static final Status GONE = new Status(State.GONE, null, null, null, null);
+        private static final Status LEFT = new Status(State.LEFT, null, null, null, null);
     }
 
     public enum ClaimResult {
-        CLAIMED, TAKEN, WRONG_KEY, GONE
+        CLAIMED, TAKEN, WRONG_KEY, NEEDS_PUBLIC_KEY, GONE
     }
 
     /** The number is null unless the phone has the link now. */
     public record Claim(ClaimResult result, String number) {
     }
 
-    /** What the phone is let in with, the login it depends on, and what the phone calls itself. */
-    public record SignIn(String username, String loginId, String box, String name, String kind) {
+    /**
+     * What the phone is let in with, the login it depends on, whose wrong passwords it shares, and what the phone
+     * calls itself. The public key is the computer's, null for content 1.
+     */
+    public record SignIn(String username, String loginId, String countsAs, String publicKey, String box, String name,
+            String kind) {
         @Override
         public String toString() {
             return "SignIn[REDACTED]";
@@ -68,8 +78,12 @@ public class DeviceLinkService {
     private static final class Link {
         private final String username;
         private final String loginId;
+        private final String countsAs;
+        private final int content;
         private final byte[] verifier;
-        private String box;
+        private String box; // For content 2 only after the yes.
+        private String computerKey;
+        private String phoneKey;
         private State state;
         private long deadline;
         private int wrongKeys;
@@ -78,9 +92,11 @@ public class DeviceLinkService {
         private String kind;
         private String number;
 
-        private Link(String username, String loginId, byte[] verifier, String box) {
+        private Link(String username, String loginId, String countsAs, byte[] verifier, String box) {
             this.username = username;
             this.loginId = loginId;
+            this.countsAs = countsAs;
+            this.content = box == null ? 2 : 1;
             this.verifier = verifier;
             this.box = box;
         }
@@ -99,8 +115,11 @@ public class DeviceLinkService {
         this.nanoTime = nanoTime;
     }
 
-    /** Returns the id of the new link, or null when there are too many already. */
-    public synchronized String create(String username, String loginId, byte[] verifier, String box) {
+    /**
+     * Returns the id of the new link, or null when there are too many already. A link without a box is one of
+     * content 2, see docs/v1/LINK.md. countsAs: see PasswordChangeRateLimiter.
+     */
+    public synchronized String create(String username, String loginId, String countsAs, byte[] verifier, String box) {
         removeExpired();
         links.values().removeIf(link -> link.loginId.equals(loginId));
         if (links.size() >= MAX_LINKS
@@ -110,7 +129,7 @@ public class DeviceLinkService {
         byte[] bytes = new byte[16];
         random.nextBytes(bytes);
         String id = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        Link link = new Link(username, loginId, verifier, box);
+        Link link = new Link(username, loginId, countsAs, verifier, box);
         move(link, State.WAITING, CLAIM_SECONDS);
         links.put(id, link);
         return id;
@@ -120,16 +139,24 @@ public class DeviceLinkService {
         Link link = own(id, loginId);
         return link == null ? Status.GONE
                 : link.state == State.LEFT ? Status.LEFT
-                : new Status(link.state, link.name, link.kind, link.number);
+                : new Status(link.state, link.name, link.kind, link.number, link.phoneKey);
     }
 
-    /** False when this number is not the one of the phone that is waiting. Saying yes twice changes nothing. */
-    public synchronized boolean approve(String id, String loginId, String number) {
+    /**
+     * False when this number is not the one of the phone that is waiting. Saying yes twice changes nothing.
+     * The key and the box are for content 2 only and else null. A link never takes those of the other content.
+     */
+    public synchronized boolean approve(String id, String loginId, String number, String publicKey, String box) {
         Link link = own(id, loginId);
-        if (link == null || link.state == State.LEFT || link.number == null || !link.number.equals(number)) {
+        if (link == null || link.state == State.LEFT || link.number == null || !link.number.equals(number)
+                || (link.content == 2) != (box != null)) {
             return false;
         }
         if (link.state == State.CLAIMED) {
+            if (link.content == 2) {
+                link.computerKey = publicKey;
+                link.box = box;
+            }
             move(link, State.APPROVED, FINISH_SECONDS);
         }
         return true;
@@ -141,11 +168,13 @@ public class DeviceLinkService {
         }
     }
 
-    public Claim claim(String id, byte[] claimKey, byte[] ticket, String name, String kind) {
-        return claimWith(id, sha256(claimKey), ticket, name, kind);
+    /** publicKey: null for a phone that knows only content 1. */
+    public Claim claim(String id, byte[] claimKey, byte[] ticket, String name, String kind, String publicKey) {
+        return claimWith(id, sha256(claimKey), ticket, name, kind, publicKey);
     }
 
-    private synchronized Claim claimWith(String id, byte[] verifier, byte[] ticket, String name, String kind) {
+    private synchronized Claim claimWith(String id, byte[] verifier, byte[] ticket, String name, String kind,
+            String publicKey) {
         Link link = open(id);
         if (link == null) {
             return new Claim(ClaimResult.GONE, null);
@@ -160,7 +189,11 @@ public class DeviceLinkService {
         if (link.state == State.LEFT) {
             return new Claim(ClaimResult.GONE, null);
         }
+        if (link.content == 2 && publicKey == null) {
+            return new Claim(ClaimResult.NEEDS_PUBLIC_KEY, null); // An older app. The code stays for an updated one.
+        }
         if (link.state == State.WAITING) {
+            link.phoneKey = link.content == 2 ? publicKey : null;
             link.ticket = ticket.clone();
             link.name = name;
             link.kind = kind;
@@ -184,7 +217,8 @@ public class DeviceLinkService {
         if (link.state != State.APPROVED) {
             return Finish.GONE;
         }
-        SignIn signIn = new SignIn(link.username, link.loginId, link.box, link.name, link.kind);
+        SignIn signIn = new SignIn(link.username, link.loginId, link.countsAs, link.computerKey, link.box, link.name,
+                link.kind);
         link.box = null;
         move(link, State.SIGNING_IN, FINISH_SECONDS);
         return new Finish(State.SIGNING_IN, signIn);

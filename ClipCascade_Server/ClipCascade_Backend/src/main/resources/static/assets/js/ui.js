@@ -100,7 +100,8 @@
     handleSubmit(form, async () => {
       hideNotice(error);
       try {
-        await onSubmit(new FormData(form));
+        // For what takes a while: says so in the dialog, until it is over.
+        await onSubmit(new FormData(form), (message) => showNotice(error, message, "info"));
         dialog.close();
       } catch (failure) {
         if (!(failure instanceof UserMessage)) console.warn("Form failed:", failure);
@@ -113,11 +114,19 @@
   class UserMessage extends Error {}
 
   /* ---- Forms: messages in the chosen language, tied to their field ---- */
+  const REFUSALS = {
+    characters: "form.passwordCharacters", short: "form.passwordShort", long: "form.passwordLong", common: "form.passwordCommon",
+  };
   function fieldError(input) {
     const value = input.value;
     if (input.validity.valueMissing) return t("form.required");
     if (value && input.dataset.rule === "username" && value !== value.trim()) return t("form.usernameSpaces");
-    if (input.validity.patternMismatch) return t("form.passwordRule");
+    if (value && input.dataset.rule === "password") {
+      const refusal = window.ClipCascadeKeys.refusal(value);
+      if (refusal) return t(REFUSALS[refusal]);
+      const present = document.getElementById(input.dataset.notLike)?.value;
+      if (present && present.normalize("NFC") === value.normalize("NFC")) return t("form.passwordSame");
+    }
     if (value && input.minLength > 0 && value.length < input.minLength) return t("form.tooShort", { min: input.minLength });
     if (input.dataset.match && value !== document.getElementById(input.dataset.match).value) return t("form.passwordMismatch");
     return "";
@@ -168,6 +177,14 @@
   }
 
   /* ---- Show or hide a password ---- */
+  function showPassword(input) {
+    const button = input.parentElement.querySelector("button");
+    input.type = "text";
+    input.dataset.revealed = "true";
+    button.dataset.i18nAttr = "aria-label:controls.hidePassword;title:controls.hidePassword";
+    setIcon(button.firstElementChild, "eye-off");
+    apply(button.parentElement);
+  }
   function hidePassword(input) {
     input.type = "password";
     delete input.dataset.revealed;
@@ -183,14 +200,7 @@
       const button = el("button", { type: "button", "aria-controls": input.id }, icon("eye"));
       holder.append(input, button);
       hidePassword(input);
-      button.addEventListener("click", () => {
-        if (input.dataset.revealed) return hidePassword(input);
-        input.type = "text";
-        input.dataset.revealed = "true";
-        button.dataset.i18nAttr = "aria-label:controls.hidePassword;title:controls.hidePassword";
-        setIcon(button.firstElementChild, "eye-off");
-        apply(holder);
-      });
+      button.addEventListener("click", () => (input.dataset.revealed ? hidePassword(input) : showPassword(input)));
     }
   }
 
@@ -236,6 +246,6 @@
 
   window.ClipCascadeUI = {
     icon, setIcon, el, toast, showNotice, hideNotice, confirmDialog, openFormDialog, UserMessage,
-    setFieldError, validate, handleSubmit, addRevealButtons, copyText, downloadBlob,
+    setFieldError, validate, handleSubmit, addRevealButtons, showPassword, copyText, downloadBlob,
   };
 })();

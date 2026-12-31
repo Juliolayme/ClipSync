@@ -24,10 +24,12 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 
 import com.acme.clipcascade.constants.RoleConstants;
 import com.acme.clipcascade.model.Users;
+import com.acme.clipcascade.service.AccountKeys;
 import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.UserService;
 import com.acme.clipcascade.utils.HashingUtility;
+import com.acme.clipcascade.utils.KeyForms.Settings;
 
 /**
  * After too many wrong tries the page says how long to wait. It must say so for names that do not
@@ -62,6 +64,9 @@ class SignInLockTests {
     private FacadeUserService facadeUserService;
 
     @Autowired
+    private AccountKeys accountKeys;
+
+    @Autowired
     private BruteForceProtectionService bruteForceProtectionService;
 
     @BeforeEach
@@ -79,18 +84,22 @@ class SignInLockTests {
     }
 
     private HttpResponse<String> signIn(String username, String password) throws Exception {
+        return send(username, hash(password));
+    }
+
+    private HttpResponse<String> send(String username, String form) throws Exception {
         HttpClient browser = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .followRedirects(HttpClient.Redirect.ALWAYS).build();
         URI login = URI.create("http://localhost:" + port + "/login");
         Matcher csrf = CSRF.matcher(browser.send(HttpRequest.newBuilder(login).build(),
                 HttpResponse.BodyHandlers.ofString()).body());
         assertTrue(csrf.find());
-        String form = "username=" + URLEncoder.encode(username, StandardCharsets.UTF_8)
-                + "&password=" + hash(password)
+        String fields = "username=" + URLEncoder.encode(username, StandardCharsets.UTF_8)
+                + "&password=" + form
                 + "&_csrf=" + URLEncoder.encode(csrf.group(1), StandardCharsets.UTF_8);
         return browser.send(HttpRequest.newBuilder(login)
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(form)).build(), HttpResponse.BodyHandlers.ofString());
+                .POST(HttpRequest.BodyPublishers.ofString(fields)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     /** What an outsider can compare: the status, the address and the page without its random token. */
@@ -123,11 +132,21 @@ class SignInLockTests {
 
     @Test
     void namesWithoutAnAccountGetTheSameAnswersAtTheSameTime() throws Exception {
+        // As one with a key of its own, because that is what /sign-in-parameters says about a name that nobody has.
+        assertTrue(accountKeys.move(accountKeys.find("minh"), new Settings("AAECAwQFBgcICQoLDA0ODw", 1_000_000),
+                "v2." + "A".repeat(43), "Nwix7FSfz74", "A".repeat(80)));
+        // An older app sends what can never be right. Nothing is guessed with it, so it does not count.
+        for (int attempt = 1; attempt <= 6; attempt++) {
+            HttpResponse<String> older = signIn("minh", RIGHT);
+            assertFalse(locked(older));
+            assertEquals(answer(older), answer(signIn("khong.co.ai", RIGHT)));
+        }
+        String wrong = "v2." + "B".repeat(42) + "A";
         List<String> known = new ArrayList<>();
         List<String> unknown = new ArrayList<>();
         for (int attempt = 1; attempt <= 6; attempt++) {
-            known.add(answer(signIn("minh", "wrong")));
-            unknown.add(answer(signIn("khong.co.ai", "wrong")));
+            known.add(answer(send("minh", wrong)));
+            unknown.add(answer(send("khong.co.ai", wrong)));
         }
         assertEquals(known, unknown);
         assertNotEquals(known.get(0), known.get(5), "the lock never showed");

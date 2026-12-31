@@ -17,6 +17,7 @@ a version number. Legacy JSON transfers remain supported.
 
 - [Client implementation roadmap](#client-implementation-roadmap)
 - [Authentication and CSRF](#authentication-and-csrf)
+- [Accounts with a key of their own](#accounts-with-a-key-of-their-own)
 - [Response conventions](#response-conventions)
 - [Public HTTP endpoints](#public-http-endpoints)
 - [Authenticated HTTP endpoints](#authenticated-http-endpoints)
@@ -83,6 +84,7 @@ Secure attributes; never decode or invent it.
 2. `POST /login` with form fields `username`, `password`, and `_csrf`, using the
    same cookies. The password must be the **lowercase hexadecimal SHA3-512 digest
    of the UTF-8 password**, matching the official clients. Do not use Keccak-512.
+   For an [account with a key of its own](#accounts-with-a-key-of-their-own) the form is another one.
 3. Successful login redirects to `/`; failed login redirects to `/login?error`.
    A redirect or an HTML response alone does not prove authentication succeeded.
 4. Verify the session with `GET /whoami`. Fetch `GET /csrf-token` after login to
@@ -255,6 +257,35 @@ Configure TLS/proxy forwarding consistently and retain certificate verification.
 Routes below are application-root paths; a proxy path prefix requires appropriate
 rewrites, including redirects (login success explicitly redirects to `/`).
 
+## Accounts with a key of their own
+
+An account is of one of two kinds. In the older one the password itself makes the clipboard key, as described in
+[Encryption derivation](#encryption-derivation-and-legacy-wire-representation). In the newer one, `v` 2, the key is
+random and the server keeps it in a box that only the password opens; the server gets a proof instead of the digest.
+An account changes only when its owner asks an app to. [KEYS.md](../docs/v1/KEYS.md) is the definition: section 3 has
+the keys and passwords, section 4 every request and answer, section 5 the packets, and
+[keys_vectors.json](../docs/v1/keys_vectors.json) the examples to test with. In short:
+
+| Method | Path | Input / response |
+| --- | --- | --- |
+| GET | `/sign-in-parameters?username=alice` | Public, makes no session. `{"v":1}`: send the digest. `{"v":2,"salt":"…","rounds":1000000}`: send `v2.` and the proof. Names that do not exist get an answer too, always the same. 60 a minute for each address, then `429`. Older servers redirect to `/login`. |
+| GET | `/sign-in-parameters/new-account` | Public. How a new account starts here: `{"v":1}` or `{"v":2,"rounds":1000000}`. |
+| GET | `/account-protection` | For a session: `{"v":1,"keyId":null}` or `{"v":2,"keyId":"…"}`. |
+| POST | `/account-key/open` | `{"proof":"v2.…"}`; the box, `{"keyId":"…","wrapped":"…"}`. |
+| POST | `/account-key` | `{"proof","replaces","keyId","wrapped"}`; puts a key in place of the one named in `replaces`. |
+| POST | `/account-key/move` | `{"currentPassword","salt","rounds","proof","keyId","wrapped"}`; makes an older account a newer one and ends its other sessions. |
+
+They refuse with a status of 4xx and `{"reason":"…"}`. After five wrong proofs of one login within 15 minutes they answer
+`429` with `{"reason":"wait","minutes":n}`. For an account of the newer kind the server passes on only packets with
+`"sealed":2`, and nothing on `/app/cliptext`.
+
+`CC_NEW_ACCOUNTS_WITH_OWN_KEY=true` (default `false`) makes accounts of the newer kind on the web pages. Leave it off
+until everybody's apps are at version 3.13.0 or later: older ones say that the password is wrong.
+
+`java -jar ClipCascade-Server-JRE_21.jar reset-admin-password` gives the administrator a new password, and
+`end-all-logins` signs every device out. Both work on the stopped server's database, in its folder and with its
+settings, and open no port.
+
 ## Response conventions
 
 Successful data requests return JSON objects/arrays or plain text, as listed
@@ -314,7 +345,7 @@ All routes here require a logged-in user, including the configuration endpoints.
 | GET | `/donation-status` | `{"enabled":true}` or `{"enabled":false}`. |
 | GET | `/server-version` | `{"version":"..."}` for the running server. |
 | GET | `/file-sharing` | `{"version":1,"relayLimitBytes":104857600}` in both modes. `relayLimitBytes` is `0` when the server passes on no files and `-1` when there is no limit. Older servers answer `404`. See [Sending files between two devices](#sending-files-between-two-devices). |
-| GET | `/device-links` | `{"version":1}`. Older servers answer `404`. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code) for this and the routes below it. |
+| GET | `/device-links` | `{"version":1,"contents":[1,2]}`: the kinds of box this server knows, only `1` when `contents` is missing. Older servers answer `404`. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code) for this and the routes below it. |
 | POST | `/device-links` | JSON `{"verifier":"…","box":"…"}`; `201` with the id of a new link. |
 | GET, DELETE | `/device-links/{id}` | State of a link of the calling session; ends it. |
 | POST | `/device-links/{id}/approve` | JSON `{"number":"0421"}`; lets the phone in. |
@@ -322,7 +353,7 @@ All routes here require a logged-in user, including the configuration endpoints.
 | DELETE | `/my-devices`, `/my-devices/{id}` | Signs out all devices but the calling one, or this one. |
 | GET | `/clipbinary/recipients` | P2S only. `{"format":"ccb1","recipients":[{"id":"<STOMP session ID>","binary":true}]}` for the authenticated username; `Cache-Control: no-store`. See [P2S capabilities](#p2s-transfer-capabilities-and-recipient-discovery). |
 | GET | `/latest-server-version` | `{"enabled":true,"current":"3.12.0","result":"new","newer":true,"server":"3.13.0","notes":{"vi":"…","en":"…"}}`; `Cache-Control: no-store`. Whether a newer version of this server is out. `result` is `new`, `latest`, `failed` or, while another request asks, `checking`; `server` (the newest version) and `notes` are missing until an answer could be read, and stay when a later question fails. This server asks its project's `version.json` only when somebody looks, at most once a day and once an hour after a failure. With `CC_UPDATE_CHECK_ENABLED=false`: `{"enabled":false,"current":"…"}`. |
-| PUT | `/update-password` | JSON `{"newPassword":"<SHA3-512 digest>"}`. Updates the current user's password and expires their sessions. |
+| PUT | `/update-password` | JSON `{"currentPassword":"<SHA3-512 digest>","newPassword":"<SHA3-512 digest>"}`; for a [key of its own](#accounts-with-a-key-of-their-own) `{"currentPassword":"v2.…","salt":"…","rounds":1000000,"newPassword":"v2.…"}`. Updates the current user's password and expires their sessions. Five wrong current passwords of one login within 15 minutes: `429`. |
 | DELETE | `/logout-session` | No body. Logs the current user out of all active sessions; returns a plain-text status. |
 
 ## Admin HTTP endpoints
@@ -350,9 +381,9 @@ All `/admin/*` routes below require an authenticated `ADMIN`. Mutations use
 | GET | `/admin/user-details/page` | Paginated user details, with an additional `enabled` field. |
 | GET | `/admin/online-users/page` | Paginated records with `username` and `connections`. |
 | GET | `/admin/bfa-snapshot/page` | Paginated tracker rows, one per username/source IP. |
-| POST | `/admin/register-user` | JSON `{"username":"alice","password":"<SHA3-512 digest>","role":"USER","enabled":true}`. `enabled` defaults to `true` if omitted. |
+| POST | `/admin/register-user` | JSON `{"username":"alice","password":"<SHA3-512 digest>","role":"USER","enabled":true}`. `enabled` defaults to `true` if omitted. With `salt` and `rounds`, and `v2.…` as `password`, an [account with a key of its own](#accounts-with-a-key-of-their-own), where that is switched on. |
 | PUT | `/admin/toggle-user-status` | JSON `{"username":"alice","enabled":"false"}` (string value). Expires the target user's sessions. |
-| PUT | `/admin/update-user-password` | JSON `{"username":"alice","newPassword":"<SHA3-512 digest>"}`. Expires the target user's sessions. |
+| PUT | `/admin/update-user-password` | JSON `{"username":"alice","newPassword":"<SHA3-512 digest>"}`, or with `salt`, `rounds` and `v2.…` for an [account with a key of its own](#accounts-with-a-key-of-their-own). Expires the target user's sessions. |
 | PUT | `/admin/update-username` | JSON `{"oldUsername":"alice","newUsername":"alice2"}`. Expires sessions for the old username. |
 | PUT | `/admin/unlock-user` | JSON `{"username":"alice"}`. Clears user and per-IP lockout timers while retaining the tracker entry. |
 | DELETE | `/admin/delete-user` | JSON `{"username":"alice"}`. Expires sessions; the admin cannot be deleted. |
@@ -522,6 +553,11 @@ The phone has no session. It must send `X-ClipCascade-Link: 1` and
 | POST | `/device-links/{id}/claim` | `{"claimKey":"…","ticket":"…","name":"RMX3301","kind":"android"}`; `200 {"number":"0421","expiresInSeconds":60}`. The same ticket again gets the same answer. `kind` is one of `windows`, `mac`, `linux`, `android`. `409`: another phone has it. `403`: wrong `claimKey`; the fifth one ends the link. `410`: ended or unknown. |
 | POST | `/device-links/{id}/finish` | `{"ticket":"…"}`; `202 {"state":"waiting"}` until someone said yes, then once `200 {"username":"lan","box":"…"}` with the new session in `Set-Cookie`. `410`: refused, expired, already used or not this phone's link. |
 | POST | `/device-links/{id}/leave` | `{"ticket":"…"}`; `204`, also when repeated. The person cancelled on the phone, so the computer need not ask any more. Ends the link, also after a yes and while the session is being made. `410`: ended, already signed in, or not this phone's link. |
+
+**Accounts with a key of their own** use the same routes with a box that is made after the yes. The computer starts with
+`{"v":2,"verifier":"…"}` and no box. `claim` carries `"publicKey"` (65 bytes, 87 characters), which the computer reads in
+the state of the link; `approve` is `{"number":"0421","publicKey":"…","box":"…"}`, and `finish` answers
+`{"username":"lan","publicKey":"…","box":"…"}`. A phone that sends no `publicKey` gets `403` and the link stays as it was.
 
 They answer `400` without that header, for an unusable body, and for requests that a
 browser marks as coming from a page (`Sec-Fetch-Site`), `405` for other methods, `413`
@@ -945,6 +981,10 @@ name, cuts it at 64 characters, and uses the kind when nothing is left.
 `HELLO` may carry `"features":"resume folders"`: up to ten words of small letters and digits for what
 an app can do beyond version 1. The server passes them on in `DEVICES` as they are, and leaves out
 the field when there are none or they look different.
+
+`HELLO` may also carry `"session"`, 16 bytes in base64url that the app makes anew for each connection. `DEVICES` gives it
+out beside `id`. The same name for a clipboard connection is the STOMP header `x-clipcascade-session` of `CONNECT` and
+`"session"` in each entry of the list of recipients. See [KEYS.md](../docs/v1/KEYS.md), section 5.
 
 | Frame | Direction | Meaning |
 | --- | --- | --- |
