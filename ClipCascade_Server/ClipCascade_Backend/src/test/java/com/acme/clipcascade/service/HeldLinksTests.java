@@ -281,6 +281,49 @@ class HeldLinksTests {
         assertEquals(Map.of(), ReflectionTestUtils.getField(links, "tickets"));
     }
 
+    /** Or a page that has to wait for its turn would soon need another download, and perhaps there is none left. */
+    @Test
+    void aTicketLosesNothingWhenItIsRefused() throws IOException {
+        start(100 * RECORD);
+        String id = smallLink(DAY, 9);
+        String ticket = links.download(id);
+        List<Records> others = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            others.add(links.read(id, links.download(id), 0, 1));
+        }
+        for (int i = 0; i < 5; i++) {
+            refused("busy", () -> links.read(id, ticket, 0, 1));
+        }
+        refused("form", () -> links.read(id, ticket, 1, 1));
+        others.removeFirst().close();
+        assertEquals(128, all(links.read(id, ticket, 0, 1)).length);
+        for (Records records : others) {
+            records.close();
+        }
+    }
+
+    /** One visitor is done in the very moment in which another one takes the last download. */
+    @Test
+    void theLastDownloadIsNotLostToSomebodyWhoIsDone() throws Exception {
+        start(10 * RECORD);
+        HeldFiles slow = spy(held);
+        HeldLinks here = new HeldLinks(true, slow, () -> now.toEpochMilli());
+        String id = smallLink(DAY, 2);
+        String first = here.download(id);
+        Thread done = new Thread(() -> here.done(id, first));
+        doAnswer(call -> {
+            Object parcel = call.callRealMethod();
+            done.start();
+            done.join(500);
+            return parcel;
+        }).when(slow).takeDownload(id);
+        String last = here.download(id);
+        done.join();
+        assertEquals(128, all(here.read(id, last, 0, 1)).length);
+        here.done(id, last);
+        assertEquals(Map.of(id, "usedUp"), states());
+    }
+
     @Test
     void aDeviceReadsNoLinkAndAVisitorNoParcelOfADevice() throws IOException {
         start(100 * RECORD);
@@ -532,6 +575,24 @@ class HeldLinksTests {
     }
 
     /* ---- Who asks too much ---- */
+
+    /** Their notes need not even open. The app that refuses them by itself must not make the server forget anything else. */
+    @Test
+    void whatVisitorsSendPushesNothingElseOutOfTheList() throws IOException {
+        start(1000 * RECORD);
+        String own = id();
+        held.announce(LAPTOP, own, PHONE.id(), NOTE, SMALL);
+        held.append(LAPTOP, own, 0, SMALL + 28, new ByteArrayInputStream(random(SMALL + 28)));
+        held.ready(LAPTOP, own);
+        held.taken(PHONE, own, "saved");
+        String inbox = inbox(DAY, RECORD);
+        for (int i = 0; i < 101; i++) {
+            pass(Duration.ofSeconds(1));
+            held.taken(PHONE, given(inbox), "unreadable");
+        }
+        assertEquals("saved", states().get(own));
+        assertEquals(101, states().size(), "and of theirs there are never more than a hundred");
+    }
 
     @Test
     void visitorsHavePlacesOfTheirOwn() throws IOException {

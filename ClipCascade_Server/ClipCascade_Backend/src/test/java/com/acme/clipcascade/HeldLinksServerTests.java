@@ -50,6 +50,7 @@ import com.acme.clipcascade.constants.RoleConstants;
 import com.acme.clipcascade.model.Users;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.HeldFiles;
+import com.acme.clipcascade.service.SessionService;
 import com.acme.clipcascade.service.SignedInDevices;
 import com.acme.clipcascade.utils.HashingUtility;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -471,6 +472,19 @@ class HeldLinksServerTests {
             server.getBean(HeldFiles.class).tidy();
             refused(404, "gone", hoa.get("/open/links/" + step[3]));
         }
+        assertEquals(Set.of(), files());
+    }
+
+    /** The name is free at once, and whoever has it next must not find the links of somebody else. */
+    @Test
+    void whoeverGetsTheNameOfADeletedUserGetsNoneOfTheLinks() throws Exception {
+        start(true);
+        String link = new App().signIn("lan").smallLink(0);
+        FacadeUserService users = server.getBean(FacadeUserService.class);
+        assertTrue(users.deleteUser("lan", server.getBean(SessionService.class)));
+        assertNotNull(users.registerUser(new Users("lan", hash(PASSWORD), RoleConstants.USER)));
+        refused(404, "gone", new Visitor().get("/open/links/" + link));
+        assertEquals(0, new App().signIn("lan").held().get("mine").size());
         assertEquals(Set.of(), files());
     }
 
