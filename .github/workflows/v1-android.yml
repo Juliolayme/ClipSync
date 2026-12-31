@@ -134,7 +134,8 @@ jobs:
         include: >-
           ${{ fromJSON(github.ref_name == 'feat/key-review-apps' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
-          {"android": "Android 14, a key of its own", "api": 34, "part": "keys"}
+          {"android": "Android 14, a key of its own", "api": 34, "part": "keys"},
+          {"android": "Android 14, the whole computer", "api": 34, "part": "pair"}
           ]' || github.ref_name == 'feat/found-3120' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
@@ -157,6 +158,7 @@ jobs:
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
           {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
+          {"android": "Android 14, the whole computer", "api": 34, "part": "pair"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
           {"android": "Android 11", "api": 30, "part": "short"}
           ]') }}

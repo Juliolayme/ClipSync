@@ -4554,6 +4554,159 @@ class Walk:
             computer.disconnect()
             subprocess.run([SERVER, "stop", "direct"], check=True)
 
+    # The app and the whole desktop app (whole_computer.py) over the real server, with nothing standing in for either:
+    # one account before, while and after it gets a key of its own.
+
+    def whole_computer(self, port):
+        """A new account of the older way, and the computer that is signed in to it."""
+        from key_peer import Account, keys
+        from whole_computer import WholeComputer
+
+        server = f"http://localhost:{port}"
+        admin = Account(server)
+        admin.sign_in("admin", keys.fast_form(self.password))
+        admin.add_user(self.name, self.passwords["before"])
+        self.pc = WholeComputer(server, "Máy tính thật", ADB)
+        self.pc.sign_in(self.name, self.passwords["before"])
+        self.pc.connected()
+
+    def comes_in_with_a_code(self):
+        self.open_link(self.pc.new_code())
+        wait_for(t("link.title"), timeout=60)
+        time.sleep(1)
+        tap(t("login.submit"))
+        number = self.pc.code_is("claimed", 60)["number"]
+        wait_for(number)
+        self.pc.lets_in(number)
+        self.is_connected()
+        self.pc.connected()
+        self.pc.phone()
+        if (own := self.pc.config.data["accountKeyId"]):
+            self.not_to_be_found.add(self.pc.config.data["accountKey"])
+        if self.saved_key_name() != own or bool(self.saved("hashed_password")) == bool(own):
+            problem("The phone does not have the same kind of login as the computer")
+
+    def texts_and_a_picture_both_ways(self, mark, width):
+        there, back, between = f"Từ máy tính, {mark}", f"Từ điện thoại, {mark}", f"Ở giữa, {mark}"
+        open_tab("history")
+        self.pc.copy(there)
+        wait_for(there)
+        copy_elsewhere(back)
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("send.result.sent"))
+        self.pc.has(back)
+        open_tab("history")
+        self.pc.copy(gradient_png(width, 200))
+        size = t("history.imageSize", width=width, height=200)
+        wait_for(size)
+        self.pc.copy(between)  # Or the computer would take the picture for the one that it has.
+        wait_for(between)
+        tap(size)
+        self.pc.has((width, 200))
+        time.sleep(2)  # until Android shows its preview, which open_tab swipes away
+        print("left out by the phone:", self.left_out(), "by the computer:", self.pc.dropped())
+        if any(why in ("form", "kind", "changed", "otherKey") for found in (self.left_out(), *self.pc.dropped()) for why in found):
+            problem(f"One of the two did not understand the other ({mark})")
+
+    def a_file_and_pins_both_ways(self, mark):
+        self.one_file_each_way(self.pc, "relay", f"Tệp {mark}.bin", os.urandom(2_000_000))
+        def pinned(text, wanted):
+            end = time.time() + 40
+            while (text in self.pc.pinned()) != wanted:
+                if time.time() > end:
+                    fail(f"On the computer {text!r} is {'not ' if wanted else 'still '}pinned: {self.pc.pinned()}")
+                time.sleep(0.3)
+
+        self.pc.pin(f"Ghim, {mark}")
+        launch()
+        open_tab("history")
+        wait_for(f"Ghim, {mark}", timeout=40)
+        tap_node(self.pin_button(f"Ở giữa, {mark}", "history.pin"))
+        pinned(f"Ở giữa, {mark}", True)
+        tap_node(self.pin_button(f"Ghim, {mark}", "history.unpin"))
+        pinned(f"Ghim, {mark}", False)
+
+    def with_the_whole_computer_before_the_change(self):
+        from key_peer import keys
+
+        self.not_to_be_found = {keys.fast_form(password) for password in self.passwords.values()} | set(self.passwords.values())
+        as_root()
+        self.whole_computer(self.port)
+        self.comes_in_with_a_code()
+        self.texts_and_a_picture_both_ways("cách cũ", 310)
+        self.a_file_and_pins_both_ways("cách cũ")
+
+    def the_computer_changes_the_account(self):
+        self.pc.move(self.passwords["before"], self.passwords["moved"])
+        self.pc.connected()
+        self.signed_out_by_the_server()
+        self.comes_in_with_a_code()
+        screen("pair-moved", "light")
+        self.texts_and_a_picture_both_ways("khóa mới", 320)
+        self.a_file_and_pins_both_ways("khóa mới")
+        if "Ở giữa, cách cũ" not in self.pc.pinned():
+            problem("What was pinned before the change is not pinned any more")
+
+    def the_computer_signs_the_phone_out(self):
+        self.pc.signs_out()
+        open_tab("home")
+        wait_for(t("sync.detail.signInExpired"), timeout=60)
+        self.pc.copy("Sau khi đăng xuất")
+        time.sleep(5)
+        open_tab("history")
+        wait_for("Ở giữa, khóa mới")
+        if find(read_nodes(), "Sau khi đăng xuất"):
+            problem("A phone that is signed out still gets something")
+        self.signed_out_by_the_server()
+        if self.saved("accountKey"):
+            problem("A phone that is signed out keeps the key")
+        self.sign_in_as(self.name, self.passwords["moved"])
+        self.texts_and_a_picture_both_ways("vào lại", 330)
+
+    def a_new_password_for_both(self):
+        from key_peer import KeyPeer
+
+        before = self.pc.config.data["accountKeyId"]
+        # As the web page does it.
+        KeyPeer(self.pc.server, self.name, self.passwords["moved"]).change_password(self.passwords["elsewhere"])
+        self.pc.says("signed_out")
+        self.signed_out_by_the_server()
+        self.pc.open_again()
+        self.pc.sign_in(self.name, self.passwords["elsewhere"])
+        self.pc.connected()
+        if self.pc.config.data["accountKeyId"] == before or before not in self.pc.config.data["accountNotes"][self.name]["replaced"]:
+            problem("The new password did not bring a new key")
+        self.comes_in_with_a_code()
+        self.texts_and_a_picture_both_ways("mật khẩu mới", 340)
+        self.a_file_and_pins_both_ways("mật khẩu mới")
+
+    def directly_with_the_whole_computer(self):
+        """A second server that only introduces them."""
+        self.pc.stop()
+        self.sign_out()
+        subprocess.run([SERVER, "start", "direct"], check=True)
+        try:
+            self.whole_computer(int(self.port) + 1)
+            self.comes_in_with_a_code()
+            self.pc.connected(90, peers=1)
+            self.texts_and_a_picture_both_ways("thẳng, cách cũ", 350)
+            self.pc.move(self.passwords["before"], self.passwords["moved"])
+            self.pc.connected()
+            self.signed_out_by_the_server()
+            self.comes_in_with_a_code()
+            self.pc.connected(90, peers=1)
+            self.texts_and_a_picture_both_ways("thẳng, khóa mới", 360)
+            self.pc.signs_out()
+            started = time.time()
+            self.pc.connected(60, peers=0)
+            print(f"the direct connection ended {time.time() - started:.1f} s after the phone was signed out")
+            open_tab("home")
+            wait_for(t("sync.detail.signInExpired"), timeout=60)
+        finally:
+            self.pc.stop()
+            subprocess.run([SERVER, "stop", "direct"], check=True)
+
     def no_key_and_no_password_on_disk_or_in_a_log(self):
         as_root()
         log = check_log()
@@ -4698,6 +4851,14 @@ class Walk:
         the_server_goes_back_to_before_the_change,
         an_account_that_never_changed_is_as_before,
         directly_with_the_new_key,
+        no_key_and_no_password_on_disk_or_in_a_log,
+    ]
+    PARTS["pair"] = [
+        with_the_whole_computer_before_the_change,
+        the_computer_changes_the_account,
+        the_computer_signs_the_phone_out,
+        a_new_password_for_both,
+        directly_with_the_whole_computer,
         no_key_and_no_password_on_disk_or_in_a_log,
     ]
     PARTS["pause"] = [

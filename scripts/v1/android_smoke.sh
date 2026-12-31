@@ -88,6 +88,9 @@ PY
     python3 "$SMOKE/key_peer.py" http://localhost:8081 "$PASSWORD" direct
     "$SERVER" stop direct
   fi
+  if [ "$PART" = pair ]; then
+    python3 "$SMOKE/whole_computer.py" http://localhost:8080 "$PASSWORD"
+  fi
   if [[ $PART == *direct ]]; then
     "$SERVER" start direct
     python3 "$SMOKE/peer.py" http://localhost:8081 admin "$PASSWORD" direct
