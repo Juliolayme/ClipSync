@@ -19,6 +19,8 @@ import unicodedata
 
 from PIL import Image
 
+from pins import rules
+
 MAX_ITEMS = 1000  # Unpinned items.
 MAX_AGE_SEC = 30 * 24 * 60 * 60
 # After a longer time without use, either the user was away or the clock is
@@ -233,10 +235,13 @@ class HistoryStore(SealedFile):
 
     def _opened(self):
         self._last_used = self._noted_at = None
+        self._pin_account = None  # Whose pins are shared with other devices; None while nobody asked for that.
+        self._pin_tables = self._pins_saved = None
         self._prune()
 
     def _rolled_back(self):
         self._last_used = self._noted_at = None  # Read them again.
+        self._pin_tables = None
 
     # Adding -----------------------------------------------------------------
 
@@ -251,13 +256,14 @@ class HistoryStore(SealedFile):
         if len(raw) > MAX_TEXT_BYTES:
             logging.info("Clipboard history: text of %d bytes is over the size limit, not kept", len(raw))
             return None
+        return self._add("text", source, marks, **self._text_values(text, raw))
+
+    @staticmethod
+    def _text_values(text, raw):
         # Collapse only what can be shown: a long text can be one endless line.
         preview = " ".join(text[:PREVIEW_CHARS * 4].split())[:PREVIEW_CHARS]
-        return self._add(
-            "text", source, marks, digest_input=raw, content=raw,
-            preview={"text": preview, "chars": len(text)},
-            search=normalize_search(text[:SEARCH_CHARS]), thumbnail=None,
-        )
+        return {"digest_input": raw, "content": raw, "preview": {"text": preview, "chars": len(text)},
+                "search": normalize_search(text[:SEARCH_CHARS]), "thumbnail": None}
 
     def add_image(self, image, source=LOCAL, marks=()):
         """Keep an image given as file bytes or as a PIL image. Returns its id, or None."""
@@ -265,41 +271,47 @@ class HistoryStore(SealedFile):
         if prepared is None:
             logging.info("Clipboard history: image is over the size limit, not kept")
             return None
+        return self._add("image", source, marks, **self._image_values(prepared))
+
+    @staticmethod
+    def _image_values(prepared):
         png, pixels, (width, height), thumbnail = prepared
-        return self._add(
-            "image", source, marks, digest_input=pixels, content=png,
-            preview={"width": width, "height": height}, search="", thumbnail=thumbnail,
-        )
+        return {"digest_input": pixels, "content": png, "preview": {"width": width, "height": height},
+                "search": "", "thumbnail": thumbnail}
 
     def _add(self, kind, source, marks, digest_input, content, preview, search, thumbnail):
-        digest = self._sealer.digest(kind, digest_input)
-        with self._lock:
-            with self._transaction():
-                now = self._now()
-                existing = self._db.execute("SELECT id, preview FROM items WHERE digest = ?", (digest,)).fetchone()
-                if existing:
-                    # Keep the first source: the OS can report our own write of
-                    # a received item as one more local copy.
-                    row_id = existing[0]
-                    self._db.execute(
-                        "UPDATE items SET used_at = ?, keep_from = ? WHERE id = ?", (now, now, row_id))
-                    self._mark_again(row_id, kind, existing[1], marks)
-                else:
-                    row_id = secrets.randbits(62) + 1
-                    seal = self._sealer.seal
-                    preview = {**preview, **dict.fromkeys(marks, True)}
-                    self._db.execute(
-                        "INSERT INTO items (id, kind, source, digest, content, preview, search, thumbnail,"
-                        " used_at, keep_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (row_id, kind, source, digest,
-                         seal(content, row_id, kind, "content"),
-                         seal(json.dumps(preview, ensure_ascii=False).encode("utf-8"), row_id, kind, "preview"),
-                         seal(search.encode("utf-8"), row_id, kind, "search"),
-                         seal(thumbnail, row_id, kind, "thumbnail") if thumbnail is not None else None,
-                         now, now),
-                    )
-                self._prune_rows(now)
+        with self._lock, self._transaction():
+            now = self._now()
+            row_id, _ = self._insert(now, now, kind, source, marks, digest_input, content, preview, search, thumbnail)
+            self._prune_rows(now)
             return row_id
+
+    def _insert(self, now, used_at, kind, source, marks, digest_input, content, preview, search, thumbnail, pinned=False):
+        """Returns (id, whether it is new). One that is pinned on another device does not count as used here."""
+        digest = self._sealer.digest(kind, digest_input)
+        existing = self._db.execute("SELECT id, preview FROM items WHERE digest = ?", (digest,)).fetchone()
+        if existing:
+            row_id = existing[0]
+            if not pinned:
+                # Keep the first source: the OS can report our own write of
+                # a received item as one more local copy.
+                self._db.execute("UPDATE items SET used_at = ?, keep_from = ? WHERE id = ?", (now, now, row_id))
+                self._mark_again(row_id, kind, existing[1], marks)
+            return row_id, False
+        row_id = secrets.randbits(62) + 1
+        seal = self._sealer.seal
+        preview = {**preview, **dict.fromkeys(marks, True)}
+        self._db.execute(
+            "INSERT INTO items (id, kind, source, digest, content, preview, search, thumbnail,"
+            " used_at, keep_from, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (row_id, kind, source, digest,
+             seal(content, row_id, kind, "content"),
+             seal(json.dumps(preview, ensure_ascii=False).encode("utf-8"), row_id, kind, "preview"),
+             seal(search.encode("utf-8"), row_id, kind, "search"),
+             seal(thumbnail, row_id, kind, "thumbnail") if thumbnail is not None else None,
+             used_at, now, int(pinned)),
+        )
+        return row_id, True
 
     def _mark_again(self, row_id, kind, preview, marks):
         """The marks after one more copy of the same content. Call it inside a transaction."""
@@ -490,11 +502,16 @@ class HistoryStore(SealedFile):
                 "UPDATE items SET pinned = ?, keep_from = ? WHERE id = ?",
                 (int(pinned), self._now(), row_id),
             )
+            if self._pin_account is not None:
+                self._pin_changed(row_id, pinned)
 
     def delete(self, row_id):
-        with self._lock:
+        with self._lock, self._transaction():
             self._db.execute("DELETE FROM items WHERE id = ?", (row_id,))
             self._forget_ready()
+            if self._pin_account is not None and (pin_id := self._pin_of(row_id)) is not None:
+                rules.unpin(self._pin_table(), pin_id, keep_row=False)
+                self._save_pins()
 
     def _forget_ready(self):
         """What was deleted does not stay in memory either."""
@@ -504,6 +521,176 @@ class HistoryStore(SealedFile):
     def clear(self):
         """Delete everything, pinned items included, and shrink the file."""
         with self._lock:
-            self._db.execute("DELETE FROM items")
-            self._forget_ready()
+            with self._transaction():
+                self._db.execute("DELETE FROM items")
+                self._forget_ready()
+                self._load_pins()
+                for table in self._pin_tables.values():
+                    rules.clear(table)  # The other devices keep theirs.
+                self._save_pins()
             self._db.execute("VACUUM")
+
+    # Pins shared with other devices (docs/v1/PINS.md) ----------------------------
+
+    def _load_pins(self):
+        if self._pin_tables is not None:
+            return
+        row = self._db.execute("SELECT value FROM meta WHERE name = 'pins'").fetchone()
+        self._pin_tables, self._pins_saved = {}, None
+        if row is None:
+            return
+        try:
+            self._pins_saved = self._sealer.open(row[0], 0, "meta", "pins")
+            self._pin_tables = json.loads(self._pins_saved)
+        except ValueError:
+            # The devices compare their tables again, and what is pinned here is taken in anew.
+            logging.warning("Clipboard history: what was known about shared pins could not be read")
+
+    def _save_pins(self):
+        """Call it inside a transaction."""
+        value = json.dumps(self._pin_tables, separators=(",", ":")).encode("ascii")
+        if value != self._pins_saved:
+            self._db.execute("INSERT OR REPLACE INTO meta VALUES ('pins', ?)", (self._sealer.seal(value, 0, "meta", "pins"),))
+            self._pins_saved = value
+
+    def _pin_table(self):
+        self._load_pins()
+        return self._pin_tables.setdefault(self._pin_account, {})
+
+    def _pin_of(self, row_id):
+        """The id under which the other devices know this item, or None."""
+        return next((pin_id for pin_id, entry in self._pin_table().items() if entry["row"] == row_id), None)
+
+    def _pin_changed(self, row_id, pinned):
+        """By a person, on this device."""
+        table, pin_id = self._pin_table(), self._pin_of(row_id)
+        if not pinned:
+            if pin_id is not None:
+                rules.unpin(table, pin_id)
+        elif pin_id is not None:
+            rules.pin(table, pin_id, row_id, table[pin_id]["size"])
+        else:
+            self._take_in_pin(row_id)
+        self._save_pins()
+
+    def _take_in_pin(self, row_id):
+        """Share an item that is pinned here, unless it was kept back or is too large."""
+        row = self._db.execute("SELECT kind, length(content) FROM items WHERE id = ?", (row_id,)).fetchone()
+        if row is None or not rules.fits(row[0][0], row[1] - _Sealer.NONCE_BYTES - _Sealer.TAG_BYTES) or self.is_here(row_id):
+            return
+        found = self._read(row_id, "content")
+        if found is not None:
+            kind, content = found
+            rules.pin(self._pin_table(), rules.name_of(kind, content), row_id, len(content))
+
+    def _compare_pins(self):
+        """What is pinned here and not in the table yet. Not what belongs to another account of this device."""
+        table = self._pin_table()
+        if rules.pinned_count(table) >= rules.MAX_PINNED:
+            return table
+        known = {entry["row"] for account, other in self._pin_tables.items() for entry in other.values()
+                 if account == self._pin_account or entry["p"]}
+        for (row_id,) in self._db.execute(
+                "SELECT id FROM items WHERE pinned = 1 ORDER BY used_at DESC").fetchall():
+            if row_id not in known:
+                self._take_in_pin(row_id)
+        return table
+
+    def begin_pins(self, account):
+        """From now on pins are shared with the devices of this account. An older version of the app, which knows
+        nothing of the table, may have changed the items since it was written."""
+        with self._lock, self._transaction():
+            self._pin_account = account
+            table, rows = self._pin_table(), dict(self._db.execute("SELECT id, pinned FROM items"))
+            for pin_id, entry in list(table.items()):
+                row_id = entry["row"]
+                if row_id is None:
+                    continue
+                if row_id not in rows:
+                    entry["row"], entry["gone"] = None, bool(entry["p"])
+                elif entry["p"] and not rows[row_id]:
+                    rules.unpin(table, pin_id)
+                elif not entry["p"] and rows[row_id]:
+                    rules.pin(table, pin_id, row_id, entry["size"])
+            self._compare_pins()
+            self._save_pins()
+
+    def pins(self):
+        """The table, with everything that has been pinned since."""
+        with self._lock, self._transaction():
+            table = self._compare_pins()
+            self._save_pins()
+            return {pin_id: dict(entry) for pin_id, entry in table.items()}
+
+    def take_pins(self, entries):
+        """What another device knows, as in a message. Returns the entries that were news here."""
+        taken = []
+        with self._lock, self._transaction():
+            table = self._compare_pins()
+            for entry in entries:
+                pin_id, number, flags, size = entry
+                pinned = flags & rules.PINNED
+                if not rules.take(table, pin_id, number, pinned, size):
+                    continue
+                taken.append(entry)
+                row_id = table[pin_id]["row"]
+                if row_id is not None and not self._db.execute(
+                        "UPDATE items SET pinned = ?, keep_from = ? WHERE id = ?", (pinned, self._now(), row_id)).rowcount:
+                    table[pin_id]["row"] = None  # It became too old meanwhile.
+            self._save_pins()
+        return taken
+
+    def stays_here(self, row_id):
+        """Whether an item is pinned on this device only although nobody chose that: it is too large, or one too many."""
+        with self._lock:
+            return self._pin_account is not None and self._pin_of(row_id) is None and not self.is_here(row_id)
+
+    def pin_content(self, pin_id):
+        """Return (content as bytes, seconds since it was used), or None."""
+        with self._lock:
+            entry = self._pin_table().get(pin_id)
+            if entry is None or not entry["p"] or entry["row"] is None:
+                return None
+            found = self._read(entry["row"], "content")
+            used = self._db.execute("SELECT used_at FROM items WHERE id = ?", (entry["row"],)).fetchone()
+        return None if found is None else (found[1], max(0, self._clock() - used[0]))
+
+    def pin_arrived(self, pin_id, content, age):
+        """The content of a wanted pin, as bytes. Returns whether it is kept."""
+        try:
+            if rules.kind_of(pin_id) == "text":
+                text = content.decode("utf-8")
+                values = self._text_values(text, content) if text.strip() else None
+            else:
+                prepared = prepare_image(content)
+                values = None if prepared is None else self._image_values(prepared)
+        except Exception as error:  # Whatever the decoder says about a file that is none.
+            logging.warning("Clipboard history: a pinned item from another device could not be read (%s)",
+                            type(error).__name__)
+            values = None
+        with self._lock, self._transaction():
+            table = self._pin_table()
+            entry = table.get(pin_id)
+            if entry is None or not rules.is_wanted(entry):
+                return False  # Unpinned or deleted meanwhile.
+            if values is None:
+                entry["gone"] = True  # The same file would come again each time.
+                self._save_pins()
+                return False
+            now = self._now()
+            row_id, is_new = self._insert(now, now - age, rules.kind_of(pin_id), REMOTE, (), pinned=True, **values)
+            if not is_new:
+                self._db.execute("UPDATE items SET pinned = 1, keep_from = ? WHERE id = ?", (now, row_id))
+            other = self._pin_of(row_id)
+            entry["size"] = len(values["content"])
+            if other is not None and table[other]["p"]:
+                # Two names for the same picture. Every device lets go of the same one.
+                kept, left = sorted((pin_id, other))
+                rules.unpin(table, left, keep_row=False)
+                table[kept]["row"] = row_id
+            else:
+                if other is not None:
+                    table[other]["row"] = None
+                entry["row"] = row_id
+            self._save_pins()
+            return True

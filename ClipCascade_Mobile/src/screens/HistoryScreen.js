@@ -82,7 +82,7 @@ const Row = memo(function Row({entry, now, copied, open, onCopy, onPin, onOpen, 
   );
 });
 
-function HistoryList({top, enabled, onEnable, notify, resend, onClean, onKeep}) {
+function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean, onKeep}) {
   const t = useT();
   const theme = useTheme();
   const {status, entries} = useHistory();
@@ -138,7 +138,9 @@ function HistoryList({top, enabled, onEnable, notify, resend, onClean, onKeep}) 
     notify(t(sent ? 'history.copiedAndSent' : 'history.copiedNotice'), 'ok');
   }, [notify, resend, t]);
 
-  const pin = useCallback(entry => change(togglePinned(entry.id)), [change]);
+  const pin = useCallback(entry => change(togglePinned(entry.id).then(shared => {
+    if (!shared && syncPins) notify(t('history.pinStaysHere'), 'warn');
+  })), [change, notify, syncPins, t]);
   const open = useCallback(id => setOpenId(current => (current === id ? '' : id)), []);
 
   const remove = useCallback(entry => {
@@ -197,7 +199,7 @@ function HistoryList({top, enabled, onEnable, notify, resend, onClean, onKeep}) 
             <Heading style={styles.headerTitle}>{t('history.title')}</Heading>
             {entries.length > 0 && <TextButton label={t('history.clear')} danger onPress={clear} />}
           </View>
-          <Small>{t('history.private')}</Small>
+          <Small>{t(syncPins ? 'history.privatePins' : 'history.private')}</Small>
           {!enabled && (
             <Banner tone="warn" title={t('history.offTitle')}
               action={<TextButton label={t('history.turnOn')} onPress={onEnable} />}>
@@ -229,7 +231,7 @@ function HistoryList({top, enabled, onEnable, notify, resend, onClean, onKeep}) 
 }
 
 // back: gets a function while the button Back belongs to this screen.
-export default function HistoryScreen({enabled, onEnable, notify, resend, back}) {
+export default function HistoryScreen({enabled, syncPins, onEnable, notify, resend, back}) {
   const t = useT();
   // Somebody was writing a snippet when they looked at another tab.
   const [page, setPage] = useState(() => readDraft() && {kind: 'edit', draft: readDraft()});
@@ -286,7 +288,7 @@ export default function HistoryScreen({enabled, onEnable, notify, resend, back})
       {/* The list stays where it is behind a page. */}
       <View style={page ? styles.behind : styles.full}>
         {part === 'history'
-          ? <HistoryList top={top} enabled={enabled} onEnable={onEnable} notify={notify} resend={resend} onClean={clean} onKeep={keep} />
+          ? <HistoryList top={top} enabled={enabled} syncPins={syncPins} onEnable={onEnable} notify={notify} resend={resend} onClean={clean} onKeep={keep} />
           : <SnippetsScreen top={top} onCopy={copyText} onEdit={edit} onFill={fill} notify={notify} />}
       </View>
       {page?.kind === 'clean' && <CleanLinkScreen link={page.link} onCopy={copyText} onBack={close} />}

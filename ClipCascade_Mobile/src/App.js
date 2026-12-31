@@ -397,6 +397,7 @@ export default function App() {
 
   const [data, setData] = useState(DEFAULTS);
   const [historyEnabled, setHistoryEnabled] = useState(true);
+  const [syncPins, setSyncPins] = useState(true);
   const [clipboardLimitDraft, setClipboardLimitDraft] = useState(limitDraft(''));
   const [clipboardLimitError, setClipboardLimitError] = useState(false);
   const [donateUrl, setDonateUrl] = useState('');
@@ -1394,6 +1395,7 @@ export default function App() {
         const saved = await readSavedData();
         setData(saved);
         setHistoryEnabled((await getDataFromAsyncStorage('history_enabled')) !== 'false');
+        setSyncPins((await getDataFromAsyncStorage('sync_pins')) !== 'false');
         const clipboardLimitDisplay = await getDataFromAsyncStorage('clipboard_limit_display');
         setClipboardLimitDraft(limitDraft(saved.max_clipboard_size_local_limit_bytes, clipboardLimitDisplay));
         setDownloadDirectory((await getDownloadDirectory()) || '');
@@ -1495,6 +1497,18 @@ export default function App() {
       }
     } catch {
       setHistoryEnabled((await getDataFromAsyncStorage('history_enabled')) !== 'false');
+      notify(t('settings.saveFailed'), 'danger');
+    }
+  };
+
+  // Pinned items never leave this phone in the clear.
+  const pinsPossible = !!data.accountKeyId || data.cipher_enabled === 'true';
+  const changeSyncPins = async enabled => {
+    setSyncPins(enabled);
+    try {
+      await saveDevicePreference('sync_pins', String(enabled));
+    } catch {
+      setSyncPins(!enabled);
       notify(t('settings.saveFailed'), 'danger');
     }
   };
@@ -1660,6 +1674,7 @@ export default function App() {
     content = (
       <HistoryScreen
         enabled={historyEnabled}
+        syncPins={syncPins && pinsPossible}
         onEnable={() => changeHistory(true)}
         notify={notify}
         resend={resendFromHistory}
@@ -1673,7 +1688,7 @@ export default function App() {
       <SettingsScreen
         settings={settings}
         account={account}
-        history={{enabled: historyEnabled, set: changeHistory}}
+        history={{enabled: historyEnabled, set: changeHistory, syncPins, setSyncPins: changeSyncPins, pinsPossible}}
         sharing={{support: sharing.support, name: data.file_device_name, model: phoneModel(), onName: changeDeviceName}}
         tile={{canAsk: Platform.Version >= 33, add: addTile}}
         restart={{needed: needsRestart && running === 'true', busy: isChangingSync, run: () => changeSync(false, true)}}

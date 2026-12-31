@@ -50,6 +50,7 @@ from utils.update_checker import UpdateChecker
 from utils.update_panel import UpdatePanel
 from stomp_ws.stomp_manager import STOMPManager
 from p2p.p2p_manager import P2PManager
+from pins.service import PinSync
 
 if PLATFORM == WINDOWS:
     import ctypes
@@ -94,6 +95,7 @@ class Application:
         self.programs_panel = None
         self.file_service = None
         self.files_panel = None
+        self.pins = None
         self.link_service = None
         self.link_panel = None
         self.update_checker = None
@@ -275,7 +277,9 @@ class Application:
             self.config, on_end=self._tell_file_transfer_ended,
             on_other_key=UnreadableNotice(NotificationManager(self.config)).tell)
         self.files_panel = FilesPanel(self.file_service, open_location)
+        self.pins = PinSync(self.config, self.history_service, self.file_service, self.pause)
         self.file_service.start()
+        self.pins.start()
 
     def _tell_file_transfer_ended(self, transfer):
         receiving = transfer["direction"] == "receive"
@@ -298,6 +302,7 @@ class Application:
 
     def stop_files(self):
         if self.file_service is not None:
+            self.pins.stop()
             self.file_service.stop()
             self.files_panel.close()
 
@@ -831,7 +836,7 @@ class Application:
                     "link_panel": self.link_panel, "share_page": SharePage(self.config),
                     "update_panel": self.update_panel, "signed_in_panel": self.signed_in_panel,
                     "on_sign_in_again_callback": self.sign_in_again,
-                    "hold": self.hold, "programs_panel": self.programs_panel,
+                    "hold": self.hold, "programs_panel": self.programs_panel, "pins": self.pins,
                     "on_plain_text": self.remove_formatting, "on_clean_link": self.clean_last_link,
                 }),
             )

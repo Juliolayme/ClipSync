@@ -3,7 +3,7 @@
 // Pure and CommonJS so the plain `node --test` suite can load it.
 //
 // entry: {id, type: 'text'|'image', at, pinned, source: 'local'|'remote',
-//         text, length, hash, bytes, width, height, whilePaused}
+//         text, length, hash, bytes, width, height, whilePaused, keepFrom}
 // `text` is the whole text up to INLINE_TEXT characters; a longer text keeps
 // its beginning here and is whole in its own encrypted file. The list is written
 // anew for each item and read when the app opens, so it has to stay small.
@@ -59,19 +59,22 @@ const sameContent = (a, b) =>
   a.type === b.type &&
   (a.hash || b.hash ? a.hash === b.hash : a.length === b.length && a.text === b.text);
 
+// Since when an unpinned item counts as kept.
+const fresh = entry => Math.max(entry.at, entry.keepFrom ?? 0);
+
 // Drops what is too old, too much or too large. Pinned entries always stay.
 function pruneEntries(entries, now) {
   let kept = 0;
   let bytes = entries.reduce((sum, entry) => sum + (entry.pinned ? entry.bytes || 0 : 0), 0);
   const result = [];
   const removed = [];
-  for (const entry of sortEntries(entries)) {
+  for (const entry of [...entries].sort((a, b) => fresh(b) - fresh(a))) {
     if (entry.pinned) {
       result.push(entry);
       continue;
     }
     const size = entry.bytes || 0;
-    const fits = kept < MAX_UNPINNED && now - entry.at <= MAX_AGE_MS
+    const fits = kept < MAX_UNPINNED && now - fresh(entry) <= MAX_AGE_MS
       && (!size || bytes + size <= MAX_STORED_BYTES);
     if (fits) {
       kept += 1;
@@ -81,7 +84,7 @@ function pruneEntries(entries, now) {
       removed.push(entry.id);
     }
   }
-  return {entries: result, removed};
+  return {entries: sortEntries(result), removed};
 }
 
 // Copying something already in the list moves it to the top instead of adding
@@ -104,8 +107,20 @@ function addEntry(entries, entry, now) {
 const touchEntry = (entries, id, now) =>
   sortEntries(entries.map(entry => (entry.id === id ? {...entry, at: now, whilePaused: undefined} : entry)));
 
-const togglePin = (entries, id) =>
-  sortEntries(entries.map(entry => (entry.id === id ? {...entry, pinned: !entry.pinned} : entry)));
+// An item that is unpinned starts new 30 days, instead of disappearing under the person's hand.
+const setPinned = (entries, id, pinned, now) =>
+  sortEntries(entries.map(entry => (entry.id === id && entry.pinned !== pinned
+    ? {...entry, pinned, keepFrom: pinned ? undefined : now} : entry)));
+
+const togglePin = (entries, id, now) => setPinned(entries, id, !entries.find(entry => entry.id === id)?.pinned, now);
+
+// Pinned on another device. An item that is here already stays where it was. `id` is the one it has here.
+function addPinned(entries, entry) {
+  const existing = entries.find(item => sameContent(item, entry));
+  return existing
+    ? {entries: setPinned(entries, existing.id, true), id: existing.id}
+    : {entries: sortEntries([{...entry, pinned: true}, ...entries]), id: entry.id};
+}
 
 const removeEntry = (entries, id) => entries.filter(entry => entry.id !== id);
 
@@ -128,7 +143,9 @@ function parseEntries(json) {
     && Number.isFinite(entry.at));
 }
 
-const serializeEntries = entries => JSON.stringify({version: 1, entries});
+// `pins`: what is known about pinned items on other devices, see PinRules.js. Older versions leave it out.
+const serializeEntries = (entries, pins = {}) =>
+  JSON.stringify({version: 1, entries, ...(Object.keys(pins).length ? {pins} : {})});
 
 function timeAgo(at, now) {
   const minutes = Math.max(0, Math.floor((now - at) / 60000));
@@ -142,5 +159,5 @@ function timeAgo(at, now) {
 module.exports = {
   MAX_UNPINNED, MAX_AGE_MS, INLINE_TEXT, MAX_TEXT, MAX_IMAGE_BYTES, MAX_STORED_BYTES,
   normalizeSearch, sortEntries, searchEntries, searchText, longTextsToSearch, pruneEntries, addEntry, touchEntry,
-  togglePin, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
+  togglePin, setPinned, addPinned, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
 };

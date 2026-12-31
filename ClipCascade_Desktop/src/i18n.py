@@ -285,7 +285,7 @@ STRINGS = {
         ),
         "help_history": (
             "The history stays on this computer and is encrypted. Up to 1,000 items are kept for 30 days. "
-            "Pinned items are not removed automatically. What you copy is also kept while sync is stopped.\n\n"
+            "Pinned items are not removed automatically, and your other devices get them too. What you copy is also kept while sync is stopped.\n\n"
             "A password is left out only if your password manager marks it as private. "
             "Any other password you copy is kept like normal text."
         ),
@@ -334,6 +334,7 @@ STRINGS = {
         "tray_stopping": "Stopping… ({seconds} s)",
         "tray_download.one": "Save received file…",
         "tray_download.other": "Save {count} received files…",
+        "tray_sync_pins": "Sync pinned items",
         "tray_language": "Language",
         "tray_logs": "Open log file",
         "tray_folder": "Open ClipCascade folder",
@@ -419,6 +420,7 @@ STRINGS = {
         "history_keep": "Keep history",
         "history_pin": "Pin",
         "history_unpin": "Unpin",
+        "history_pin_stays_here": "Pinned on this computer only. It is too large for your other devices.",
         "history_delete": "Delete",
         "history_clear_all": "Clear all",
         "history_pinned": "Pinned",
@@ -440,7 +442,9 @@ STRINGS = {
             "The history cannot be saved on this computer right now, so new items are only kept until you quit."
         ),
         "history_clear_title": "Clear all history?",
-        "history_clear_text": "All items on this computer are deleted, pinned ones too. This can't be undone.",
+        "history_clear_text": (
+            "All items on this computer are deleted, pinned ones too. Your other devices keep theirs. This can't be undone."
+        ),
         "history_clear_failed": "Some saved items could not be deleted. Close other programs, then try again.",
         "history_off_confirm_title": "Delete the old items too?",
         "history_off_confirm_text": (
@@ -1207,7 +1211,7 @@ STRINGS = {
         ),
         "help_history": (
             "Lịch sử chỉ nằm trên máy này và được mã hóa. App giữ tối đa 1.000 mục trong 30 ngày. "
-            "Mục đã ghim không tự xóa. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép. Khi tạm dừng thì không lưu.\n\n"
+            "Mục đã ghim không tự xóa, và các máy khác của bạn cũng có. Khi đã dừng đồng bộ, app vẫn lưu nội dung bạn chép. Khi tạm dừng thì không lưu.\n\n"
             "App chỉ bỏ qua mật khẩu khi trình quản lý mật khẩu đánh dấu đó là nội dung riêng tư. "
             "Mật khẩu chép từ nơi khác vẫn được lưu như chữ thường."
         ),
@@ -1256,6 +1260,7 @@ STRINGS = {
         "tray_stopping": "Đang dừng… ({seconds} giây)",
         "tray_download.one": "Lưu tệp nhận được…",
         "tray_download.other": "Lưu {count} tệp nhận được…",
+        "tray_sync_pins": "Đồng bộ mục đã ghim",
         "tray_language": "Ngôn ngữ",
         "tray_logs": "Mở tệp nhật ký",
         "tray_folder": "Mở thư mục ClipCascade",
@@ -1341,6 +1346,7 @@ STRINGS = {
         "history_keep": "Lưu lịch sử",
         "history_pin": "Ghim",
         "history_unpin": "Bỏ ghim",
+        "history_pin_stays_here": "Chỉ ghim trên máy này. Mục này quá lớn để gửi sang máy khác.",
         "history_delete": "Xóa",
         "history_clear_all": "Xóa tất cả",
         "history_pinned": "Đã ghim",
@@ -1362,7 +1368,9 @@ STRINGS = {
             "Lúc này app chưa lưu được lịch sử trên máy, nên mục mới chỉ giữ đến khi bạn thoát app."
         ),
         "history_clear_title": "Xóa tất cả lịch sử?",
-        "history_clear_text": "Mọi mục trên máy này sẽ bị xóa, kể cả mục đã ghim. Bạn không lấy lại được.",
+        "history_clear_text": (
+            "Mọi mục trên máy này sẽ bị xóa, kể cả mục đã ghim. Các máy khác giữ nguyên. Bạn không lấy lại được."
+        ),
         "history_clear_failed": "Chưa xóa được hết các mục đã lưu. Bạn đóng bớt chương trình khác rồi thử lại.",
         "history_off_confirm_title": "Xóa luôn các mục cũ?",
         "history_off_confirm_text": (

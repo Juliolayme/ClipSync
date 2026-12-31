@@ -31,7 +31,9 @@ import okio.ByteString.Companion.toByteString
  * connection to the server, and what the engine needs from Android.
  * Everything about the connection happens on one thread, [line].
  */
-internal class AndroidFileSharing(private val context: Context, private val report: (JsonObject) -> Unit) : FileEngine.Host {
+internal class AndroidFileSharing(
+    private val context: Context, private val report: (JsonObject) -> Unit, private val hearPins: (String, JsonObject) -> Unit,
+) : FileEngine.Host {
     private val saved = AsyncStorageBridge(context)
     private val files = AndroidStorage(context, saved)
     private val line = Executors.newSingleThreadScheduledExecutor { Thread(it, "FileSharing").apply { isDaemon = true } }
@@ -230,6 +232,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
 
     fun send(deviceId: String, sources: List<Source>) = engine.send(deviceId, sources)
     fun sendFolders(deviceId: String, name: String, folders: Int, sources: List<Source>) = engine.sendFolders(deviceId, name, folders, sources)
+    fun sendPins(deviceId: String, body: JsonObject) = engine.sendPins(deviceId, body)
     fun cancel(id: String) = engine.cancel(id)
     fun dismiss(id: String) = engine.dismiss(id)
 
@@ -250,6 +253,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
 
     override fun mayReceive() = saved.getValue("receive_files") != "false"
     override fun storage() = files.open()
+    override fun pins(from: String, body: JsonObject) = hearPins(from, body)
     override fun dropped(why: String) { Log.i(TAG, "A message was left out ($why)") }
 
     override fun renew() = onLine {

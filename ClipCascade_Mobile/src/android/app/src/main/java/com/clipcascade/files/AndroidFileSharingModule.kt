@@ -10,6 +10,7 @@ import android.os.Environment
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -36,6 +37,23 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
         context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("FILE_SHARING", state.toString())
     }
 
+    /** For PinSync.js, in the order in which it arrived. */
+    private fun reportPins(from: String, body: JsonObject) {
+        if (!context.hasActiveReactInstance()) return
+        val event = Arguments.createMap().apply {
+            putString("from", from)
+            putString("body", body.toString())
+        }
+        context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("PINS", event)
+    }
+
+    /** Says something about pinned items to a device. Answers whether it went out. */
+    @ReactMethod
+    @Synchronized
+    fun sendPins(deviceId: String, body: String, promise: Promise) {
+        promise.resolve(try { sharing?.sendPins(deviceId, parseObject(body)) ?: false } catch (_: Exception) { false })
+    }
+
     /** Called each time the sync service has reached the server. Only the first call starts something. */
     @ReactMethod
     @Synchronized
@@ -43,7 +61,7 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
         try {
             val running = sharing
             if (running != null) running.connectNow()
-            else sharing = AndroidFileSharing(context, ::report).also { it.connectNow(isFirst = true) }
+            else sharing = AndroidFileSharing(context, ::report, ::reportPins).also { it.connectNow(isFirst = true) }
         } catch (error: Exception) {
             // Sync goes on without files.
             Log.w("FileSharing", "Could not start (${error.javaClass.simpleName})")

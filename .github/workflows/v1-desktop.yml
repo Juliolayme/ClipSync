@@ -2,11 +2,12 @@ name: V1 Desktop
 
 on:
   push:
-    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android]
+    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android, feat/pins-sync]
     paths:
       - "ClipCascade_Desktop/**"
       - "docs/v1/find_vectors.json"
       - "docs/v1/keys_vectors.json"
+      - "docs/v1/pins_vectors.json"
       - "docs/v1/common_passwords.txt"
       - ".github/workflows/v1-desktop.yml"
 

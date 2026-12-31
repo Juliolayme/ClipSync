@@ -171,6 +171,8 @@ abstract class TestDevices {
         override fun busy(on: Boolean) { busy = on }
         val dropped = CopyOnWriteArrayList<String>()
         override fun dropped(why: String) { dropped.add(why) }
+        val pins = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+        override fun pins(from: String, body: JsonObject) { pins.add(from to body) }
         /** The network is gone, and the phone notices at once. */
         fun loseNetwork() {
             client.leave()

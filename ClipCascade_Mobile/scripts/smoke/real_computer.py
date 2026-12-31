@@ -7,6 +7,7 @@ connection to the port the phone listens on; everything else is unchanged.
 """
 import hashlib
 import ipaddress
+import os
 import subprocess
 import tempfile
 import time
@@ -16,10 +17,13 @@ from peer import Peer  # Puts the desktop app's folder on the path too.
 
 from files import carrier, network, saving, transfer
 from files.service import FileService
+from history.service import HistoryService
+from history.store import HistoryStore
+from pins.service import PinSync
 
 
 class RealComputer:
-    def __init__(self, server, username, password, name, adb):
+    def __init__(self, server, username, password, name, adb, pins=False):
         self.adb, self.name, self.direct = adb, name, False
         self.slow_after = None  # So many bytes of a file go at once, then one piece every 8 seconds.
         folder = Path(tempfile.mkdtemp())
@@ -36,7 +40,27 @@ class RealComputer:
         self.service = FileService(config)
         self._ids = []  # Of the phone, the newest at the end. The server may list the one before for two minutes.
         self.service.add_listener(self._look)
+        self.history = None
+        if pins:
+            self._share_pins(HistoryStore(None, os.urandom(32)))
         self.service.start()
+
+    def _share_pins(self, store):
+        """A history that lasts as long as this object, and what the app does with it."""
+        self.history = HistoryService(self.config, "nowhere", open_store=lambda path: (store, False))
+        self.history.start()
+        self.pins = PinSync(self.config, self.history, self.service)
+        self.pins.start()
+
+    def pin(self, content, pinned=True):
+        """A text, or a picture as the bytes of its file."""
+        kind = "text" if isinstance(content, str) else "image"
+        store = self.history.store()
+        row = store.add_text(content) if kind == "text" else store.add_image(content)
+        self.history.set_pinned(row, pinned)
+
+    def pinned(self):
+        return {item.get("text", "image") for item in self.history.list() if item["pinned"]}
 
     def _takes_its_time(self, owner, name, matters):
         action = getattr(owner, name)
@@ -145,4 +169,6 @@ class RealComputer:
         return hashlib.sha256((self.received / name).read_bytes()).hexdigest()
 
     def stop(self):
+        if self.history is not None:
+            self.pins.stop()
         self.service.stop()

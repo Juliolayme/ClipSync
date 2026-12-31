@@ -34,6 +34,7 @@ import * as binary from './BinaryProtocol';
 import {normalizeInboundPayload} from './InboundFiles';
 import {RelayRecipients} from './RelayRecipients';
 import {offerContent, offerSharedFiles, startFileSharing, stopFileSharing} from './FileSharing';
+import {startPinSync} from './PinSync';
 import {checkLogin, noteLogin, noteOlderLogin, savedKeyId} from './Account';
 import {SealedLine, SEALED_HEADER, SEALED_ROOM, dropped, droppedWhy} from './SealedLine';
 import {canShareByCode} from './ShareSession';
@@ -321,7 +322,10 @@ module.exports = async (inputData = null) => {
                 await setDataInAsyncStorage(key, next[key]);
               }
               // The server answers, so files can connect now as well.
-              if (run.isCurrent()) startFileSharing();
+              if (run.isCurrent()) {
+                startFileSharing();
+                startPinSync();
+              }
               serverFinder.connected().catch(() => {}); // Nothing waits for it.
               return next;
             } catch (error) {
