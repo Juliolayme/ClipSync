@@ -134,7 +134,8 @@ class SealedFile:
     @staticmethod
     def _create_private_file(path):
         # SQLite copies this mode to the journal it creates next to the file.
-        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        # As a text file, which is what Windows takes it for otherwise, it would lose a last byte of 0x1A.
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
         os.close(descriptor)
         if os.name == "posix":
             os.chmod(path, 0o600)
