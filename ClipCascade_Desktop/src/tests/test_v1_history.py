@@ -276,6 +276,8 @@ class TestWrongClock(StoreCase):
 
 
 class TestEncryption(StoreCase):
+    SECRET = "Mật khẩu wifi nhà: CLIPCASCADE_SECRET_12345"
+
     def test_opening_the_file_does_not_shorten_it(self):
         path = os.path.join(self.folder, "ends-like-a-text-file")
         with open(path, "wb") as target:
@@ -283,8 +285,6 @@ class TestEncryption(StoreCase):
         HistoryStore._create_private_file(path)
         with open(path, "rb") as source:
             self.assertEqual(source.read(), b"sealed\x1a")
-
-    SECRET = "Mật khẩu wifi nhà: CLIPCASCADE_SECRET_12345"
 
     def test_ci_uses_the_real_cipher(self):
         self.assertEqual(HAS_REAL_CRYPTO or not v1_support.REAL_DEPS, True)

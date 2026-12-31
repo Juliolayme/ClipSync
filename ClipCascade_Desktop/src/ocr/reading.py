@@ -1,6 +1,7 @@
 """Read the text on a picture, on this computer and without a network. Uses Tesseract; see docs/v1/OCR_PLAN.md."""
 import os
 import sys
+from statistics import median
 
 from PIL import ImageDraw
 
@@ -40,13 +41,19 @@ def read_picture(image, folder=None, language=LANGUAGE):
             api.SetPageSegMode(tesserocr.PSM.SPARSE_TEXT)
             more = _read(api, tesserocr.RIL, rest, at_least=VERY_SURE if found else 0)
             if found:
-                # One letter alone is more often a corner; a digit can be how many of something.
-                found = found + [piece for piece in more.found if len(piece.text) > 1 or piece.text.isdigit()]
+                found = found + _worth_adding(more.found, found)
             elif more.sure > NOT_GRAIN:
                 found = more.found
         # A number that is hard to read is still better than one that is missing without a word.
         numbers = [number for number in best.numbers if any(number.beside(piece) for piece in found)]
     return as_text(found + numbers)[:MAX_CHARS]
+
+
+def _worth_adding(more, found):
+    """What of a second look is text: not one letter, which is more often a corner, but a digit can be how many
+    of something. And not the marks of letters that were read already, which are much smaller than a line."""
+    line = median(piece.height for piece in found)
+    return [piece for piece in more if piece.height > 0.45 * line and (len(piece.text) > 1 or piece.text.isdigit())]
 
 
 class _Reading:
