@@ -42,7 +42,7 @@ const camera = `window.tracks = [];
     const stream = canvas.captureStream(10); window.tracks.push(...stream.getTracks()); return stream; }}});`;
 
 /** Overflow, the weakest contrast of any text, and the smallest thing to press in the middle part of the page. */
-const layoutFacts = `(() => {
+export const layoutFacts = `(() => {
   const parse = color => { const [r, g, b, a = 1] = color.match(/[\\d.]+/g).map(Number); return {r, g, b, a}; };
   const light = ({r, g, b}) => [r, g, b].map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
     .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
@@ -63,6 +63,27 @@ const layoutFacts = `(() => {
   }
   return {overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, contrast, target};
 })()`;
+
+/** The most memory any page process took while something ran. */
+export async function watchMemory(call, sleep, run) {
+  let peak = 0;
+  let going = true;
+  const watch = (async () => {
+    while (going) {
+      const {processInfo} = await call('SystemInfo.getProcessInfo');
+      for (const {id, type} of processInfo) {
+        try {
+          if (type === 'renderer') peak = Math.max(peak, Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${id}/status`, 'utf8'))[1]) / 1024);
+        } catch (error) { /* It has ended. */ }
+      }
+      await sleep(100);
+    }
+  })();
+  const result = await run();
+  going = false;
+  await watch;
+  return {result, peak: Math.round(peak)};
+}
 
 export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, base, problems}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'share-'));
@@ -175,27 +196,6 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     await to.waitFor(status('done'), 'the end on the other side');
     return seconds;
   }
-  /** The most memory any page process took while something ran. */
-  async function watchMemory(run) {
-    let peak = 0;
-    let going = true;
-    const watch = (async () => {
-      while (going) {
-        const {processInfo} = await call('SystemInfo.getProcessInfo');
-        for (const {id, type} of processInfo) {
-          try {
-            if (type === 'renderer') peak = Math.max(peak, Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${id}/status`, 'utf8'))[1]) / 1024);
-          } catch (error) { /* It has ended. */ }
-        }
-        await sleep(100);
-      }
-    })();
-    const result = await run();
-    going = false;
-    await watch;
-    return {result, peak: Math.round(peak)};
-  }
-
   async function look(page, label) {
     for (const theme of ['light', 'dark']) {
       await page.call('Emulation.setDeviceMetricsOverride', {width: 360, height: 740, deviceScaleFactor: 1, mobile: true});
@@ -293,7 +293,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         await lan.waitFor(`${status('moving')} && ${newest('files')}.querySelector('progress').value > 1e6`, 'the first part');
         await lan.click('#share-log [data-action=stop]');
         for (const page of [lan, minh]) await page.waitFor(status('cancelled'));
-        const {result: seconds, peak} = await watchMemory(() => sendFile(lan, minh, large, 200 * MiB, {ms: 90000}));
+        const {result: seconds, peak} = await watchMemory(call, sleep, () => sendFile(lan, minh, large, 200 * MiB, {ms: 90000}));
         same(hash(await downloaded(minh, '200.bin', 200 * MiB)), hash(readFileSync(large)), 'the content');
         console.log(`    200 MB directly, kept in memory: ${seconds.toFixed(1)} s, ${(200 / seconds).toFixed(0)} MB/s, most memory of one page ${peak} MB`);
       });
@@ -420,7 +420,7 @@ print(json.dumps({one.filename: hashlib.sha256(archive.read(one)).hexdigest() fo
         same(await hoa.evaluate('location.href'), `${base}/share`, 'the secret is gone from the address');
         await compareAndAgree(lan, hoa);
         await bothReady(lan, hoa, 'direct');
-        const {result: seconds, peak} = await watchMemory(() => sendFile(lan, hoa, path.join(folder, '200.bin'), 200 * MiB, {ms: 90000}));
+        const {result: seconds, peak} = await watchMemory(call, sleep, () => sendFile(lan, hoa, path.join(folder, '200.bin'), 200 * MiB, {ms: 90000}));
         same(await lan.evaluate(`${newest('files')}.textContent.includes('Đã đến và lưu trên máy kia')`), true, 'what is said about a file on the disk');
         const saved = await hoa.evaluate(`(async () => { const file = await (await (await navigator.storage.getDirectory()).getFileHandle('200.bin')).getFile();
           return file.size + ' ' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join(''); })()`);
