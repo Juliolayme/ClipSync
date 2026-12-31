@@ -940,15 +940,19 @@ class Walk:
                    "only the long text among the results")
         tap(t("history.clearSearch"))
         hide_keyboard()
-        wait_for(self.second)
+        reveal(self.second)
 
     def pin_search_without_accents_unpin(self):
         open_tab("history")
-        row = wait_for(self.second)
+        row = reveal(self.second)
         pins = [n for n in read_nodes() if n.label == t("history.pin")]
         tap_node(min(pins, key=lambda n: abs(n.center[1] - row.center[1])))
+        for _ in range(3):
+            scroll(down=False)
         nodes = screen("history-pinned", "light")
-        if not any(n.text.startswith(t("history.pinned")) for n in nodes) or find(nodes, self.second).box[1] > find(nodes, self.first).box[1]:
+        # The first text can be further down than the screen reaches.
+        pinned, other = find(nodes, self.second), find(nodes, self.first)
+        if not any(n.text.startswith(t("history.pinned")) for n in nodes) or not pinned or (other and pinned.box[1] > other.box[1]):
             problem("The pinned item is not on top")
         enter(t("history.search"), "duong nguyen")
         hide_keyboard()
@@ -959,7 +963,7 @@ class Walk:
         wait_for(t("history.noMatchTitle"))
         tap(t("history.clearSearch"))
         hide_keyboard()
-        wait_for(self.second)
+        reveal(self.second)
 
     def send_with_the_button(self):
         copy_elsewhere("Copied in another app")
