@@ -5,7 +5,7 @@ name: V1 server kit
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3]
+    branches: [feat/v1-app, feat/next3, feat/links-server]
     paths:
       - "scripts/v1/server/**"
       - "docs/v1/server/**"
