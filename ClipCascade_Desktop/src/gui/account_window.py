@@ -124,7 +124,7 @@ class AccountWindow(child_window.ChildWindow):
         elif state == "elsewhere":
             self._show_only(t("account_moved_elsewhere"), t("sign_in"), self._sign_in, t("close"))
         elif state == "done":
-            self._show_only(t("account_moved"), t("close"), self.close)
+            self._show_only(t("account_moved_earlier" if result.get("earlier") else "account_moved"), t("close"), self.close)
         if state in ("failed", "unknown", "elsewhere", "done"):
             self.main_button.focus_set()
 

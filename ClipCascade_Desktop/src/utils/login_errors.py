@@ -20,6 +20,7 @@ REPEATED_FAILURES = "repeated_failures"
 TOO_MANY_ATTEMPTS = "too_many_attempts"
 LOCKED = "locked"
 WAIT = "wait"  # Too many wrong proofs of an account with its own key.
+EARLIER_PASSWORD = "earlier_password"  # A new one counts that was typed before the last one.
 ASKED_TOO_OFTEN = "asked_too_often"
 INVALID_ADDRESS = "invalid_address"
 HOST_NOT_FOUND = "host_not_found"

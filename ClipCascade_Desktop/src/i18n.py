@@ -893,6 +893,9 @@ STRINGS = {
         ),
         "account_move_now": "Change now",
         "account_moved": "Your account uses the new key. Please sign in again on your other devices.",
+        "account_moved_earlier": (
+            "Your earlier try had worked, so the right password is the one you set then, not the one you typed just now. "
+            "Use it to sign in on your other devices."),
         "account_moved_elsewhere": (
             "Another device has just changed your account. Sign in with the password that was set there."
         ),
@@ -939,6 +942,8 @@ STRINGS = {
             "A password with accents, or with a space at either end, is easy to mistype on another device."
         ),
         "login_error.wait": "Too many wrong tries. Try again in {minutes} min.",
+        "login_error.earlier_password": (
+            "The new password that you set a moment ago counts, not the one you typed just now. Sign in with that one."),
         "login_error.asked_too_often": "This network has asked too often. Try again in a minute.",
         "notify_account_changed": "Sign in again",
         "notify_account_changed_message": (
@@ -1825,6 +1830,9 @@ STRINGS = {
         "account_password_made": "Hãy ghi mật khẩu này lại. Trên điện thoại, bạn quét mã QR thì không phải gõ.",
         "account_move_now": "Chuyển ngay",
         "account_moved": "Tài khoản đã dùng khóa mới. Bạn đăng nhập lại trên các máy khác nhé.",
+        "account_moved_earlier": (
+            "Lần chuyển trước đã thành công, nên mật khẩu đúng là mật khẩu bạn đặt lần đó, không phải mật khẩu vừa gõ. "
+            "Hãy dùng mật khẩu đó để đăng nhập trên các máy khác."),
         "account_moved_elsewhere": (
             "Một máy khác vừa chuyển tài khoản. Đăng nhập bằng mật khẩu đã đặt trên máy đó."
         ),
@@ -1867,6 +1875,8 @@ STRINGS = {
         "account_field.different": "Hai mật khẩu không giống nhau. Hãy gõ lại.",
         "account_easy_to_mistype": "Mật khẩu có dấu hoặc dấu cách ở đầu, cuối dễ gõ nhầm trên máy khác.",
         "login_error.wait": "Bạn đã thử sai quá nhiều lần. Thử lại sau {minutes} phút.",
+        "login_error.earlier_password": (
+            "Mật khẩu mới bạn đặt lúc nãy đã được nhận, không phải mật khẩu vừa gõ. Hãy đăng nhập bằng mật khẩu đó."),
         "login_error.asked_too_often": "Mạng này vừa hỏi quá nhiều lần. Thử lại sau một phút.",
         "notify_account_changed": "Bạn cần đăng nhập lại",
         "notify_account_changed_message": (

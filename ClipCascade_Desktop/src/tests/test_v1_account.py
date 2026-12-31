@@ -8,6 +8,7 @@ import threading
 import unittest
 from unittest import mock
 
+import requests
 import v1_support
 
 try:
@@ -359,6 +360,18 @@ class TestQuestions(AccountCase):
         self.assertIsNone(flow.answer("một mật khẩu khác nữa"))
         self.sign_in(self.device("two"), "một mật khẩu khác nữa")
 
+    def test_another_new_password_after_one_that_was_taken(self):
+        config, _ = self.restored()
+        flow = self.flow(config)
+        flow.start()
+        self.server.loses.add("/update-password")
+        self.server.broken["/sign-in-parameters"] = 502
+        self.assertEqual(flow.answer("một mật khẩu khác").kind, "new_password")
+        self.server.broken.clear()
+        self.assertEqual(flow.answer("một mật khẩu khác nữa").kind, "earlier_password")
+        self.assert_no_login(config)
+        self.sign_in(config, "một mật khẩu khác")
+
     def test_the_administrator_does_not_get_the_password_everybody_knows(self):
         self.server.add("admin", PASSWORD, v=2)
         config = self.sign_in(self.device(username="admin"))
@@ -408,6 +421,18 @@ class TestProtection(AccountCase):
         self.server.sessions.clear()
         with self.assertRaises(LoginEnded):
             AccountClient(lan).protection()
+
+    def test_the_sign_in_page_of_a_hotel_ends_nothing(self):
+        config = self.device(cookie={"JSESSIONID": "x"})
+        for location, ended in (("http://hotel.example/login?from=x", False), ("/login", True), (f"{self.server.url}/login", True)):
+            def request(method, url, **options):
+                answer = requests.Response()
+                answer.status_code, answer.url, answer.headers["Location"] = 302, url, location
+                return answer
+
+            with mock.patch("account.client.requests.request", request), \
+                    self.assertRaises(LoginEnded if ended else NoAnswer, msg=location):
+                AccountClient(config).protection()
 
     def test_a_token_that_is_too_old_is_no_wrong_password(self):
         self.server.add("lan", PASSWORD, v=2)
