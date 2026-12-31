@@ -101,6 +101,7 @@ run_caddy() {
   sudo docker run -d --restart unless-stopped --name hang-xom caddy:2-alpine sleep infinity >/dev/null
   [ "$(sudo stat -c '%a %U' $APP/cau-hinh.env)" = "600 root" ] || fail "the settings file is readable by others"
   [ "$(sudo stat -c '%a' $APP/du-lieu)" = 700 ] || fail "the database folder is open"
+  [ "$(sudo stat -c '%a' $APP/tep-giu)" = 700 ] || fail "the folder of the held files is open"
   open=$(sudo ss -H -ltn | awk '{print $4}' | grep -E ':(80|443|8080)$' | grep -v '^127.0.0.[23]:' | sort | tr '\n' ' ')
   [ "$open" = "$address:443 $address:80 " ] || fail "open ports: $open"
   pass "only 80 and 443 are open, 8080 is not"
@@ -137,6 +138,7 @@ run_caddy() {
   sudo $APP/sao-luu.sh || fail "sao-luu.sh"
   saved=$(sudo find $APP/sao-luu -name 'clipcascade-*.tar.gz')
   [ "$(sudo stat -c %a "$saved")" = 600 ] || { sudo ls -la $APP $APP/sao-luu; getfacl -p /opt; fail "others can read the backup"; }
+  sudo tar -tzf "$saved" | grep -v -e '^du-lieu/' -e '^cau-hinh[.]env$' && fail "there is something else in the backup"
   client add_user --user sau --password="them sau khi sao luu"
   sudo $APP/khoi-phuc.sh --dong-y "$saved" || fail "khoi-phuc.sh"
   client can --user lan --password="mat khau cua lan"
@@ -221,11 +223,13 @@ PY
   [ "$old" = "$(sudo sha256sum $APP/server.jar | cut -d' ' -f1)" ] || fail "the old version did not come back"
   client alive
   client can --user lan --password="mat khau cua lan"
-  # A complete newer kit, used as the guide says.
+  # A complete newer kit, used as the guide says. The folder of the held files is as Docker would make it.
+  sudo chown root:root $APP/tep-giu
   "$here/../dong-goi.sh" "$newer" "$THU_WORK/moi" && tar -C "$THU_WORK/moi" -xzf "$THU_WORK/moi/clipcascade-may-chu.tar.gz"
   (cd "$THU_WORK/moi/clipcascade-may-chu" && printf 'có\n' | sudo ./cap-nhat.sh) || fail "cap-nhat.sh"
   client version --version 9.9.9
   client alive
+  client keeps
   client can --user lan --password="mat khau cua lan"
 
   title "Remove, keep the data, install again"

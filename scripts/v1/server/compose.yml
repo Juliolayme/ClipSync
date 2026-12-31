@@ -27,6 +27,7 @@ services:
     volumes:
       - ./server.jar:/app/server.jar:ro
       - ./du-lieu:/app/database
+      - ./tep-giu:/app/held-files
     read_only: true
     tmpfs:
       - /tmp:size=64m,exec,mode=1777
