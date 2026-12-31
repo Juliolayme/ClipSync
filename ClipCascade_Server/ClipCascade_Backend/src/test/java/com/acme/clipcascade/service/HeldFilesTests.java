@@ -497,13 +497,13 @@ class HeldFilesTests {
     @Test
     void trafficThatIsUsedUpOnTheWayStopsTheSender() throws IOException {
         dayLimit = 3 * RECORD;
-        start(3 * RECORD, 3 * RECORD);
+        start(5 * RECORD, 5 * RECORD);
         String one = announce(LAPTOP, PHONE, PIECE);
         String two = announce(LAPTOP, PHONE, 2 * PIECE);
         assertThrows(CloseNowException.class, () -> held.append(LAPTOP, one, 0, RECORD, InputStream.nullInputStream()));
         append(LAPTOP, two, 0, random(RECORD)); // What never came cost nothing.
         held.append(LAPTOP, two, 1, RECORD, body(random(RECORD),
-                () -> refused("usedUp", () -> held.announce(TABLET, id(), PHONE.id(), NOTE, PIECE))));
+                () -> refused("usedUp", () -> held.announce(TABLET, id(), PHONE.id(), NOTE, 2 * PIECE))));
         assertThrows(CloseNowException.class, () -> held.append(LAPTOP, one, 0, RECORD, new ByteArrayInputStream(new byte[1])));
         refused("usedUp", () -> append(LAPTOP, one, 0, random(RECORD)));
         assertEquals("coming", states().get(one));

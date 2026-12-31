@@ -135,7 +135,7 @@ class SlowVisitorsTests {
 
     @ParameterizedTest
     @ValueSource(strings = { LOGIN + "Content-Length: 1000000\r\n",
-            "PUT /held/AAAAAAAAAAAAAAAAAAAAAA/records/0 HTTP/1.1\r\nContent-Type: application/octet-stream\r\nContent-Length: 8000000\r\n",
+            "PUT /held/AAAAAAAAAAAAAAAAAAAAAA/records/0 HTTP/1.1\r\nConnection: close\r\nContent-Type: application/octet-stream\r\nContent-Length: 8000000\r\n",
             "GET /health HTTP/1.1\r\nContent-Length: 1000000\r\n",
             "OPTIONS * HTTP/1.1\r\nContent-Length: 1000000\r\n", // Tomcat answers this by itself.
             "POST /sign-in-parameters HTTP/1.1\r\nTransfer-Encoding: chunked\r\n" })
@@ -242,8 +242,7 @@ class SlowVisitorsTests {
             }
             String said = said(slow);
             assertTrue(said.startsWith("HTTP/1.1 302"), said);
-            said = said(crawling);
-            assertTrue(said.startsWith("HTTP/1.1 408") && !said.contains("Set-Cookie"), said);
+            assertEquals("", said(crawling), "cut like a line that breaks");
         }
     }
 

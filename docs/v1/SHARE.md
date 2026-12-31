@@ -155,11 +155,11 @@ makes them come back.
 
 - 200 are **places** for those who can make the server wait: everybody whose body is read, and everybody without a sign-in who asks for a page, a script or a picture. A place is kept until
   the answer is out. An address gets as many places as are free for all others: 100 when nobody else is there, never all. Usually one is needed for some milliseconds, so thousands of people behind
-  the address of a mobile network do not notice. Without a place: 503 with `Retry-After`, and the connection is cut before anything is read;
+  the address of a mobile network do not notice. Without a place: 503 with `Retry-After`, and the connection is closed before anything is read or a session made;
 - 96 are for the Share page, see above, and 64 for the records of files that the server keeps (HELD.md);
 - 40 are always free, for those who are signed in and only ask, and for everything that goes over a WebSocket. Those need no place.
 
-A body has 60 s, or as long as it needs at 4 KiB a second. Then 408. What nobody wants is still read for 10 s and up to 9 MiB, so that an app which is sending hears why it was refused.
+A body has 60 s, and beyond that as long as it needs at 4 KiB a second. Then the connection is cut. What nobody wants is still read for 10 s and up to 9 MiB, so that an app which is sending hears why it was refused.
 
 Behind Caddy, nginx and Traefik as the templates set them up most of this never reaches the server: nginx passes on only whole bodies, Caddy waits for the first 64 KiB. Addresses are found as everywhere else (`IpAddressResolver`).
 

@@ -130,43 +130,29 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
         /** Answers when something has come, however little, or when it is over. */
         @Override
         public int doRead(ApplicationBufferHandler handler) throws IOException {
-            if (!takesPlace()) {
-                throw refused(HttpStatus.SERVICE_UNAVAILABLE);
-            }
             long began = System.nanoTime();
             int got;
             try {
                 got = body.doRead(handler);
             } catch (SocketTimeoutException e) {
-                throw refused(HttpStatus.REQUEST_TIMEOUT);
+                throw cut();
             }
             waited += System.nanoTime() - began;
             if (waited - longestWait > request.getBytesRead() * NANOSECONDS_FOR_A_BYTE) {
-                throw refused(HttpStatus.REQUEST_TIMEOUT);
+                throw cut();
             }
             return got;
+        }
+
+        /** Like a line that breaks. An answer would only confuse whoever reads the body and gives one as well. */
+        private IOException cut() {
+            request.action(ActionCode.CLOSE_NOW, null);
+            return new CloseNowException();
         }
 
         @Override
         public int available() {
             return body.available();
-        }
-
-        /** The answer goes out right here, because whoever reads the body may take this for one that has ended. */
-        private IOException refused(HttpStatus status) {
-            if (!response.isCommitted()) {
-                response.setStatus(status.value());
-                response.setHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
-                response.setContentLength(0);
-                response.action(ActionCode.COMMIT, null);
-            }
-            cut();
-            return new CloseNowException();
-        }
-
-        /** Nothing more is read, and the connection is closed once the answer is out. */
-        private void cut() {
-            request.action(ActionCode.DISABLE_SWALLOW_INPUT, null);
         }
 
         /**
@@ -191,7 +177,7 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
                 // Too slow, or gone.
             }
             if (!request.isFinished()) {
-                cut();
+                request.action(ActionCode.DISABLE_SWALLOW_INPUT, null); // Or Tomcat would go on reading.
             }
         }
 
@@ -222,6 +208,13 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
         @Override
         public void service(Request request, Response response) throws Exception {
             Visit visit = new Visit(request, response);
+            if (!request.isFinished() && !visit.takesPlace()) { // Before anybody makes a session for it.
+                response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+                response.setHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
+                response.setContentLength(0);
+                request.action(ActionCode.DISABLE_SWALLOW_INPUT, null);
+                return; // Tomcat sends it, and closes the connection without reading the body.
+            }
             request.setInputBuffer(visit);
             request.setAttribute(VISIT, visit);
             try {
