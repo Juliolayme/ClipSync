@@ -141,9 +141,30 @@ does not take one of them in 15 s is closed. Each piece that gets out is a sign 
 
 ### Pings that nobody reads the answers to
 
-Tomcat writes the answer to a ping on the thread that read it, one of 200 for the whole server, and waits when the visitor does not read. 240 such sockets from six addresses once stopped everything for 30 s
+Tomcat writes the answer to a ping on the thread that read it, one of 400 for the whole server (200 then), and waits when the visitor does not read. 240 such sockets from six addresses once stopped everything for 30 s
 (`ShareAttackTests`). Now at most 96 of these threads read here at one moment, 8 for one address; whoever finds none is read 100 ms later without keeping a thread. Virtual threads would not help with
 Java 21: Tomcat 10.1 waits in `Object.wait()`, which keeps the thread underneath, and there are 256 of those at most.
+
+### Slow visitors
+
+Tomcat also keeps a thread while a body is on its way, and while somebody does not read an answer. 200 sockets that sent one byte a second, without a login, once stopped the whole server
+for as long as they liked (`SlowVisitorsTests`): with `POST /login`, with uploads that were refused, because Tomcat reads the rest of those too, even with `GET /health`. A time limit alone only
+makes them come back.
+
+`SlowVisitors` stands between Tomcat's connections and everything else, so no body is read past it. Of the 400 threads
+
+- 200 are **places** for those who can make the server wait: everybody whose body is read, and everybody without a sign-in who asks for a page, a script or a picture. A place is kept until
+  the answer is out. An address gets as many places as are free for all others: 100 when nobody else is there, never all. Usually one is needed for some milliseconds, so thousands of people behind
+  the address of a mobile network do not notice. Without a place: 503 with `Retry-After`, and the connection is cut before anything is read;
+- 96 are for the Share page, see above, and 64 for the records of files that the server keeps (HELD.md);
+- 40 are always free, for those who are signed in and only ask, and for everything that goes over a WebSocket. Those need no place.
+
+A body has 60 s, or as long as it needs at 4 KiB a second. Then 408. What nobody wants is still read for 10 s and up to 9 MiB, so that an app which is sending hears why it was refused.
+
+Behind Caddy, nginx and Traefik as the templates set them up most of this never reaches the server: nginx passes on only whole bodies, Caddy waits for the first 64 KiB. Addresses are found as everywhere else (`IpAddressResolver`).
+
+Checked, and nothing is done about it: a head that never ends and a connection that is only open keep no thread, but one of 8,192 connections, for a minute after the last byte. About ten addresses that
+have nothing else to do can still take all places together.
 
 ## Handshake (the server must not be able to read or swap anything)
 

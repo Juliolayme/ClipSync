@@ -24,6 +24,8 @@ server {
     ssl_certificate_key /etc/nginx/certs/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     # Files for a device that is off come in pieces of up to 8 MiB. The default is 1 MiB.
+    # Nginx has a whole piece before it passes it on (proxy_request_buffering), so nobody who
+    # sends slowly keeps a thread of the server. Leave that on.
     client_max_body_size 10m;
 
     # One location preserves every HTTP API and ALL WebSocket endpoints.

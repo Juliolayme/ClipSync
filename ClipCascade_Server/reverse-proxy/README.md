@@ -90,6 +90,10 @@ For Nginx installed directly on the host, use the
 in Nginx's `http` context. Keep its map, upstream, HTTP server, and HTTPS server. Any other Nginx in
 front needs `client_max_body_size 10m;` too, or files for a device that is off do not get through.
 
+An Nginx that has `proxy_request_buffering off`, and every proxy that passes bodies on as they come, leaves
+[slow visitors](../../docs/v1/SHARE.md#slow-visitors) to the server. It can deal with them, but behind such a
+proxy at most half of its threads wait for them, whoever they are.
+
 ## Traefik
 
 ```sh

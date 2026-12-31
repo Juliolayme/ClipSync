@@ -85,6 +85,11 @@ class PublicPagesFilter extends OncePerRequestFilter {
             }
             return;
         }
+        if (!SlowVisitors.letIn(request)) {
+            response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+            response.setHeader(HttpHeaders.RETRY_AFTER, SlowVisitors.RETRY_AFTER_SECONDS);
+            return;
+        }
         if (isAsset) {
             // Spring adds the time of the last change, so asking whether there is something new costs little.
             response.setHeader(HttpHeaders.CACHE_CONTROL, NEVER_CHANGES.matcher(path).matches() ? "public, max-age=31536000, immutable"
