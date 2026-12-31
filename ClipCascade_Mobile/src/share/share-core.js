@@ -196,8 +196,8 @@
 
   /* ---- Paths of the files in a folder, see docs/v1/NEXT3.md, section 3 ---- */
   const isClutter = (name) => /^(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(name); // Made by computers, wanted by nobody.
-  // Two names that some systems take for the same.
-  const alike = (path) => path.normalize("NFC").toUpperCase().toLowerCase();
+  // Two names that some systems take for the same. Stricter than arePaths, so that no disk loses one of them.
+  const alike = (path) => path.normalize("NFC").toLowerCase().toUpperCase().toLowerCase();
 
   /** Whether another device may send these paths. Anything else is no accident, so nothing is repaired. */
   function arePaths(paths) {
@@ -208,7 +208,7 @@
       if (/^[a-z]:/i.test(path) || utf8(path).length > MAX_PATH_BYTES) return false;
       const parts = path.split("/");
       if (parts.length > MAX_PATH_PARTS || parts.some((part) => part === "" || part === "." || part === "..")) return false;
-      const key = alike(path);
+      const key = path.toLowerCase(); // Straße.txt and Strasse.txt are two names, as in the apps.
       if (files.has(key)) return false;
       files.add(key);
       for (let end = key.indexOf("/"); end > 0; end = key.indexOf("/", end + 1)) folders.add(key.slice(0, end));

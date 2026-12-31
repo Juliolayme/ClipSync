@@ -31,6 +31,7 @@ test('any names become paths that every device can save, each one once', () => {
     [['a/b', 'a?/c', 'A?'], ['a/b', 'a_/c', 'A_ (1)']], // The last one is a file where a folder is already.
     [['../../etc/passwd', '//x'], ['file/file/etc/passwd', 'x']],
     [['a/\u202egpj.exe'], ['a/gpj.exe']],
+    [['ẞ', 'ß', 'ss'], ['ẞ', 'ß (1)', 'ss (2)']],
   ];
   for (const [given, expected] of cases) {
     assert.deepEqual(share.cleanPaths(given), expected);
