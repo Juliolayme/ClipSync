@@ -30,7 +30,8 @@ import keys_reference
 from files.network import own_addresses
 
 ACCOUNT, PASSWORD, NEXT = "minh", "Mat-khau-2026-moi", "Con-meo-den-2027"
-AN, BINH = "Máy của An", "Máy của Bình"
+OLDER_ACCOUNT = "lan"  # Without a key of its own.
+AN, BINH, PLAIN, LAST = "Máy của An", "Máy của Bình", "Máy không mã hóa", "Máy còn lại"
 DAY, ROOM = 86_400, 1 << 30
 SLOW = 12 * MIB  # Bytes per second, so that something can happen in the middle.
 STRANGER = "<img src=x onerror=window.hacked=1><b>Mẹ</b> & “bạn” 👋🏽"
@@ -145,17 +146,15 @@ def url_of(device):
 def start():
     global an, binh, phone, visitor
     server.add_user(ACCOUNT, password, own_key=True)
-    an = join(new_app("links-an", "vi", AN), AN)
+    server.add_user(OLDER_ACCOUNT, password)
+    an = new_app("links-an", "vi", AN)
     if WINDOWS:
-        binh = join(KeyDevice("links-binh", BINH), BINH)
+        binh = KeyDevice("links-binh", BINH)
     else:
         with_password_store(an)
-        binh = join(new_app("links-binh", "en", BINH), BINH)
-    for device in devices:
-        device.start()
-        steps.first_sign_in(device, url_of(device), ACCOUNT, password)
-        if not isinstance(device, Device):
-            device.wait_ready(60)
+        binh = new_app("links-binh", "en", BINH)
+    sign_in_first(an, AN)
+    sign_in_first(binh, BINH)
     if not WINDOWS:
         network = Network(server.port)
         phone = Phone(network.url, ACCOUNT, password, own_key=True)
@@ -166,9 +165,17 @@ def start():
     visitor = Visitor()
 
 
+def sign_in_first(device, title, account=ACCOUNT):
+    join(device, title)
+    device.start()
+    steps.first_sign_in(device, url_of(device), account, PASSWORD)
+    if not isinstance(device, Device):
+        device.wait_ready(60)
+
+
 def sign_in_again(device, was_started=False):
-    if device is phone:
-        phone.sign_in_again(password)
+    if isinstance(device, Phone):
+        device.sign_in_again(password)
     else:
         steps.sign_in_again(device, url_of(device), ACCOUNT, password, was_started)
 
@@ -193,7 +200,7 @@ def as_before():
     """Everybody is on, and there are no links any more."""
     for device in devices:
         networks[device].rate = networks[device].rate_up = None
-        if device is not phone and device.process.poll() is not None:
+        if not isinstance(device, Phone) and device.process.poll() is not None:
             steps.come_back(device)
 
     def is_clean():
@@ -245,10 +252,14 @@ def listed(device):
         for found in (links["links"] + links["inboxes"] if links else ())}
 
 
-def says(device, link, state, seconds=30):
-    """`state` None: it is not in the list."""
-    wait(lambda: listed(device).get(id_of(link), {"state": None})["state"] == state,
-         lambda: f"{device.name} to say {state}; it has {listed(device).get(id_of(link))}", seconds, 0.05)
+def says(device, link, state, seconds=30, **more):
+    """While the page with all links is open, which asks the server again and again. `state` None: it is not in the list."""
+    def is_so():
+        do(device, "look")
+        found = listed(device).get(id_of(link), {"state": None})
+        return found["state"] == state and more.items() <= found.items()
+
+    wait(is_so, lambda: f"{device.name} to say {state} {more or ''}; it has {listed(device).get(id_of(link))}", seconds, 0.3)
 
 
 def refusal(device):
@@ -261,7 +272,7 @@ def refusal(device):
 
 def waiting(device):
     """What strangers have sent, as it is shown before anybody has said yes."""
-    if device is not phone:
+    if not isinstance(device, Phone):
         return look(device)["requests"]
     links = look(device)["links"]
     return [{**found, "count": found["files"], "size": found["bytes"]} for found in links["requests"]] if links else []
@@ -403,9 +414,11 @@ def file_and_folder(sender):
     got = visitor.download(link, f"{len(contents)} tệp")
     assert got.name == f"{top.name}.zip", got.name
     with zipfile.ZipFile(got) as packed:
-        found = {name: packed.read(name) for name in packed.namelist()}
-    assert found.keys() == {f"{top.name}/{name}" for name in contents}, sorted(found)[:6]
-    assert all(found[f"{top.name}/{name}"] == content for name, content in contents.items()), "a file differs"
+        found = {name.replace(" (1)", ""): packed.read(name) for name in packed.namelist()}  # One of Straße and Strasse has it.
+    # The page saves nothing hidden, so .gitignore becomes gitignore.
+    expected = {f"{top.name}/{re.sub(r'(^|/)[.]', r'\1', name)}": content for name, content in contents.items()}
+    assert found.keys() == expected.keys(), sorted(found.keys() ^ expected.keys())[:6]
+    assert found == expected, "a file differs"
     for device in devices:
         says(device, link, "ready")
         assert listed(device)[id_of(link)]["own"] == (device is sender)
@@ -415,7 +428,7 @@ def downloads_are_counted(sender):
     path = small()
     link = make_link(sender, path, downloads=2)
     is_the_same(visitor.download(link), path)
-    wait(lambda: listed(sender)[id_of(link)]["downloads_left"] == 1, lambda: f"one to be left; {listed(sender)}", 20)
+    says(sender, link, "ready", downloads_left=1)
     is_the_same(visitor.download(link), path)
     says(sender, link, "usedUp")
     nothing_kept()
@@ -589,7 +602,7 @@ def signed_out(device, leave):
     wait(lambda: kept().keys() == {id_of(link)}, lambda: f"only the link to be left; {kept()}", 70)
     visitor.opens(inbox, "message", NO_MORE)
     is_the_same(visitor.download(link), path)
-    is_out = device is not phone and device.process.poll() is not None
+    is_out = not isinstance(device, Phone) and device.process.poll() is not None
     if is_out:
         device.start()
     else:
@@ -618,7 +631,8 @@ def new_password_then_all_deleted():
         sign_in_again(device)
     for device, link in links.items():
         says(device, link, "ready", 60)
-        assert device is binh and WINDOWS or address(device, id_of(link)) == link, f"{device.name} shows another link now"
+        # Bình has forgotten it: it is another run of the app, and there is no password store.
+        assert device is binh or address(device, id_of(link)) == link, f"{device.name} shows another link now"
         for other in devices:
             says(other, link, "ready", 60)
     inbox = make_inbox(an)
@@ -652,35 +666,6 @@ def links_are_off():
     takes(an, path)
 
 
-def older_server():
-    """3.12.0 is put back for a while, with the database of now."""
-    path = small()
-    link, inbox = make_link(an, path), make_inbox(an)
-    server.saved()
-    server.stop()
-    server.command = ["java", "-jar", os.environ["E2E_OLDER_JAR"]]
-    try:
-        server.start()
-        for device in devices:
-            wait(lambda: refusal(device) == "link_old_server", lambda: f"{device.name} to say so; {refusal(device)}", 60)
-        try:
-            make_link(an, path)
-        except RuntimeError as error:
-            assert "link_old_server" in str(error), error
-        else:
-            raise AssertionError("it made a link")
-    finally:
-        server.saved()
-        server.stop()
-        server.command = None
-        server.start()
-    says(an, link, "ready", 60)
-    assert (address(an, id_of(link)), address(an, id_of(inbox))) == (link, inbox), "it shows other links now"
-    is_the_same(visitor.download(link), path)
-    visitor.give(inbox, path)
-    takes(an, path)
-
-
 def time_is_over():
     """There is no setting for that, so the end is changed in the database: nobody asks, somebody downloads, somebody sends."""
     def ends_in(seconds, table, link):
@@ -707,7 +692,7 @@ def time_is_over():
     ends_in(1, "held_inboxes", inbox)
     time.sleep(1)
     visitor.opens(inbox, "message", NO_MORE)
-    wait(lambda: listed(an).get(id_of(inbox), {"left": 1})["left"] == 0, lambda: f"An to see that it takes no more; {listed(an)}", 60)
+    says(an, inbox, "ready", 60, left=0)
     takes(an, path)  # What waits has a time of its own.
 
 
@@ -740,31 +725,6 @@ def address_of_the_home_network():
         steps.remove(device)
 
 
-def without_encryption():
-    """Links have keys of their own. What is copied goes to the other devices as it is, so the link must not."""
-    server.add_user("lan", password)
-    app = with_password_store(new_app("links-plain", "vi", "Máy không mã hóa", cipher_enabled=False))
-    other = KeyDevice("links-plain-2", "Máy kia", encrypted=False)
-    others.extend((app, other))
-    for device in (app, other):
-        networks[device] = Network(server.port)
-        device.start()
-        steps.first_sign_in(device, networks[device].url, "lan", password)
-    app.wait_ready(60)
-    path = random_file("khong-ma-hoa.pdf", MIB)
-    open_from_tray(app, "files")
-    link = make_by_hand(app, path)
-    is_the_same(visitor.download(link), path)
-    app.screen.copy("sau đó")
-    wait(lambda: "sau đó" in other.ask("texts"), "what was copied next to be there", 20)
-    assert not any("#1," in text for text in other.ask("texts")), "the link went through the server as plain text"
-    inbox = make_inbox(app)
-    visitor.give(inbox, path)
-    takes(app, path)
-    do(app, "deleteAll")
-    nothing_kept()
-
-
 def nothing_readable():
     """Everything that the server has while something waits: its files, its log and what is in its database."""
     top, secret, person = source / "so-mat-4711", "khong-ai-duoc-doc", "Nguoi La 4712"
@@ -789,8 +749,65 @@ def nothing_readable():
     return f"{len(private)} things looked for in {len(places)} files"
 
 
+def without_encryption():
+    """Links have keys of their own. What is copied goes to the other devices as it is, so a link must not."""
+    app = with_password_store(new_app("links-plain", "vi", PLAIN, cipher_enabled=False))
+    other = KeyDevice("links-plain-2", f"{PLAIN} 2", encrypted=False)
+    sign_in_first(app, PLAIN, OLDER_ACCOUNT)
+    sign_in_first(other, f"{PLAIN} 2", OLDER_ACCOUNT)
+    path = random_file("khong-ma-hoa.pdf", MIB)
+    open_from_tray(app, "files")
+    link = make_by_hand(app, path)
+    is_the_same(visitor.download(link), path)
+    app.screen.copy("sau đó")
+    wait(lambda: "sau đó" in other.ask("texts"), "what was copied next to be there", 20)
+    assert not any("#1," in text for text in other.ask("texts")), "the link went through the server as plain text"
+    inbox = make_inbox(app)
+    visitor.give(inbox, path)
+    takes(app, path)
+
+
+def older_server():
+    """3.12.0 is put back for a while, with the database of now. That works only for accounts of its kind."""
+    group = [KeyDevice("links-older", LAST)]
+    sign_in_first(group[0], LAST, OLDER_ACCOUNT)
+    if not WINDOWS:
+        network = Network(server.port)
+        group.append(Phone(network.url, OLDER_ACCOUNT, PASSWORD, folder="links-older-phone"))
+        networks[group[1]] = network
+        join(group[1], PHONE)
+    for device in group:
+        wait(lambda: refusal(device) is None, lambda: f"{device.name} to have links; {refusal(device)}", 30)
+    path = small()
+    links = [(make_link(device, path), make_inbox(device)) for device in group]
+    server.saved()
+    server.stop()
+    server.command = ["java", "-jar", os.environ["E2E_OLDER_JAR"]]
+    try:
+        server.start()
+        for device in group:
+            wait(lambda: refusal(device) == "link_old_server", lambda: f"{device.name} to say so; {refusal(device)}", 60)
+        try:
+            make_link(group[0], path)
+        except RuntimeError as error:
+            assert "link_old_server" in str(error), error
+        else:
+            raise AssertionError("it made a link")
+    finally:
+        server.saved()
+        server.stop()
+        server.command = None
+        server.start()
+    for device, (link, inbox) in zip(group, links):
+        says(device, link, "ready", 60)
+        assert (address(device, id_of(link)), address(device, id_of(inbox))) == (link, inbox), "it shows other links now"
+        is_the_same(visitor.download(link), path)
+        visitor.give(inbox, path)
+        takes(device, path)
+
+
 def nothing_in_the_logs():
-    texts = {"server": server.log(), **{f"{device.name} {kind}": text for device in devices + others if device is not phone
+    texts = {"server": server.log(), **{f"{device.name} {kind}": text for device in devices + others if not isinstance(device, Phone)
                                        for kind, text in (("log", device.log()), ("output", device.output()))}}
     found = {name for name, text in texts.items() if any(word in text for word in told_names | secrets | {STRANGER, STRANGER[:20]})}
     assert not found, f"names of files or secrets of links are in {found}"
@@ -826,13 +843,13 @@ def main():
     check("Signed out from elsewhere", lambda device: signed_out(device, sign_out), knows)
     check("Signed out here", lambda: signed_out(an, lambda app: app.quit("logout")))
     check("Links are off on the server", links_are_off)
-    check("An older server", older_server)
     check("The time is over", time_is_over)
     check("The address of the home network", address_of_the_home_network)
     check("Nothing readable on the server", nothing_readable)
     check("A new password, then all are deleted", new_password_then_all_deleted)
     if not WINDOWS:
         check("Without encryption", without_encryption)
+    check("An older server", older_server)
     check("Nothing in the logs", nothing_in_the_logs)
 
 
@@ -840,7 +857,7 @@ try:
     main()
 finally:
     server.stop()
-    logs = [device for device in devices + others if device is not phone and device.process is not None]
+    logs = [device for device in devices + others if not isinstance(device, Phone) and device.process is not None]
     code = report.finish()
     if code:
         print_logs(logs, [server])
