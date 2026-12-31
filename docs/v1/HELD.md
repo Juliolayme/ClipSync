@@ -1,0 +1,220 @@
+# Máy chủ giữ tệp giúp: gửi khi máy kia tắt, link tải, link nhận
+
+Viết ngày 31/12/2026. Người quyết: Claude, theo vai trò PM. Phần dưới viết bằng tiếng Anh vì dành cho người viết mã.
+
+## Bạn nhận được gì
+
+**1. Gửi khi máy kia đang tắt.** Trong cửa sổ gửi tệp, máy đang tắt cũng hiện trong danh sách. Bạn chọn máy đó, tệp được mã hóa ngay trên máy bạn rồi gửi lên máy chủ. Máy kia bật lên thì tự nhận, và máy chủ xóa tệp. Sau 24 giờ mà máy kia chưa bật, máy chủ cũng xóa, và máy bạn báo cho bạn biết.
+
+**2. Link tải có hạn.** Tạo link cho tệp hoặc thư mục, gửi link cho người không cài app. Họ mở bằng trình duyệt và tải về. Link hết hạn sau 1 giờ, 1 ngày hoặc 7 ngày, hoặc sau số lượt tải bạn chọn. Bạn xóa link lúc nào cũng được.
+
+**3. Link nhận tệp.** Tạo link rồi gửi cho người khác. Họ mở link trong trình duyệt và gửi tệp cho bạn. Tệp nằm chờ ở máy chủ cho tới khi bạn bấm **Nhận** trên máy đã tạo link.
+
+**Máy chủ biết gì:** ai gửi, lúc nào, nặng bao nhiêu. Máy chủ không đọc được tên tệp và nội dung, vì khóa nằm trên máy của bạn hoặc trong phần sau dấu `#` của link, phần đó không bao giờ được gửi tới máy chủ.
+
+**Cần biết:**
+
+- Ai có link là mở được. Gửi link cũng như gửi chính tệp đó.
+- Link chỉ mở được khi máy chủ có HTTPS, vì trình duyệt chỉ cho mã hóa trên trang HTTPS. Trên chính máy đang chạy máy chủ thì `http://localhost` cũng được.
+- Tài khoản đang tắt mã hóa thì không gửi được khi máy kia tắt.
+- Đăng xuất một máy, hoặc đổi mật khẩu, thì tệp đang chờ máy đó bị xóa.
+
+---
+
+## 0. Words
+
+**Held**: lies on the server, sealed, for a while. One upload is a **parcel**. Three kinds: `device` (for one signed-in device), `link` (for whoever has the link), `inbox` (from whoever has a receive link, for the device that made it).
+
+`b64u`, `HKDF(k, info)` (SHA-256, empty salt, 32 bytes) and `keyId` are those of [KEYS.md](KEYS.md). GCM is AES-256-GCM. Everything is refused that has not exactly the length and form given here.
+
+## 1. The content
+
+The same bytes for all three kinds. `F` = 32 random bytes, new for each parcel.
+
+```
+plain    4 bytes length of the list, big-endian | list | the bytes of the files, one after the other, in the order of the list
+list     UTF-8 JSON [["path",size],…], 1 to 20,000 files, at most 4 MiB. Paths by the rules of NEXT3.md, section 3. A file without a folder is just "a.pdf"
+record n nonce12 | GCM(F, nonce, piece n, AAD = "clipcascade held v1" | n as 8 bytes | last) | tag16
+```
+
+`plain` is cut into pieces of 1,048,576 bytes; the last one has what is left, at least 1 byte. `last` is one byte, 1 for the last record and 0 for the others. So nothing can be left out, swapped, cut off or added. A record is 28 bytes longer than its piece. `n` begins at 0. The nonce is random for each time a piece is sealed: a file that changed between two tries can then do no harm.
+
+**Whole size** `plainBytes` = 4 + list + files. Records = ceil(plainBytes / 1 MiB). `heldBytes` = plainBytes + 28 × records. The server is told `plainBytes` and works out the rest.
+
+The sender opens a file only while it reads it. A file that is larger or smaller than the list says, or that has changed since, ends the upload. The receiver checks the whole list before it makes a file (rules for paths, no two files that are the same here, the sum equal to `plainBytes`) and saves as FILE_SHARE.md, "Saving", says: part files, renamed when the file is whole, no file replaced, removed when it ends early.
+
+## 2. The note
+
+What the receiver needs first, sealed for it alone. At most 2,900 bytes sealed.
+
+```
+{"v":1,"key":"<b64u F>","name":"Ảnh Đà Lạt","count":12,"folders":1,"bytes":81234567,"from":"Máy của Lan"}
+```
+
+`name` is the first file or folder, at most 255 bytes of UTF-8, cut at a whole character. `bytes` is the sum of the files. `from` is the name of the sending device, for `inbox` what the visitor typed, may be empty, at most 64 characters. All of these are only for showing before the list is there, and are cleaned like names of files and devices.
+
+| Kind | note = |
+|---|---|
+| `device` | nonce12 \| GCM(HKDF(A, "clipcascade held note v1"), nonce, JSON, AAD = "clipcascade held note v1" \| id \| 0x00 \| to) \| tag16 |
+| `link` | the same with HKDF(S, "clipcascade link v1"), AAD = "clipcascade link v1" \| id |
+| `inbox` | E (65) \| nonce12 \| GCM(HKDF(x, "clipcascade inbox v1" \| E \| P), nonce, JSON, AAD = "clipcascade inbox v1" \| id \| inbox id) \| tag16 |
+
+`A` is the account's key: `K` for a v 2 account, `hashed_password` for a v 1 account with encryption on. With encryption off there is no `device` parcel. `id` is the parcel's id as 16 raw bytes, `to` the id of the device as ASCII. `S` = 32 random bytes that stand only in the link. `P` is the public key in the receive link, `E` a fresh one of the visitor, both P-256, 65 bytes, checked to lie on the curve; `x` the ECDH x-coordinate.
+
+**What this does not give.** A dishonest server decides which device has which id, so it can give a parcel to another device of the same account (KEYS.md, section 11, has the same). It can hold parcels back, and give one out again: so a device remembers the last 1,000 `device` and `inbox` ids that it has taken and leaves them aside. After a new password old notes do not open any more.
+
+The sender of a `device` parcel can open its note too, and so can show what is waiting after a restart without keeping anything. For a `link` the creating device keeps `S`, the name and the address, sealed like its history; other devices see the link without its name and can only delete it.
+
+## 3. Settings
+
+| | Default | |
+|---|---|---|
+| `CC_HELD_FILES_ACCOUNT_MiB` | 2048 | How much may lie there for one account, all kinds together. 0 switches everything here off |
+| `CC_HELD_FILES_TOTAL_GiB` | 20 | For the whole server |
+| `CC_HELD_FILES_DIR` | `./held-files` | Beside the database, never in it, and never in a backup |
+| `CC_LINKS_ENABLED` | false | Links of both kinds, because they are open to people without an account. `start-server.bat` and the kit for Lightsail set it |
+
+The server never lets the disk get fuller than to 1 GiB or 5 % of it free, whichever is more. Traffic counts in `TrafficBudget`: what comes in and what goes out, once each, for the account (for an `inbox` the account of the link). `CC_FILE_RELAY_DAILY_MiB` = 0 switches off this too, since nothing may pass.
+
+`GET /file-sharing` gets a new field, so that the apps can say what is the matter:
+
+```
+{"version":1,"relayLimitBytes":104857600,"held":{"accountBytes":2147483648,"hours":24,"links":true}}
+```
+
+No `held`: an older server, the apps say that it needs an update. `accountBytes` 0: switched off on this server, the apps say so and name the setting to whoever runs it. `links` false: the same for links. **A feature that is off is shown with the reason, never just left out.**
+
+## 4. The server for signed-in devices
+
+All need a session. Everything except GET needs `X-CSRF-TOKEN`. JSON bodies at most 8 KiB. Answers `no-store`. The refusals of KEYS.md, section 4: 4xx with `{"reason":"…"}`; an answer without a `reason` says nothing about the parcel.
+
+A device is named by its id of `/my-devices`. `HELLO` with the word `held` in `features` marks the login as one that can take parcels; `/my-devices` then has `"held":true` for it, for good, also after a restart of the server. Only such a login can be a receiver.
+
+| | |
+|---|---|
+| `POST /held` | `{"id":"<22 letters, 16 random bytes>","kind":"device","to":"<device id>","note":"<b64u>","plainBytes":n}`, or for a link `{"id","kind":"link","note","plainBytes","seconds":86400,"downloads":5}` → `201 {"received":0,"records":78}`. The same request again from the same login → 200 with what is there |
+| `PUT /held/{id}/records/{n}` | Body: 1 to 8 whole records from number `n` on, `application/octet-stream`, with `Content-Length`. `n` must be the number of records that are there → `200 {"received":n}`, else `409 {"reason":"other","received":n}`. All of the body counts, or nothing |
+| `POST /held/{id}/ready` | All records are there. From now on the receiver sees it, and the time begins → 204 |
+| `GET /held` | see below |
+| `GET /held/{id}/records/{n}` | 1 to 8 whole records from `n` on, only for the receiver. `application/octet-stream`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` |
+| `POST /held/{id}/taken` | `{"result":"saved"}` or `"unreadable"`, `"damaged"`, `"declined"`. By the receiver. The content is deleted at once → 204, also when it was so already |
+| `DELETE /held/{id}` | By the login that sent it, for a link by every device of the account. Content and note go at once → 204, also when it is not there |
+
+```
+GET /held → {"forMe":[{"id","kind":"device"|"inbox","note","plainBytes","secondsLeft","inbox":"<id>"?}],
+             "mine":[{"id","kind":"device"|"link","to"?,"note","plainBytes","received","state","secondsLeft","downloads"?,"downloadsLeft"?}],
+             "inboxes":[…section 6…],"usedBytes":n,"accountBytes":n}
+```
+
+`mine` has for `device` those that this login sent, for `link` those of the account. `state`: `coming`, `ready`, then `saved`, `unreadable`, `damaged`, `declined`, `expired`, `signedOut` (the receiver's login has ended), `usedUp` (a link without downloads left). Ended ones lose their content at once and stay in the list for 24 h, or until `DELETE`.
+
+Refusals of `POST /held`: 400 `form`, 404 `noDevice` (not signed in any more), 409 `cannotTake` (its app is too old), 409 `exists` (the id is in use), 413 `tooLarge` (more than the account may ever have), 429 `full` (the account's room, with `usedBytes`), 507 `serverFull`, 429 `usedUp` with `"until":"day"|"month"` (traffic), 429 `tooMany` (100 parcels of an account that have not ended), 403 `off`.
+
+- **Times.** `device`: 24 h from `ready`. `link`: `seconds` of 3600, 86400 or 604800 from `ready`, `downloads` 1 to 100 or 0 for no limit. `inbox`: 7 days from `ready`. What is `coming` ends 1 hour after its last record. The server looks every minute, and at every request before it answers: nothing is given out after its time.
+- **When a login ends** (signed out here or elsewhere, new password, user renamed, disabled or deleted, backup restored) its parcels as receiver become `signedOut` within a minute, its `coming` ones go. When a user goes, everything goes.
+- **Telling the receiver:** `{"type":"HELD"}` on its `/filesharing` connection when something is ready, and on that of the sender when a state changed. It only means: ask `GET /held`. Every app also asks each time it has connected. Older apps ignore the word.
+- **Files:** `CC_HELD_FILES_DIR/<id>`, a name that the server checked to be 22 letters of b64u, opened without following links, readable by the server only. Rows in the table `held_parcels`; at start everything without a partner on the other side is deleted, and so is everything when the feature is off.
+- **Slow and many requests:** a request ends after 120 s. At most 4 at a time for a login, 8 for an account, 64 for all, else 429 `busy` with `Retry-After: 2`. A body is written to the disk as it comes, never kept in memory. A client begins with 1 record in a request and takes twice as many when one took less than 2 s, up to 8, half as many after more than 20 s.
+- **No name, note, id of a login or address goes to the log.** Ids of parcels do.
+
+## 5. The two apps, `device`
+
+- **Where:** the window or screen for sending files. Below the devices that are there now, those from `/my-devices` that are not `connected` and not this one, that are an app, each with "Đang tắt" (H1). One without `"held"` is shown but cannot be chosen, with H3. The same for encryption off, a server that is too old or has it switched off: one line that says why.
+- **Sending** looks like any other transfer in the list, with progress and cancel. After that the row stays as "waiting on the server" with the hours left and **Hủy gửi**, and at the end says what became of it. The app asks `GET /held` on `HELD`, when connected, and when the window opens.
+- **Break of the network while sending:** go on where the server is (`GET /held`, or the 409) for up to 10 minutes. Quitting the app or signing out while it is `coming` ends it (`DELETE`). A parcel that is `ready` needs the sender no more.
+- **Receiving** is by itself, like files of one's own devices today (D82): on `HELD` and after connecting, one after the other, when "receive files" is on. It uses the same folder, the same rows and the same notice as other received files, with "gửi lúc máy này tắt". A break: go on with the record that is missing, on the next connection. No space: say so, leave it on the server, try again on the next connection. `taken` is said only after the last file has its final name.
+- A note that does not open: `unreadable`, and nothing is shown here. A record that does not open is fetched once more, then `damaged`.
+- While sync is paused nothing is fetched, as for other content.
+- While a transfer is running on Android, the same service, processor and Wi-Fi lock as for other files.
+
+## 6. Links
+
+**Addresses.** `<server>/get#1,<id>,<S>` and `<server>/give#1,<inbox id>,<P>`. The server's address is the one that the app uses. When that is `http://` and not localhost the app says before making a link that others cannot open it (L2), and makes none.
+
+### Receive links
+
+An **inbox** is made by one device: `d`, `P` a P-256 pair, `d` kept sealed on that device only. Its files come to that device.
+
+| | |
+|---|---|
+| `POST /inboxes` | `{"id","seconds":3600\|86400\|604800,"mostBytes":n}` → 201. At most 10 for an account. `mostBytes` for all that comes through it, at most the account's room |
+| `DELETE /inboxes/{id}` | Every device of the account. What has come and was not taken goes too |
+
+`GET /held` has `"inboxes":[{"id","mine":true,"secondsLeft","mostBytes","usedBytes","waiting":2}]`. `forMe` has their parcels for the device that made the inbox. **Nothing from a stranger is fetched before the person has pressed Nhận**, and the app shows name, number, size and who the visitor says they are, with L7. **Không nhận** says `declined`. Files are never opened by the app.
+
+### For people without an account
+
+No session is used or made, no cookie read, no CSRF token needed. `Origin`, where there is one, must be this server. Limits by address as in SHARE.md: `ShareGuard`'s rules for how a request's address is found, 60 requests for a new parcel, inbox or download in 10 minutes, 4 at a time. An unknown, ended or malformed id is always the same 404 `{"reason":"gone"}`, after the same work.
+
+| | |
+|---|---|
+| `GET /get`, `GET /give` | The pages. Content policy, referrer and caching as `/share`. Also when links are off: the page then says so |
+| `GET /open/links/{id}` | `{"note","plainBytes","secondsLeft"}`. Does not count as a download |
+| `POST /open/links/{id}/downloads` | Takes one download → `{"ticket":"<22 letters>"}`, good for 6 h and for this parcel, header `X-Ticket` below. `usedUp` like `gone` |
+| `GET /open/links/{id}/records/{n}` | With the ticket. A ticket gives out at most twice the size of the parcel |
+| `GET /open/inboxes/{id}` | `{"secondsLeft","bytesLeft"}` |
+| `POST /open/inboxes/{id}/parcels` | `{"id","note","plainBytes"}` → `{"ticket"}`. At most 20 parcels wait in an inbox, 4 of them `coming` |
+| `PUT …/parcels/{parcel}/records/{n}`, `POST …/parcels/{parcel}/ready`, `DELETE …/parcels/{parcel}` | As in section 4, with the ticket. After `ready` the ticket is over |
+
+Tickets are in memory only, compared in constant time. After a restart of the server a page asks for a new one; for a link that costs another download.
+
+When the traffic of the day or month is used up the pages say so and when to try again; the owner sees it as well.
+
+**The pages** are made like `/share`: own scripts only, Vietnamese and English, light and dark, phone first, text put in as text. `/get` shows name, number, size, how long it lasts, and one button. It says that the files come from somebody with a link, not from ClipCascade. Saving as `share-save.js` and `share-zip.js` do it. `/give` has a field for the visitor's name, a button and a drop area for files and folders, progress, and says at the end that it has arrived. Without `crypto.subtle` (an `http://` address) both say why it cannot work.
+
+**In the apps:** in the window or screen for sending files, a third choice beside devices: **Tạo link tải**, with the time (1 day chosen) and number of downloads (no limit chosen), then the link with **Sao chép** (Android also **Chia sẻ**) and a QR code. And a page **Link của tôi** with all links and inboxes, what is left, **Sao chép**, **Xóa**, and **Tạo link nhận tệp**.
+
+**When a login ends** its inboxes end. Download links belong to the account and stay after a new password; the page **Link của tôi** has **Xóa tất cả link**.
+
+## 7. Texts
+
+`{hours}` rounds up. Apps use the words of DESIGN.md and the ones they have.
+
+| | Vietnamese | English |
+|---|---|---|
+| H1 heading | Đang tắt, máy chủ giữ giúp tối đa 24 giờ | Off now. The server keeps the files for up to 24 hours |
+| H2 | Tệp được mã hóa trên máy này. Máy chủ không đọc được, và xóa ngay khi {device} nhận xong. | Files are encrypted on this device. The server cannot read them and deletes them as soon as {device} has them. |
+| H3 | Cập nhật ClipCascade trên {device} rồi mở app một lần để dùng được. | Update ClipCascade on {device} and open it once to use this. |
+| H4 | Máy chủ này chưa bật việc giữ tệp. Người quản lý máy chủ bật bằng `CC_HELD_FILES_ACCOUNT_MiB`. | This server does not keep files. Whoever runs it can switch this on with `CC_HELD_FILES_ACCOUNT_MiB`. |
+| H5 | Hãy cập nhật máy chủ để gửi được khi máy kia đang tắt. | Update the server to send to a device that is off. |
+| H6 | Bật mã hóa để gửi được khi máy kia đang tắt. | Switch encryption on to send to a device that is off. |
+| H7 | Đang gửi lên máy chủ | Sending to the server |
+| H8 | Đang chờ {device} bật lên. Còn {hours} giờ. | Waiting for {device} to come on. {hours} h left. |
+| H9 | {device} đã nhận. | {device} has received it. |
+| H10 | {device} không bật trong 24 giờ nên máy chủ đã xóa tệp. Hãy gửi lại. | {device} was not on within 24 hours, so the server deleted the files. Send them again. |
+| H11 | {device} đã đăng xuất nên không nhận được tệp này. | {device} was signed out, so it could not get these files. |
+| H12 | {device} không mở được tệp vì dùng khóa khác. Đăng xuất rồi đăng nhập lại trên máy đó. | {device} uses a different key and could not open the files. Sign out and in again there. |
+| H13 | Tệp bị hỏng trên đường. Hãy gửi lại. | The files were damaged on the way. Send them again. |
+| H14 | Máy chủ đang giữ {used} trong mức {limit} của bạn. Hủy bớt tệp đang chờ hoặc link rồi thử lại. | The server already keeps {used} of your {limit}. Cancel files that wait, or links, and try again. |
+| H15 | Tệp quá lớn. Máy chủ này giữ tối đa {limit} cho mỗi tài khoản. | Too large. This server keeps up to {limit} for each account. |
+| H16 | Ổ đĩa của máy chủ gần đầy nên chưa nhận thêm được. | The server's disk is almost full, so it cannot take more now. |
+| H17 | Hôm nay đã hết mức truyền qua máy chủ. Hãy thử lại ngày mai. (Month: Tháng này … tháng sau.) | Today's traffic through the server is used up. Try again tomorrow. (This month's … next month.) |
+| H18 | Gửi lúc máy này đang tắt | Sent while this device was off |
+| H19 button | Hủy gửi | Cancel sending |
+| L1 | Ai có link này đều tải được. Chỉ gửi cho người bạn muốn. | Anybody with this link can download. Send it only to people you mean to have it. |
+| L2 | Người khác chưa mở được link từ máy chủ này, vì địa chỉ của nó là `http://`. Link cần máy chủ có HTTPS. | Others cannot open links from this server yet, because its address is `http://`. Links need a server with HTTPS. |
+| L3 | Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng `CC_LINKS_ENABLED=true`. | Links are switched off on this server. Whoever runs it can switch them on with `CC_LINKS_ENABLED=true`. |
+| L4 page | Link này không còn dùng được. Có thể đã hết hạn, hết lượt tải, hoặc người gửi đã xóa. | This link no longer works. It may have expired, have no downloads left, or have been deleted by the sender. |
+| L5 page | Link thiếu phần sau dấu `#`, nên không mở được tệp. Hãy chép lại cả link. | The part of the link after `#` is missing, so the files cannot be opened. Copy the whole link again. |
+| L6 page | Trình duyệt chỉ mở được tệp mã hóa trên trang HTTPS. Địa chỉ này là `http://`. | Browsers open encrypted files only on HTTPS pages. This address is `http://`. |
+| L7 app | Tệp này đến từ người có link nhận của bạn, không phải từ máy của bạn. Chỉ nhận nếu bạn đang chờ. | This comes from somebody with your receive link, not from a device of yours. Take it only if you expect it. |
+
+## 8. Who may do what
+
+| | Sender's login | Other logins of the account | Receiver's login | Somebody with the link | Others |
+|---|---|---|---|---|---|
+| Read a `device` parcel | no | no | yes | | no |
+| Delete a `device` parcel | yes | no | `taken` | | no |
+| Read a `link` | | not without the link | | yes, while it counts | no |
+| Delete a `link` | yes | yes | | no | no |
+| Read an `inbox` parcel | only while sending, never back | no | yes | no | no |
+
+What is not allowed is answered like what is not there: 404 `gone`.
+
+## 9. Test vectors
+
+`docs/v1/held_vectors.json`, made by `scripts/v1/held_vectors.py` with `ClipCascade_Desktop/src/tests/held_reference.py`: notes of the three kinds, small contents with their records for given nonces, sizes, lists that are refused, and changed records with the reason. Desktop, Android and the pages check all that concerns them.
+
+## 10. Order
+
+1. This page, the vectors. 2. Server part of sections 3 and 4 without links; desktop; Android, at the same time. 3. Two real devices with a real server. 4. A review. 5. Section 6 the same way. 6. A review for security of everything, by people who did not write it.
