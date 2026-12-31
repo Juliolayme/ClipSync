@@ -4354,6 +4354,48 @@ class Walk:
                         timeout=90).text == t("login.olderWayTitle"):
             problem("The question about the older way came a second time")
 
+    def directly_with_the_new_key(self):
+        """A second server that only introduces the devices, and an account that somebody else has changed."""
+        from key_peer import Account, KeyDirectPeer, keys, move
+
+        self.peer.disconnect()
+        if not find(read_nodes(), t("login.title")):
+            self.sign_out()
+        subprocess.run([SERVER, "start", "direct"], check=True)
+        server, name, password = f"http://localhost:{int(self.port) + 1}", "mai", self.passwords["moved"]
+        admin, person = Account(server), Account(server)
+        admin.sign_in("admin", keys.fast_form(self.password))
+        admin.add_user(name, self.passwords["before"])
+        person.sign_in(name, keys.fast_form(self.passwords["before"]))
+        move(person, self.passwords["before"], password)
+        sign_in(self.at(int(self.port) + 1), password, t("sync.start"), t("sync.connected"), name=name, timeout=90)
+        computer = KeyDirectPeer(server, name, password)
+        self.not_to_be_found.update(computer.secrets())
+        computer.connect()
+        try:
+            if find(read_nodes(), t("sync.start")):
+                tap(t("sync.start"))
+            wait_for(t("sync.directPeers.one"), timeout=90)
+            self.both_ways(computer, "Thẳng, với khóa mới", "Straight, with the new key")
+            open_tab("history")
+            computer.send(gradient_png(640, 400), "image")
+            wait_for(t("history.imageSize", width=640, height=400))
+            # A changed password ends the direct connection too, although the server has no part in it.
+            open_tab("home")
+            computer.change_password(self.passwords["replaced"])
+            changed = time.time()
+            while any(channel.readyState == "open" for channel in computer.client.data_channels.copy().values()):
+                if time.time() - changed > 60:
+                    fail("The direct connection goes on after the login has ended")
+                time.sleep(0.2)
+            print(f"the direct connection ended {time.time() - changed:.1f} s after the password was changed")
+            wait_for(t("sync.detail.signInExpired"), t("sync.detail.accountChanged"), timeout=60)
+            if computer.dropped:
+                problem(f"The other device could not take everything: {computer.dropped}")
+        finally:
+            computer.disconnect()
+            subprocess.run([SERVER, "stop", "direct"], check=True)
+
     def no_key_and_no_password_on_disk_or_in_a_log(self):
         as_root()
         log = check_log()
@@ -4496,6 +4538,7 @@ class Walk:
         the_server_goes_back_to_an_older_key,
         the_server_goes_back_to_before_the_change,
         an_account_that_never_changed_is_as_before,
+        directly_with_the_new_key,
         no_key_and_no_password_on_disk_or_in_a_log,
     ]
     PARTS["pause"] = [

@@ -12,11 +12,12 @@ import re
 import sys
 import threading
 import time
+import uuid
 from urllib.parse import quote
 
 import requests
 
-from peer import DESKTOP, SEND_DESTINATION, SUBSCRIPTION_DESTINATION, WEBSOCKET_ENDPOINT, Client, Peer, RequestManager, binary
+from peer import DESKTOP, SEND_DESTINATION, SUBSCRIPTION_DESTINATION, WEBSOCKET_ENDPOINT, Client, Config, DirectPeer, Peer, RequestManager, binary
 from file_peer import Computer
 
 sys.path.append(str(DESKTOP / "tests"))
@@ -60,7 +61,8 @@ class Account:
 class KeyPeer(Peer):
     def __init__(self, server, username, password):
         self.account = Account(server)
-        self.config = type("Settings", (), {"data": {"server_url": server}})()
+        self.config = Config("smoke-peer.json")
+        self.config.data.update(server_url=server, username=username)
         self.received, self.dropped = [], []
         self.arrived = threading.Condition()
         self.client = None
@@ -119,7 +121,7 @@ class KeyPeer(Peer):
             self._drop("readable")
             return
         with self.taking:
-            opened = keys.open_packet(self.key, packet, header["type"], self.name, self.last)
+            opened = keys.open_packet(self.key, bytes(packet), header["type"], self.name, self.last)
             if opened[0] == "dropped":
                 self._drop(opened[1])
                 return
@@ -205,6 +207,61 @@ class KeyPeer(Peer):
         for value in (self.key, self.stretched):
             forms += [keys.b64u(value), base64.b64encode(value).decode().rstrip("="), value.hex()]
         return forms
+
+
+class KeyDirectPeer(KeyPeer):
+    """The same in direct mode: the connections of the desktop app, with other content on them."""
+
+    def connect(self):
+        from p2p import p2p_manager
+
+        self.name, self.number, self.last, self.taking = os.urandom(16), 0, {}, threading.Lock()
+        self.parts, self.names, peer = {}, {}, self
+        plain = p2p_manager.capability_message
+        p2p_manager.capability_message = lambda *args: json.dumps({**json.loads(plain(*args)), "session": keys.b64u(peer.name)})
+
+        def receive(manager, frame, peer_id=None):
+            if not isinstance(frame, bytes):
+                message = json.loads(frame)
+                if message.get("_cc_keepalive"):
+                    peer.names[peer_id] = keys.unb64u(message["session"], 16)
+                else:
+                    peer._drop("readable")
+                return
+            header, part = binary.unpack(frame)
+            pieces = peer.parts.setdefault(header["metadata"]["id"], {})
+            pieces[header["metadata"]["index"]] = part
+            if len(pieces) == header["metadata"]["totalFragments"]:
+                whole = b"".join(pieces[number] for number in range(len(pieces)))
+                peer._receive(type("Frame", (), {"body": binary.pack(header, whole)}))
+
+        p2p_manager.P2PManager._receive = receive
+        DirectPeer.connect(self)
+
+    disconnect, linked = DirectPeer.disconnect, DirectPeer.linked
+
+    def send(self, content, kind="text"):
+        end = time.time() + 20
+        while not (channels := {peer: channel for peer, channel in self.client.data_channels.copy().items()
+                                if channel.readyState == "open" and peer in self.names}):
+            if time.time() > end:
+                raise RuntimeError("no direct connection with a name")
+            time.sleep(0.2)
+        with self.taking:
+            self.number += 1
+            packet = keys.seal_packet(self.key, kind, self.name, self.number, [self.names[peer] for peer in channels],
+                                      os.urandom(12), binary.encode_content(content, kind))
+            size = len(content.encode() if isinstance(content, str) else content)
+            pieces = [packet[start:start + 15360] for start in range(0, len(packet), 15360)]
+            about = {"id": str(uuid.uuid4()), "contentSizeBytes": size, "combinedRawPayloadSizeInBytes": len(packet),
+                     "totalFragments": len(pieces), "isFragmented": len(pieces) > 1}
+
+            async def hand_over():
+                for number, piece in enumerate(pieces):
+                    for channel in channels.values():
+                        channel.send(binary.pack({"type": kind, "metadata": {**about, "index": number}, "encrypted": True, "sealed": 2}, piece))
+
+            self.client.schedule_task(hand_over()).result(20)
 
 
 class KeyComputer(Computer):
