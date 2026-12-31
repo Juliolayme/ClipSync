@@ -18,6 +18,8 @@ from Crypto.Cipher import AES  # noqa: E402
 import i18n  # noqa: E402
 from fake_link_server import FakeLinkServer, unb64u  # noqa: E402
 from files.crypto import derive_key  # noqa: E402
+if REAL_CRYPTO:
+    import keys_reference as ref  # noqa: E402
 from link import client, crypto, qr, service as service_module  # noqa: E402
 from link.panel import LinkPanel  # noqa: E402
 from link.service import LinkService, is_home_address, reachable_server  # noqa: E402
@@ -323,6 +325,104 @@ class TestLink(LinkCase):
         time.sleep(0.3)
         self.assertEqual((self.phase, len(self.server.links), len(self.server.open_links)), ("waiting", 2, 1))
         self.assertIn(self.server.open_links[0]["id"], self.codes[-1])
+
+
+class Phone:
+    """What a phone does with content v 2, worked out with the reference and not with the app's own code."""
+
+    def __init__(self):
+        from Crypto.PublicKey import ECC
+        self.key = ECC.generate(curve="P-256")
+        self.public_key = ref.b64u(ref.public_bytes(self.key))
+
+    def open(self, code, link):
+        computer = ref.unb64u(link["publicKey_of_computer"], 65)
+        key = ref.link_box_key(ref.agree(self.key, computer), unb64u(code.split(",")[2]))
+        return json.loads(ref.unseal(key, ref.link_box_aad(unb64u(self.public_key), computer), unb64u(link["box"])))
+
+
+@unittest.skipUnless(REAL_CRYPTO, "needs the real curve")
+class TestAccountWithItsOwnKey(LinkCase):
+    def setUp(self):
+        super().setUp()
+        self.config.data.update(accountKey=ref.b64u(KEY), accountKeyId=ref.b64u(ref.key_id(KEY)), hashed_password=None)
+
+    def test_vectors(self):
+        from Crypto.PublicKey import ECC
+        with open(os.path.join(os.path.dirname(VECTORS), "keys_vectors.json"), encoding="utf-8") as source:
+            vectors = json.load(source)["link"]
+        for one in vectors["good"]:
+            own = ECC.construct(curve="P-256", d=int.from_bytes(unb64u(one["computer"]["d"]), "big"))
+            self.assertEqual(crypto.seal_box_v2(
+                unb64u(vectors["secret"]), vectors["phone"]["publicKey"], one["plain"], own, unb64u(one["nonce"])),
+                (one["computer"]["publicKey"], one["box"]))
+        for one in vectors["bad"]:
+            if "curve" in one["name"] or "short form" in one["name"]:
+                with self.assertRaises(ValueError, msg=one["name"]):
+                    crypto.read_public_key(one["publicKey"])
+
+    def test_the_box_is_made_at_the_yes_and_for_this_phone_alone(self):
+        phone = Phone()
+        link, view = self.claimed(public_key=phone.public_key)
+        self.assertEqual({key: link.get(key) for key in ("v", "box", "publicKey_of_computer")},
+                         {"v": 2, "box": None, "publicKey_of_computer": None})
+        self.assertNotIn("public_key", view)
+        self.service.approve("0421")
+        self.reach("done")
+        self.assertEqual(phone.open(self.codes[0], link), {
+            "v": 2, "username": "lan", "key": ref.b64u(KEY), "keyId": ref.b64u(ref.key_id(KEY))})
+        with self.assertRaises(ValueError):
+            Phone().open(self.codes[0], link)
+        self.assertNotIn(ref.b64u(KEY), json.dumps(link))
+
+    def test_each_yes_has_a_key_of_its_own(self):
+        found = set()
+        for _ in range(2):
+            link, _ = self.claimed(public_key=Phone().public_key)
+            self.service.approve("0421")
+            self.reach("done")
+            found.add(link["publicKey_of_computer"])
+        self.assertEqual(len(found), 2)
+
+    def test_after_a_lost_answer_the_same_box_goes_again(self):
+        sent, real = [], self.server.answer
+
+        def lose_the_first(method, path, headers, body):
+            if path.endswith("/approve"):
+                sent.append(json.loads(body))
+                if len(sent) == 1:
+                    return 503, None, {}
+            return real(method, path, headers, body)
+
+        self.server.answer = lose_the_first
+        phone = Phone()
+        link, _ = self.claimed(public_key=phone.public_key)
+        self.service.approve("0421")
+        self.reach("done")
+        self.assertEqual(sent[0], sent[1])
+        self.assertEqual(phone.open(self.codes[0], link)["v"], 2)
+
+    def test_a_phone_that_says_no_key_or_a_wrong_one(self):
+        for wrong in ("", "BA" + "A" * 85, None):
+            self.service.start()
+            self.reach("waiting")
+            link = self.server.claim(self.codes[-1], public_key="x")
+            link["publicKey"] = wrong
+            self.ends_with("server")
+        self.assertFalse(self.service.approve("0421"))
+
+    def test_a_key_that_changes_after_the_question(self):
+        link, _ = self.claimed(public_key=Phone().public_key)
+        link["publicKey"] = Phone().public_key
+        self.ends_with("left")
+        self.assertNotIn("box", link)
+
+    def test_a_server_that_does_not_know_this_content(self):
+        for info in ({"version": 1}, {"version": 1, "contents": [1]}, {"version": 1, "contents": "12"}):
+            self.server.info = info
+            self.service.start()
+            self.ends_with("needs_update")
+        self.assertEqual(self.server.links, {})
 
 
 class TestEnds(LinkCase):

@@ -3,6 +3,7 @@
 One code at a time, for as long as its window is open. The secret in the code and
 the shared key stay here; the window gets the drawing and what to say.
 """
+import functools
 import ipaddress
 import logging
 import re
@@ -129,7 +130,7 @@ class _Attempt(threading.Thread):
             self._previous = None
         try:
             if not self._over:
-                self._client.check()
+                self._client.check(2 if self._config.data.get("accountKey") else 1)
             unused, cancelled = 0, False
             while unused <= MAX_RENEWALS:
                 if self._over:
@@ -153,12 +154,14 @@ class _Attempt(threading.Thread):
         """Returns how the link ended, None when that was here. `cancelled` says why there is another code."""
         if cancelled:
             self._show(STARTING, cancelled=True)
-        settings = self._config.data
-        if settings["cipher_enabled"] and not settings["hashed_password"]:
+        settings = dict(self._config.data)
+        has_own_key = bool(settings.get("accountKey"))  # Then the box is made at the yes, for the phone that was let in.
+        if not has_own_key and settings["cipher_enabled"] and not settings["hashed_password"]:
             raise LinkError(SIGN_IN)
         server, other_hosts = reachable_server(settings["server_url"])
         secret = get_random_bytes(crypto.SECRET_BYTES)
-        box = crypto.seal_box(secret, crypto.box_content(settings), get_random_bytes(crypto.NONCE_BYTES))
+        box = None if has_own_key else crypto.seal_box(
+            secret, crypto.box_content(settings), get_random_bytes(crypto.NONCE_BYTES))
         link_id, seconds = self._client.create(crypto.b64u(crypto.verifier(secret)), box)
         outcome = None
         try:
@@ -166,7 +169,7 @@ class _Attempt(threading.Thread):
             self._show(
                 WAITING, until=time.monotonic() + seconds, home=is_home_address(server), cancelled=cancelled,
                 rows=["".join("01"[dark] for dark in row) for row in rows])
-            outcome = self._watch(link_id)
+            outcome = self._watch(link_id, functools.partial(self._make_box, settings, secret) if has_own_key else None)
         except Exception as error:
             self._show_error(error)  # First of all: the server may take long to answer the next request.
         if outcome is None:
@@ -175,9 +178,24 @@ class _Attempt(threading.Thread):
             self._show(FAILED, reason=outcome)
         return outcome
 
-    def _watch(self, link_id):
+    @staticmethod
+    def _check_key(public_key):
+        """Before anybody is asked about a phone that could not be let in."""
+        try:
+            crypto.read_public_key(public_key)
+        except ValueError:
+            raise LinkError(SERVER) from None
+
+    @staticmethod
+    def _make_box(settings, secret, public_key):
+        try:
+            return crypto.seal_box_v2(secret, public_key, crypto.box_content_v2(settings))
+        except ValueError:
+            raise LinkError(SERVER) from None  # Not a key. No phone of ours sends such a thing.
+
+    def _watch(self, link_id, make_box):
         """Follow one link until the server has ended it. Returns None when it still has to be ended."""
-        phone, accepted, away_since = None, False, None
+        phone, accepted, away_since, sealed = None, False, None, ()
         while True:
             self._wake.wait(POLL_SEC)
             self._wake.clear()
@@ -186,7 +204,10 @@ class _Attempt(threading.Thread):
             let_in = self._let_in  # Can change while the server is asked.
             try:
                 if let_in and not accepted:
-                    accepted = self._client.approve(link_id, phone["number"])
+                    # Once for each phone: after a lost answer the same goes again.
+                    if make_box is not None and not sealed:
+                        sealed = make_box(public_key)
+                    accepted = self._client.approve(link_id, phone["number"], *sealed)
                 link = self._client.state(link_id)
             except LinkError as error:
                 away_since = away_since or time.monotonic()
@@ -194,15 +215,18 @@ class _Attempt(threading.Thread):
                     raise
                 continue
             away_since = None
-            state = link.pop("state")
+            state, key = link.pop("state"), link.pop("public_key", None)
             if state == "gone" and link["cancelled"]:
                 return CANCELLED
             if state == "gone":
                 return EXPIRED if phone is None else NOT_FINISHED if let_in else LEFT
             if state == CLAIMED and phone is None:
-                phone = link
+                phone, public_key = link, key  # The one that is shown is the one that gets in.
+                if make_box is not None:
+                    self._check_key(public_key)
                 self._show(CLAIMED, **phone)
-            elif state == CLAIMED and (link["number"] != phone["number"] or let_in and not accepted):
+            elif state == CLAIMED and (
+                    (link["number"], key) != (phone["number"], public_key) or let_in and not accepted):
                 self._show(FAILED, reason=LEFT)  # Another one waits than the one shown here.
                 return None
             elif state == DONE:

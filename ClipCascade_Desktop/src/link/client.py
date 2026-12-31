@@ -69,8 +69,8 @@ class LinkClient:
             result = None
         return result if isinstance(result, dict) else {}
 
-    def check(self):
-        """Raises LinkError when this server cannot do it, or not for this computer."""
+    def check(self, content=1):
+        """Raises LinkError when this server cannot do it, or not for this computer. `content` as in LINK.md."""
         try:
             answer = self._call("GET", LINKS_URL)
         except LinkError as error:
@@ -79,14 +79,17 @@ class LinkClient:
             # An older server shows its sign-in page for an address it does not know.
             self._call("GET", SERVER_MODE_URL)
             raise LinkError(NEEDS_UPDATE) from None
-        if answer.status_code != 200 or self._object(answer).get("version") != 1:
+        found = self._object(answer)
+        contents = found.get("contents", [1])
+        if answer.status_code != 200 or found.get("version") != 1 or not isinstance(contents, list) or content not in contents:
             raise LinkError(NEEDS_UPDATE)
         token = self._object(self._call("GET", CSRF_URL)).get("token")
         self._csrf = token if isinstance(token, str) else ""
 
-    def create(self, verifier, box):
-        """Returns the id of a new link and how many seconds it waits for a phone."""
-        answer = self._call("POST", LINKS_URL, {"verifier": verifier, "box": box})
+    def create(self, verifier, box=None):
+        """Returns the id of a new link and how many seconds it waits for a phone. Without a box it has content v 2."""
+        answer = self._call(
+            "POST", LINKS_URL, {"v": 2, "verifier": verifier} if box is None else {"verifier": verifier, "box": box})
         link = self._object(answer)
         link_id, seconds = link.get("id"), link.get("expiresInSeconds")
         if (answer.status_code not in (200, 201) or type(seconds) is not int or not 0 < seconds <= 3600
@@ -107,12 +110,17 @@ class LinkClient:
         if not known or link["state"] == "claimed" and not (
                 isinstance(number, str) and re.fullmatch("[0-9]{4}", number)):
             self._unexpected(LINKS_URL, answer.status_code)
-        return {"state": link["state"], "number": number, "kind": kind if kind in KINDS else "",
-                "name": clean_name(name) if isinstance(name, str) else ""}
+        found = {"state": link["state"], "number": number, "kind": kind if kind in KINDS else "",
+                 "name": clean_name(name) if isinstance(name, str) else ""}
+        if "publicKey" in link:  # Of the phone, for content v 2.
+            found["public_key"] = link["publicKey"]
+        return found
 
-    def approve(self, link_id, number):
+    def approve(self, link_id, number, public_key=None, box=None):
         """Whether the phone that shows this number was let in."""
-        return self._call("POST", f"{LINKS_URL}/{link_id}/approve", {"number": number}).status_code in (200, 204)
+        sealed = {} if box is None else {"publicKey": public_key, "box": box}
+        return self._call(
+            "POST", f"{LINKS_URL}/{link_id}/approve", {"number": number, **sealed}).status_code in (200, 204)
 
     def end(self, link_id):
         try:
