@@ -48,12 +48,19 @@ const button = label => app.root.findAll(node =>
 const press = async label => { await act(async () => { button(label).props.onPress(); }); };
 const report = async state => { await act(async () => { DeviceEventEmitter.emit('FILE_SHARING', JSON.stringify(state)); }); };
 const notifications = () => notifee.displayNotification.mock.calls.map(([notification]) => notification);
-const pressTab = async index => {
-  await act(async () => { app.root.findAll(node => node.props.accessibilityRole === 'tab' && node.props.onPress)[index].props.onPress(); });
+const pressTab = async name => {
+  const tab = app.root.findAll(node => node.props.accessibilityRole === 'tab' && node.props.onPress)
+    .find(node => node.findAll(child => child.props.children === en[`tab.${name}`]).length > 0);
+  await act(async () => { tab.props.onPress(); });
+};
+// The screen for sending stays behind the links, with a button of its own.
+const goBack = async () => {
+  const buttons = app.root.findAll(node => node.props.accessibilityLabel === en['common.back'] && typeof node.props.onPress === 'function');
+  await act(async () => { buttons.at(-1).props.onPress(); });
 };
 
-const start = async (server = HOME) => {
-  phone.write('server_url', server);
+const start = async () => {
+  phone.write('server_url', HOME);
   phone.write('username', 'an');
   phone.write('wsIsRunning', 'true');
   phone.runId = 'run';
@@ -165,7 +172,7 @@ test('the chosen files are still there after a look at the links', async () => {
   await openWithAFile(READY);
   await press(en['links.title']);
   await shows(en['links.none']);
-  await press(en['common.back']);
+  await goBack();
   await shows('a.pdf');
   expect(native.forget).not.toHaveBeenCalled();
   expect(native.linksSeen).toHaveBeenCalledTimes(1);
@@ -223,7 +230,7 @@ test('a receive link is made, or the reason is said', async () => {
   await press(en['links.makeNow']);
   expect(native.makeReceiveLink).toHaveBeenLastCalledWith(7 * DAY, 100_000_000);
   await shows(phone.links['inbox-id']);
-  await press(en['common.back']);
+  await goBack();
   await shows(en['links.receiveText']);
 });
 
@@ -265,7 +272,7 @@ test('the notice about it comes once and leads to the links', async () => {
   await until(() => phone.read('link_requests_told')?.includes(request().id), 'it to be remembered');
   expect(notifications().filter(({id}) => id === notice.id)).toHaveLength(1);
 
-  await pressTab(3);
+  await pressTab('settings');
   AppState.currentState = 'active';
   await act(async () => { await handleDownloadNotification({type: EventType.PRESS, detail: {notification: notice, pressAction: {id: 'default'}}}); });
   await shows(en['links.requestTitle']);
@@ -273,11 +280,11 @@ test('the notice about it comes once and leads to the links', async () => {
 
 test('the links are also behind the Share tab, whatever the server says about Share', async () => {
   await report(withLinks({links: [LINK]}));
-  await pressTab(2);
+  await pressTab('share');
   await until(() => button(en['links.title']), 'the way there');
   await press(en['links.title']);
   await shows('a.pdf');
-  await press(en['common.back']);
+  await goBack();
   await until(() => button(en['links.title']), 'the way there again');
 });
 
@@ -301,7 +308,7 @@ test('files from the Share menu wait for a link when there is no device', async 
 
 test('signing out forgets what opens files from receive links', async () => {
   global.fetch = jest.fn(async () => ({ok: true, status: 200, text: async () => 'OK', json: async () => ({})}));
-  await pressTab(3);
+  await pressTab('settings');
   await press(en['signOut.action']);
   await act(async () => { await Alert.alert.mock.calls.at(-1)[2].at(-1).onPress(); });
   await until(() => native.forgetReceiveLinks.mock.calls.length === 1, 'the keys to go');

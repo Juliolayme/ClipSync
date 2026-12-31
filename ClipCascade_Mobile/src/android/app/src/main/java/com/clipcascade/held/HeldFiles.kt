@@ -279,13 +279,10 @@ internal class HeldFiles(
     private fun lookNow() {
         try {
             val devices = asking.devices().orEmpty()
-            for ((id, isInbox) in links.toRemove()) {
-                if (isInbox) asking.deleteInbox(id) else asking.delete(id)
-                links.removed(id)
-            }
             // What moves during the question is not as the answer says.
             val held = synchronized(lock) { transfers.values.filterTo(HashSet()) { it.outgoing && (it.isHeld || it.outcome != null) } }
-            val known = links.known() - synchronized(lock) { transfers.values.filter { it.outcome == null }.map { it.id } }.toSet()
+            val moving = synchronized(lock) { transfers.values.filter { it.outcome == null }.map { it.id } }
+            val known = try { links.known() - moving.toSet() } catch (_: IOException) { null }
             // A server that was switched off has thrown everything away.
             val list = if (synchronized(lock) { accountBytes ?: 0 } > 0) asking.list() else HeldList()
             synchronized(lock) {
@@ -294,21 +291,33 @@ internal class HeldFiles(
                 forMe = list.forMe.filter { it.kind == HeldEntry.INBOX || it.kind == HeldEntry.DEVICE && accountKey != null }
             }
             val over = compare(if (accountKey == null) emptyList() else list.mine.filter { it.kind == HeldEntry.DEVICE }, held)
-            val lost = links.compare(list, known)
-            readRequests()
             host.changed()
-            receive()
+            fromDevices.receive()
             tellAgain()
             over.forEach(::delete)
-            lost.forEach {
-                asking.delete(it)
-                links.forget(it)
-            }
+            // Last, because nothing else has to wait for a phone that cannot open what it keeps of its links.
+            lookAtLinks(list, known ?: throw IOException("The links cannot be read"))
             misses = 0
         } catch (_: Refused) {
             lookIn(again(misses++))
         } catch (_: IOException) {
             lookIn(again(misses++))
+        }
+    }
+
+    private fun lookAtLinks(list: HeldList, known: Set<String>) {
+        val lost = links.compare(list, known)
+        readRequests()
+        host.changed()
+        fromLinks.receive()
+        for (id in lost) {
+            asking.delete(id)
+            links.forget(id)
+        }
+        for ((id, isInbox) in links.toRemove()) {
+            if (isInbox) asking.deleteInbox(id) else asking.delete(id)
+            links.removed(id)
+            host.changed()
         }
     }
 

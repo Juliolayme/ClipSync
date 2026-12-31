@@ -161,7 +161,8 @@ internal class HeldLinks(private val vault: Vault) {
                         if (!link.isReady || !link.isHere()) all[link.id] = link.ready(vault.server, inSeconds(secondsLeft!!))
                     !link.isReady && state == null -> all.remove(link.id)
                     !link.isReady || state == HeldEntry.COMING -> over.add(link.id)
-                    else -> found[link.id] = state ?: if (link.until < System.currentTimeMillis()) "expired" else "gone"
+                    state in ENDS -> found[link.id] = state!!
+                    else -> found[link.id] = if (link.until < System.currentTimeMillis()) "expired" else "gone"
                 }
             }
         }
@@ -230,6 +231,8 @@ internal class HeldLinks(private val vault: Vault) {
     }
 
     private companion object {
+        /** The words of the server that say how a link has ended. */
+        val ENDS = setOf("expired", "usedUp")
         val LOCAL = Regex("http://(localhost|127(\\.\\d{1,3}){3}|\\[::1])(:\\d+)?(/.*)?")
 
         /** To the minute, so that a list that says the same makes nothing new on the screens. */
