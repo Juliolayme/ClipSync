@@ -5,7 +5,7 @@ name: V1 end to end
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/found-3120, feat/key-review-apps, feat/kit-3130]
+    branches: [feat/v1-app, feat/next3, feat/found-3120, feat/key-review-apps, feat/kit-3130, feat/hold]
     paths:
       - "ClipCascade_Desktop/**"
       - "ClipCascade_Server/**"
