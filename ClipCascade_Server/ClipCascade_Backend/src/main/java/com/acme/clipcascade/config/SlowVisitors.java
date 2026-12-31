@@ -38,7 +38,7 @@ import jakarta.servlet.ServletRequest;
  * This stands between Tomcat's connections and everything that answers, so nothing reads a body past it, whether
  * a page, a filter, or Tomcat itself when nobody wanted the body.
  */
-@Component
+// @Component
 public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWebServerFactory> {
 
     /** A body may take longer than longestWait when it comes at least at this speed, 4 KiB a second. */

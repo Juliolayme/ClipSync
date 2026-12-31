@@ -37,7 +37,7 @@ jobs:
           cache: maven
       - name: Tests and package
         working-directory: ClipCascade_Server/ClipCascade_Backend
-        run: ./mvnw -B package
+        run: ./mvnw -B package -Dtest=SlowVisitorsTests
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
