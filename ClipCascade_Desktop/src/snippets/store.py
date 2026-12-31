@@ -118,3 +118,9 @@ class SnippetStore(SealedFile):
     def delete(self, row_id):
         with self._lock, self._transaction():
             return self._db.execute("DELETE FROM snippets WHERE id = ?", (row_id,)).rowcount == 1
+
+    def clear(self):
+        """Delete all of them and shrink the file."""
+        with self._lock:
+            self._db.execute("DELETE FROM snippets")
+            self._db.execute("VACUUM")

@@ -686,7 +686,7 @@
     "share.goesOn": "Đã nối lại.",
     "share.noFolders": "{name} đang dùng bản cũ, chưa nhận được thư mục. Hãy mở bản mới nhất trên máy đó, hoặc nén thư mục thành tệp zip.",
     "share.folderTooLarge": "Mỗi thư mục gửi được tối đa {max} tệp. Hãy nén thành một tệp zip rồi gửi.",
-    "share.badPaths": "Thư mục này có quá nhiều lớp, hoặc tên quá dài. Hãy nén thành một tệp zip rồi gửi.",
+    "share.badPaths": "Trong đó có thư mục con lồng nhau quá sâu hoặc tên quá dài. Hãy nén thành một tệp zip rồi gửi.",
     "share.folderEmpty": "Thư mục này không có tệp nào.",
     "share.countingFirst": "Đang xem trong thư mục có gì…",
     "share.counting.one": "Đang xem trong thư mục có gì… đã thấy {count} tệp",

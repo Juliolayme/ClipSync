@@ -292,8 +292,8 @@ STRINGS = {
         "help_hotkey": "Opens the history from any app.",
         "help_notify_received": "Shows a preview, which can also appear on your lock screen.",
         "help_notify_update": (
-            "Asks this app's page on GitHub when the app starts and once a day, without your name or account. "
-            "Turn it off and the app does not ask."
+            "When it starts and once a day, the app looks on GitHub for a newer version. "
+            "Your name and account are not sent."
         ),
 
         # A newer version (gui/update_window.py)
@@ -782,7 +782,7 @@ STRINGS = {
         "pause_open_end": "Until I turn it back on",
         "tray_resume": "Resume sync",
         "tray_arrived": "Arrived while paused: {count}…",
-        "pause_status": "Paused, {left}",
+        "pause_status": "Paused until {time}",
         "pause_status_open_end": "Paused until you turn it back on",
         "pause_left.one": "{count} minute left",
         "pause_left.other": "{count} minutes left",
@@ -831,6 +831,16 @@ STRINGS = {
         "link_nothing": "No tracking part that ClipCascade knows is in this link, so it stays as it is.",
         "link_none": "The last copy is not a single web address. Copy just the link, then try again.",
 
+        # Text from an image
+        "read_title": "Text in the image",
+        "read_working": "Reading the image on this computer…",
+        "read_stop": "Stop",
+        "read_check": "Text read from an image can be wrong. Check amounts, phone numbers and names.",
+        "read_nothing": "No text was found in this image.",
+        "read_slow": "This image took longer than 30 seconds, so reading was stopped.",
+        "read_failed": "This image could not be read.",
+        "read_gone": "This image is no longer in the history.",
+
         # Snippets
         "tab_history": "History",
         "tab_snippets": "Snippets",
@@ -862,6 +872,8 @@ STRINGS = {
             "Check that the disk is not full and that ClipCascade is not running twice, then try again."
         ),
         "snippets_start_again": "Begin a new list",
+        "snippets_clear_title": "Clear all snippets?",
+        "snippets_clear_text": "All snippets on this computer are deleted. This can't be undone. The history stays.",
         "snippet_edit": "Edit",
         "snippet_edit_title": "Edit snippet",
         "snippet_title_label": "Title (optional)",
@@ -893,6 +905,7 @@ STRINGS = {
         "item_send": "Send to my other devices",
         "item_clean_link": "Clean link…",
         "item_to_snippet": "Save as snippet…",
+        "item_read_image": "Get text from image…",
         "item_sent": "Sent to your other devices.",
         "item_not_sent": "Not sent. Check that sync is connected and sending is turned on.",
         "history_here": "Only on this device",
@@ -1205,7 +1218,7 @@ STRINGS = {
         "found_here": "{address} · chính máy này",
         "found_unnamed": "Một máy chủ",
         "found_advice": (
-            "Chỉ dùng trong mạng của bạn. Địa chỉ phải có trong cửa sổ của máy chủ."
+            "Chỉ dùng trong mạng của bạn. Hãy so địa chỉ này với địa chỉ ghi trong cửa sổ máy chủ."
         ),
 
         # Giải thích trong cửa sổ đăng nhập
@@ -1271,8 +1284,8 @@ STRINGS = {
         "help_hotkey": "Mở lịch sử từ bất kỳ ứng dụng nào.",
         "help_notify_received": "Thông báo có đoạn xem trước, có thể hiện cả trên màn hình khóa.",
         "help_notify_update": (
-            "App hỏi trang của app trên GitHub khi khởi động và mỗi ngày một lần, không gửi tên hay tài khoản của bạn. "
-            "Tắt đi thì app không hỏi nữa."
+            "Khi mở và mỗi ngày một lần, app xem trên GitHub đã có bản mới chưa. "
+            "App không gửi tên hay tài khoản của bạn."
         ),
 
         # Bản mới hơn
@@ -1534,7 +1547,7 @@ STRINGS = {
             "Máy chủ chỉ chuyển giúp tối đa {limit}. Bạn cho cả hai máy vào cùng một Wi-Fi rồi gửi lại."
         ),
         "files_end.used_up": (
-            "Máy chủ đã chuyển giúp hết mức của hôm nay hoặc của tháng này. "
+            "Máy chủ đã chuyển hết mức cho phép của hôm nay hoặc tháng này. "
             "Bạn cho cả hai máy vào cùng một Wi-Fi rồi gửi lại."
         ),
         "files_end.declined_off": "{device} đang tắt nhận tệp. Bạn bật nhận tệp trên máy đó rồi gửi lại.",
@@ -1555,7 +1568,7 @@ STRINGS = {
             "Không mở được “{file}”. Bạn kiểm tra tệp còn đó và không bị chương trình khác giữ rồi gửi lại."
         ),
         "files_end.damaged": "Tệp đến nơi không còn nguyên vẹn nên không được giữ lại. Bạn gửi lại nhé.",
-        "files_end.waited": "Đã chờ 10 phút mà chưa có mạng lại. Bạn kiểm tra mạng của cả hai máy rồi gửi lại.",
+        "files_end.waited": "Đã chờ 10 phút mà vẫn chưa có mạng. Bạn kiểm tra mạng của cả hai máy rồi gửi lại.",
         "files_end.forgotten": "ClipCascade trên {device} đã mở lại nên không gửi tiếp được. Bạn gửi lại từ đầu nhé.",
         "files_end.empty": "Thư mục này không có tệp nào.",
         "files_end.too_many": (
@@ -1746,8 +1759,8 @@ STRINGS = {
         "pause_minutes": "{count} phút",
         "pause_open_end": "Đến khi tôi bật lại",
         "tray_resume": "Tiếp tục đồng bộ",
-        "tray_arrived": "Đến lúc tạm dừng: {count} mục…",
-        "pause_status": "Tạm dừng, {left}",
+        "tray_arrived": "Nhận khi tạm dừng: {count} mục…",
+        "pause_status": "Tạm dừng đến {time}",
         "pause_status_open_end": "Tạm dừng đến khi bạn bật lại",
         "pause_left.one": "còn {count} phút",
         "pause_left.other": "còn {count} phút",
@@ -1796,6 +1809,16 @@ STRINGS = {
         "link_nothing": "Link này không có phần theo dõi nào mà app biết, nên app giữ nguyên.",
         "link_none": "Nội dung vừa chép không phải là một link. Bạn chép riêng link rồi thử lại.",
 
+        # Lấy chữ từ ảnh
+        "read_title": "Chữ trong ảnh",
+        "read_working": "Đang đọc chữ trong ảnh, ngay trên máy này…",
+        "read_stop": "Dừng",
+        "read_check": "Chữ đọc từ ảnh có thể sai. Bạn kiểm tra lại số tiền, số điện thoại và tên nhé.",
+        "read_nothing": "Không thấy chữ nào trong ảnh này.",
+        "read_slow": "Đọc ảnh này mất hơn 30 giây nên app đã dừng.",
+        "read_failed": "Chưa đọc được ảnh này.",
+        "read_gone": "Ảnh này không còn trong lịch sử.",
+
         # Mẫu câu
         "tab_history": "Lịch sử",
         "tab_snippets": "Mẫu câu",
@@ -1810,12 +1833,12 @@ STRINGS = {
         "snippets_count.other": "{count} mẫu câu",
         "snippets_state_title.no_store": "Máy này chưa lưu được mẫu câu",
         "snippets_state_text.no_store": (
-            "Kho mật khẩu của máy không có hoặc đang khóa, và app không ghi mẫu câu khi chưa bảo vệ được. "
+            "Kho mật khẩu của máy không có hoặc đang khóa, nên app chưa lưu mẫu câu an toàn được. "
             "Bạn mở khóa hoặc bật kho rồi thử lại."
         ),
         "snippets_state_title.key_lost": "Không mở được mẫu câu cũ",
         "snippets_state_text.key_lost": (
-            "Khóa của chúng không còn trong kho mật khẩu của máy. Nếu kho chỉ bị đổi hoặc đang khóa, bạn thử lại. "
+            "Khóa để mở mẫu câu không còn trong kho mật khẩu của máy. Nếu kho đang khóa hoặc vừa bị đổi, bạn thử lại. "
             "Bạn cũng có thể tạo danh sách mới, tệp cũ vẫn được giữ."
         ),
         "snippets_state_title.damaged": "Không mở được mẫu câu cũ",
@@ -1824,9 +1847,11 @@ STRINGS = {
         "snippets_state_text.newer": "Bạn cài bản mới nhất để xem. App không thay đổi gì trong đó.",
         "snippets_state_title.busy": "Lúc này chưa dùng được mẫu câu",
         "snippets_state_text.busy": (
-            "Bạn kiểm tra xem ổ đĩa có đầy không và ClipCascade có đang chạy hai lần không, rồi thử lại."
+            "Bạn xem ổ đĩa có đầy không và ClipCascade có đang mở hai lần không, rồi thử lại."
         ),
         "snippets_start_again": "Tạo danh sách mới",
+        "snippets_clear_title": "Xóa tất cả mẫu câu?",
+        "snippets_clear_text": "Mọi mẫu câu trên máy này sẽ bị xóa và bạn không lấy lại được. Lịch sử sao chép vẫn còn.",
         "snippet_edit": "Sửa",
         "snippet_edit_title": "Sửa mẫu câu",
         "snippet_title_label": "Tên (không bắt buộc)",
@@ -1858,16 +1883,17 @@ STRINGS = {
         "item_send": "Gửi đi",
         "item_clean_link": "Làm sạch link…",
         "item_to_snippet": "Lưu thành mẫu câu…",
+        "item_read_image": "Lấy chữ từ ảnh…",
         "item_sent": "Đã gửi sang các máy khác của bạn.",
         "item_not_sent": "Chưa gửi được. Bạn kiểm tra xem đã kết nối và đã bật gửi chưa.",
         "history_here": "Chỉ trên máy này",
-        "history_while_paused": "Đến lúc tạm dừng",
+        "history_while_paused": "Nhận khi tạm dừng",
 
         # Chương trình không đồng bộ
         "programs_title": "Chương trình không đồng bộ",
         "programs_text": (
-            "Nội dung bạn chép trong các chương trình này không rời khỏi máy. Hệ thống không phải lúc nào cũng "
-            "cho biết bạn chép từ chương trình nào. Khi đó nội dung vẫn được đồng bộ như thường."
+            "Nội dung bạn chép trong các chương trình này ở lại trên máy. Đôi khi máy không cho biết bạn chép từ "
+            "chương trình nào, khi đó nội dung vẫn được đồng bộ như thường."
         ),
         "programs_empty": "Chưa có chương trình nào. Bạn thêm ở dưới.",
         "programs_add": "Thêm",
@@ -1987,6 +2013,19 @@ def system_language():
 
 def resolve_language(preference):
     return preference if preference in LANGUAGES else system_language()
+
+
+# The terminal app has another menu, in English only, and no history (cli/tray.py).
+TERMINAL_WORDS = {
+    "tray_logout": "Logoff and Quit",
+    "tray_sign_in_again": "Logoff and Quit",
+    "notify_sign_in_needed_message": "Perhaps you did it on another device, or changed the password. "
+                                     "Choose “{menu}” in the menu, then start ClipCascade again.",
+}
+
+
+def use_terminal_words():
+    STRINGS["en"].update(TERMINAL_WORDS)
 
 
 def set_language(preference):

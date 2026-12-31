@@ -207,6 +207,17 @@ class TestLanguageChoice(unittest.TestCase):
             self.assertEqual(i18n.set_language("xx"), "vi")
             self.assertEqual(i18n.set_language(None), "vi")
 
+    def test_the_terminal_app_names_what_is_in_its_own_menu(self):
+        with open(os.path.join(SRC_DIR, "cli", "tray.py"), encoding="utf-8") as source:
+            menu = source.read()
+        with mock.patch.dict(i18n.STRINGS["en"]):  # Put back afterwards.
+            i18n.use_terminal_words()
+            for key in ("tray_logout", "tray_sign_in_again"):
+                self.assertIn(f"{i18n.t(key)}\", self._on_", menu)
+            notice = i18n.t("notify_sign_in_needed_message", menu=i18n.t("tray_sign_in_again"))
+        self.assertIn("“Logoff and Quit”", notice)
+        self.assertNotIn("history", notice, "it keeps none")
+
     def test_counts(self):
         i18n.set_language("en")
         self.assertEqual(i18n.tn("history_count", 1), "1 item")

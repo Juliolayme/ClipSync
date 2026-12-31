@@ -2,6 +2,8 @@
 
 Mất khoảng 35 phút, chưa tính hai mục phải chờ. Ghi Đạt hoặc điều bạn thấy. Kết quả nào bạn đã thử ở bản trước thì vẫn tính. Ít thời gian thì thử mục 1 đến 3 và mục 12.
 
+"Ở khay" nghĩa là: bấm chuột phải vào biểu tượng ClipCascade cạnh đồng hồ của máy tính. Nếu không thấy biểu tượng, bấm mũi tên nhỏ cạnh đồng hồ.
+
 ## Mới trong bản này
 
 | # | Việc thử | Mong đợi | Kết quả |
@@ -16,7 +18,7 @@ Mất khoảng 35 phút, chưa tính hai mục phải chờ. Ghi Đạt hoặc �
 | 8 | Chép một link Facebook, YouTube hoặc Shopee rồi chọn **Làm sạch link** trong lịch sử | Link mới ngắn hơn và vẫn mở đúng trang | |
 | 9 | Mở **Thiết bị đang đăng nhập…** ở khay, đăng xuất điện thoại | Khoảng 10 giây sau điện thoại báo **Đã bị đăng xuất**, lịch sử vẫn còn | |
 | 10 | Đăng xuất trên điện thoại, đứng cùng Wi-Fi với máy chủ | Màn hình đăng nhập hiện tên máy và địa chỉ. Bấm vào là điền xong địa chỉ | |
-| 11 | Khởi động lại bộ phát Wi-Fi, hoặc đổi địa chỉ của máy tính chạy máy chủ | App trên điện thoại và máy tính khác tự nối lại trong khoảng một phút, có một dòng báo địa chỉ mới | |
+| 11 | Tắt bộ phát Wi-Fi một phút rồi bật lại | Khi có mạng, app trên điện thoại và máy tính khác tự nối lại trong khoảng một phút. Nếu máy chủ nhận địa chỉ mới thì có một dòng báo địa chỉ đó | |
 
 ## Mã QR và tab Chia sẻ, có từ bản 3.11.0
 
@@ -36,7 +38,7 @@ Mất khoảng 35 phút, chưa tính hai mục phải chờ. Ghi Đạt hoặc �
 | 18 | Máy tính gửi tệp lớn sang điện thoại, đang gửi thì bấm **Hủy** trên điện thoại | Hai máy đều báo đã hủy, không còn tệp dở | |
 | 19 | Cập nhật app khi đồng bộ đang bật | Đồng bộ tự chạy lại. Nếu điện thoại không cho, khoảng nửa phút sau có thông báo để bạn bấm | |
 | 20 | Chép trên điện thoại rồi bấm **Gửi nội dung vừa chép** | Máy tính nhận đúng | |
-| 21 | Thêm ô cài đặt nhanh trên điện thoại rồi bấm | Báo đã gửi, máy tính nhận được | |
+| 21 | Trong **Cài đặt** của app trên điện thoại, bấm **Thêm nút**. Chép một câu, vuốt từ mép trên màn hình xuống rồi bấm nút đó | Báo đã gửi, máy tính nhận được | |
 | 22 | Nhấn Ctrl+Alt+H trên bàn phím, gõ tìm không dấu, Enter | Mở nhanh, chép đúng mục | |
 | 23 | Tắt màn hình điện thoại 30 phút rồi chép trên máy tính | Mở điện thoại là dán được | |
 | 24 | Cho máy tính ngủ 10 phút rồi mở lại | App tự kết nối lại | |

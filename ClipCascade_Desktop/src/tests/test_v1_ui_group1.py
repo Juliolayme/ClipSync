@@ -14,7 +14,7 @@ import v1_support
 v1_support.ensure_crypto()
 
 import i18n  # noqa: E402
-from PIL import ImageGrab  # noqa: E402
+from PIL import Image, ImageDraw, ImageGrab  # noqa: E402
 
 from core.config import Config  # noqa: E402
 from history import key as history_key  # noqa: E402
@@ -158,6 +158,10 @@ class TestLooks(HistoryWindowCase):
 
             window._ask_delete_snippet(window.list.items[0])
             self.inspect(window.root, f"snippet-delete-{name}", window.theme)
+            window._close_prompt()
+
+            window.clear_button.invoke()
+            self.inspect(window.root, f"snippets-clear-{name}", window.theme)
             window.close()
 
     def test_many_words_to_fill_in(self):
@@ -241,6 +245,124 @@ class TestLooks(HistoryWindowCase):
             window.close()
 
 
+class FakeReader:
+    """Stands in for ocr/service.py. It answers when told to."""
+
+    def __init__(self, state="done", text="HÓA ĐƠN TIỀN ĐIỆN\n\nTiền điện chưa thuế 612.480\nThuế GTGT 8% 48.998"):
+        self.answer = state, text
+        self.go_on, self.stops = threading.Event(), 0
+
+    def begin(self):
+        return "job"
+
+    def read(self, content, job):
+        self.go_on.wait(20)
+        return self.answer
+
+    def stop(self):
+        self.stops += 1
+
+
+class TestTextFromAnImage(HistoryWindowCase):
+    def open_with(self, reader, marks=()):
+        image = Image.new("RGB", (900, 600), "white")
+        ImageDraw.Draw(image).rectangle((80, 80, 700, 140), fill=(60, 60, 60))
+        window = self.open(HISTORY[1:2], prepare=lambda: self.service.store().add_image(image, marks=marks))
+        self.panel.reader = reader
+        self.addCleanup(reader.go_on.set)
+        window.refresh()
+        pump(window.root, lambda: window.reads_images)
+        return window
+
+    def begin(self, window):
+        window._read_image(next(item for item in window.list.items if item["kind"] == "image"))
+        self.assertEqual(window.read_state.cget("text"), i18n.t("read_working"))
+
+    def test_looks(self):
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            window = self.open_with(FakeReader())
+            self.begin(window)
+            self.inspect(window.root, f"read-working-{name}", window.theme)
+            self.panel.reader.go_on.set()
+            pump(window.root, lambda: window._reading is None)
+            self.inspect(window.root, f"read-done-{name}", window.theme)
+            window.root.geometry(f"{window.theme.px(400)}x{window.theme.px(360)}")
+            self.inspect(window.root, f"read-done-small-{name}", window.theme)
+            self.assertGreater(window.read_field.winfo_height(), 2 * window.theme.body.metrics("linespace"))
+            window._close_prompt()
+            self.inspect(window.root, f"read-list-{name}", window.theme)
+            window.close()
+            window = self.open_with(FakeReader("slow", ""))
+            self.begin(window)
+            self.panel.reader.go_on.set()
+            pump(window.root, lambda: window._reading is None)
+            self.inspect(window.root, f"read-slow-{name}", window.theme)
+            window.close()
+
+    def test_only_offered_for_images_and_where_it_works(self):
+        window = self.open_with(FakeReader())
+        label = i18n.t("item_read_image")
+        image, text = window.list.items
+        self.assertIn(label, [entry[0] for entry in window._history_menu(image)])
+        self.assertNotIn(label, [entry[0] for entry in window._history_menu(text)])
+        window.reads_images = False
+        self.assertNotIn(label, [entry[0] for entry in window._history_menu(image)])
+
+    def test_read_correct_and_copy_with_the_keyboard(self):
+        window = self.open_with(FakeReader(), marks=(HERE,))
+        window._menu_for_selected()
+        self.choose(self.menus[-1], i18n.t("item_read_image"))
+        self.assertEqual(self.copied, [])
+        self.panel.reader.go_on.set()
+        pump(window.root, lambda: window._reading is None)
+        self.assertEqual(window.read_field.get("1.0", "end-1c"), self.panel.reader.answer[1])
+        self.assertEqual(self.copied, [], "nothing is copied before the user says so")
+        window.read_field.delete("1.0", "end")
+        self.key(window, "<Control-Return>", window.read_field)
+        self.assertIsNotNone(window.prompt, "there is nothing to copy")
+        window.read_field.insert("1.0", "đã sửa\ndòng hai")
+        self.key(window, "<Control-Return>", window.read_field)
+        pump(window.root, lambda: self.copied)
+        self.assertEqual(self.copied, [("đã sửa\ndòng hai", True)], "the image stays here, and so does its text")
+
+    def test_found_by_its_text_afterwards(self):
+        window = self.open_with(FakeReader())
+        self.panel.reader.go_on.set()
+        self.begin(window)
+        pump(window.root, lambda: window._reading is None)
+        window._close_prompt()
+        window.search_var.set("hoa don tien")
+        pump(window.root, lambda: [item["kind"] for item in window.list.items] == ["image"])
+        window._read_image(window.list.items[0])  # Not read a second time.
+        self.panel.reader = FakeReader("failed", "")
+        pump(window.root, lambda: window._reading is None)
+        self.assertTrue(window.read_field.get("1.0", "end").startswith("HÓA ĐƠN"))
+
+    def test_stopping(self):
+        window = self.open_with(FakeReader())
+        reader = self.panel.reader
+        self.begin(window)
+        self.key(window, "<Escape>")
+        self.assertIsNone(window.prompt)
+        pump(window.root, lambda: reader.stops == 1)
+        reader.go_on.set()  # An answer that comes all the same must not open anything.
+        pump(window.root)
+        self.assertIsNone(window.prompt)
+
+    def test_what_it_says_when_there_is_no_text(self):
+        for state, expected in (("done", "read_nothing"), ("slow", "read_slow"), ("failed", "read_failed"),
+                                ("gone", "read_gone"), ("stopped", "read_failed")):
+            window = self.open_with(FakeReader(state, ""))
+            self.panel.reader.go_on.set()
+            self.begin(window)
+            pump(window.root, lambda: window._reading is None)
+            self.assertEqual(window.read_state.cget("text"), i18n.t(expected))
+            self.key(window, "<Return>")  # The button has the focus and closes the page.
+            self.assertIsNone(window.prompt)
+            window.close()
+
+
 class TestSnippetsTab(HistoryWindowCase):
     def test_changing_over_with_the_keyboard(self):
         window = self.open([("trong lịch sử", "local", ())], SNIPPETS)
@@ -255,7 +377,7 @@ class TestSnippetsTab(HistoryWindowCase):
         pump(window.root, lambda: self.titles(window) == ["trong lịch sử"])
         self.key(window, "<Control-Key-2>")
         pump(window.root, lambda: len(window.list.items) == 3)
-        self.assertFalse(window.enabled_box.winfo_viewable() or window.clear_button.winfo_viewable())
+        self.assertFalse(window.enabled_box.winfo_viewable())
 
     def test_the_chosen_tab_has_room_for_its_bold_letters(self):
         for language in i18n.LANGUAGES:
@@ -331,6 +453,57 @@ class TestSnippetsTab(HistoryWindowCase):
         delete = [button for button in descendants(window.prompt) if isinstance(button, ttk.Button)][-1]
         delete.invoke()
         pump(window.root, lambda: len(window.list.items) == 2)
+
+    def test_deleting_all_of_them(self):
+        window = self.open([("trong lịch sử", "local", ())], SNIPPETS, tab="snippets")
+        window.clear_button.invoke()
+        pump(window.root)
+        self.assertIn(i18n.t("snippets_clear_title"), [str(label.cget("text")) for label in descendants(window.prompt)
+                                                       if isinstance(label, ttk.Label)])
+        self.assertIsInstance(window.root.focus_get(), ttk.Button)
+        self.key(window, "<Return>")  # The safe answer has the focus.
+        self.assertIsNone(window.prompt)
+        self.assertEqual(self.snippets.snapshot()["total"], 3)
+        window.clear_button.invoke()
+        [button for button in descendants(window.prompt) if isinstance(button, ttk.Button)][-1].invoke()
+        pump(window.root, lambda: not window.list.items)
+        self.assertTrue(window.clear_button.instate(["disabled"]))
+        self.assertEqual(len(self.service.list()), 1, "the history stays")
+
+    def test_every_button_without_a_mouse(self):
+        """F6 goes round them. Tk 8.6 tells a screen reader no names, so there is nothing to give it here."""
+        window = self.open([("a", "local", ())], SNIPPETS)
+        pump(window.root, lambda: window.pause_button.winfo_viewable())
+
+        def round_trip(sequence="<F6>"):
+            seen = []
+            self.key(window, sequence, window.search_entry)
+            while window.root.focus_get() is not window.search_entry:
+                seen.append(window.root.focus_get())
+                self.key(window, sequence)
+            return seen
+
+        self.assertEqual(round_trip(), [window.enabled_box, window.pause_button, window.clear_button])
+        self.assertEqual(round_trip("<Shift-F6>"), [window.clear_button, window.pause_button, window.enabled_box])
+        window._show_tab("snippets")
+        pump(window.root, lambda: len(window.list.items) == 3)
+        self.assertEqual(round_trip(), [window.new_button, window.pause_button, window.clear_button])
+        self.pause.begin()
+        pump(window.root, lambda: window.pause_bar.winfo_viewable())
+        self.assertEqual(round_trip(), [window.new_button, window.resume_button, window.clear_button])
+        for _ in range(2):
+            self.key(window, "<F6>")
+        self.assertIs(window.root.focus_get(), window.resume_button)
+        self.key(window, "<Return>")
+        pump(window.root, lambda: not window.pause_bar.winfo_viewable())
+        self.assertFalse(self.pause.active)
+        self.assertIs(window.root.focus_get(), window.search_entry, "the button that had the keyboard is gone")
+        window._show_tab("history")
+        pump(window.root, lambda: self.titles(window) == ["a"])
+        self.key(window, "<F6>", window.search_entry)
+        self.key(window, "<Return>")
+        pump(window.root, lambda: not self.service.enabled)
+        self.assertEqual(self.copied, [], "Enter on the switch copies nothing")
 
     def test_using_one(self):
         window = self.open(snippets=[("Ngoặc", "{{a}} giữ nguyên"), ("Thư", LETTER)], tab="snippets")
@@ -462,7 +635,7 @@ class TestPausing(HistoryWindowCase):
         pump(window.root, lambda: window.pause_button.winfo_viewable())
         self.pause.begin(5)  # From the tray.
         pump(window.root, lambda: window.pause_bar.winfo_viewable())
-        window.resume_button.invoke()
+        self.key(window, "<Control-p>", window.search_entry)
         pump(window.root, lambda: not window.pause_bar.winfo_viewable())
         self.assertEqual(window.tab, "snippets")
 

@@ -11,6 +11,7 @@ const {STRINGS: {en}} = require('../Strings');
 
 let mockClient;
 let mockSockets;
+let mockPeer;
 let mockChannel;
 jest.mock('@stomp/stompjs', () => ({
   Client: class {
@@ -39,7 +40,10 @@ jest.mock('react-native-webrtc', () => ({
       mockChannel = {readyState: 'open', bufferedAmount: 0, sent: [], send(message) { this.sent.push(message); }, close() { this.readyState = 'closed'; }};
       return mockChannel;
     }
+    constructor() { mockPeer = this; }
     async createOffer() { return {}; }
+    async createAnswer() { return {}; }
+    async setRemoteDescription() {}
     async setLocalDescription() {}
     close() {}
   },
@@ -362,6 +366,27 @@ describe('directly', () => {
     expect(sentPacket().parts).toBe(0);
     say(other.name);
     await until(() => sentPacket().parts, 'the text to be sent');
+    expect(await contentOf('text', sentPacket().packet)).toBe('hello');
+  });
+
+  test('a name that comes before the channel is there counts as well', async () => {
+    await start('P2P');
+    await until(() => signaling, 'the connection to the server');
+    await signaling.onopen();
+    await signaling.onmessage({data: JSON.stringify({type: 'ASSIGNED_ID', peerId: 'b'})});
+    await signaling.onmessage({data: JSON.stringify({type: 'PEER_LIST', peers: ['a', 'b']})});
+    await signaling.onmessage({data: JSON.stringify({type: 'OFFER', fromPeerId: 'a', toPeerId: 'b', offer: {type: 'offer', sdp: ''}})});
+    await until(() => mockPeer?.ondatachannel, 'the connection to the other device');
+    const {DeviceEventEmitter} = require('react-native');
+    const hello = JSON.stringify({_cc_keepalive: true, capabilities: {version: 1, transferFormats: ['ccb1'], receiveLimitBytes: null}, session: other.name});
+    DeviceEventEmitter.emit('dataChannelReceiveMessage', {reactTag: 'another', type: 'text', data: hello.replace(other.name, 'A'.repeat(22))});
+    DeviceEventEmitter.emit('dataChannelReceiveMessage', {reactTag: 'this', type: 'text', data: hello});
+    const channel = mockPeer.createDataChannel();
+    channel._reactTag = 'this';
+    await mockPeer.ondatachannel({channel});
+    await channel.onopen();
+    phoneName = () => JSON.parse(channel.sent[0]).session;
+    expect(await tapSend('hello')).toBe('sent');
     expect(await contentOf('text', sentPacket().packet)).toBe('hello');
   });
 

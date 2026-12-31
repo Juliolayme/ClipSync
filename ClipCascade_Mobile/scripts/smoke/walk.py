@@ -4312,6 +4312,7 @@ class Walk:
 
     def the_account_changes_to_the_new_key(self):
         self.server_database(keep="before-the-change")
+        open_tab("home")
         self.is_connected(timeout=120)
         self.open_form()
         started = time.time()
@@ -4349,24 +4350,46 @@ class Walk:
         if self.peer.dropped:
             problem(f"The second device could not take everything: {self.peer.dropped}")
 
-    def what_nobody_should_take_is_dropped(self):
-        self.peer.send("Chữ cũ hơn")
+    @staticmethod
+    def left_out():
+        """What the app says it has left out on its connections, without content: {why: how often}"""
+        found = {}
+        for why in re.findall(r"A packet was left out \((\w+), ", adb("logcat", "-d", "-s", "ReactNativeJS").decode(errors="replace")):
+            found[why] = found.get(why, 0) + 1
+        return found
+
+    def recorded_packets_are_dropped(self):
+        older_text, newer_text = "Chữ cũ hơn", "Chữ mới hơn"
+        before = self.left_out()
+        self.peer.send(older_text)
         older = self.peer.last_packet
-        self.peer.send("Chữ mới hơn")
         open_tab("history")
-        wait_for("Chữ mới hơn")
+        wait_for(older_text)
+        self.peer.send(newer_text)
+        wait_for(newer_text)
         self.peer.last_packet = older
         self.peer.send_again()
         self.peer.send_readable("Ai cũng đọc được")
         kind, size, packet, receivers = older
-        self.peer.last_packet = kind, size, packet[:25] + b"\x7f" + packet[26:], receivers  # as if by another sender
+        self.peer.last_packet = kind, size, packet[:25] + bytes([packet[25] ^ 1]) + packet[26:], receivers  # as if by another sender
         self.peer.send_again()
         time.sleep(4)
         nodes = read_nodes()
+        after = self.left_out()
+        new = {why: count - before.get(why, 0) for why, count in after.items() if count != before.get(why, 0)}
+        print("left out:", new)
+        if new != {"old": 1, "changed": 1}:
+            problem(f"The phone left out {new}")
         if find(nodes, "Ai cũng đọc được"):
             problem("The phone took something readable")
-        if find(nodes, "Chữ cũ hơn").box[1] < find(nodes, "Chữ mới hơn").box[1] or clipboard() != "Chữ mới hơn":
-            problem("A recorded packet replaced a newer text")
+        if find(nodes, older_text).box[1] < find(nodes, newer_text).box[1]:
+            print_nodes(nodes)
+            problem("A recorded packet is on top of a newer text")
+        if (there := clipboard()) != newer_text:
+            problem(f"On the clipboard is not the newer text but {there!r}")
+
+    def what_nobody_should_take_is_dropped(self):
+        self.recorded_packets_are_dropped()
         open_tab("home")
         if find(read_nodes(), t("account.otherKey")):
             problem("The app speaks of another key too early")

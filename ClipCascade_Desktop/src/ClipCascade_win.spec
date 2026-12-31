@@ -1,11 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
+from PyInstaller.utils.hooks import collect_delvewheel_libs_directory, copy_metadata
 
+# Reading the text on images: Tesseract, what it needs, and all their licences.
+reading_datas, reading_binaries = collect_delvewheel_libs_directory('tesserocr')
+reading_datas += copy_metadata('tesserocr') + [('tessdata', 'tessdata')]
 
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=[],
-    datas=[],
+    binaries=reading_binaries,
+    datas=reading_datas,
     hiddenimports=['plyer.platforms.win.notification'],
     hookspath=[],
     hooksconfig={},

@@ -62,7 +62,8 @@ def _day_number(moment):
 
 def item_title(item):
     if item["kind"] == "image":
-        return t("history_image", width=item["width"], height=item["height"])
+        size = t("history_image", width=item["width"], height=item["height"])
+        return f"{size} · {item['found']}" if item.get("found") else size
     return item["text"]
 
 
@@ -87,8 +88,14 @@ def pause_left(pause):
 
 
 def pause_status(pause):
-    """For the tray: short, and without a full stop."""
-    return t("pause_status_open_end") if pause["left"] is None else t("pause_status", left=pause_left(pause))
+    """For the tray: short, and without a full stop.
+
+    It names the time of the end and not the minutes left: a menu that changes every minute can close
+    under the user's hand.
+    """
+    if pause["left"] is None:
+        return t("pause_status_open_end")
+    return t("pause_status", time=time.strftime("%H:%M", time.localtime(pause["until"])))
 
 
 def pause_text(pause):

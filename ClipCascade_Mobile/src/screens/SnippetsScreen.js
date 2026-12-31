@@ -102,6 +102,8 @@ export default function SnippetsScreen({top, onCopy, onEdit, onFill, notify}) {
         </View>
       }
       ListEmptyComponent={empty}
+      ListFooterComponent={shown.length > 0 && !query
+        ? <TextButton label={t('snippets.clear')} danger onPress={clear} /> : null}
       renderItem={({item, index}) => (
         <Row
           snippet={item}
