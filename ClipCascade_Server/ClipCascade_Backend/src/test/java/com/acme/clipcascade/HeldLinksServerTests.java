@@ -678,6 +678,7 @@ class HeldLinksServerTests {
             }
             refused(404, "gone", hoa.get("/open/links/" + link + "/records/0", "X-Ticket", ticket));
         }
+        assertEquals(405, hoa.call("HEAD", "/open/links/" + link + "/records/0", BodyPublishers.noBody()).statusCode());
         assertEquals(200, hoa.get("/open/links/" + link).statusCode());
         long used = server.getBean(TrafficBudget.class).month().usedBytes();
         assertTrue(used >= 11L * 8 * RECORD && used < 11L * 8 * RECORD + PIECE, used + " bytes counted");

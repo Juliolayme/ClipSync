@@ -17,7 +17,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
+import java.util.function.IntPredicate;
 
 import org.apache.coyote.CloseNowException;
 import org.slf4j.Logger;
@@ -114,12 +114,13 @@ class HeldFolder {
     }
 
     /**
-     * Writes so many bytes of the body at this place, or nothing. {@code goesOn} is asked all the time.
+     * Writes so many bytes of the body at this place, or nothing. {@code comes} is told each time how many
+     * have come, and says whether to go on.
      *
      * @throws CloseNowException when the body breaks off or takes too long
      * @throws IOException       when the disk is the reason
      */
-    void append(String id, long at, long length, InputStream body, BooleanSupplier goesOn) throws IOException {
+    void append(String id, long at, long length, InputStream body, IntPredicate comes) throws IOException {
         try (FileChannel file = open(id, StandardOpenOption.WRITE)) {
             if (file.size() < at) {
                 throw new IOException("Something is missing in the file");
@@ -127,7 +128,7 @@ class HeldFolder {
             boolean whole = false;
             try {
                 file.truncate(at).position(at); // More is there when the server was stopped in the middle of it.
-                copy(body, length, file, goesOn);
+                copy(body, length, file, comes);
                 file.force(false);
                 whole = true;
             } finally {
@@ -138,11 +139,11 @@ class HeldFolder {
         }
     }
 
-    private static void copy(InputStream body, long length, FileChannel file, BooleanSupplier goesOn) throws IOException {
+    private static void copy(InputStream body, long length, FileChannel file, IntPredicate comes) throws IOException {
         byte[] chunk = new byte[(int) Math.min(CHUNK_BYTES, length)];
         for (long left = length; left > 0;) {
             int got = read(body, chunk, (int) Math.min(chunk.length, left));
-            if (got < 0 || !goesOn.getAsBoolean()) {
+            if (got < 0 || !comes.test(got)) {
                 throw new CloseNowException();
             }
             ByteBuffer waiting = ByteBuffer.wrap(chunk, 0, got);

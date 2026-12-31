@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -389,10 +390,13 @@ class HeldLinksTests {
         // And whoever breaks off again and again gets to twice as much on the way.
         String broken = id();
         String last = links.upload(inbox, broken, NOTE, PIECE).ticket();
+        for (int i = 0; i < 20; i++) { // As long as nothing comes, nothing counts.
+            assertThrows(CloseNowException.class, () -> links.append(inbox, broken, last, 0, RECORD, InputStream.nullInputStream()));
+        }
         for (int i = 0; i < 6; i++) {
             assertEquals(0, links.received(inbox, broken, last));
             assertThrows(CloseNowException.class, () -> links.append(inbox, broken, last, 0, RECORD,
-                    new ByteArrayInputStream(random(1000))));
+                    new ByteArrayInputStream(random(RECORD - 1))));
         }
         refused("full", () -> links.received(inbox, broken, last));
         refused("full", () -> append(inbox, broken, last, 0, random(RECORD)));

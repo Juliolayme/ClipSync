@@ -34,10 +34,11 @@ class LogoutOthersTests {
         logins.registerNewSession("other", lan);
         String code = links.create("lan", "kept", "kept", new byte[32], "box");
         LiveWebSocketService sockets = mock(LiveWebSocketService.class);
+        HeldFiles held = mock(HeldFiles.class);
         SessionService sessions = new SessionService(logins, mock(UserService.class),
                 new StaticListableBeanFactory().getBeanProvider(JdbcIndexedSessionRepository.class), mock(JdbcTemplate.class),
                 sockets, links, mock(FileShareWebSocketHandler.class), mock(ShareWebSocketHandler.class),
-                mock(HeldFiles.class));
+                held);
 
         sessions.logoutOthers("lan", "kept");
 
@@ -46,5 +47,6 @@ class LogoutOthersTests {
         assertTrue(logins.getSessionInformation("other").isExpired());
         assertEquals(DeviceLinkService.State.GONE, links.status(code, "kept").state());
         verify(sockets).disconnectLogins(java.util.Set.of("other"));
+        verify(held).signedOut("lan", java.util.Set.of("other"));
     }
 }

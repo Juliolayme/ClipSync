@@ -625,7 +625,8 @@ need the CSRF token (`403` without). For each device that is signed out:
   that it has left;
 - a code for a phone that it was showing ends, also one that somebody has just said yes to. A phone
   that it let in earlier stays: it is a device of its own;
-- files that the server kept for it are deleted, and so are those that it had not finished sending;
+- files that the server kept for it are deleted, and so are [those that it has sent](#files-for-a-device-that-is-off) and
+  nobody has taken yet. The devices that they were for are not told;
 - the user's other devices on `/filesharing` get `SIGNED_OUT`, so that files which go straight
   between two devices stop as well.
 
@@ -1040,7 +1041,9 @@ answers and refusals, and what the apps do. In short:
 
 Only the login that sent a parcel can add to it or delete it, and only the login that it is for can read it. Everybody else
 gets the answer for a parcel that is not there. A parcel is deleted 24 hours after `ready`, one that is not finished an hour
-after its last record, and both when the login of the receiver ends. The rows are in the table `held_parcels`, the content in
+after its last record, or 10 minutes after `POST /held` when none has come, and all of them when the login of the receiver
+ends. When the login of the sender is ended by another one or by a new password, what waits goes too; when a device signs
+itself out, it stays. The rows are in the table `held_parcels`, the content in
 `CC_HELD_FILES_DIR`. The two belong together, and what has no partner is deleted when the server starts and every minute.
 
 ## Links for people without an account
@@ -1121,7 +1124,7 @@ who is signed in, `CC_SHARE_GUEST_RELAY_MiB` for a guest. A frame counts as 256 
 | `SIGNAL` frames of one room | 128 KiB in all, counted as received and as sent, also when guests are sent away. With `"stays"` on both sides as much again within 5 minutes, while the address has something left |
 | What one connection uses for anything that is not passed on: its own frames, pings with their answers, frames for nobody | 64 KiB, and as much again every 10 minutes; 64 bytes are added for each frame |
 | All of that and the `SIGNAL` frames of one address | 4 MiB, and as much again every 10 minutes; after 128 MiB in a day every 40 minutes. Then nothing new begins for a few minutes, pairs go on |
-| Request threads that read here at one moment | 96 of 200, 8 for one address; the others are read a moment later |
+| Request threads that read here at one moment | 96 of 400, 8 for one address; the others are read a moment later |
 | One piece of 16 KiB to a client | 15 seconds |
 | Without a room | 30 seconds |
 | Waiting for a slow client | From 512 KiB on the server stops reading from the other side, with many slow ones from 64 KiB on. Last resort: 8 MiB, and an eighth of the heap for everybody together, then whoever takes up most is closed |

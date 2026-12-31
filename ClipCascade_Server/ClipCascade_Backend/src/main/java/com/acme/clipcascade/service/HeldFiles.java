@@ -18,6 +18,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 
 import org.apache.coyote.CloseNowException;
 import org.slf4j.Logger;
@@ -55,6 +57,8 @@ public class HeldFiles {
     private static final Duration KEPT = Duration.ofHours(HOURS);
     private static final Duration KEPT_FROM_VISITORS = Duration.ofDays(7);
     private static final Duration UNFINISHED = Duration.ofHours(1);
+    /** Room that somebody asked for and never uses is there for others again after this time. */
+    private static final Duration UNUSED = Duration.ofMinutes(10);
     /** The last download of a link goes on for so long. */
     static final Duration LAST_DOWNLOAD = Duration.ofHours(6);
     private static final Duration LONGEST_REQUEST = Duration.ofSeconds(120);
@@ -107,9 +111,13 @@ public class HeldFiles {
     /** H2 writes to the disk up to a second later. When the power goes out before that, what a device was told would not be so. */
     private final boolean isWrittenLater;
 
-    private final List<Device> running = new ArrayList<>(); // One for each request with records.
+    /** A request with records. bytes: how much may come or go with it. */
+    private record Running(Device device, long bytes) {
+    }
+
+    private final List<Running> running = new ArrayList<>();
     private final Set<String> written = new HashSet<>(); // Parcels to which something is just being added.
-    private final Map<String, Long> fetched = new HashMap<>(); // How many bytes the receiver has asked for.
+    private final Map<String, Long> fetched = new HashMap<>(); // How many bytes the receiver has got.
 
     @Autowired
     public HeldFiles(ClipCascadeProperties properties, JdbcTemplate database, TrafficBudget budget,
@@ -149,7 +157,7 @@ public class HeldFiles {
     public synchronized Announced announce(Device sender, String id, String receiver, String note, long plainBytes) {
         tidy(sender.username());
         HeldParcel parcel = HeldParcel.announced(id, HeldParcel.DEVICE, sender.username(), sender.id(), receiver, note,
-                plainBytes, 0, 0, whenUnfinishedEnds());
+                plainBytes, 0, 0, whenUnusedEnds());
         Announced before = announcedBefore(parcel);
         if (before != null) {
             return before;
@@ -171,7 +179,7 @@ public class HeldFiles {
             int downloads) {
         tidy(sender.username());
         HeldParcel parcel = HeldParcel.announced(id, HeldParcel.LINK, sender.username(), sender.id(), null, note,
-                plainBytes, seconds, downloads, whenUnfinishedEnds());
+                plainBytes, seconds, downloads, whenUnusedEnds());
         Announced before = announcedBefore(parcel);
         return before == null ? add(parcel) : before;
     }
@@ -182,7 +190,7 @@ public class HeldFiles {
         tidy(inbox.username());
         inbox = openInbox(inboxId); // Its device may just have been signed out.
         HeldParcel parcel = HeldParcel.announced(id, HeldParcel.INBOX, inbox.username(), inbox.id(), inbox.device(), note,
-                plainBytes, 0, 0, whenUnfinishedEnds());
+                plainBytes, 0, 0, whenUnusedEnds());
         Announced before = announcedBefore(parcel);
         if (before != null) {
             return before;
@@ -199,8 +207,8 @@ public class HeldFiles {
         return add(parcel);
     }
 
-    private long whenUnfinishedEnds() {
-        return clock.millis() + UNFINISHED.toMillis();
+    private long whenUnusedEnds() {
+        return clock.millis() + UNUSED.toMillis();
     }
 
     /** Null when the id is free. */
@@ -244,7 +252,7 @@ public class HeldFiles {
         if (usedBytes(own) + parcel.heldBytes() > accountBytes) {
             throw isFromVisitor ? Refused.full() : Refused.full(usedBytes(own));
         }
-        refuseWhenUsedUp(budget.tooLittleFor(TrafficBudget.account(parcel.username()), parcel.heldBytes()));
+        refuseWithoutTraffic(parcel.username(), parcel.heldBytes());
         long stillComing = kept.stream().mapToLong(HeldParcel::bytesToCome).sum();
         if (usedBytes(kept) + parcel.heldBytes() > totalBytes || stillComing + parcel.heldBytes() > folder.room()) {
             throw Refused.serverFull();
@@ -255,7 +263,10 @@ public class HeldFiles {
         return parcels.stream().filter(HeldParcel::isKept).mapToLong(HeldParcel::heldBytes).sum();
     }
 
-    private static void refuseWhenUsedUp(TrafficBudget.UsedUp usedUp) {
+    /** What is on its way counts only when it has come or gone, but nothing else may use the same traffic meanwhile. */
+    private void refuseWithoutTraffic(String username, long bytes) {
+        long onItsWay = running.stream().filter(one -> one.device().username().equals(username)).mapToLong(Running::bytes).sum();
+        TrafficBudget.UsedUp usedUp = budget.tooLittleFor(TrafficBudget.account(username), onItsWay + bytes);
         if (usedUp != null) {
             throw Refused.usedUp(usedUp.word());
         }
@@ -268,10 +279,15 @@ public class HeldFiles {
 
     /** Puts records behind those that are there, all of the body or nothing. Answers with how many there are now. */
     public int append(Device sender, String id, int from, long length, InputStream body) throws CloseNowException {
-        HeldParcel parcel = startWriting(sender, id, from, length);
+        Running request = new Running(sender, length);
+        HeldParcel parcel = startWriting(request, id, from);
+        AtomicLong came = new AtomicLong();
         try {
             long until = clock.millis() + LONGEST_REQUEST.toMillis();
-            folder.append(id, parcel.offset(from), length, body, () -> clock.millis() < until);
+            folder.append(id, parcel.offset(from), length, body, bytes -> {
+                came.addAndGet(bytes);
+                return clock.millis() < until;
+            });
             return finishWriting(parcel, from + wholeRecords(parcel, from, length));
         } catch (CloseNowException e) {
             throw e;
@@ -280,7 +296,7 @@ public class HeldFiles {
         } catch (IOException e) {
             throw diskFailed(id, e);
         } finally {
-            stopWriting(sender, id, length);
+            stopWriting(request, id, came.get());
         }
     }
 
@@ -293,7 +309,7 @@ public class HeldFiles {
         }
         long length = parcel.offset(parcel.received() + 1) - parcel.offset(parcel.received());
         refuseWithoutRoom(parcel, length);
-        refuseWhenUsedUp(budget.tooLittleFor(TrafficBudget.account(sender.username()), length));
+        refuseWithoutTraffic(sender.username(), length);
         return parcel.received();
     }
 
@@ -309,7 +325,9 @@ public class HeldFiles {
         }
     }
 
-    private synchronized HeldParcel startWriting(Device sender, String id, int from, long length) {
+    private synchronized HeldParcel startWriting(Running request, String id, int from) {
+        Device sender = request.device();
+        long length = request.bytes();
         tidy(sender.username());
         HeldParcel parcel = find(id);
         if (parcel == null || !isFrom(sender, parcel) || !parcel.isKept()) {
@@ -325,9 +343,9 @@ public class HeldFiles {
             throw Refused.busy();
         }
         refuseWithoutRoom(parcel, length);
-        refuseWhenUsedUp(budget.spend(TrafficBudget.account(sender.username()), length));
+        refuseWithoutTraffic(sender.username(), length);
         written.add(id);
-        running.add(sender);
+        running.add(request);
         return parcel;
     }
 
@@ -344,17 +362,19 @@ public class HeldFiles {
     private synchronized int finishWriting(HeldParcel parcel, int received) {
         tidy(parcel.username());
         if (database.update("UPDATE held_parcels SET received = ?, ends_at = ? WHERE id = ? AND state = ?", received,
-                whenUnfinishedEnds(), parcel.id(), HeldParcel.COMING) == 0) {
+                clock.millis() + UNFINISHED.toMillis(), parcel.id(), HeldParcel.COMING) == 0) {
             throw Refused.gone();
         }
         return received;
     }
 
-    private synchronized void stopWriting(Device sender, String id, long length) {
+    private synchronized void stopWriting(Running request, String id, long came) {
+        Device sender = request.device();
         written.remove(id);
-        running.remove(sender);
+        running.remove(request);
+        budget.count(TrafficBudget.account(sender.username()), came);
         if (sender.isVisitor()) {
-            database.update("UPDATE held_inboxes SET came_bytes = came_bytes + ? WHERE id = ?", length, sender.id());
+            database.update("UPDATE held_inboxes SET came_bytes = came_bytes + ? WHERE id = ?", came, sender.id());
         }
     }
 
@@ -399,7 +419,7 @@ public class HeldFiles {
     /** One download fewer. After the last one it is kept for as long as that may take. */
     synchronized HeldParcel takeDownload(String id) {
         HeldParcel parcel = openLink(id);
-        refuseWhenUsedUp(budget.tooLittleFor(TrafficBudget.account(parcel.username()), parcel.heldBytes()));
+        refuseWithoutTraffic(parcel.username(), parcel.heldBytes());
         boolean isLast = parcel.taken() + 1 == parcel.downloads();
         database.update("UPDATE held_parcels SET taken = taken + 1, ends_at = ? WHERE id = ?",
                 isLast ? Math.min(parcel.endsAt(), clock.millis() + LAST_DOWNLOAD.toMillis()) : parcel.endsAt(), id);
@@ -503,10 +523,8 @@ public class HeldFiles {
             throw Refused.busy();
         }
         long length = parcel.offset(from + count) - parcel.offset(from);
-        long asked = fetched.getOrDefault(id, 0L) + length;
-        String payer = TrafficBudget.account(receiver.username());
-        if (parcel.isLink() || asked > PAID_FOR * parcel.heldBytes()) {
-            refuseWhenUsedUp(budget.tooLittleFor(payer, length));
+        if (parcel.isLink() || fetched.getOrDefault(id, 0L) + length > PAID_FOR * parcel.heldBytes()) {
+            refuseWithoutTraffic(receiver.username(), length);
         }
         FileChannel file;
         try {
@@ -515,37 +533,37 @@ public class HeldFiles {
             logger.warn("The file of parcel {} cannot be read ({})", id, e.getClass().getSimpleName());
             throw Refused.gone();
         }
-        budget.count(payer, length);
-        fetched.put(id, asked);
-        running.add(receiver);
-        return new Records(receiver, id, file, parcel.offset(from), length);
+        Running request = new Running(receiver, length);
+        running.add(request);
+        fetched.putIfAbsent(id, 0L);
+        return new Records(request, id, file, parcel.offset(from));
     }
 
     /** Some records on their way to the receiver. */
     public final class Records implements Closeable {
-        private final Device receiver;
+        private final Running request;
         private final String id;
         private final FileChannel file;
         private final long at;
-        private final long length;
         private final long until = clock.millis() + LONGEST_REQUEST.toMillis();
+        private long left;
 
-        private Records(Device receiver, String id, FileChannel file, long at, long length) {
-            this.receiver = receiver;
+        private Records(Running request, String id, FileChannel file, long at) {
+            this.request = request;
             this.id = id;
             this.file = file;
             this.at = at;
-            this.length = length;
+            left = request.bytes();
         }
 
         public long length() {
-            return length;
+            return request.bytes();
         }
 
         public void sendTo(OutputStream out) throws IOException {
             file.position(at);
-            byte[] chunk = new byte[(int) Math.min(HeldFolder.CHUNK_BYTES, length)];
-            for (long left = length; left > 0;) {
+            byte[] chunk = new byte[(int) Math.min(HeldFolder.CHUNK_BYTES, left)];
+            while (left > 0) {
                 int got = isStillReady(id) && clock.millis() < until
                         ? file.read(ByteBuffer.wrap(chunk, 0, (int) Math.min(chunk.length, left))) : -1;
                 if (got < 0) {
@@ -559,7 +577,10 @@ public class HeldFiles {
         @Override
         public void close() throws IOException {
             synchronized (HeldFiles.this) {
-                running.remove(receiver);
+                running.remove(request);
+                long went = request.bytes() - left;
+                budget.count(TrafficBudget.account(request.device().username()), went);
+                fetched.computeIfPresent(id, (one, before) -> before + went); // Unless it is gone.
             }
             file.close();
         }
@@ -634,10 +655,11 @@ public class HeldFiles {
     }
 
     private boolean isBusy(Device device) {
-        long ofAccount = running.stream().filter(one -> one.username().equals(device.username())
+        List<Device> asking = running.stream().map(Running::device).toList();
+        long ofAccount = asking.stream().filter(one -> one.username().equals(device.username())
                 && one.isVisitor() == device.isVisitor()).count();
-        long ofDevice = running.stream().filter(device::equals).count();
-        return running.size() >= REQUESTS
+        long ofDevice = asking.stream().filter(device::equals).count();
+        return asking.size() >= REQUESTS
                 || ofAccount >= (device.isVisitor() ? REQUESTS_FOR_ALL_LINKS_OF_AN_ACCOUNT : REQUESTS_OF_AN_ACCOUNT)
                 || ofDevice >= (device.isVisitor() ? REQUESTS_FOR_A_LINK : REQUESTS_OF_A_DEVICE);
     }
@@ -697,6 +719,17 @@ public class HeldFiles {
                 end(parcel, end);
             }
         }
+    }
+
+    /**
+     * Another login, or a new password, has signed these out. What they sent goes too when nobody has taken it, or a
+     * stolen phone could leave files that still arrive. The receiver is told nothing.
+     */
+    synchronized void signedOut(String username, Set<String> loginIds) {
+        Set<String> devices = loginIds.stream().map(SignedInDevices::idOf).collect(Collectors.toSet());
+        findAll(username).stream().filter(parcel -> parcel.kind().equals(HeldParcel.DEVICE) && parcel.isKept()
+                && devices.contains(parcel.sender())).forEach(this::remove);
+        tidy(username);
     }
 
     /** A link needs no login that would end when the account is deleted or locked. */

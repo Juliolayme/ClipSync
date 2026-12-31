@@ -96,13 +96,14 @@ public class SessionService {
      * locked, so that a phone that is just being let in is either among them or finds its code gone.
      */
     public void logoutOthers(String username, String keptLoginId) {
-        endConnections(deviceLinks.endUser(username, () -> {
+        Set<String> ended = deviceLinks.endUser(username, () -> {
             Set<String> others = new HashSet<>(loginIds(username));
             others.remove(keptLoginId);
             others.forEach(this::endSession);
             return others;
-        }));
-        heldFiles.tidy(username);
+        });
+        endConnections(ended);
+        heldFiles.signedOut(username, ended);
     }
 
     private Set<String> loginIds(String username) {
@@ -122,13 +123,13 @@ public class SessionService {
 
     /**
      * Signs single devices of a user out, here and now: their sessions, the codes they were showing, every
-     * connection, the places kept for them in Share, and the files that wait for them. Nothing they still have
-     * leads back to the account.
+     * connection, the places kept for them in Share, and the files that wait for them or that they have sent.
+     * Nothing they still have leads back to the account.
      */
     public void endLogins(String username, Set<String> loginIds) {
         deviceLinks.endLogins(loginIds, () -> loginIds.forEach(this::endSession));
         endConnections(loginIds);
-        heldFiles.tidy(username);
+        heldFiles.signedOut(username, loginIds);
     }
 
     private void endConnections(Set<String> loginIds) {

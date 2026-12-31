@@ -5,6 +5,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -15,6 +17,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import com.acme.clipcascade.model.HeldInbox;
@@ -88,6 +92,12 @@ public class HeldLinksController {
                 HeldFiles.Records found = links.read(id, ticket, from, records)) {
             HeldFilesController.send(found, response);
         }
+    }
+
+    /** Spring would fetch everything for this and send nothing. */
+    @RequestMapping(path = "/open/links/{id}/records/{number}", method = RequestMethod.HEAD)
+    public ResponseEntity<Void> onlyTheHead() {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).allow(HttpMethod.GET).build();
     }
 
     @DeleteMapping("/open/links/{id}/downloads")

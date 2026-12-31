@@ -216,7 +216,7 @@ class HeldFilesTests {
     void aParcelIsKeptForADayAndItsEndIsToldForAnother() throws IOException {
         start(RECORD, RECORD);
         String id = announce(LAPTOP, PHONE, SMALL);
-        pass(Duration.ofMinutes(59));
+        pass(Duration.ofMinutes(9));
         byte[] content = random(SMALL + 28);
         assertEquals(1, append(LAPTOP, id, 0, content));
         pass(Duration.ofMinutes(59));
@@ -247,9 +247,14 @@ class HeldFilesTests {
     void whatIsNeverFinishedGoesWithoutATrace() throws IOException {
         start(10 * RECORD, 10 * RECORD);
         String id = announce(LAPTOP, PHONE, 2 * PIECE);
-        pass(Duration.ofMinutes(59));
+        String unused = announce(LAPTOP, PHONE, PIECE);
+        pass(Duration.ofMinutes(9));
         append(LAPTOP, id, 0, random(RECORD));
-        pass(Duration.ofMinutes(59));
+        assertEquals(new Announced(false, 0, 1), held.announce(LAPTOP, unused, PHONE.id(), NOTE, PIECE)); // Buys no time.
+        pass(Duration.ofMinutes(1));
+        assertEquals(Map.of(id, "coming"), states(), "room that nobody uses is free again after ten minutes");
+        assertEquals(Set.of(id), files());
+        pass(Duration.ofMinutes(58));
         assertEquals(Map.of(id, "coming"), states());
         pass(Duration.ofMinutes(1));
         held.tidy(); // Every minute, also when nobody asks.
@@ -495,8 +500,11 @@ class HeldFilesTests {
         start(3 * RECORD, 3 * RECORD);
         String one = announce(LAPTOP, PHONE, PIECE);
         String two = announce(LAPTOP, PHONE, 2 * PIECE);
-        append(LAPTOP, two, 0, random(2 * RECORD));
         assertThrows(CloseNowException.class, () -> held.append(LAPTOP, one, 0, RECORD, InputStream.nullInputStream()));
+        append(LAPTOP, two, 0, random(RECORD)); // What never came cost nothing.
+        held.append(LAPTOP, two, 1, RECORD, body(random(RECORD),
+                () -> refused("usedUp", () -> held.announce(TABLET, id(), PHONE.id(), NOTE, PIECE))));
+        assertThrows(CloseNowException.class, () -> held.append(LAPTOP, one, 0, RECORD, new ByteArrayInputStream(new byte[1])));
         refused("usedUp", () -> append(LAPTOP, one, 0, random(RECORD)));
         assertEquals("coming", states().get(one));
     }

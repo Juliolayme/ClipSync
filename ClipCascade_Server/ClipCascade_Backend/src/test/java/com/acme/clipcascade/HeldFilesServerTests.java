@@ -54,6 +54,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.acme.clipcascade.config.TrafficBudget;
 import com.acme.clipcascade.constants.RoleConstants;
 import com.acme.clipcascade.model.Users;
 import com.acme.clipcascade.service.FacadeUserService;
@@ -522,6 +523,40 @@ class HeldFilesServerTests {
         return arrived.toByteArray();
     }
 
+    @Test
+    void onlyWhatReallyCameAndWentCounts() throws Exception {
+        start(true);
+        App laptop = new App().signIn("lan");
+        App phone = new App().signIn("lan").canTake();
+        TrafficBudget budget = server.getBean(TrafficBudget.class);
+        List<?> running = (List<?>) ReflectionTestUtils.getField(server.getBean(HeldFiles.class), "running");
+        String id = laptop.announce(phone, 8 * PIECE);
+        long before = budget.month().usedBytes();
+        for (int i = 0; i < 3; i++) {
+            try (java.net.Socket nothing = connection(laptop, "PUT /held/" + id + "/records/0",
+                    "Content-Type: application/octet-stream\r\nContent-Length: " + 8 * RECORD + "\r\n")) {
+                for (int j = 0; j < 100 && running.isEmpty(); j++) {
+                    Thread.sleep(20);
+                }
+                assertEquals(1, running.size());
+            }
+            for (int j = 0; j < 100 && !running.isEmpty(); j++) {
+                Thread.sleep(20);
+            }
+        }
+        assertEquals(before, budget.month().usedBytes());
+        is(200, "{\"received\":8}", laptop.put(id, 0, random(8 * RECORD)));
+        assertEquals(before + 8 * RECORD, budget.month().usedBytes());
+        assertEquals(204, laptop.send("POST", "/held/" + id + "/ready", "").statusCode());
+        assertEquals(405, phone.call("HEAD", "/held/" + id + "/records/0?count=8", BodyPublishers.noBody(), "text/plain").statusCode());
+        assertEquals(before + 8 * RECORD, budget.month().usedBytes());
+        phone.get("/held/" + id + "/records/7");
+        for (int i = 0; i < 100 && !running.isEmpty(); i++) {
+            Thread.sleep(20);
+        }
+        assertEquals(before + 9 * RECORD, budget.month().usedBytes());
+    }
+
     /* ---- Attacks ---- */
 
     @ParameterizedTest
@@ -667,6 +702,26 @@ class HeldFilesServerTests {
         assertEquals(302, tablet.send("POST", "/logout", "").statusCode());
         assertEquals(Set.of(), files());
         assertEquals(0, rows());
+    }
+
+    /** A stolen phone must not be able to leave files that still arrive. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void whatASignedOutDeviceHasSentDoesNotArrive(boolean persistent) throws Exception {
+        start(persistent);
+        App laptop = new App().signIn("lan").canTake();
+        App stolen = new App().signIn("lan");
+        App tablet = new App().signIn("lan");
+        for (String way : List.of("/my-devices/" + stolen.id(), "/my-devices")) {
+            App thief = way.equals("/my-devices") ? tablet : stolen;
+            thief.ready(laptop);
+            thief.announce(laptop, 100);
+            assertEquals(1, laptop.json("/held").get("forMe").size());
+            assertEquals(204, laptop.delete(way).statusCode());
+            assertEquals(0, laptop.json("/held").get("forMe").size());
+            assertEquals(Set.of(), files());
+            assertEquals(0, rows());
+        }
     }
 
     @ParameterizedTest

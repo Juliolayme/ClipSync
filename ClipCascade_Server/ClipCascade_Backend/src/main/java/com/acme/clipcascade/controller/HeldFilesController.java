@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import org.apache.coyote.CloseNowException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -215,6 +217,12 @@ public class HeldFilesController {
         try (HeldFiles.Records found = held.read(receiver, id(id), number(number), numberOfRecords(count))) {
             send(found, response);
         }
+    }
+
+    /** Spring would fetch everything for this and send nothing. */
+    @RequestMapping(path = "/{id}/records/{number}", method = RequestMethod.HEAD)
+    public ResponseEntity<Void> onlyTheHead() {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).allow(HttpMethod.GET, HttpMethod.PUT).build();
     }
 
     static int numberOfRecords(String count) {
