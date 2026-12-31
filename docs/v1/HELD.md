@@ -120,9 +120,13 @@ Refusals of `POST /held`: 400 `form`, 404 `noDevice` (not signed in any more), 4
 ## 5. The two apps, `device`
 
 - **Where:** the window or screen for sending files. Below the devices that are there now, those from `/my-devices` that are not `connected` and not this one, that are an app, each with "Đang tắt" (H1). One without `"held"` is shown but cannot be chosen, with H3. The same for encryption off, a server that is too old or has it switched off: one line that says why.
+- While the window or screen is open the app asks `/my-devices` and `GET /held` again every 10 seconds: nobody says when a device goes off that had only its clipboard connected.
+- One that was chosen while it was off and has come on stays chosen. One that goes off while it is chosen does not: this way of sending is another one, so the person chooses again. Old logins with the same name are often still there.
 - **Sending** looks like any other transfer in the list, with progress and cancel. After that the row stays as "waiting on the server" with the hours left and **Hủy gửi**, and at the end says what became of it. The app asks `GET /held` on `HELD`, when connected, and when the window opens.
 - **Break of the network while sending:** go on where the server is (`GET /held`, or the 409) for up to 10 minutes. Quitting the app or signing out while it is `coming` ends it (`DELETE`). A parcel that is `ready` needs the sender no more.
 - **Receiving** is by itself, like files of one's own devices today (D82): on `HELD` and after connecting, one after the other, when "receive files" is on. It uses the same folder, the same rows and the same notice as other received files, with "gửi lúc máy này tắt". A break: go on with the record that is missing, on the next connection. No space: say so, leave it on the server, try again on the next connection. `taken` is said only after the last file has its final name.
+- **Hủy** on a device that is receiving says `declined`. The sender reads "{device} đã hủy".
+- Traffic that is used up while receiving, and a folder that cannot be written, count like no space.
 - A note that does not open: `unreadable`, and nothing is shown here. A record that does not open is fetched once more, then `damaged`.
 - While sync is paused nothing is fetched, as for other content.
 - While a transfer is running on Android, the same service, processor and Wi-Fi lock as for other files.
@@ -191,6 +195,11 @@ When the traffic of the day or month is used up the pages say so and when to try
 | H17 | Hôm nay đã hết mức truyền qua máy chủ. Hãy thử lại ngày mai. (Month: Tháng này … tháng sau.) | Today's traffic through the server is used up. Try again tomorrow. (This month's … next month.) |
 | H18 | Gửi lúc máy này đang tắt | Sent while this device was off |
 | H19 button | Hủy gửi | Cancel sending |
+| H20 `tooMany` | Đang có quá nhiều lần gửi chờ ở máy chủ. Hủy bớt rồi thử lại. | Too much is waiting on the server already. Cancel some of it and try again. |
+| H21 after 10 minutes | Chưa gửi được tệp lên máy chủ. Bạn kiểm tra mạng của máy này rồi gửi lại. | The files did not get to the server. Check the network on this computer, then send them again. |
+| H22 ended while receiving | Máy chủ không còn giữ tệp này. Bạn gửi lại từ {device} nhé. | The server no longer has these files. Send them again from {device}. |
+| H23 no space here | Máy này không đủ chỗ trống. Bạn dọn bớt nhé. Máy chủ vẫn giữ tệp, lần kết nối sau tệp sẽ tự về. | This computer does not have enough free space. Make room. The server still has the files, and they come with the next connection. |
+| H24 title of the notice with H8 | Máy chủ đang giữ tệp | The server has the files |
 | L1 | Ai có link này đều tải được. Chỉ gửi cho người bạn muốn. | Anybody with this link can download. Send it only to people you mean to have it. |
 | L2 | Người khác chưa mở được link từ máy chủ này, vì địa chỉ của nó là `http://`. Link cần máy chủ có HTTPS. | Others cannot open links from this server yet, because its address is `http://`. Links need a server with HTTPS. |
 | L3 | Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng `CC_LINKS_ENABLED=true`. | Links are switched off on this server. Whoever runs it can switch them on with `CC_LINKS_ENABLED=true`. |
