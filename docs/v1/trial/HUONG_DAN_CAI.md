@@ -123,9 +123,9 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 | Chuyện gì xảy ra | Thử cách này |
 |---|---|
 | Điện thoại báo không tìm thấy máy chủ | Kiểm tra hai máy cùng Wi-Fi, cửa sổ máy chủ còn mở và tường lửa đã cho phép mạng Private |
-| App không tự thấy máy chủ | Vài bộ phát Wi-Fi và Wi-Fi dành cho khách không cho các máy tìm nhau. Gõ tay địa chỉ là được |
+| App không tự thấy máy chủ | Kiểm tra máy chủ được mở bằng **start-server.bat**. Vài bộ phát Wi-Fi và Wi-Fi dành cho khách không cho các máy tìm nhau. Gõ tay địa chỉ là được |
 | App báo sai mật khẩu dù gõ đúng | Tài khoản có thể đã chuyển sang khóa mới mà máy này còn bản cũ. Cập nhật app lên 3.13.0, đừng gõ lại nhiều lần |
-| Không thấy **Chia sẻ** hoặc app không tự tìm thấy máy chủ | Đóng cửa sổ máy chủ rồi mở lại bằng **start-server.bat** |
+| Không thấy **Chia sẻ** | Đóng cửa sổ máy chủ rồi mở lại bằng **start-server.bat** |
 | Điện thoại báo **Đã bị đăng xuất** | Bấm **Đăng nhập lại**, đăng nhập rồi bấm **Bật đồng bộ**. Đăng nhập bằng cách quét mã thì đồng bộ tự chạy |
 | App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt việc tự tìm máy chủ, thì đăng xuất rồi đăng nhập lại |
 | Đăng nhập được nhưng không nhận gì | Đăng xuất rồi đăng nhập lại trên máy đó. Tài khoản chưa chuyển sang khóa mới thì mục Mã hóa cũng phải giống nhau trên mọi máy |
