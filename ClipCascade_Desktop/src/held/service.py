@@ -24,7 +24,9 @@ from link import client as link
 from utils.signed_in import SignedInClient
 
 APPS = ("windows", "mac", "linux", "android", "computer")
-REMEMBERED = 1000  # Ids of parcels that are over for this device.
+REMEMBERED = 1000  # Ids in each of the two lists below.
+# Two, because a server can make up any number of ends, and then give out again what was taken before.
+TAKEN, TOLD = "held_over", "held_told"  # Settings: what became of parcels here, and of those from here as the person has heard it.
 RETRY_SEC = (3, 10, 30, 60)
 # What became of a parcel, as a key under "files_end.".
 ENDS = {"saved": "done", "unreadable": "held_unreadable", "damaged": "held_damaged", "declined": "cancelled_there",
@@ -36,7 +38,7 @@ class HeldService:
         self._config, self.files, self._pause = config, files, pause
         self._client, self._signed_in = self.new_client(), SignedInClient(config)
         self._devices = []  # As the server lists the logins of the account.
-        self._over = dict(config.data.get("held_over") or ())  # Id: what became of it. Also after a restart.
+        self._over = {name: dict(config.data.get(name) or ()) for name in (TAKEN, TOLD)}  # Id: what became of it.
         self._results = {}  # Id: what the server still has to hear about a parcel for this device.
         self._deleted = set()  # Ids of parcels from this device that the server still has to throw away.
         self._waiting = []  # Parcels for this device, as the server lists them.
@@ -276,8 +278,8 @@ class HeldService:
         kept.still(parcel["secondsLeft"])
         if parcel["state"] in ENDS:
             # Said once, also when this app is started again before the server forgets it.
-            kept.become(ENDS[parcel["state"]], quietly=kept.id in self._over)
-            self._remember(kept.id, parcel["state"])
+            kept.become(ENDS[parcel["state"]], quietly=kept.id in self._over[TOLD])
+            self._remember(TOLD, kept.id, parcel["state"])
         elif kept.cancelling:
             self._try(self._client.delete, kept.id)
             kept.become("cancelled_here")
@@ -296,23 +298,24 @@ class HeldService:
         self._follow(kept, parcel)
         return kept
 
-    def _remember(self, parcel, result):
+    def _remember(self, name, parcel, result):
         with self._condition:
-            if parcel in self._over:
+            over = self._over[name]
+            if parcel in over:
                 return
-            self._over[parcel] = result
-            if len(self._over) > REMEMBERED:
-                del self._over[next(iter(self._over))]
-            over = list(map(list, self._over.items()))
-        self._config.save_preferences({"held_over": over})
+            over[parcel] = result
+            if len(over) > REMEMBERED:
+                del over[next(iter(over))]
+            saved = list(map(list, over.items()))
+        self._config.save_preferences({name: saved})
 
     # Receiving -----------------------------------------------------------------------------
 
     def _take_for_me(self, for_me):
         with self._condition:
             for parcel in for_me:
-                if parcel["id"] in self._over:  # The server has not heard that, or gives it out again.
-                    self._results.setdefault(parcel["id"], self._over[parcel["id"]])
+                if parcel["id"] in self._over[TAKEN]:  # The server has not heard that, or gives it out again.
+                    self._results.setdefault(parcel["id"], self._over[TAKEN][parcel["id"]])
             self._waiting = for_me
             self._condition.notify_all()
             if self._results:
@@ -322,7 +325,7 @@ class HeldService:
         if self.holds_back or self.files.signals.state != READY:
             return None
         return next((parcel for parcel in self._waiting if parcel["id"] not in self._put_off
-                     and parcel["id"] not in self._over and parcel["id"] not in self._results), None)
+                     and parcel["id"] not in self._over[TAKEN] and parcel["id"] not in self._results), None)
 
     def _receive(self):
         while True:
@@ -336,8 +339,8 @@ class HeldService:
             except Exception as error:
                 logging.error("Files from the server could not be received (%s)", type(error).__name__)
                 result = None
-            if result is not None:  # Noted down first: it must not come again, whatever happens now.
-                self._remember(parcel["id"], result)
+            if result not in (None, "unreadable"):  # Noted down first: it must not come again, whatever happens now.
+                self._remember(TAKEN, parcel["id"], result)
             with self._condition:
                 self._leave_out(parcel["id"])
                 if result is None:

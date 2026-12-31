@@ -141,7 +141,7 @@ Refusals of the others: 403 `off` for all of them, 400 `form`, 404 `gone` (`DELE
 - Traffic that is used up while receiving, and a folder that cannot be written, count like no space.
 - A note that does not open: `unreadable`, and nothing is shown here. A record that does not open is fetched once more, then `damaged`.
 - While sync is paused nothing is fetched, as for other content. What is only partly here when sync is paused or receiving is switched off stays as it is and goes on afterwards.
-- What became of a parcel here is noted down before the server is told, with the result, so that something declined does not come again after a restart.
+- What became of a parcel here is noted down before the server is told, with the result, so that something declined does not come again after a restart. Not on the desktop what did not open: anybody can make up such notes, and nothing of it is here.
 - Something that waited and is not in the list any more, or whose server keeps nothing any more, is said (H26), never just gone from the list.
 - While a transfer is running on Android, the same service, processor and Wi-Fi lock as for other files.
 - **On Android:** `com/clipcascade/held`. `HeldContent.kt` (records), `HeldNotes.kt`, `HeldClient.kt` (requests) and `HeldMoves.kt` (upload and download) know nothing about devices that are off, `HeldFiles.kt` does. The list of devices is asked for with each `DEVICES`, each `HELD`, and every 10 seconds while the screen is open.
