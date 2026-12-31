@@ -266,6 +266,10 @@ class Application:
             clipboard.forget_received()
         self._clipboard().copy_from_history(kind, content, here)
 
+    def _copy_link(self, link):
+        """Like any other copy, but not to the other devices when the server would read there what only the link has."""
+        self._copy("text", link, here=not self.file_service.encrypts)
+
     def stop_history(self):
         for hotkey in (self.history_hotkey, self.plain_text_hotkey):
             if hotkey is not None:
@@ -284,7 +288,7 @@ class Application:
             self.config, on_end=self._tell_file_transfer_ended,
             on_other_key=UnreadableNotice(NotificationManager(self.config)).tell)
         self.files_panel = FilesPanel(
-            self.file_service, open_location, copy=lambda link: self._copy("text", link))
+            self.file_service, open_location, copy=self._copy_link)
         self.pins = PinSync(self.config, self.history_service, self.file_service, self.pause)
         self.link_book = LinkBook(os.path.join(get_user_data_directory(), LINKS_FILE_NAME))
         self.held = HeldService(
