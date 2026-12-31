@@ -209,6 +209,15 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 
 **When a login ends** its inboxes end. Download links belong to the account and stay after a new password; the page **Link của tôi** has **Xóa tất cả link**.
 
+**On Android:** `held/HeldLinks.kt` has the list and the secrets, `HeldFiles.kt` moves the files, `LinkRules.js` has the words. The secrets are kept with the name of the account and the server's address, so a list of another account says nothing about them; when the server has moved, its links have the new address. **Link của tôi** stands on the Share tab too, also while Share is off.
+
+- A link upload in the list says "Link đã sẵn sàng" and has **Xem link**, which shows the link, **Sao chép**, **Chia sẻ** and the QR code.
+- **Sao chép** goes to the person's other devices like everything that is copied in the app. With encryption off it does not, since the server would read `S`.
+- How a link has ended is said until the person has seen the list, also after a restart. Then the phone deletes it from the server's list. Only the device that made it says so.
+- **Nhận** counts also while sync is paused and with "receive files" off, because it is a tap. What strangers sent has a queue of its own, so nothing of one's own devices holds it up. The yes is not kept over a restart, and not when there was no room: then the request is there again.
+- The link itself is not in the state that the screens hear all the time. A screen asks for it when it shows or copies it.
+- To test on an emulator: `adb reverse` gives the phone a `localhost` that is the server.
+
 ## 7. Texts
 
 `{hours}` rounds up. Apps use the words of DESIGN.md and the ones they have.
@@ -266,6 +275,25 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 | L21 pages, 10 minutes without network | Mất mạng quá 10 phút. Phần đã xong vẫn còn, miễn là bạn chưa đóng trang này. | There was no connection for 10 minutes. Everything up to here stays as long as this page is open. |
 | L22 `/give`, stopped | Bạn đã dừng. Máy chủ không giữ lại gì. | You stopped this. Nothing of it stays on the server. |
 | L23 `/give`, at the end | Đã gửi xong. Tệp đã mã hóa và đang chờ trên máy chủ. Người kia bấm Nhận trong ClipCascade là lấy được. | Everything has arrived. It waits on the server, encrypted, until the other person presses Receive in ClipCascade. |
+| LA1 too old | Hãy cập nhật máy chủ để dùng link. | Update the server to use links. |
+| LA2 sync is off | Link cần đồng bộ đang bật. Bật đồng bộ ở mục Đồng bộ rồi quay lại. | Links need sync. Start it on the Sync tab, then come back. |
+| LA3 beside the button | Cho người không cài app này. Họ mở link bằng trình duyệt rồi tải tệp về. | For people without this app. They open the link in a browser and download the files. |
+| LA4 localhost | Địa chỉ máy chủ là localhost, nên link chỉ mở được trên chính điện thoại này. | The server’s address is localhost, so the link opens on this phone only. |
+| LA5 row | Link đã sẵn sàng. | The link is ready. |
+| LA6 the key could not be kept | Điện thoại này chưa lưu được khóa của link nên chưa tạo link. Bạn dọn bớt chỗ trống rồi thử lại. | This phone could not keep the key of the link, so there is none. Make room, then try again. |
+| LA7 `gone` while a link is made | Máy chủ đã bỏ tệp giữa chừng. Hãy tạo link lại. | The server dropped the files on the way. Make the link again. |
+| LA8 receive link | Người khác mở link bằng trình duyệt rồi gửi tệp cho bạn. Tệp nằm chờ ở máy chủ, đã mã hóa, tới khi bạn bấm Nhận. | Others open the link in a browser and send you files. These wait on the server, encrypted, until you press Receive. |
+| LA9 L1 for a receive link | Ai có link này đều gửi tệp cho bạn được. Không có gì về máy này trước khi bạn bấm Nhận. | Anybody with this link can send you files. Nothing comes to this phone before you press Receive. |
+| LA10 `tooMany` receive links | Đang có quá nhiều link nhận. Xóa bớt rồi thử lại. | There are too many receive links already. Delete one, then try again. |
+| LA11 request | Có người gửi tệp cho bạn. Tên người gửi tự ghi: {name} | Someone sends you files. The sender’s name, as they typed it: {name} |
+| LA12 notice | Có tệp chờ bạn nhận. {files}, {size}. Từ người có link nhận của bạn. Bấm để xem. | Files wait for your answer. {files}, {size}. From somebody with your receive link. Tap to look. |
+| LA13 row of what came | Qua link nhận của bạn: {name} | Through your receive link: {name} |
+| LA14 no room | Điện thoại này không đủ chỗ trống. Bạn dọn bớt rồi bấm Nhận lần nữa. | This phone does not have enough free space. Make room, then press Receive again. |
+| LA15 `gone` while it comes | Máy chủ không còn giữ tệp này. Hãy nhờ người kia gửi lại. | The server no longer has these files. Ask for them once more. |
+| LA16 `damaged` | Tệp bị hỏng trên đường. Hãy nhờ người kia gửi lại. | The files were damaged on the way. Ask for them once more. |
+| LA17 ended | Đã dừng: hết lượt tải. / Đã dừng: hết hạn. / Đã dừng: máy chủ không còn link này. Có thể bạn đã xóa trên máy khác. | Ended: all downloads were used. / Ended: its time is over. / Ended: the server no longer has it. Perhaps it was deleted on another device. |
+| LA18 delete with files in it | Xóa link này? Tệp đang chờ bạn nhận trong link này cũng bị xóa. | Delete this link? What waits in it for you is deleted too. |
+| LA19 delete all | Xóa tất cả link? Không ai dùng được các link này nữa, kể cả link tạo trên máy khác. Tệp đang chờ bạn nhận cũng bị xóa. | Delete all links? Nobody can use them any more, also those from your other devices. What waits for your answer is deleted too. |
 
 ## 8. Who may do what
 
@@ -284,7 +312,7 @@ What is not allowed is answered like what is not there: 404 `gone`.
 
 `docs/v1/held_vectors.json`, made by `scripts/v1/held_vectors.py` with `ClipCascade_Desktop/src/tests/held_reference.py`: notes of the three kinds, small contents with their records for given nonces, sizes, lists that are refused, and changed records with the reason. Desktop, Android and the pages check all that concerns them.
 
-All parts together: `scripts/v1/e2e/held_check.py` has two real desktop apps and the phone's own code without a phone at the real server, with breaks, restarts and everything that ends a parcel (in "V1 end to end"). The parts `computer` and `keys` of `ClipCascade_Mobile/scripts/smoke/walk.py` do it with the whole app on a phone.
+All parts together: `scripts/v1/e2e/held_check.py` has two real desktop apps and the phone's own code without a phone at the real server, with breaks, restarts and everything that ends a parcel (in "V1 end to end"). The parts `computer` and `keys` of `ClipCascade_Mobile/scripts/smoke/walk.py` do it with the whole app on a phone. `computer` has the links too.
 
 ## 10. Order
 
