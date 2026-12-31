@@ -5,7 +5,7 @@ name: V1 trial kit
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3]
+    branches: [feat/v1-app, feat/next3, feat/kit-3130]
     paths:
       - "docs/v1/trial/**"
       - "scripts/v1/trial/**"
@@ -146,6 +146,7 @@ jobs:
             "The kit's server is up after $i s and wrote its first password file."
             & "$home1/dat-lai-mat-khau.bat" | Out-Null
             if ($LASTEXITCODE -ne 1) { throw "The password was reset while the server was running" }
+            $global:LASTEXITCODE = 0  # That 1 was right, and must not count as the end of this step.
             if ((Get-Content server.log -Raw) -notmatch "http://\d+\.\d+\.\d+\.\d+:8080") { throw "No address for the phone is shown" }
           } finally {
             Get-Content server.log -TotalCount 14 -Encoding utf8

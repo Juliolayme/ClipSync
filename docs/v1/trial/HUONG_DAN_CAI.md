@@ -2,21 +2,36 @@
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử nên Windows và Android sẽ cảnh báo khi cài. Các bước dưới đây nói rõ bấm gì lúc đó.
 
-**Đang dùng bản cũ hơn?** Bản này thay cả máy chủ, app Windows và app Android. Làm ba bước này là đủ, không phải đăng nhập lại:
+Đang dùng bản 3.12.0 thì đọc phần "Cập nhật" ngay dưới đây. Cài lần đầu thì đi thẳng tới bước 1.
 
-1. Đóng cửa sổ máy chủ cũ. Chép thư mục `May chu\database` cũ vào thư mục `May chu` mới, rồi bấm đúp **start-server.bat** mới.
-2. Bấm chuột phải vào biểu tượng ClipCascade cạnh đồng hồ, chọn **Thoát**. Chép `ClipCascade.exe` mới đè lên tệp cũ rồi mở lại.
-3. Mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật.
+## Cập nhật từ bản 3.12.0
 
-Lịch sử, cài đặt và lần đăng nhập vẫn còn. Muốn quay lại bản 3.11.0 thì chép tệp `ClipCascade.exe` và thư mục `May chu` cũ về chỗ cũ, dữ liệu vẫn dùng được, nhưng bản cũ chỉ giữ 200 mục lịch sử mới nhất. Trên điện thoại phải gỡ app rồi cài lại, nên lịch sử và mẫu câu trên điện thoại sẽ mất.
+Bản này thay cả máy chủ, app Windows và app Android. Lịch sử, mẫu câu, cài đặt và lần đăng nhập vẫn còn. Các bản cũ hơn cũng làm như vậy.
 
-Trong gói có:
+1. Đóng cửa sổ máy chủ. Đổi tên thư mục `May chu` cũ thành `May chu cu` và giữ lại. Đây là bản sao lưu của bạn.
+2. Giải nén gói mới. Chép thư mục `database` từ `May chu cu` vào thư mục `May chu` mới.
+3. Bấm đúp **start-server.bat** trong thư mục `May chu` mới.
+4. Ở máy tính, bấm chuột phải vào biểu tượng ClipCascade cạnh đồng hồ, chọn **Thoát**. Đổi tên `ClipCascade.exe` cũ thành `ClipCascade cu.exe`, chép tệp mới vào đúng thư mục đó rồi mở lên.
+5. Mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật.
+
+Mục bạn đã ghim trên từng máy sẽ có trên mọi máy sau khi cập nhật. Mục nào không muốn vậy thì bỏ ghim trước.
+
+**Muốn quay lại bản 3.12.0:**
+
+1. Đóng cửa sổ máy chủ mới, rồi chạy **start-server.bat** trong `May chu cu`. Mật khẩu là mật khẩu lúc bạn cập nhật.
+2. Trên máy tính, thoát app, xóa `ClipCascade.exe` mới và đổi tên tệp cũ về như trước. Lịch sử vẫn còn.
+3. Trên điện thoại cứ để bản mới, nó vẫn dùng được với máy chủ cũ. Muốn về bản cũ thì phải gỡ app, và lịch sử, mẫu câu trên điện thoại sẽ mất.
+
+Đã chuyển sang khóa mới thì đọc thêm phần "Khóa mới" trước khi quay lại.
+
+## Trong gói có gì
 
 | Mục | Dùng cho |
 |---|---|
 | `May chu` | Phần trung chuyển, chạy trên máy Windows |
 | `ClipCascade.exe` | App trên máy Windows |
 | `ClipCascade.apk` | App trên điện thoại Android |
+| `Giay phep` | Giấy phép của phần đọc chữ trên ảnh |
 
 ## 1. Chạy máy chủ
 
@@ -25,13 +40,15 @@ Trong gói có:
 3. Khi tường lửa hỏi, chọn mạng **Private** rồi **Allow access**. Một lần này là đủ, kể cả cho việc app tự tìm máy chủ.
 4. Giữ cửa sổ màu đen mở. Cửa sổ này ghi các địa chỉ để dùng ở bước sau.
 
+**Luôn mở máy chủ bằng start-server.bat.** Đừng chạy thẳng tệp `.jar`. Tệp `.bat` bật thêm tab **Chia sẻ**, việc app tự tìm máy chủ và cho chép ảnh tới 20 MB. Chạy thẳng tệp `.jar` thì thiếu các phần đó, và bạn có thể không thấy tài khoản cũ.
+
 ## 2. Đổi mật khẩu lần đầu
 
 1. Mở tệp `May chu\database\initial_admin_password.txt` và chép mật khẩu trong đó.
 2. Trên máy tính, mở http://localhost:8080 rồi đăng nhập với tên `admin` và mật khẩu vừa chép.
 3. Bấm tên của bạn ở góc phải, chọn **Đổi mật khẩu** và đặt mật khẩu của riêng bạn.
 
-Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài và nhớ kỹ.
+Mật khẩu cần ít nhất 10 ký tự. Nó cũng dùng để mã hóa nội dung, nên hãy nhớ kỹ.
 
 ## 3. Cài trên Windows
 
@@ -49,10 +66,33 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 
 Không quét được thì tự đăng nhập. Cùng Wi-Fi thì app hiện **Tìm thấy máy chủ trong mạng này**, bấm vào tên máy là điền xong địa chỉ. Trước khi bấm, so địa chỉ đó với các địa chỉ ghi trong cửa sổ máy chủ. Không thấy thì gõ tay địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ đó (không dùng `localhost`). Tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
 
+App có thể hỏi **Đăng nhập theo cách cũ?** khi bạn dùng tên này lần đầu trên điện thoại. Chưa chuyển sang khóa mới thì bấm **Vẫn đăng nhập**.
+
 ## 5. Dùng hằng ngày
 
 - **Từ máy tính sang điện thoại:** chép như bình thường, điện thoại tự nhận.
 - **Từ điện thoại sang máy tính:** chép xong thì mở app và bấm **Gửi nội dung vừa chép**, hoặc vuốt từ mép trên màn hình xuống rồi bấm nút ClipCascade. Muốn có nút này thì vào **Cài đặt** trong app và bấm **Thêm nút** (điện thoại cũ hơn thì có lời chỉ dẫn ở đó). Bạn cũng có thể bấm **Chia sẻ** trong app bất kỳ rồi chọn ClipCascade. Android không cho app tự đọc nội dung chép khi chạy nền.
+
+## Mục đã ghim có trên mọi máy
+
+- Ghim một câu hoặc một ảnh trong lịch sử thì các máy khác của bạn cũng có mục đó. Thứ bạn đang chép trên các máy đó không bị thay.
+- Bỏ ghim ở một máy thì các máy khác bỏ ghim theo. Mục đó vẫn nằm trong lịch sử thêm 30 ngày.
+- **Xóa** một mục đã ghim thì máy đang dùng xóa hẳn, máy khác chỉ bỏ ghim. **Xóa tất cả** chỉ xóa trên máy đang dùng.
+- Máy đang tắt sẽ nhận sau, khi nó và một máy có mục đó cùng có mạng.
+- Mục ghi **Chỉ trên máy này** không bao giờ được gửi đi. Chữ dài hơn khoảng 1 MB và ảnh lớn hơn 10 MB cũng chỉ ghim được trên máy đó.
+- Muốn tắt: trên máy tính, bỏ chọn **Đồng bộ mục đã ghim** ở khay. Trên điện thoại, mục này nằm ở phần lịch sử trong **Cài đặt**.
+- Mọi máy cần bản 3.13.0. Tài khoản đang tắt mã hóa thì không đồng bộ mục ghim.
+
+## Lấy chữ từ ảnh, chỉ có trên máy tính Windows
+
+1. Mở lịch sử, bấm chuột phải vào một ảnh rồi chọn **Lấy chữ từ ảnh…**.
+2. Xem lại chữ, sửa chỗ sai rồi bấm **Sao chép**. Chữ đó cũng sang các máy khác như mọi lần chép.
+
+- **Đọc tốt:** ảnh chụp màn hình, tin nhắn, trang quét thẳng, chữ in tiếng Việt và tiếng Anh.
+- **Hay sai:** ảnh mờ, chụp nghiêng, hóa đơn in mờ, số 0 có gạch bên trong.
+- **Không đọc được:** chữ viết tay, ảnh lật ngược.
+
+Luôn kiểm tra lại số tiền, số điện thoại và tên. Ảnh được đọc ngay trên máy, không gửi đi đâu, và chỉ khi bạn bấm. Sau đó bạn tìm được ảnh bằng chữ có trong ảnh.
 
 ## Gửi tệp
 
@@ -84,14 +124,48 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 |---|---|
 | Điện thoại báo không tìm thấy máy chủ | Kiểm tra hai máy cùng Wi-Fi, cửa sổ máy chủ còn mở và tường lửa đã cho phép mạng Private |
 | App không tự thấy máy chủ | Vài bộ phát Wi-Fi và Wi-Fi dành cho khách không cho các máy tìm nhau. Gõ tay địa chỉ là được |
+| App báo sai mật khẩu dù gõ đúng | Tài khoản có thể đã chuyển sang khóa mới mà máy này còn bản cũ. Cập nhật app lên 3.13.0, đừng gõ lại nhiều lần |
+| Không thấy **Chia sẻ** hoặc app không tự tìm thấy máy chủ | Đóng cửa sổ máy chủ rồi mở lại bằng **start-server.bat** |
 | Điện thoại báo **Đã bị đăng xuất** | Bấm **Đăng nhập lại**, đăng nhập rồi bấm **Bật đồng bộ**. Đăng nhập bằng cách quét mã thì đồng bộ tự chạy |
 | App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt việc tự tìm máy chủ, thì đăng xuất rồi đăng nhập lại |
-| Đăng nhập được nhưng không nhận gì | Mục Mã hóa phải giống nhau trên mọi thiết bị, và mật khẩu phải là mật khẩu mới |
+| Đăng nhập được nhưng không nhận gì | Đăng xuất rồi đăng nhập lại trên máy đó. Tài khoản chưa chuyển sang khóa mới thì mục Mã hóa cũng phải giống nhau trên mọi máy |
 | Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
 | Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0 trở lên, đang mở app và đăng nhập cùng tài khoản |
 | Quên mật khẩu của `admin` | Đóng cửa sổ máy chủ, bấm đúp **dat-lai-mat-khau.bat** trong thư mục `May chu`, gõ `CO` rồi Enter. Ghi lại mật khẩu mới, bật lại máy chủ. Mọi thiết bị phải đăng nhập lại |
 | Người khác quên mật khẩu | Đăng nhập trang web bằng `admin`, mở mục **Người dùng**, bấm **Sửa** và đặt mật khẩu mới cho họ |
 | Muốn làm lại từ đầu | Đóng máy chủ rồi xóa thư mục `May chu\database`. Mọi tài khoản trên máy chủ sẽ mất |
+
+## Khóa mới: không bắt buộc, làm sau cùng
+
+**Được gì:** nội dung bạn chép được bảo vệ tốt hơn. Hiện nay khóa mã hóa tính thẳng từ mật khẩu, nên ai nghe được mạng hoặc điều khiển máy chủ có thể dò mật khẩu ngắn rồi đọc nội dung. Khóa mới là một khóa ngẫu nhiên, và dò mật khẩu chậm hơn rất nhiều.
+
+**Đổi lại:**
+
+- Bạn phải đặt mật khẩu mới và đăng nhập lại một lần trên mọi máy.
+- Máy còn bản cũ sẽ báo **sai mật khẩu** dù bạn gõ đúng.
+- Trang web không còn ô gửi chữ, và không tắt mã hóa được nữa. Hai điều này chỉ áp dụng cho tài khoản đã chuyển.
+
+App không bao giờ tự chuyển. Bạn chưa bấm thì mọi thứ như cũ.
+
+**Cách làm:**
+
+1. Kiểm tra mọi máy đã có bản 3.13.0. Trên máy tính, số bản nằm ở khay, trong **Trợ giúp**. Trên điện thoại, nó nằm ở cuối **Cài đặt**.
+2. Sao lưu: đóng cửa sổ máy chủ, chép thư mục `May chu\database` sang chỗ khác, ví dụ `D:\ClipCascade\database truoc khoa moi`. Ghi lại mật khẩu đang dùng. Rồi chạy lại **start-server.bat**.
+3. Trên máy tính, chọn **Chuyển sang khóa mới…** ở khay. Gõ mật khẩu hiện tại và mật khẩu mới, hoặc bấm **Tạo mật khẩu giúp mình**. Ghi mật khẩu mới ra giấy rồi bấm **Chuyển ngay**.
+4. Trên điện thoại, bấm **Đăng nhập lại**. Dễ nhất là quét mã: trên máy tính chọn **Thêm điện thoại…**, trên điện thoại bấm **Quét mã**.
+5. Trên các máy tính khác, chọn **Đăng nhập lại…** ở khay rồi gõ mật khẩu mới.
+
+Lỡ gõ mật khẩu mới vào một app bản cũ thì cập nhật app đó, rồi đổi mật khẩu thêm một lần trên trang web.
+
+**Muốn quay lại cách cũ:**
+
+1. Đóng cửa sổ máy chủ. Đổi tên thư mục `May chu\database` thành `database moi`, chép bản sao lưu ở bước 2 vào chỗ đó và đặt tên là `database`.
+2. Chạy **start-server.bat**. Mật khẩu là mật khẩu cũ.
+3. Đăng nhập lại trên từng máy bằng mật khẩu cũ. App sẽ hỏi có đăng nhập theo cách cũ không, bạn bấm **Vẫn đăng nhập**.
+
+Muốn quay hẳn về bản 3.12.0 thì làm theo phần "Muốn quay lại bản 3.12.0" ở đầu trang. Thư mục `May chu cu` còn tài khoản với mật khẩu cũ, và mọi máy phải đăng nhập lại bằng mật khẩu đó.
+
+Đã chuyển rồi mà mất một máy thì hãy **đổi mật khẩu** trên trang web. Mọi máy phải đăng nhập lại và tài khoản có khóa mới, nên máy bị mất không đọc được gì thêm.
 
 ## Cần biết
 
