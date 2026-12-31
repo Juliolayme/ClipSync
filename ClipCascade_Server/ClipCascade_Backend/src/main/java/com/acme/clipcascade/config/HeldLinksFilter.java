@@ -55,6 +55,7 @@ class HeldLinksFilter extends OncePerRequestFilter {
             body.read(some);
         }
         if (!body.isFinished()) {
+            response.setHeader(HttpHeaders.CONNECTION, "close"); // Or the next request might still use this one.
             response.getOutputStream().close(); // All of the answer goes out first.
             throw new CloseNowException();
         }
