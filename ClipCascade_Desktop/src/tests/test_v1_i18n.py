@@ -241,7 +241,8 @@ class TestPreferences(unittest.TestCase):
 
 class TestGuide(unittest.TestCase):
     # Not ours: Windows and its keyboard say so, or it is a file in the kit.
-    OTHERS = {"More info", "Run anyway", "Private", "Allow access", "Ctrl+Alt+H", "start-server.bat"}
+    OTHERS = {"More info", "Run anyway", "Private", "Allow access", "Ctrl+Alt+H", "start-server.bat",
+              "dat-lai-mat-khau.bat"}
 
     def test_what_it_names_is_called_that_on_the_screen(self):
         """Bold in the guide and the checklist is what to look for. Only bold that ends in : or ? is a heading."""
