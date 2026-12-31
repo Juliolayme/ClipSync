@@ -161,7 +161,7 @@ Bộ cài giữ nguyên cấu hình cũ khi cập nhật. Nếu tệp cấu hìn
 
 Trang đăng nhập, trang Chia sẻ và hai trang của link mở được từ mọi nơi trên Internet, nên người lạ cũng làm tốn một ít lượng truyền. Máy chủ giới hạn cho **mỗi địa chỉ mạng**:
 
-- Tải trang và hình: 64 MB, cứ 2 giờ đầy lại.
+- Tải trang và hình: 72 MB, cứ 2 giờ đầy lại.
 - Ghép máy ở trang Chia sẻ: 4 MB, cứ 10 phút đầy lại. Quá 128 MB trong một ngày thì chậm đi 4 lần.
 - Bắt đầu tải hoặc gửi bằng link: 60 lần, cứ 10 phút đầy lại. Không có link thì không tải và không gửi được gì.
 - Mở kết nối: 120 lần một phút, và 40 kết nối cùng lúc.

@@ -37,7 +37,7 @@ import jakarta.servlet.http.HttpServletResponseWrapper;
 class PublicPagesFilter extends OncePerRequestFilter {
 
     /** More than 130 people who open the pages for the first time at one moment, and as many every two hours. */
-    static final long AT_ONCE = 64L << 20;
+    static final long AT_ONCE = 72L << 20;
     static final Duration AGAIN_AFTER = Duration.ofHours(2);
     /** The heads of both directions and the encryption, also when nothing else is sent. */
     private static final int REQUEST_COST = 1 << 10;

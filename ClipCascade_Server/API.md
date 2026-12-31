@@ -1150,7 +1150,7 @@ the server stops. The month also has what goes over `/sharing` without being rel
 
 ### Pages and files for everybody
 
-Without a sign-in one address loads 64 MiB of pages, scripts and pictures, and as much again every two hours. After that `429` with
+Without a sign-in one address loads 72 MiB of pages, scripts and pictures, and as much again every two hours. After that `429` with
 `Retry-After` answers. Scripts and styles that a page names with a hash are kept by browsers for good, pictures for a month,
 everything else is asked for again and answered with `304`.
 

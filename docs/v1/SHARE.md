@@ -125,7 +125,7 @@ With `CC_FILE_RELAY_DAILY_MiB` = 0 the relay is off, and nobody is told to wait 
 
 Tomcat answers pings by itself, so `ShareUpgradeHandler` takes the place of its own handler, knows all bytes and frames, and `settleAll()` looks at them every second.
 
-Pages, scripts and pictures (`PublicPagesFilter`): without a sign-in 64 MiB for each address, as much again every 2 hours, then 429. Scripts and styles carry a hash in their name and stay in the browser.
+Pages, scripts and pictures (`PublicPagesFilter`): without a sign-in 72 MiB for each address, as much again every 2 hours, then 429. Scripts and styles carry a hash in their name and stay in the browser.
 
 This is no wall: somebody with many addresses, or who only sends and never asks, still costs traffic. The guide for Lightsail says so.
 
