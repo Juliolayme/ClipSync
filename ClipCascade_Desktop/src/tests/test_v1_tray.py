@@ -59,7 +59,7 @@ class TestTrayMenu(unittest.TestCase):
         self.history, self.files, self.link = mock.Mock(), mock.Mock(), mock.Mock()
         self.devices, self.sign_in_again = mock.Mock(), mock.Mock()
         panel.__dict__.update(
-            config=self.config, update_panel=None, version_is_latest=False, new_version="", is_connected=True, is_disconnecting=False,
+            config=self.config, update_panel=None, account_panel=None, version_is_latest=False, new_version="", is_connected=True, is_disconnecting=False,
             disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
             file_download_items=None, download_status="", previous_stats_items=None,
             ws_interface=self.connection, history_panel=self.history, history_hotkey="",

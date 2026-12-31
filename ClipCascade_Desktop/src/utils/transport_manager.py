@@ -61,6 +61,11 @@ class TransportManager(ReconnectMixin):
         """After a failed connection: whether the server no longer knows the saved sign-in."""
         return isinstance(self._last_error, SignInNeeded)
 
+    @property
+    def ended(self):
+        """Why a failed connection ended the saved login, or ""."""
+        return self.why(self._last_error) if self.was_signed_out else ""
+
     def keep_trying(self):
         """Go on in the background as after a lost connection, without the sign-in window."""
         self.is_login_phase = False
@@ -134,9 +139,13 @@ class TransportManager(ReconnectMixin):
         logging.warning("Nothing is synced until the user signs in again (%s)", reason)
         self.sign_in_needed, self.stopped_for = True, reason
         self.on_stopped()
-        text = {CHANGED: "notify_account_changed", SERVER_OLDER: "notify_server_older"}.get(reason, "notify_sign_in_needed")
-        message = t(f"{text}_message") if reason == SERVER_OLDER else t(f"{text}_message", menu=t("tray_sign_in_again"))
-        NotificationManager(self.config).notify(title=t(text), message=message, preference=None)
+        menu = t("tray_sign_in_again")
+        title, message = {
+            SIGNED_OUT: lambda: (t("notify_sign_in_needed"), t("notify_sign_in_needed_message", menu=menu)),
+            CHANGED: lambda: (t("notify_account_changed"), t("notify_account_changed_message", menu=menu)),
+            SERVER_OLDER: lambda: (t("notify_server_older"), t("notify_server_older_message")),
+        }[reason]()
+        NotificationManager(self.config).notify(title=title, message=message, preference=None)
 
     def _close_direct(self):
         """First of all when a login ends: the other devices do not have to have heard of it."""
@@ -164,9 +173,7 @@ class TransportManager(ReconnectMixin):
             self._close_direct()
             if self.active is not None:
                 self.active.disconnect()
-                pending = getattr(self.active, "_disconnect_future", None)
-                if pending is not None:
-                    pending.result(timeout=90)
+                self.wait_until_closed()
             change()
             self._login_over = None
             self.can_move = False
@@ -174,6 +181,12 @@ class TransportManager(ReconnectMixin):
             with self._retry_lock:
                 self._reconnect_attempts = 0
             self._start_reconnect(immediate=True)
+
+    def wait_until_closed(self):
+        """After disconnect(): direct connections take a moment."""
+        pending = getattr(self.active, "_disconnect_future", None)
+        if pending is not None:
+            pending.result(timeout=90)
 
     def disconnect(self):
         self._stop_reconnect()

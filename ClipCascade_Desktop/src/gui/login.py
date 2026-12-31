@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import threading
 import tkinter as tk
@@ -7,6 +8,8 @@ import time
 import os
 
 import i18n
+from account import notes
+from account.sign_in import CANCELLED, FIRST_ON_HTTP, NEW_PASSWORD, OLDER_WAY, Question
 from i18n import t
 from utils.window_manager import center_window
 from utils.login_errors import normalize_server_url
@@ -16,6 +19,7 @@ from core.clipboard_limit import (
 )
 from files.service import computer_name, name_to_save
 from gui.info import CustomDialog
+from gui.new_password import NewPasswordFields
 from gui.theme import Theme, Tooltip
 from gui.tk_owner import GuiWindow
 from core.constants import *
@@ -159,14 +163,19 @@ class LoginForm(GuiWindow):
         config: Config,
         on_submit=None,
         on_quit_callback=None,
+        on_answer=None,
+        is_making_key=lambda: False,
     ):
         """`on_submit` signs in on a worker thread and returns None, or the error to show.
 
-        The window stays open, busy, until it returns, and closes on success.
+        The window stays open, busy, until it returns, and closes on success. It can also return a Question
+        (account/sign_in.py). `on_answer` then goes on with the answer in the same way.
         """
         super().__init__()
         self.config = config
-        self.on_submit = on_submit
+        self.on_submit, self.on_answer = on_submit, on_answer
+        self.is_making_key = is_making_key
+        self.question_page = None
         self.on_quit_callback = on_quit_callback
         self.cancelled = False
         self.busy = False
@@ -246,6 +255,7 @@ class LoginForm(GuiWindow):
         self.error_var = text("")
         self.password_shown = False
 
+        self.username_var.trace_add("write", lambda *_: self._show_older_settings())
         # Bind after initialization so opening the form never writes defaults.
         for field, variable in self.flags.items():
             variable.trace_add(
@@ -292,6 +302,8 @@ class LoginForm(GuiWindow):
         self.server_url_entry = self._main_entry("server_address", self.server_url_var, "help_server")
         self.found_box = ttk.Frame(page)  # Shown once there is something in it.
         self.username_entry = self._main_entry("username", self.username_var, "help_username")
+        self.waiting_label = ttk.Label(
+            page, text=t("account_making_key"), style="Muted.TLabel", wraplength=px(self.CONTENT_WIDTH), justify="left")
         self.password_entry = self._main_entry("password", self.password_var, "help_password")
         self.password_button = ttk.Button(
             self.password_entry, style="FieldLink.TButton", takefocus=False, cursor="hand2",
@@ -363,7 +375,8 @@ class LoginForm(GuiWindow):
         self.scrollbar.pack(side="right", fill="y")
         self.extra_canvas.pack(side="left", fill="both", expand=True)
         self.extra_canvas.configure(yscrollcommand=self.scrollbar.set)
-        self.extra_frame = ttk.Frame(self.extra_canvas, padding=(0, 0, px(12), 0))
+        self.extra_frame = self._settings_in = ttk.Frame(self.extra_canvas, padding=(0, 0, px(12), 0))
+        self._older = []  # (place, content) of settings that only some accounts have.
         self.extra_frame_window = self.extra_canvas.create_window((0, 0), window=self.extra_frame, anchor="nw")
         self.extra_frame.bind("<Configure>", lambda event: self.extra_canvas.configure(
             scrollregion=self.extra_canvas.bbox("all")))
@@ -402,11 +415,14 @@ class LoginForm(GuiWindow):
         self._update_setting()
 
         self._group("group_security")
-        self._check(self.cipher_var, t("enable_encryption"), "help_encryption")
+        with self._older_settings():
+            self._check(self.cipher_var, t("enable_encryption"), "help_encryption")
         self._flag("use_keyring", "use_keyring", "help_keyring")
-        self._flag("save_password", "save_password", "help_save_password")
-        self.hash_rounds_entry = self._entry_setting("hash_rounds", self.hash_rounds_var, "help_hash_rounds")
-        self.salt_entry = self._entry_setting("salt", self.salt_var, "help_salt")
+        with self._older_settings():
+            self._flag("save_password", "save_password", "help_save_password")
+            self.hash_rounds_entry = self._entry_setting("hash_rounds", self.hash_rounds_var, "help_hash_rounds")
+            self.salt_entry = self._entry_setting("salt", self.salt_var, "help_salt")
+        self._show_older_settings()
         self.ssl_ca_bundle_entry = self._path_setting("ca_bundle", self.ssl_ca_bundle_var, "help_ca_bundle")
 
         self._group("group_general")
@@ -414,6 +430,27 @@ class LoginForm(GuiWindow):
 
         for widget in self._descendants(self.extra_frame):
             widget.bind("<FocusIn>", self._scroll_to_focus, add="+")
+
+    @contextlib.contextmanager
+    def _older_settings(self):
+        """What is made inside stays away for a name whose account has a key of its own: there it has no effect."""
+        place = ttk.Frame(self.extra_frame)
+        place.pack(fill="x")
+        self._settings_in = ttk.Frame(place)
+        self._older.append((place, self._settings_in))
+        try:
+            yield
+        finally:
+            self._settings_in = self.extra_frame
+
+    def _show_older_settings(self):
+        note = notes.of(self.config, self.username_var.get())
+        for place, content in self._older:
+            if note is None or note["v"] == 1:
+                content.pack(fill="x")
+            else:
+                content.pack_forget()
+                place.configure(height=1)  # An empty frame keeps its height otherwise.
 
     def _update_setting(self):
         """Ask now, and what came out."""
@@ -437,7 +474,7 @@ class LoginForm(GuiWindow):
             anchor="w", pady=(0 if first else px(16), px(6)))
 
     def _check(self, variable, label, help_key=None):
-        checkbox = ttk.Checkbutton(self.extra_frame, text=label, variable=variable, style="Setting.TCheckbutton")
+        checkbox = ttk.Checkbutton(self._settings_in, text=label, variable=variable, style="Setting.TCheckbutton")
         checkbox.pack(anchor="w", fill="x")
         if help_key:
             Tooltip(self.theme, [checkbox], t(help_key))
@@ -448,13 +485,13 @@ class LoginForm(GuiWindow):
 
     def _setting_label(self, label):
         px = self.theme.px
-        widget = ttk.Label(self.extra_frame, text=t(label), style="Small.TLabel")
+        widget = ttk.Label(self._settings_in, text=t(label), style="Small.TLabel")
         widget.pack(anchor="w", pady=(px(10), px(4)))
         return widget
 
     def _entry_setting(self, label, variable, help_key):
         label_widget = self._setting_label(label)
-        entry = ttk.Entry(self.extra_frame, textvariable=variable, font=self.theme.body)
+        entry = ttk.Entry(self._settings_in, textvariable=variable, font=self.theme.body)
         entry.pack(fill="x")
         Tooltip(self.theme, [label_widget, entry], t(help_key))
         return entry
@@ -606,12 +643,16 @@ class LoginForm(GuiWindow):
         focused = self.focus_get()
         if isinstance(focused, ttk.Button):
             focused.invoke()
+        elif self.question_page is not None:
+            self.yes_button.invoke()
         elif not isinstance(focused, ttk.Combobox):
             self.on_login()
         return "break"
 
     def _on_escape(self, event):
-        if self.show_extra:
+        if self.question_page is not None:
+            self.no_button.invoke()
+        elif self.show_extra:
             self._toggle_extra_config()
         else:
             self.on_quit()
@@ -837,6 +878,9 @@ class LoginForm(GuiWindow):
             self.close()
             return
 
+        self._work(self.on_submit)
+
+    def _work(self, action):
         # The network must not freeze the window, and Tk must not be touched
         # from the worker: it only leaves its answer for the timer below.
         self._set_busy(True)
@@ -844,7 +888,7 @@ class LoginForm(GuiWindow):
 
         def work():
             try:
-                answers.append(self.on_submit())
+                answers.append(action())
             except Exception as error:
                 logging.exception("Sign-in failed unexpectedly")
                 answers.append(t("unexpected_error", error=error))
@@ -853,6 +897,7 @@ class LoginForm(GuiWindow):
 
         def poll():
             if not answers:
+                self._show_waiting(self.is_making_key())
                 self.after(50, poll)
                 return
             error = answers[0]
@@ -860,13 +905,82 @@ class LoginForm(GuiWindow):
                 self.close()
                 return
             self._set_busy(False)
+            self._show_waiting(False)
             # The server address can change to https:// while signing in.
             self.server_url_var.set(self.config.data["server_url"])
-            self._show_error(error)
+            if isinstance(error, Question):
+                self._ask(error)
+                return
+            self._show_error("" if error == CANCELLED else error)
             self.password_entry.focus_set()
             self.password_entry.selection_range(0, "end")
 
         self.after(50, poll)
+
+    def _show_waiting(self, waiting):
+        if waiting == bool(self.waiting_label.winfo_manager()):
+            return
+        if waiting:
+            self.waiting_label.pack(fill="x", pady=(0, self.theme.px(8)), before=self.login_button)
+        else:
+            self.waiting_label.pack_forget()
+        self._fit_window()
+
+    # Questions while signing in (docs/v1/KEYS.md, section 6) -------------------
+
+    def _ask(self, question):
+        """In place of the form, which comes back with the answer."""
+        px, width = self.theme.px, self.CONTENT_WIDTH
+        self.main_page.pack_forget()
+        page = self.question_page = ttk.Frame(self, padding=px(24))
+        page.pack(fill="both", expand=True)
+        ttk.Frame(page, width=px(width)).pack()
+        ttk.Label(page, text=APP_NAME, style="Title.TLabel").pack(anchor="w")
+        ttk.Label(page, text=t(f"account_ask.{question.kind}"), wraplength=px(width), justify="left").pack(
+            anchor="w", pady=(px(12), px(16)))
+        fields = self.question_fields = None
+        if question.kind == NEW_PASSWORD:
+            fields = self.question_fields = NewPasswordFields(page, self.theme, width, ask_current=False)
+            fields.on_resize = self._fit_window
+            fields.pack(fill="x")
+        if question.failure:
+            ttk.Label(page, text=question.failure, style="Error.TLabel", wraplength=px(width), justify="left").pack(
+                anchor="w", pady=(px(12), 0))
+        buttons = ttk.Frame(page)
+        buttons.pack(fill="x", pady=(px(20), 0))
+        # Where going on could give the password away, stopping is what a quick Enter does.
+        careful = question.kind in (OLDER_WAY, FIRST_ON_HTTP)
+        self.yes_button = ttk.Button(
+            buttons, text=t(f"account_yes.{question.kind}"), style="TButton" if careful else "Accent.TButton",
+            command=self._answer_yes)
+        self.no_button = ttk.Button(
+            buttons, text=t("cancel"), style="Accent.TButton" if careful else "TButton",
+            command=lambda: self._answer(None))
+        for button in (self.no_button, self.yes_button) if careful else (self.yes_button, self.no_button):
+            button.pack(side="right", padx=(px(8), 0))
+        self._fit_window()
+        self.lift()
+        if fields is None:
+            (self.no_button if careful else self.yes_button).focus_set()
+        elif question.error:
+            fields.refuse("new", t(f"account_field.{question.error}"))
+        else:
+            fields.focus_first()
+
+    def _answer_yes(self):
+        if self.question_fields is None:
+            self._answer(True)
+            return
+        values = self.question_fields.take(current=self.password_var.get())
+        if values is not None:
+            # If that works, it is what signing in once more would need.
+            self._answer(values["new"])
+
+    def _answer(self, value):
+        self.question_page.destroy()
+        self.question_page = self.question_fields = None
+        self.main_page.pack(fill="both", expand=True)
+        self._work(lambda: self.on_answer(value))
 
     def on_quit(self):
         self.cancelled = True

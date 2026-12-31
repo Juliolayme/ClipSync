@@ -34,6 +34,7 @@ except Exception as error:
 import i18n  # noqa: E402
 from core import application  # noqa: E402
 from fake_file_server import FakeFileServer  # noqa: E402
+from fake_key_server import FakeKeyServer  # noqa: E402
 from fake_link_server import FakeLinkServer  # noqa: E402
 from files import network, transfer  # noqa: E402
 from files.service import FileService  # noqa: E402
@@ -344,7 +345,10 @@ class TestApplication(unittest.TestCase):
 
     def test_from_sign_in_to_quit(self):
         copy_as_another_program("trước khi mở app")
-        app, folder = self.new_app()
+        server = FakeKeyServer().start()  # Says what kind of account it is.
+        self.addCleanup(server.stop)
+        server.add("lan", "mật khẩu")
+        app, folder = self.new_app(server_url=server.url)
         data_file = os.path.join(folder.name, "DATA")
 
         # The server: the first password is refused, the second is right.

@@ -114,9 +114,11 @@ class FileService:
         self.signals.stop(max(0.5, deadline - time.monotonic()))
 
     def end_all(self, reason):
-        """The login that these transfers belong to has ended. Then connect with what is in the settings now."""
+        """The login that these transfers belong to is over. connect_anew() then goes on with what is in the settings."""
         for transfer in self._running(lambda transfer: True):
             transfer.end(reason, tell=False)
+
+    def connect_anew(self):
         self.signals.reconnect()
 
     # For the window and the tray --------------------------------------------

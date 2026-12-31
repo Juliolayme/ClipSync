@@ -887,9 +887,6 @@ STRINGS = {
             "You need to sign in again. The password or the key of your account has changed, so this device has "
             "stopped syncing."
         ),
-        "account_server_older": (
-            "This server runs an older version that does not know your account's new key. Update the server."
-        ),
         "account_ask.older_way": (
             "This device has used the new key with this username, but the server now says that the account uses the "
             "old way. Go on only if this is another server, or if the server was just restored or its password was "
@@ -1802,9 +1799,6 @@ STRINGS = {
         ),
         "account_changed": (
             "Bạn cần đăng nhập lại. Mật khẩu hoặc khóa của tài khoản đã đổi, nên máy này tạm ngừng đồng bộ."
-        ),
-        "account_server_older": (
-            "Máy chủ này đang chạy bản cũ, chưa hiểu khóa mới của tài khoản. Hãy cập nhật máy chủ."
         ),
         "account_ask.older_way": (
             "Máy này từng dùng khóa mới với tên đăng nhập này, nhưng máy chủ lại nói tài khoản dùng cách cũ. Chỉ tiếp "

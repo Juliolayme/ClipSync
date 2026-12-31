@@ -412,8 +412,8 @@ class TestMoving(HomeCase):
         old = self.add(HomeServer("127.0.0.2", Key()))
         self.signed_in(old.url)
         self.remove(old)
-        app = mock.Mock(config=self.config, spec=["config", "_sign_in"])
-        app._sign_in.return_value = None
+        app = mock.Mock(config=self.config, spec=["config", "_begin_sign_in"])
+        app._begin_sign_in.return_value = None
 
         def sign_in(url=old.url):
             self.config.data.update(server_url=url, password="x")
@@ -422,16 +422,16 @@ class TestMoving(HomeCase):
         self.assertEqual(sign_in().kind, "refused")
         with mock.patch.object(identity, "ask_who", side_effect=identity.Unreachable("HTTP 503")):
             self.assertEqual(sign_in().kind, "server_error", "it could show its sign-in page a moment later")
-        app._sign_in.assert_not_called()
+        app._begin_sign_in.assert_not_called()
         for make in (lambda: HomeServer("127.0.0.2", Key(), old.port), lambda: Device("127.0.0.2", old.port)):
             stranger = self.add(make())
             self.config.data.update(server_id=old.key.id, server_known_at=old.url)
-            app._sign_in.reset_mock()
+            app._begin_sign_in.reset_mock()
             self.assertEqual(sign_in().kind, "other_server")
-            app._sign_in.assert_not_called()
+            app._begin_sign_in.assert_not_called()
             self.assertEqual((stranger.secrets, self.config.data["password"]), ([], "x"))
             self.assertIsNone(sign_in())
-            app._sign_in.assert_called_once_with("x")
+            app._begin_sign_in.assert_called_once_with("x")
             self.remove(stranger)
         self.add(HomeServer("127.0.0.2", old.key, old.port))
         self.config.data.update(server_id="", server_known_at=old.url)
@@ -445,11 +445,11 @@ class TestMoving(HomeCase):
         old = self.add(HomeServer("127.0.0.2", Key()))
         self.signed_in(old.url)
         another = self.add(HomeServer("127.0.0.3", Key()))
-        app = mock.Mock(config=self.config, spec=["config", "_sign_in"])
-        app._sign_in.return_value = None
+        app = mock.Mock(config=self.config, spec=["config", "_begin_sign_in"])
+        app._begin_sign_in.return_value = None
         self.config.data.update(server_url=another.url, password="x")
         self.assertIsNone(Application._sign_in_with_form_data(app))
-        app._sign_in.assert_called_once_with("x")
+        app._begin_sign_in.assert_called_once_with("x")
         self.assertEqual((self.config.data["server_id"], self.config.data["server_known_at"]), ("", old.url))
 
     def test_a_server_that_goes_while_signing_in_gets_no_password(self):
@@ -468,8 +468,8 @@ class TestMoving(HomeCase):
 
         server.answer = answer
         server.secrets.clear()
-        app = mock.Mock(config=self.config, request_manager=RequestManager(self.config), spec=["config", "request_manager", "_sign_in"])
-        app._sign_in = lambda raw: Application._sign_in(app, raw)
+        app = object.__new__(Application)
+        app.config, app.request_manager = self.config, RequestManager(self.config)
         self.assertIsNotNone(Application._sign_in_with_form_data(app))
         self.assertIn("/login", server.requests)
         self.assertEqual(server.secrets, [])

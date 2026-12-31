@@ -448,6 +448,7 @@ class TestMessagesAboutFiles(FilesCase):
         wait(lambda: self.last(two)["done"], "the first data")
         name = two.signals.line.session
         two.end_all("signed_out")
+        two.connect_anew()
         self.assertEqual(self.last(two)["reason"], "signed_out")
         wait(lambda: self.last(one)["reason"], "the other end", 40)
         wait(lambda: two.signals.line is not None and two.signals.line.session != name, "another connection")
