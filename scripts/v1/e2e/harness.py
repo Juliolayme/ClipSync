@@ -236,7 +236,7 @@ class Network:
 
     def __init__(self, target_port):
         self.target_port = target_port
-        self.sent = 0  # Bytes from the app to the server.
+        self.sent = self.came = 0  # Bytes from the app to the server, and to the app.
         self.rate = None  # Bytes per second from the server to the app, on each connection.
         self.rate_up = None  # The same from the app to the server.
         self._pairs = set()
@@ -330,6 +330,8 @@ class Network:
                 self._open.wait()
                 if upstream:
                     self.sent += len(data)
+                else:
+                    self.came += len(data)
                 if rate := self.rate_up if upstream else self.rate:
                     time.sleep(len(data) / rate)
                 target.sendall(data)

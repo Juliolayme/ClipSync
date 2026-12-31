@@ -29,19 +29,29 @@ class Phone:
 
     name = "phone"
 
-    def __init__(self, server_url, username, password, addresses=(), own_key=False):
-        login = (KeyPeer if own_key else Peer)(server_url, username, password)
-        self.key = login.key if own_key else login.shared_key()
-        self.received = WORK / "phone" / "received"
-        shutil.rmtree(WORK / "phone", ignore_errors=True)
+    def __init__(self, server_url, username, password, addresses=(), own_key=False, folder="phone"):
+        self.server_url, self.username, self.own_key = server_url, username, own_key
+        login = self._login(password)
+        self.received = WORK / folder / "received"
+        shutil.rmtree(WORK / folder, ignore_errors=True)
         self.received.mkdir(parents=True)
         self.process = subprocess.Popen(
             ["java", "-Xmx400m", "-Dstdout.encoding=UTF-8", "-cp", _classpath(), "com.clipcascade.files.PhoneKt"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self._lock = threading.Lock()
-        cookie = "; ".join(f"{name}={value}" for name, value in login.config.data["cookie"].items())
-        self._write(server=server_url, cookie=cookie, name=NAME, addresses=list(addresses), folder=str(self.received),
-                    **{"accountKey" if own_key else "key": base64.b64encode(self.key).decode()})
+        self._write(server=server_url, user=username, name=NAME, addresses=list(addresses), folder=str(self.received), **login)
+
+    def _login(self, password):
+        """What the app keeps of one."""
+        login = (KeyPeer if self.own_key else Peer)(self.server_url, self.username, password)
+        self.key = login.key if self.own_key else login.shared_key()
+        return {"cookie": "; ".join(f"{name}={value}" for name, value in login.config.data["cookie"].items()),
+                "accountKey" if self.own_key else "key": base64.b64encode(self.key).decode()}
+
+    def sign_in_again(self, password):
+        """After its login has ended."""
+        self.ask("off")
+        self.ask("on", **self._login(password))
 
     def _write(self, **values):
         self.process.stdin.write((json.dumps(values) + "\n").encode())

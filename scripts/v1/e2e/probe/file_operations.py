@@ -37,6 +37,36 @@ def _cancel(service, request):
     service.cancel(request["id"])
 
 
+# Links, by the names that the phone's program has for the same.
+
+def _link(service, request):
+    """For others who download these. Returns its id."""
+    return _made(service.held.links.send(request["paths"], request["seconds"], request["downloads"]))
+
+
+def _inbox(service, request):
+    """With which others send files here. Returns its id."""
+    return _made(service.held.links.create_inbox(request["seconds"], request["bytes"]))
+
+
+def _made(answer):
+    if answer["id"] is None:
+        raise RuntimeError(f"no link: {answer['reason']}")
+    return answer["id"]
+
+
+def _address(service, request):
+    """What the window shows and copies. None when there is nothing to show."""
+    link = service.held.links.shown(request["id"])
+    return link and link["text"]
+
+
+def _seen(service, request):
+    """The page with all links is closed."""
+    links = service.held.links
+    links.seen([row["id"] for row in links.snapshot()["rows"] if row["state"] not in ("ready", "deleting")])
+
+
 def _receive(service, request):
     return service.set_receiving(request["enabled"])
 
@@ -81,7 +111,11 @@ def _believe_limit(service, request):
 
 
 _DO = {"state": _state, "send": _send, "look": _look, "cancel": _cancel, "receive": _receive, "direct": _direct, "wire": _wire,
-       "believe_limit": _believe_limit}
+       "believe_limit": _believe_limit, "link": _link, "inbox": _inbox, "address": _address, "seen": _seen,
+       "accept": lambda service, request: service.held.accept(request["id"]),
+       "decline": lambda service, request: service.held.decline(request["id"]),
+       "delete": lambda service, request: service.held.links.delete(request["id"]),
+       "deleteAll": lambda service, request: service.held.links.delete_all()}
 
 
 def run(service, request):

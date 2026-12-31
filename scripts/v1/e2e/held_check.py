@@ -7,16 +7,16 @@ too. On Windows, where two apps would share the screen, Bình is the app's own c
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
-import zipfile
 
+import held_steps as steps
 from file_steps import (
     MIB, NAMES, arrives_whole, digest, empty, files, long_file, names, random_file, saved, see_each_other, source, tree,
     vietnamese_folder)
 from harness import (
-    WINDOWS, WORK, App, Device, KeyDevice, MemoryWatch, Network, Report, Server, code_of, print_logs, wait)
+    WINDOWS, Device, KeyDevice, MemoryWatch, Network, Report, Server, code_of, print_logs, wait)
+from held_steps import cancel, ended, look, moved, new_app, received, row
 from phone_program import NAME as PHONE, KeyPeer, Peer, Phone
 
 import held_reference as reference
@@ -42,24 +42,9 @@ if WINDOWS:
     import win32con
 
     import windows_desktop as desktop
-else:
-    from screen import Screen, sign_in as type_sign_in
 
 
 # Computers and the phone --------------------------------------------------------------
-
-def new_app(name, language, title):
-    if WINDOWS:
-        folder = WORK / f"{name}-received"
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir()
-        app = desktop.WindowsApp(name, language, {"device_name": title, "default_file_download_location": str(folder)})
-        app.received = folder
-    else:
-        app = App(name, language, {"device_name": title}, Screen())
-        app.received = app.home / "Downloads" / "ClipCascade"
-    return app
-
 
 def join(device, title, network=None):
     devices.append(device)
@@ -69,46 +54,16 @@ def join(device, title, network=None):
 
 
 def first_sign_in(device):
-    if isinstance(device, Device):
-        assert device.ask("sign_in", server=networks[device].url, username=account, password=password) == {"signed_in": True}
-    elif WINDOWS:
-        desktop.sign_in(device, networks[device].url, account, password)
-    else:
-        type_sign_in(device, password, networks[device].url, account)
+    steps.first_sign_in(device, networks[device].url, account, password)
 
 
 def sign_in_again(device, was_started=False):
-    """After its login has ended. An app that was started since asks by itself."""
-    if isinstance(device, Device):
-        return first_sign_in(device)
-    if not was_started:
-        wait(lambda: "sign_in_again" in device.ask("status")["keys"], f"{device.name} to say that it is out", 60, 0.1)
-        device.open_sign_in()
-    if WINDOWS:
-        handle = wait(lambda: desktop.window("ClipCascade"), "the sign-in window", 60, 0.1)
-        time.sleep(1.5)
-        desktop.click(handle)
-        device.type(password)
-        device.key(win32con.VK_RETURN)
-    else:
-        type_sign_in(device, password)
-    device.wait_ready(60)
+    steps.sign_in_again(device, networks[device].url, account, password, was_started)
 
 
 def turn_on(device):
     are_off.discard(device)
-    if device is phone:
-        device.ask("on")
-        return
-    device.start()
-    if isinstance(device, Device):
-        assert device.ask("come_back") == {"signed_in": True}
-    else:
-        device.wait_ready(60)
-
-
-def look(device):
-    return device.ask("state") if device is phone else files(device, "state")
+    steps.come_back(device)
 
 
 def that_are_off(device):
@@ -128,7 +83,7 @@ def problem(device):
 
 def turn_off(device, seen_by, seconds=30):
     are_off.add(device)
-    device.ask("off") if device is phone else device.quit()
+    steps.leave(device)
     wait(lambda: any(found["name"] == NAMES[device] and found["held"] for found in that_are_off(seen_by)),
          f"{seen_by.name} to see that {device.name} is off", seconds)
 
@@ -146,15 +101,6 @@ def hold(sender, receiver, *paths):
     return parcel
 
 
-def row(device, parcel):
-    """The line of it in the list, with the desktop's words for how it ended."""
-    found = next((found for found in look(device)["transfers"] if found["id"] == parcel), None)
-    if found is None or device is not phone:
-        return found
-    outcome = found["outcome"] and re.sub("([A-Z])", r"_\1", found["outcome"]).lower()
-    return {**found, "done": found["moved"], "reason": "cancelled_here" if outcome == "cancelled" else outcome}
-
-
 def waits(sender, parcel, seconds=60):
     def there():
         found = row(sender, parcel)
@@ -164,38 +110,12 @@ def waits(sender, parcel, seconds=60):
     wait(there, f"{sender.name} to say that the server has it", seconds, 0.05)
 
 
-def ended(device, parcel, reason, seconds=60):
-    def over():
-        found = row(device, parcel)
-        return found and found["reason"]
-
-    found = wait(over, lambda: f"{device.name}: the end; {row(device, parcel)}", seconds, 0.05)
-    assert found == reason, f"{device.name} says {found}, not {reason}"
-
-
-def moved(device, parcel, least, seconds=60):
-    """Until so many bytes are there."""
-    def far_enough():
-        found = row(device, parcel)
-        assert found is None or found["reason"] is None, f"{device.name}: ended early: {found['reason']}"
-        return found and found["done"] >= least and found["done"]
-
-    return wait(far_enough, lambda: f"{device.name}: {least} bytes; {row(device, parcel)}", seconds, 0.02)
-
-
 def kept():
-    """What lies on the server's disk: {id: size}."""
-    found = {}
-    for path in (server.folder / "held-files").iterdir():
-        try:
-            found[path.name] = path.stat().st_size
-        except FileNotFoundError:
-            pass  # Deleted a moment ago.
-    return found
+    return steps.kept(server)
 
 
 def nothing_kept(seconds=10):
-    wait(lambda: not kept(), lambda: f"the server to throw it away; it has {kept()}", seconds, 0.05)
+    steps.nothing_kept(server, seconds)
 
 
 def as_before():
@@ -211,12 +131,6 @@ def as_before():
     nothing_kept()
     for device in devices:
         empty(device)
-
-
-def received(device):
-    """What is in the list of a device about files that came to it: {id: the line}."""
-    return {found["id"]: found for found in look(device)["transfers"]
-            if not (found["outgoing"] if device is phone else found["direction"] == "send")}
 
 
 def nothing_comes(device, seconds=4):
@@ -246,31 +160,11 @@ def small(name="ghi chú tối qua.txt"):
 
 
 def restart(**settings):
-    server.saved()
-    server.stop()
-    server.start(**settings)
-
-
-def database(statement):
-    """Ask the server's database while the server is stopped, with the tool that comes with it."""
-    with zipfile.ZipFile(os.environ["E2E_JAR"]) as jar:
-        driver = jar.extract(next(name for name in jar.namelist() if re.fullmatch(r"BOOT-INF/lib/h2-[\d.]+\.jar", name)), WORK)
-        settings = jar.read("BOOT-INF/classes/application.properties").decode()
-    login = [value for option, name in (("-url", "url"), ("-user", "username"), ("-password", "password"))
-             for value in (option, re.search(rf"^spring\.datasource\.{name}=\$\{{\w+:(.*)\}}\s*$", settings, re.M)[1])]
-    done = subprocess.run(["java", "-cp", driver, "org.h2.tools.Shell", *login, "-sql", statement],
-                          cwd=server.folder, capture_output=True, text=True, encoding="utf-8")
-    assert done.returncode == 0 and "Error" not in done.stdout, done.stdout + done.stderr
-    return done.stdout
+    steps.restart(server, **settings)
 
 
 def ends_in(parcel, seconds):
-    """The time of a parcel that waits is nearly over. There is no setting for that, so the row is changed."""
-    server.saved()
-    server.stop()
-    answer = database(f"UPDATE held_parcels SET ends_at = {int((time.time() + seconds) * 1000)} WHERE id = '{parcel}' AND state = 'ready'")
-    assert "Update count: 1" in answer, answer
-    server.start()
+    steps.ends_in(server, seconds, "held_parcels", f"id = '{parcel}' AND state = 'ready'")
 
 
 # The checks -----------------------------------------------------------------------------
@@ -296,12 +190,7 @@ def start(name, own_key):
 def leave():
     """The devices of the account before."""
     for device in devices:
-        if device is phone:
-            device.process.kill()
-        else:
-            device.kill()
-            if not WINDOWS:
-                device.screen.close()
+        steps.remove(device)
     devices.clear()
 
 
@@ -517,10 +406,6 @@ def cancelled(sender, receiver):
         networks[receiver].rate = None
 
 
-def cancel(device, parcel):
-    device.ask("cancel", id=parcel) if device is phone else files(device, "cancel", id=parcel)
-
-
 def receiving_is_off(sender, receiver):
     def receive(on):
         receiver.ask("receive", **{"is": "on" if on else "off"}) if receiver is phone else files(receiver, "receive", enabled=on)
@@ -690,22 +575,13 @@ def nothing_readable():
     to = next(found["id"] for found in that_are_off(an) if found["name"] == BINH)
     parcel = hold(an, binh, top)
     waits(an, parcel)
-    server.saved()
-    server.stop()
-    dump = WORK / "held-database.sql"
-    dump.unlink(missing_ok=True)
-    database(f"SCRIPT TO '{dump.as_posix()}'")
-    text = dump.read_text(encoding="utf-8")
+    text, places = steps.everything_it_has(server, "held")
     note = re.search(rf"'{parcel}', 'device', [^\n]*?'([A-Za-z0-9_-]{{60,}})'", text)[1]
     opened = reference.open_device_note(
         account_key, keys_reference.unb64u(parcel, 16), to, keys_reference.unb64u(note, len(note) * 3 // 4))
     assert (opened["name"], opened["count"], opened["from"]) == (top.name, 1, AN), {**opened, "key": "…"}
-    private = [*map(str.encode, (top.name, "luong-thang-chap", secret, opened["key"])), keys_reference.unb64u(opened["key"], 32)]
-    looked_for = [form for word in private for form in (word, word.hex().encode(), word.hex().upper().encode())]
-    places = {dump, *(path for path in server.folder.rglob("*") if path.is_file())}
-    assert any(path.name == parcel for path in places) and any("logs" in path.parts for path in places), places
-    found = {path for path in places if any(word in path.read_bytes() for word in looked_for)}
-    assert not found, f"something private is in {found}"
+    assert any(path.name == parcel for path in places), places
+    steps.nowhere_in(places, [top.name, "luong-thang-chap", secret, opened["key"], keys_reference.unb64u(opened["key"], 32)])
     if not WINDOWS:
         assert (server.folder / "held-files" / parcel).stat().st_mode & 0o077 == 0, "others on the server may read it"
     server.start()

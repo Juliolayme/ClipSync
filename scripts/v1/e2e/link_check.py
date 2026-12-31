@@ -10,7 +10,6 @@ import time
 from urllib.parse import urlsplit
 
 import requests
-from PIL import Image, ImageGrab
 
 import read_qr
 from harness import WINDOWS, App, Report, Server, print_logs, wait
@@ -26,7 +25,6 @@ app_phones = []
 
 if WINDOWS:
     import win32con
-    import win32gui
 
     import windows_desktop as desktop
 
@@ -35,8 +33,6 @@ if WINDOWS:
 
     KEYS = {"Return": win32con.VK_RETURN, "Tab": win32con.VK_TAB, "Escape": win32con.VK_ESCAPE, "space": win32con.VK_SPACE}
 else:
-    from Xlib import X
-
     from screen import Screen, sign_in as type_sign_in
 
     def make(name, language, **settings):
@@ -74,12 +70,7 @@ def window(app):
 
 
 def picture(app):
-    shown = window(app)
-    if WINDOWS:
-        return ImageGrab.grab(bbox=win32gui.GetWindowRect(shown))
-    size = shown.get_geometry()
-    raw = shown.get_image(0, 0, size.width, size.height, X.ZPixmap, 0xFFFFFFFF).data
-    return Image.frombytes("RGB", (size.width, size.height), raw, "raw", "BGRX")
+    return desktop.picture(window(app)) if WINDOWS else app.screen.picture(window(app))
 
 
 def view(app):

@@ -75,13 +75,13 @@ private class Picked(private val file: File, override val name: String) : Source
 }
 
 /** What stays on the phone when the app ends. */
-private class Kept : HeldLinks.Vault {
+private class Kept(options: JsonObject) : HeldLinks.Vault {
     @Volatile var taken = ""
     @Volatile var mayReceive = true
     private var links: String? = null
 
-    override val server = ""
-    override val user = ""
+    override val server = options.text("server")!!
+    override val user = options.text("user")!!
     override fun read() = links
     override fun write(text: String) { links = text }
 }
@@ -186,7 +186,8 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
             line.execute {
                 if (connection === this) {
                     engine.connected(this, options.text("name")!!, offer.number("relayLimitBytes")!!)
-                    held.connected((offer["held"] as? JsonObject)?.number("accountBytes"))
+                    val room = offer["held"] as? JsonObject
+                    held.connected(room?.number("accountBytes"), room?.get("links") == JsonPrimitive(true))
                     ping()
                 }
             }
@@ -258,26 +259,53 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
     /** What AndroidFileSharing shows. */
     fun state(): JsonObject {
         val state = engine.state()
-        return JsonObject(state + mapOf("held" to held.state(), "transfers" to JsonArray(state["transfers"] as JsonArray + held.transfers())))
+        val transfers = JsonArray(state["transfers"] as JsonArray + held.transfers())
+        return JsonObject(state + mapOf("held" to held.state(), "links" to held.links(), "transfers" to transfers))
     }
 
     private fun idOf(name: String, devices: Any?) = (devices as JsonArray).map { it as JsonObject }.first { it.text("name") == name }.text("id")!!
 
-    /** Files, or one folder. [isOff]: to a device for which the server keeps them. */
-    fun send(to: String, files: List<File>, isOff: Boolean) {
-        val device = if (isOff) idOf(to, (held.state() as JsonObject)["devices"]) else idOf(to, engine.state()["devices"])
+    /** Files, or one folder and its name. */
+    private fun pick(files: List<File>): Pair<List<Picked>, String?> {
         val file = files.first()
-        if (file.isFile) {
-            val picked = files.map { Picked(it, FileNames.outgoing(it.name)) }
-            return if (isOff) held.send(device, picked) else engine.send(device, picked)
-        }
+        if (file.isFile) return files.map { Picked(it, FileNames.outgoing(it.name)) } to null
         val content = FolderCount { folder ->
             File(folder).listFiles()!!.map { FolderEntry(it.path, it.name, it.isDirectory, it.length()) }
         }.of(file.path, file.name)
-        val picked = content.files.map { Picked(File(it.id), it.path) }
-        if (isOff) held.send(device, picked, content.name) else engine.sendFolders(device, content.name, 1, picked)
+        return content.files.map { Picked(File(it.id), it.path) } to content.name
     }
 
+    /** [isOff]: to a device for which the server keeps them. */
+    fun send(to: String, files: List<File>, isOff: Boolean) {
+        val device = if (isOff) idOf(to, (held.state() as JsonObject)["devices"]) else idOf(to, engine.state()["devices"])
+        val (picked, folder) = pick(files)
+        when {
+            isOff -> held.send(device, picked, folder)
+            folder == null -> engine.send(device, picked)
+            else -> engine.sendFolders(device, folder, 1, picked)
+        }
+    }
+
+    fun makeLink(files: List<File>, seconds: Long, downloads: Int): String {
+        val (picked, folder) = pick(files)
+        return held.makeLink(picked, folder, seconds, downloads)
+    }
+
+    /** The id of the link with which others send files here. */
+    fun makeInbox(seconds: Long, mostBytes: Long): String {
+        val made = CompletableFuture<String>()
+        held.makeInbox(seconds, mostBytes) { id, reason ->
+            if (id != null) made.complete(id) else made.completeExceptionally(IllegalStateException(reason))
+        }
+        return made.get(30, TimeUnit.SECONDS)
+    }
+
+    fun linkAddress(id: String) = held.linkAddress(id)
+    fun removeLink(id: String) = held.removeLink(id)
+    fun removeAllLinks() = held.removeAllLinks()
+    fun linksSeen() = held.linksSeen()
+    fun accept(id: String) = held.accept(id)
+    fun decline(id: String) = held.decline(id)
     fun look() = held.look()
 
     fun cancel(id: String) {
@@ -296,28 +324,39 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
 }
 
 fun main() {
-    val options = parseObject(readln())
-    val kept = Kept()
+    var options = parseObject(readln())
+    val kept = Kept(options)
     var phone = Phone(options, kept)
     phone.connect()
     while (true) {
         val command = parseObject(readlnOrNull() ?: exitProcess(0))
+        fun files() = (command["paths"] as JsonArray).map { File((it as JsonPrimitive).content) }
+        fun id() = command.text("id")!!
+        fun done(action: () -> Unit) = JsonPrimitive(true).also { action() }
         val answer = try {
             when (command.text("do")) {
                 "state" -> phone.state()
-                "send" -> {
-                    val files = (command["paths"] as JsonArray).map { File((it as JsonPrimitive).content) }
-                    phone.send(command.text("to")!!, files, command.text("where") == "off").let { JsonPrimitive(true) }
-                }
-                "look" -> phone.look().let { JsonPrimitive(true) }
-                "cancel" -> phone.cancel(command.text("id")!!).let { JsonPrimitive(true) }
-                "receive" -> JsonPrimitive(true).also {
+                "send" -> done { phone.send(command.text("to")!!, files(), command.text("where") == "off") }
+                "look" -> done { phone.look() }
+                "cancel" -> done { phone.cancel(id()) }
+                "receive" -> done {
                     kept.mayReceive = command.text("is") == "on"
                     phone.look()
                 }
-                "off" -> phone.stop().let { JsonPrimitive(true) }
-                "on" -> JsonPrimitive(true).also { phone = Phone(options, kept).also { it.connect() } }
-                "network" -> phone.network(command.text("is") == "there").let { JsonPrimitive(true) }
+                "link" -> JsonPrimitive(phone.makeLink(files(), command.number("seconds")!!, command.number("downloads")!!.toInt()))
+                "inbox" -> JsonPrimitive(phone.makeInbox(command.number("seconds")!!, command.number("bytes")!!))
+                "address" -> JsonPrimitive(phone.linkAddress(id()))
+                "accept" -> done { phone.accept(id()) }
+                "decline" -> done { phone.decline(id()) }
+                "delete" -> done { phone.removeLink(id()) }
+                "deleteAll" -> done { phone.removeAllLinks() }
+                "seen" -> done { phone.linksSeen() }
+                "off" -> done { phone.stop() }
+                "on" -> done { // With the login in the command, when there is a new one.
+                    options = JsonObject(options + (command - "do"))
+                    phone = Phone(options, kept).also { it.connect() }
+                }
+                "network" -> done { phone.network(command.text("is") == "there") }
                 "threads" -> JsonPrimitive(Thread.getAllStackTraces().entries.filter { "File" in it.key.name }
                     .joinToString("\n") { "${it.key.name}\n  ${it.value.take(12).joinToString("\n  ")}" })
                 else -> error("unknown command")
