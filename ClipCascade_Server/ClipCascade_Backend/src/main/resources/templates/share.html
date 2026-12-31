@@ -31,8 +31,10 @@
           <p class="notice notice-warn">This page needs JavaScript. / Trang này cần bật JavaScript.</p>
         </noscript>
         <div class="card" th:unless="${shareEnabled}">
-          <h1 tabindex="-1" data-i18n="share.offHeading">Sharing is switched off here</h1>
-          <p data-i18n="share.offBody">The person who runs this server can switch it on. Your own devices still work as usual.</p>
+          <h1 tabindex="-1" data-i18n="share.offHeading">Share is switched off on this server</h1>
+          <p data-i18n="share.offBody">Your own devices still work as usual.</p>
+          <p data-i18n="share.offHome">If the server is your computer at home: close the server's window, then double-click start-server.bat in the folder “May chu”. It switches Share on.</p>
+          <p data-i18n="share.offOther">If someone else runs the server: ask them to set CC_SHARE_ENABLED=true and to start the server again.</p>
         </div>
         <th:block th:if="${shareEnabled}">
           <!-- share-page.js shows one of these at a time. -->

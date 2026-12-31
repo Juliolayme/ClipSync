@@ -1304,6 +1304,26 @@ class Walk:
         reveal(t("settings.sharingOldServer"))
         screen("settings-old-server", "light")
 
+    def share_switched_off_is_explained(self):
+        """As after a plain java -jar: the tab is there and says what to do."""
+        open_tab("share")
+        wait_for(t("shareOff.offTitle"), timeout=20)
+        reveal(t("shareOff.offHome"))
+        reveal(t("shareOff.offOther"))
+        screen("share-off-vi-light", "light")
+        dark(True)
+        screen("share-off-vi-dark", "dark")
+        dark(False)
+        font_scale(1.3)  # Android opens the app anew for that, on its first tab.
+        open_tab("share")
+        reveal(t("shareOff.check"))
+        screen("share-off-vi-large-text", "light")
+        font_scale(1.0)
+        open_tab("share")
+        tap_node(reveal(t("shareOff.check")))
+        wait_for(t("shareOff.offTitle"))
+        open_tab("home")
+
     computer_name, downloads = "Máy tính thử", "/sdcard/Download/ClipCascade"
 
     def downloaded(self):
@@ -2703,6 +2723,45 @@ class Walk:
         reveal(t("pair.doneOutReceived"))  # A download, of which the page never hears the end.
         self.arrived_in_the_browser(small.name, digest)
 
+    def a_picture_and_50_mb_are_saved_both_ways_by_a_real_press(self):
+        """Trial 3.12.0: the browser asked for a place, and a click by a program could not answer. A press goes through
+        Chrome's own input here. Nobody can press the buttons of its window for choosing a place on this machine, so a
+        stand-in answers for that window; web-tests/save_dialog_check.py uses the real one, on Windows."""
+        browser = self.browser
+        picture = self.files / "ảnh màn hình.png"
+        picture.write_bytes(adb("exec-out", "screencap", "-p"))
+        digests = {picture.name: hashlib.sha256(picture.read_bytes()).hexdigest()}
+        large, digests["phim 50 MB.bin"] = self.make_file("phim 50 MB.bin", 50 * 1024 * 1024)
+        saved = """(async () => { const file = await (await (await navigator.storage.getDirectory()).getFileHandle(%s)).getFile();
+            return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join(''); })()"""
+        for file in (picture, large):
+            digest = digests[file.name]
+            open_tab("share")
+            browser.choose(file)
+            wait_for(t("pair.offerIn"))
+            time.sleep(1)
+            tap(t("pair.accept"))
+            browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 120)
+            self.check_saved(file.name, digest)
+            for way in ("download", "disk"):
+                browser.run("delete window.showSaveFilePicker" if way == "download" else
+                            "window.showSaveFilePicker = async ({suggestedName}) => "
+                            "(await navigator.storage.getDirectory()).getFileHandle(suggestedName, {create: true}); 1")
+                tap_node(self.share_from_the_phone(file.name))
+                browser.wait(f"{self.newest('files')}.dataset.status === 'offered'")
+                browser.press("#share-log [data-action=accept]")
+                browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 120)
+                if way == "download":
+                    self.arrived_in_the_browser(file.name, digest)
+                    reveal(t("pair.doneOutReceived"))
+                    continue
+                reveal(t("pair.doneOut"))
+                if browser.run(saved % json.dumps(file.name)) != digest:
+                    problem(f"{file.name} is not the same after it was saved in the chosen place")
+            browser.run("delete window.showSaveFilePicker")
+            shell("rm", f"{self.downloads}/{file.name}")
+            print(f"ok: {file.name}, {file.stat().st_size} bytes, is the same by a download and in a chosen place")
+
     def arrived_in_the_browser(self, name, digest):
         end = time.time() + 60
         file = self.downloaded_there / name
@@ -3345,12 +3404,19 @@ class Walk:
         set_language("vi-VN")
         wait_for(t("login.found"), timeout=60)
         tap(t("login.foundUse", name="Máy của Lan", address=f"{self.old}:9080"))
-        wait_gone(t("login.found"))
+        about = t("login.foundFilled", address=f"{self.old}:9080")
+        wait_for(about)
+        if find(read_nodes(), t("login.foundUse", name="Máy của Lan", address=f"{self.old}:9080")):
+            problem("The server can still be pressed although its address is there already")
+        screen("login-found-filled-vi-light", "light")
         if not any(n.kind == "EditText" and n.text == f"http://{self.old}:9080" for n in read_nodes()):
             fail("The address was not filled in")
         enter(t("login.username"), "admin")
         enter(t("login.password"), self.password)
         shell("input", "keyevent", "66")
+        # The first sign-in at an http:// address, see sign_in().
+        if wait_for(t("login.olderWayTitle"), t("sync.start"), timeout=90).text == t("login.olderWayTitle"):
+            tap_dialog(t("login.anyway"))
         wait_for(t("sync.start"), timeout=90)
         self.peer.connect()
         tap(t("sync.start"))
@@ -4765,6 +4831,7 @@ class Walk:
         ],
         "short": [
             sign_in_and_start_sync,
+            share_switched_off_is_explained,
             texts_and_an_image_arrive_from_another_device,
             tap_copies_again_marks_it_and_sends_it_on,
             send_with_the_button,
@@ -4799,6 +4866,7 @@ class Walk:
         a_browser_opens_the_link,
         texts_and_links_go_both_ways,
         files_go_both_ways_directly,
+        a_picture_and_50_mb_are_saved_both_ways_by_a_real_press,
         a_large_file_goes_both_ways_directly,
         files_go_on_after_airplane_mode,
         a_folder_goes_to_the_browser_as_a_zip_file,

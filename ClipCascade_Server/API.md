@@ -319,7 +319,7 @@ except `claim` and `finish`, which require a header that web pages cannot send.
 | POST | `/logout` | CSRF-protected session logout; redirects to `/login?logout`. |
 | GET | `/link` | HTML page that a scanned code opens. It hands the part of its address after `#` to the app; the server never receives that part. |
 | POST | `/device-links/{id}/claim`, `/device-links/{id}/finish`, `/device-links/{id}/leave` | For a phone without a session. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code). |
-| GET | `/share` | HTML page on which two devices pair with a code. The part of its address after `#` holds a secret that the server never receives. Without `CC_SHARE_ENABLED` it says that this server does not offer it. |
+| GET | `/share` | HTML page on which two devices pair with a code. The part of its address after `#` holds a secret that the server never receives. Without `CC_SHARE_ENABLED` it says that Share is switched off and how to switch it on. |
 | GET | `/share-info` | `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; `{"version":1,"enabled":false,"stunUrl":""}` when it is switched off. With `refuses` and `minutes` when this address cannot connect. Older servers redirect to `/login`. See [Sharing with someone without an account](#sharing-with-someone-without-an-account). |
 | GET | `/server-identity?n={nonce}` | Proof of which server this is, for apps in the same home network: `{"id":"…","publicKey":"…","signature":"…"}`. Needs the header `X-ClipCascade-Find: 1`. `404` unless `CC_DISCOVERY_ENABLED=true` and the request comes straight from a home address to the address in its `Host`. See [Finding a server at home](#finding-a-server-at-home). |
 | GET | `/help` | Redirects to the configured project help URL. |

@@ -19,8 +19,11 @@
   });
 
   const canPick = ({ files, list }) => typeof (!list && files.length === 1 ? window.showSaveFilePicker : window.showDirectoryPicker) === "function";
+  const fitsInMemory = ({ total, list }) => total <= memoryLimit && (!list || zip.fits(list.count, total));
   /** Whether this browser can take a transfer. The disk itself is only known when it is full. */
-  const fits = (transfer) => canPick(transfer) || (transfer.total <= memoryLimit && (!transfer.list || zip.fits(transfer.list.count, transfer.total)));
+  const fits = (transfer) => canPick(transfer) || fitsInMemory(transfer);
+  /** Whether it could also become a download when the window for choosing a place does not work out. */
+  const hasOtherWay = (transfer) => canPick(transfer) && fitsInMemory(transfer);
   /** What becomes of a folder here: "disk", or "zip". */
   const folderAs = (transfer) => (canPick(transfer) ? "disk" : "zip");
 
@@ -142,17 +145,18 @@
   }
 
   /**
-   * Must be called while the press on "Receive" still counts. Null when the person closed the picker.
-   * done gets the files that are in memory now, or null when they are on the disk.
+   * Must be called while the press on "Receive" still counts. Null when the person closed the picker, or when the
+   * browser closed it without showing it, which nobody can tell apart.
+   * done gets the files that are in memory now, or null when they are on the disk. asDownload leaves the picker out.
    */
-  async function open(transfer, done) {
-    const { total, list } = transfer;
-    if (canPick(transfer)) {
+  async function open(transfer, done, asDownload = false) {
+    const { list } = transfer;
+    if (canPick(transfer) && !asDownload) {
       try {
         return await (list ? folderOnDisk(done) : onDisk(transfer.files, done));
       } catch (error) {
         if (error.name === "AbortError") return null;
-        if (total > memoryLimit) throw error;
+        if (!fitsInMemory(transfer)) throw error;
         console.warn("Saving straight to the disk is not possible:", error);
       }
     }
@@ -256,5 +260,5 @@
     return { files: wanted, folders: 1, name: files.length ? (files[0].webkitRelativePath || files[0].name).split("/")[0] : "", unreadable: 0 };
   }
 
-  window.ClipCascadeShareSave = { sourceOf, fits, folderAs, open, readDropped, readChosen, memoryLimit, onPhone };
+  window.ClipCascadeShareSave = { sourceOf, canPick, fits, hasOtherWay, folderAs, open, readDropped, readChosen, memoryLimit, onPhone };
 })();

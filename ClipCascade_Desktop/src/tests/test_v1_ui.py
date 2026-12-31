@@ -315,23 +315,47 @@ class TestLoginWindow(WindowCase):
             first.invoke()
             self.assertEqual(form.server_url_var.get(), "http://192.168.100.200:18080")
             pump(form, lambda: form.focus_get() is form.password_entry)
-            self.assertEqual(len(form.found_box.winfo_children()), 5)
+            self.assertEqual(len(form.found_box.winfo_children()), 6, "the list stays as it is")
             form._change_language("en" if language == "vi" else "vi")
             self.assertEqual(form.found_box.winfo_children()[0].cget("text"), i18n.t("found_title"))
             pump(form)
             form.close()
 
+    def test_a_found_server_whose_address_is_there_already(self):
+        """Trial 3.12.0: it was left out, and it looked as if finding did not work."""
+        def nearby(known):
+            yield {"name": "LAN-PC", "url": "http://192.168.1.20:8080", "id": "d", "known": True}
+            raise OSError("no network")
+
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            form = self.form(server_url="http://192.168.1.20:8080/", username="lan")
+            form.watch_servers(nearby)
+            pump(form, lambda: form.found_box.winfo_ismapped())
+            texts = [label.cget("text") for label in descendants(form.found_box) if isinstance(label, ttk.Label)]
+            known = i18n.t("found_known", address="http://192.168.1.20:8080")
+            self.assertEqual(texts, [i18n.t("found_title"), "LAN-PC", i18n.t("found_filled", address=known), i18n.t("found_advice")])
+            buttons = lambda: [widget for widget in descendants(form.found_box) if isinstance(widget, ttk.Button)]
+            self.assertEqual(buttons(), [], "there is nothing left to press")
+            self.inspect(form, f"login-found-filled-{name}", form.theme)
+            form.server_url_var.set("http://192.168.1.2")  # Something else is typed there.
+            pump(form, buttons)
+            buttons()[0].invoke()
+            self.assertEqual((form.server_url_var.get(), buttons()), ("http://192.168.1.20:8080", []))
+            form.close()
+
     def test_no_servers_in_the_network(self):
         form = self.form(server_url="http://localhost:8080")
         height = form.winfo_height()
+        asked = []
 
         def nearby(known):
-            # The one that is in the field already, and then a problem.
-            yield {"name": "LAN-PC", "url": "http://localhost:8080", "id": "d", "known": True}
+            asked.append(known)
             raise OSError("no network")
+            yield
 
         form.watch_servers(nearby)
-        pump(form, lambda: form.found_servers)
+        pump(form, lambda: asked)
         pump(form)
         self.assertFalse(form.found_box.winfo_ismapped())
         self.assertEqual(form.winfo_height(), height)
@@ -1267,6 +1291,66 @@ class TestUpdateWindow(WindowCase):
         pump(window.root)
         self.assertEqual([(r["op"], r.get("enabled")) for r in self.app.requests if r["op"] != "state"],
                          [("enable", False), ("check", None)])
+
+
+class TestShareWindow(WindowCase):
+    """Why the server has no Share page, and what to do about it."""
+
+    def open(self, state, app=None):
+        from gui.share_window import ShareWindow
+
+        self.app = app or TestUpdateWindow.App({})
+        self.app.answers.update(check=state, open="")
+        window = ShareWindow(self.app, tk.Tk())
+        self.addCleanup(window.close)
+        return window
+
+    def test_looks(self):
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            window = self.open("off")
+            for state in ("off", "older", "newer", None):
+                self.app.answers["check"] = state
+                window.check_button.state(["!disabled"])
+                window.check_button.invoke()
+                pump(window.root, lambda: window.state == (state or "unknown"))
+                self.assertEqual(window.title_label.cget("text"), i18n.t(f"share_title.{state or 'unknown'}"))
+                self.inspect(window.root, f"share-{state or 'unknown'}-{name}", window.theme)
+            window.close()
+
+    def test_what_to_do_is_said_exactly(self):
+        for language in ("vi", "en"):
+            self.look(language, False)
+            window = self.open("off")
+            pump(window.root, lambda: window.state)
+            for needed in ("start-server.bat", "May chu", "CC_SHARE_ENABLED=true"):
+                self.assertIn(needed, window.text_label.cget("text"))
+            window.close()
+
+    def test_nothing_is_shown_before_the_answer_unless_it_takes_long(self):
+        app = TestUpdateWindow.App({})
+        app.poll = lambda: False
+        window = self.open("off", app)
+        window.root.update()
+        self.assertEqual(window.root.state(), "withdrawn")
+        pump(window.root, lambda: window.state == "checking")
+        self.assertEqual(window.root.state(), "normal")
+        del app.poll
+        pump(window.root, lambda: window.state == "off")
+
+    def test_the_page_opens_once_share_is_on(self):
+        window = self.open("off")
+        pump(window.root, lambda: window.state == "off")
+        self.app.answers.update(check="on", open="http://localhost:8080/share")
+        window.check_button.invoke()
+        pump(window.root, lambda: "http://localhost:8080/share" in window.text_label.cget("text"))
+        self.assertFalse(self.app.closed)
+        self.app.answers["open"] = ""
+        window.check_button.invoke()
+        deadline = time.monotonic() + 5
+        while not self.app.closed and time.monotonic() < deadline:
+            window.root.update()
+        self.assertTrue(self.app.closed)
 
 
 class TestSignedInWindow(WindowCase):

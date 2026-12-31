@@ -69,6 +69,7 @@ import NewPasswordScreen from './screens/NewPasswordScreen';
 import SendFilesScreen from './screens/SendFilesScreen';
 import HistoryScreen from './screens/HistoryScreen';
 import SettingsScreen from './screens/SettingsScreen';
+import ShareOffScreen from './screens/ShareOffScreen';
 import ShareScreen from './screens/ShareScreen';
 import BackgroundGuideScreen from './screens/BackgroundGuideScreen';
 import DevicesScreen from './screens/DevicesScreen';
@@ -654,6 +655,7 @@ export default function App() {
   const share = useShare();
   const canShare = share.support === 'yes' || !!share.session;
   const sharePhase = share.session?.phase;
+  const checkShare = useCallback(() => checkSharing(data.server_url), [data.server_url]);
 
   useEffect(() => {
     if (phase !== 'main' || !data.server_url) return undefined;
@@ -695,8 +697,6 @@ export default function App() {
     take();
     return () => subscription.remove();
   }, [mayTakeShares, NativeBridgeModule, AppTools]);
-
-  useEffect(() => { if (tab === 'share' && !canShare) setTab('home'); }, [tab, canShare]);
 
   const sendByCode = content => {
     sendToSomeone(content);
@@ -1707,7 +1707,9 @@ export default function App() {
         onAdvanced={setAdvancedOpen}
       />
     );
-  } else if (tab === 'share' && canShare) {
+  } else if (tab === 'share' && !canShare) {
+    content = <ShareOffScreen support={share.support} silent={share.silent} onCheck={checkShare} />;
+  } else if (tab === 'share') {
     content = (
       <ShareScreen
         canScan={canScan}
@@ -1777,7 +1779,7 @@ export default function App() {
       {phase === 'main' && !linkShown && !newPassword && (
         <TabBar
           tab={tab}
-          tabs={TABS.filter(([name]) => name !== 'share' || canShare)}
+          tabs={TABS}
           onChange={name => {
             if (name === tab) setSendOpen(false);
             setTab(name);

@@ -374,6 +374,7 @@ html[data-theme="dark"] .toast { background: #33415a; }
 .share-files li { display: list-item; padding: 0; border: 0; }
 .share-files progress { display: block; width: 100%; height: 8px; accent-color: var(--accent); }
 .share-files [data-tone="ok"] { color: var(--ok); }
+.share-files [data-tone="warn"] { color: var(--warn); }
 .share-files [data-tone="danger"] { color: var(--danger); }
 .share-buttons .btn { max-width: 100%; }
 .share-buttons .btn span { overflow: hidden; text-overflow: ellipsis; }

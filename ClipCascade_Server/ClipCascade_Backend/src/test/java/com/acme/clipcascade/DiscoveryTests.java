@@ -16,12 +16,16 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 
+import com.acme.clipcascade.service.DiscoveryService;
 import com.acme.clipcascade.service.DiscoveryServiceTests;
 import com.acme.clipcascade.service.ServerIdentity;
 import com.acme.clipcascade.utils.HomeNetwork;
@@ -159,6 +163,28 @@ class DiscoveryTests {
         assertEquals(ids[0], ids[1]);
     }
 
+    /** Trial 3.12.0: somebody started the jar without start-server.bat and looked for both in the apps. */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void saysAtTheStartWhatIsOffAndHowToSwitchItOn(CapturedOutput output) throws Exception {
+        try (ConfigurableApplicationContext server = start()) {
+            assertEquals(DiscoveryService.State.OFF, server.getBean(DiscoveryService.class).state());
+        }
+        List<String> said = output.toString().lines().filter(line -> line.contains("start-server.bat")).toList();
+        assertEquals(2, said.size(), String.join("\n", said));
+        assertTrue(said.get(0).contains("Share is off") && said.get(0).contains("CC_SHARE_ENABLED=true"), said.get(0));
+        assertTrue(said.get(1).contains("cannot find this server") && said.get(1).contains("CC_DISCOVERY_ENABLED=true"), said.get(1));
+        try (ConfigurableApplicationContext server = start("--CC_SHARE_ENABLED=true", "--CC_DISCOVERY_ENABLED=true",
+                "--CC_DISCOVERY_PORT=" + freeUdpPort())) {
+            assertEquals(DiscoveryService.State.ON, server.getBean(DiscoveryService.class).state());
+        }
+        // Nothing to do behind a proxy, where it has to be off.
+        try (ConfigurableApplicationContext server = start("--CC_SHARE_ENABLED=true", "--CC_TRUSTED_PROXIES=172.18.0.2")) {
+            assertEquals(DiscoveryService.State.BEHIND_PROXY, server.getBean(DiscoveryService.class).state());
+        }
+        assertEquals(2, output.toString().lines().filter(line -> line.contains("start-server.bat")).count());
+    }
+
     /** Off as always, or with settings that say that visitors can come from elsewhere or not at all. */
     @ParameterizedTest
     @ValueSource(strings = { "CC_DISCOVERY_ENABLED=false", "server.forward-headers-strategy=framework", "server.forward-headers-strategy=native",
@@ -179,6 +205,7 @@ class DiscoveryTests {
         try (DatagramSocket taken = new DatagramSocket(0);
                 ConfigurableApplicationContext server = start("--CC_DISCOVERY_ENABLED=true", "--CC_DISCOVERY_PORT=" + taken.getLocalPort())) {
             assertTrue(ask("127.0.0.1", port(server), "/ping", "Host: localhost").startsWith("HTTP/1.1 200"));
+            assertEquals(DiscoveryService.State.FAILED, server.getBean(DiscoveryService.class).state());
         }
         Files.writeString(folder.resolve("server_key.pem"), "broken");
         try (ConfigurableApplicationContext server = start("--CC_DISCOVERY_ENABLED=true", "--CC_DISCOVERY_PORT=" + freeUdpPort())) {

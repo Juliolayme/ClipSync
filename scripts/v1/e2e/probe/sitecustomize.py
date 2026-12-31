@@ -39,6 +39,8 @@ def _status(app, request):
             menu=[str(entry) for entry in tray.icon.menu],
             keys=[getattr(entry, "_clipcascade_key", None) for entry in tray.icon.menu], state=tray._connection_status(),
             stats=app.transport_manager.get_stats())
+        panel = getattr(tray, "share_panel", None)
+        result["share"] = panel and panel.page.state
         result["peers"] = app.p2p_manager.live_connections
     return result
 
@@ -111,7 +113,7 @@ def _found(app, request):
     import gc
     for thing in gc.get_objects():
         if type(thing).__name__ == "LoginForm":
-            return list((getattr(thing, "_shown_servers", None) or [[]])[0])
+            return [url for url, _ in (getattr(thing, "_shown_servers", None) or [[]])[0]]
     return None
 
 

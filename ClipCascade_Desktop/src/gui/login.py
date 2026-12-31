@@ -75,14 +75,15 @@ class LoginForm(GuiWindow):
         look()
 
     def _servers_to_offer(self):
-        """Those that are not in the field yet. One that was used before comes first."""
+        """One that was used before comes first. The one that stands in the field already says so."""
         typed = normalize_server_url(self.server_url_var.get())
         servers = sorted(self.found_servers.values(), key=lambda server: not server["known"])
-        return [server for server in servers[:MAX_FOUND_SERVERS] if server["url"] != typed]
+        return [{**server, "filled": server["url"] == typed} for place, server in enumerate(servers)
+                if place < MAX_FOUND_SERVERS or server["url"] == typed]
 
     def _show_found_servers(self):
         servers = [] if self.busy else self._servers_to_offer()
-        shown = [server["url"] for server in servers], i18n.current_language()
+        shown = [(server["url"], server["filled"]) for server in servers], i18n.current_language()
         if shown == self._shown_servers:
             return
         self._shown_servers = shown
@@ -111,11 +112,15 @@ class LoginForm(GuiWindow):
             about = t("found_here", address=about)
         row = ttk.Frame(self.found_box)
         row.pack(fill="x", pady=(0, px(6)))
-        ttk.Button(
-            row, text=t("found_use"), style="Small.TButton", command=lambda: self._use_server(server["url"]),
-        ).pack(side="right", padx=(px(12), 0))
+        if server["filled"]:
+            about = t("found_filled", address=about)
+        else:
+            ttk.Button(
+                row, text=t("found_use"), style="Small.TButton", command=lambda: self._use_server(server["url"]),
+            ).pack(side="right", padx=(px(12), 0))
+        width = self.CONTENT_WIDTH - (0 if server["filled"] else 90)
         for text, style in ((server["name"] or t("found_unnamed"), "TLabel"), (about, "Muted.TLabel")):
-            ttk.Label(row, text=text, style=style, wraplength=px(self.CONTENT_WIDTH - 90), justify="left").pack(anchor="w")
+            ttk.Label(row, text=text, style=style, wraplength=px(width), justify="left").pack(anchor="w")
 
     def _use_server(self, url):
         self.server_url_var.set(url)

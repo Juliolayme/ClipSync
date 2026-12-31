@@ -37,9 +37,10 @@ for the whole server and month, also both together. `CC_TIME_ZONE` (default: tha
 
 ## Server
 
-`GET /share` public page. `GET /share-info` public → `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; `enabled` false hides the feature in the apps
-and the page says that this server does not offer it. The desktop app asks this without its session each time it has connected, and then
-shows "Chia sẻ với người khác…" in the tray, which opens `<server>/share`; an older server answers otherwise and the entry stays away. No session is created or stored by any of these.
+`GET /share` public page. `GET /share-info` public → `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; with `enabled` false the page
+says that Share is switched off here and how to switch it on, and so do the apps. They never hide it: the phone keeps its tab, the tray keeps "Chia sẻ với người khác…" (trial 3.12.0:
+a missing entry looked like a missing feature). The desktop app asks without its session each time it has connected; the entry opens `<server>/share`, or a window that says why not. An older
+server gives 404 or leads to `/login` and is called older. Any other answer says nothing about the server, and the apps say just that. No session is created or stored by any of these.
 
 WebSocket `/sharing`, public. A browser's `Origin` must be this server (the allowed-origins setting does not widen this one). Text frames are JSON,
 at most 16 KiB. A signed-in session cookie is recognised but not needed. Rooms are in memory only and hold at most two people.

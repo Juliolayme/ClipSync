@@ -54,7 +54,14 @@ public class DiscoveryService {
     private static final Logger log = LoggerFactory.getLogger(DiscoveryService.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    public enum State {
+        ON, OFF, BEHIND_PROXY, ONLY_THIS_COMPUTER,
+        /** Its port is taken or its key cannot be used. The log says which. */
+        FAILED
+    }
+
     private final boolean enabled;
+    private final State withoutIt; // Why this is off when it is.
     private final int discoveryPort;
     private final boolean https;
     private final ServerIdentity identity; // Null when this is off.
@@ -73,6 +80,8 @@ public class DiscoveryService {
         if (properties.isDiscoveryEnabled() && behindProxy) {
             log.warn("Apps cannot find this server by themselves, because it is set up for a proxy");
         }
+        withoutIt = behindProxy ? State.BEHIND_PROXY
+                : !properties.isDiscoveryEnabled() ? State.OFF : !reachable ? State.ONLY_THIS_COMPUTER : State.FAILED;
         identity = properties.isDiscoveryEnabled() && reachable && !behindProxy
                 ? identity(Path.of(properties.getServerKeyFile())) : null;
         enabled = identity != null;
@@ -119,6 +128,11 @@ public class DiscoveryService {
         Answers answers = new Answers(identity.id(), computerName(), port, https);
         Thread.ofPlatform().daemon().name("Discovery").start(() -> serve(open, answers));
         log.info("Apps in the same home network can find this server (UDP port {})", socket.getLocalPort());
+    }
+
+    /** Whether apps in the same home network can find this server right now, or why not. */
+    public synchronized State state() {
+        return socket != null ? State.ON : withoutIt;
     }
 
     @PreDestroy

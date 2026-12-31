@@ -43,11 +43,13 @@ internal class SealedLine(key: ByteArray, name: ByteArray = FileCrypto.randomByt
      * another one, so that the numbers leave in order. A packet that is given up leaves a gap, which is fine.
      */
     @Synchronized fun startSealing(
-        kind: Kind, receivers: List<ByteArray>, nonce: ByteArray = FileCrypto.randomBytes(NONCE_LENGTH), number: Long = ++sent,
+        kind: Kind, receivers: List<ByteArray>, nonce: ByteArray = FileCrypto.randomBytes(NONCE_LENGTH), number: Long? = null,
     ): Sealing {
         require(receivers.size in 1..MOST_RECEIVERS && receivers.all { it.size == NAME_LENGTH }) { "Bad receivers" }
         val front = ByteBuffer.allocate(FIXED + NAME_LENGTH * receivers.size)
-            .put(VERSION).put(kind.number.toByte()).put(keyId).put(own).putLong(number).putShort(receivers.size.toShort())
+            .put(VERSION).put(kind.number.toByte()).put(keyId).put(own)
+            .putLong(number ?: ++sent) // Not a default value: those are worked out before the lock is taken.
+            .putShort(receivers.size.toShort())
         receivers.forEach(front::put)
         return Sealing(front.array(), nonce, gcm(Cipher.ENCRYPT_MODE, sealKey, nonce, AAD + front.array()))
     }

@@ -63,10 +63,11 @@ class ServerFinder {
   }
 }
 
-// Which of the servers found nearby to offer: not the one that is typed already.
+// The servers found nearby. The one that is typed already is `filled`: it stays in
+// the list, or it would look as if nothing had been found.
 const serversToOffer = (servers, typed) => {
   const same = String(typed ?? '').trim().replace(/\/+$/, '').toLowerCase();
-  return servers.filter(({url}) => ![url, url.replace(/^http:\/\//, '')].includes(same));
+  return servers.map(server => ({...server, filled: [server.url, server.url.replace(/^http:\/\//, '')].includes(same)}));
 };
 
 module.exports = {ServerFinder, serversToOffer};
