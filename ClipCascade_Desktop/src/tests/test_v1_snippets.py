@@ -347,6 +347,13 @@ class TestOtherProcesses(SnippetCase):
             numbers = [int(item["text"].split()[1]) for item in snapshot["items"]]
             self.assertEqual(numbers, list(range(len(numbers)))[::-1])
 
+    def test_opening_changes_no_byte(self):
+        with open(self.path, "wb") as file:
+            file.write(b"SQLite \x00\x1a")
+        SnippetStore._create_private_file(self.path)
+        with open(self.path, "rb") as file:
+            self.assertEqual(file.read(), b"SQLite \x00\x1a", "Windows cuts off a last 0x1A when it takes the file for text")
+
     def test_a_copy_of_the_file_cut_off_half_way(self):
         service = self.service()
         for number in range(30):
