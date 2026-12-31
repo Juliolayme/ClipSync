@@ -136,9 +136,10 @@ test('what the server keeps says where it is and how it ended', () => {
   assert.equal(transferWay({...transfer, way: 'relay'}, vi), STRINGS.vi['share.viaServer']);
   assert.equal(transferWay({...transfer, way: 'relay', outcome: 'done'}, vi), '');
   assert.equal(status({...sent, phase: 'held', hoursLeft: 23}), 'Đang chờ Máy của Lan bật lên. Còn 23 giờ.');
+  assert.equal(status({...sent, phase: 'held', hoursLeft: 23, isThere: true}), 'Đang chờ Máy của Lan nhận. Còn 23 giờ.');
   assert.equal(status({...sent, outcome: 'done', finishedFiles: 1}, en, 'en'), 'Máy của Lan has received it.');
   assert.equal(status({...sent, outcome: 'heldFull'}), 'Máy chủ đang giữ 1,5 GB trong mức 2,1 GB của bạn. Hủy bớt tệp đang chờ hoặc link rồi thử lại.');
-  assert.equal(status({...sent, outcome: 'heldExpired'}, en, 'en'), 'Máy của Lan was not on within 24 hours, so the server deleted the files. Send them again.');
+  assert.equal(status({...sent, outcome: 'heldExpired'}, en, 'en'), 'Máy của Lan did not receive the files within 24 hours, so the server deleted them. Send them again.');
   // Nothing says how long something on the server waits for the network of this phone.
   assert.equal(waitingTime({...sent, outgoing: false, phase: 'paused'}, vi), '');
   assert.equal(fileNames({...sent, name: '', files: 3}, vi), 'Tệp đã gửi trước đó');

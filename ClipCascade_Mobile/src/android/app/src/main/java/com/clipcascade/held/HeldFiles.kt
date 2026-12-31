@@ -15,6 +15,7 @@ import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,7 +33,7 @@ internal class HeldLimits(
     val wait: Long = 10 * 60_000,
     /** Too many requests at a time. */
     val busy: Long = 2_000,
-    /** Until the server is asked again after it gave no answer although there is a connection. */
+    /** Until the server is asked again after it gave no answer although there is a connection. Longer each time. */
     val again: Long = 5_000,
     /** Between two reports of progress. */
     val report: Long = 500,
@@ -44,6 +45,8 @@ internal enum class HeldPhase { WAITING, MOVING, PAUSED, HELD, CANCELLING, BLOCK
 /** A parcel on the screens and in the notifications, in one list with the transfers of files/FileEngine.kt. */
 internal class HeldTransfer(
     val id: String, val outgoing: Boolean, val device: String, val name: String, val count: Int, val folders: Int, val total: Long,
+    /** The id of the device that it is for. */
+    val to: String = "",
 ) {
     private val since = System.currentTimeMillis()
     @Volatile var phase = HeldPhase.WAITING
@@ -76,7 +79,8 @@ internal class HeldTransfer(
         outcome = result
     }
 
-    fun toJson(limits: HeldLimits, accountBytes: Long): JsonObject = buildJsonObject {
+    /** [isThere]: the other device is on, but has not taken it yet. */
+    fun toJson(limits: HeldLimits, accountBytes: Long, isThere: Boolean): JsonObject = buildJsonObject {
         put("id", id)
         put("since", since)
         put("outgoing", outgoing)
@@ -93,7 +97,10 @@ internal class HeldTransfer(
             val left = limits.wait - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - (brokenSince ?: System.nanoTime()))
             put("secondsLeft", maxOf(0L, left + 59_999) / 60_000 * 60)
         }
-        if (phase == HeldPhase.HELD) put("hoursLeft", maxOf(1L, (end - System.nanoTime() + HOUR - 1) / HOUR))
+        if (phase == HeldPhase.HELD) {
+            put("hoursLeft", maxOf(1L, (end - System.nanoTime() + HOUR - 1) / HOUR))
+            put("isThere", isThere)
+        }
         put("outcome", outcome?.code)
         put("way", "held")
         put("folder", folder)
@@ -205,21 +212,37 @@ internal class HeldFiles(
     /* Asking the server */
 
     private val isLookWaiting = AtomicBoolean()
+    private var later: ScheduledFuture<*>? = null
+
+    /** Looks in a row that failed. Only the thread that looks uses it. */
+    private var misses = 0
 
     /** Something may be new: the server has said so, the connection is new, or somebody looks at the screen. */
-    fun look() = lookIn(0)
+    fun look() {
+        if (isLookWaiting.compareAndSet(false, true)) schedule(0) { isLookWaiting.set(false) }
+    }
 
+    /** At the latest after so long. One is enough, however many want it. */
     private fun lookIn(wait: Long) {
-        if (wait == 0L && !isLookWaiting.compareAndSet(false, true)) return
-        try {
-            clock.schedule({
-                if (wait == 0L) isLookWaiting.set(false)
-                if (synchronized(lock) { isConnected && !closed }) lookNow()
-            }, wait, TimeUnit.MILLISECONDS)
-        } catch (_: RejectedExecutionException) {
-            // Closed in the meantime.
+        synchronized(clock) {
+            val before = later
+            if (before != null && !before.isDone && before.getDelay(TimeUnit.MILLISECONDS) in 1..wait) return
+            before?.cancel(false)
+            later = schedule(wait) {}
         }
     }
+
+    private fun schedule(wait: Long, first: () -> Unit): ScheduledFuture<*>? = try {
+        clock.schedule({
+            first()
+            if (synchronized(lock) { isConnected && !closed }) lookNow()
+        }, wait, TimeUnit.MILLISECONDS)
+    } catch (_: RejectedExecutionException) {
+        null // Closed in the meantime.
+    }
+
+    /** After so many tries in a row that brought nothing. A phone that asks all the time is soon empty. */
+    private fun again(misses: Int) = limits.again shl minOf(misses, MOST_DOUBLED)
 
     private fun lookNow() {
         try {
@@ -232,15 +255,17 @@ internal class HeldFiles(
                 this.devices = devices
                 forMe = list?.forMe.orEmpty().filter { it.kind == HeldEntry.DEVICE }
             }
-            val over = if (list == null) emptyList() else compare(list.mine.filter { it.kind == HeldEntry.DEVICE }, held)
+            // A server that was switched off has thrown everything away.
+            val over = compare(list?.mine.orEmpty().filter { it.kind == HeldEntry.DEVICE }, held)
             host.changed()
             receive()
             tellAgain()
             over.forEach(::delete)
+            misses = 0
         } catch (_: Refused) {
-            lookIn(limits.again)
+            lookIn(again(misses++))
         } catch (_: IOException) {
-            lookIn(limits.again)
+            lookIn(again(misses++))
         }
     }
 
@@ -280,7 +305,7 @@ internal class HeldFiles(
         val note = accountKey?.let { DeviceNote(it, entry.id, entry.to).open(entry.note) }
         return HeldTransfer(
             entry.id, true, nameOf(entry.to), note?.name.orEmpty(), note?.count ?: 1, note?.folders ?: 0,
-            note?.bytes ?: entry.plainBytes,
+            note?.bytes ?: entry.plainBytes, entry.to,
         )
     }
 
@@ -303,7 +328,7 @@ internal class HeldFiles(
             named = if (folder != null) files else files.map { Named(it, names.next(it.name)) }
             transfer = HeldTransfer(
                 Letters.of(FileCrypto.randomBytes(HeldEntry.ID_LENGTH)), true, nameOf(deviceId), folder ?: named.first().name, files.size,
-                if (folder == null) 0 else 1, files.sumOf { it.size },
+                if (folder == null) 0 else 1, files.sumOf { it.size }, deviceId,
             )
             add(transfer)
         }
@@ -376,7 +401,17 @@ internal class HeldFiles(
     /* Receiving */
 
     /** Files on their way to this phone. Only its own thread uses it. */
-    private class Coming(val transfer: HeldTransfer, val download: Download, val unpacker: Unpacker)
+    private class Coming(val transfer: HeldTransfer, val download: Download, val unpacker: Unpacker) {
+        private var misses = 0
+        private var movedThen = -1L
+
+        /** How often in a row the line broke without anything having come. */
+        fun broke(): Int {
+            if (transfer.moved > movedThen) misses = 0
+            movedThen = transfer.moved
+            return misses++
+        }
+    }
 
     private var coming: Coming? = null
 
@@ -473,7 +508,7 @@ internal class HeldFiles(
                 if (transfer.outcome != null) break
                 transfer.phase = HeldPhase.PAUSED
                 host.changed()
-                lookIn(limits.again)
+                lookIn(again(one.broke()))
                 return false
             } catch (_: RuntimeException) {
                 transfer.end(Outcome.HELD_NOT_SAVED)
@@ -545,19 +580,29 @@ internal class HeldFiles(
         buildJsonObject {
             put("problem", problem)
             put("devices", buildJsonArray {
-                devices.filter { it.isApp && !it.isConnected && !it.isThis }.forEach { device ->
+                // This phone comes first, then those that are on, then the last used.
+                val later = HashSet<Pair<String, String>>()
+                devices.filter { it.isApp }.forEach { device ->
+                    val isOld = !later.add(device.name to device.kind)
+                    if (device.isConnected || device.isThis) return@forEach
                     add(buildJsonObject {
                         put("id", device.id)
                         put("name", device.name)
                         put("kind", device.kind)
                         put("held", device.canHold)
+                        put("lastUsedAt", device.lastUsedAt)
+                        // Another login with this name was used since. Mostly it is the same machine, and this one never comes back.
+                        put("old", isOld)
                     })
                 }
             })
         }
     }
 
-    fun transfers(): List<JsonObject> = synchronized(lock) { transfers.values.map { it.toJson(limits, accountBytes ?: 0) } }
+    fun transfers(): List<JsonObject> = synchronized(lock) {
+        val there = devices.filter { it.isConnected }.mapTo(HashSet()) { it.id }
+        transfers.values.map { it.toJson(limits, accountBytes ?: 0, it.to in there) }
+    }
 
     @Volatile private var reportedAt = 0L
 
@@ -620,6 +665,7 @@ internal class HeldFiles(
         const val SPARE_BYTES = 16L * 1024 * 1024
         const val MOST_SHOWN = 20
         const val MOST_TAKEN = 1000
+        const val MOST_DOUBLED = 4
         const val CLOSE_SECONDS = 3L
         const val DAY = 86_400L
 

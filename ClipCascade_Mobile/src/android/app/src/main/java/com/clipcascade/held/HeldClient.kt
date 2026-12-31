@@ -31,9 +31,10 @@ internal class HeldRequest(
 /** The server says no. [reason] is a word of docs/v1/HELD.md, section 4. */
 internal class Refused(val reason: String, val answer: JsonObject) : Exception(reason)
 
-/** A device that is signed in to the account. [canHold]: files may wait for it on the server. */
+/** A device that is signed in to the account. [canHold]: files may wait for it on the server. [lastUsedAt]: as this phone counts, or null. */
 internal class HeldDevice(
     val id: String, val name: String, val kind: String, val isConnected: Boolean, val isThis: Boolean, val canHold: Boolean,
+    val lastUsedAt: Long?,
 ) {
     val isApp get() = kind in APPS
 
@@ -71,11 +72,13 @@ internal class HeldClient(private val requests: HeldRequests) {
                 else -> throw IOException("Status $status")
             }
         }
+        val ahead = answer?.number("now")?.let { System.currentTimeMillis() - it }
         return (answer?.takeIf { it.number("version") == 1L }?.get("devices") as? JsonArray)?.mapNotNull { entry ->
             val device = entry as? JsonObject ?: return@mapNotNull null
             HeldDevice(
                 device.text("id") ?: return@mapNotNull null, HeldNote.deviceName(device.text("name").orEmpty()), device.text("kind").orEmpty(),
                 device.flag("connected"), device.flag("current"), device.flag("held"),
+                device.number("lastUsedAt")?.takeIf { it > 0 }?.let { ahead?.plus(it) },
             )
         }
     }

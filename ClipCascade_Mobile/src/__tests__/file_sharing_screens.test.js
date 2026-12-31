@@ -355,6 +355,45 @@ test('nobody is here, but somebody who is off can get something', async () => {
   expect(texts()).toContain(en['share.offTitle']);
 });
 
+test('old logins of the same machine show only when somebody asks for them', async () => {
+  const used = Date.now() - 1000;
+  const old = {...OFF, id: 'old-id', old: true, lastUsedAt: new Date(2020, 0, 31, 9, 5).getTime()};
+  const count = label => texts().filter(text => text === label).length;
+  await report(held([{...OFF, old: false, lastUsedAt: used}, old]));
+  await press(en['share.title']);
+  await shows('Send to Máy của Lan (Android)');
+  expect(count('Send to Máy của Lan (Android)')).toBe(1);
+  await press('Show everything that is off (2)');
+  expect(count('Send to Máy của Lan (Android)')).toBe(2);
+  await shows('Last used on 31/01/2020 at 09:05');
+  expect(texts()).not.toContain('Show everything that is off (2)');
+});
+
+test('with nothing but old logins nobody is here', async () => {
+  const {offerSharedFiles} = require('../FileSharing');
+  await report(held([{...OFF, old: true}]));
+  await act(async () => { expect(await offerSharedFiles(['content://docs/b.txt'], jest.fn())).toBe(false); });
+  await press(en['share.title']);
+  await shows(en['share.aloneTitle']);
+  await press('Show everything that is off (1)');
+  await shows('Send to Máy của Lan (Android)');
+});
+
+test('the server is asked only while somebody looks at the screen', async () => {
+  await report(held([OFF]));
+  AppState.addEventListener.mockClear();
+  await press(en['share.title']);
+  await shows(en['share.offTitle']);
+  const [, look] = AppState.addEventListener.mock.calls.filter(([event]) => event === 'change').pop();
+  native.lookAtHeld.mockClear();
+  AppState.currentState = 'background';
+  look('background');
+  expect(native.lookAtHeld).not.toHaveBeenCalled();
+  AppState.currentState = 'active';
+  look('active');
+  expect(native.lookAtHeld).toHaveBeenCalledTimes(1);
+});
+
 test('why nothing can wait on the server is said, and only then', async () => {
   await openWithFiles();
   for (const problem of ['server', 'off', 'encryption']) {
