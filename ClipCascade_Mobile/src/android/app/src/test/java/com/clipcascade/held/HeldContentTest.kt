@@ -8,6 +8,7 @@ import com.clipcascade.files.TestDevices.Shelf
 import com.clipcascade.files.number
 import com.clipcascade.files.text
 import com.clipcascade.keys.Letters
+import com.clipcascade.share.ShareCrypto
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.GeneralSecurityException
@@ -179,6 +180,35 @@ class HeldContentTest {
         assertEquals(notes.text("json"), note.toJson().toString(Charsets.UTF_8))
         assertArrayEquals(device.bytes("note"), note(device).seal(note, notes.bytes("nonce")))
         for (bad in device.children("bad")) assertNull(bad.text("name"), note(bad).open(bad.bytes("note")))
+    }
+
+    @Test fun theNoteForALink() {
+        val notes = vectors.child("notes")
+        val link = notes.child("link")
+        fun note(from: JsonObject) = LinkNote(from.bytes("secret"), from.text("id")!!)
+        val note = note(link).open(link.bytes("note"))!!
+        assertEquals(notes.text("json"), note.toJson().toString(Charsets.UTF_8))
+        assertArrayEquals(link.bytes("note"), note(link).seal(note, notes.bytes("nonce")))
+        for (bad in link.children("bad")) assertNull(bad.text("name"), note(bad).open(bad.bytes("note")))
+    }
+
+    @Test fun theNoteFromAReceiveLink() {
+        val notes = vectors.child("notes")
+        val inbox = notes.child("inbox")
+        val owner = ShareCrypto.keyPair(inbox.bytes("private"), inbox.bytes("public"))
+        assertArrayEquals(inbox.bytes("private"), owner.secretKey)
+        assertArrayEquals(inbox.bytes("public"), owner.publicKey)
+        fun open(from: JsonObject) = InboxNote.open(
+            ShareCrypto.keyPair(from.bytes("private"), inbox.bytes("public")), from.text("id")!!, from.text("inbox")!!, from.bytes("note"),
+        )
+        val note = open(inbox)!!
+        assertEquals(notes.text("json"), note.toJson().toString(Charsets.UTF_8))
+        for (bad in inbox.children("bad")) assertNull(bad.text("name"), open(bad))
+        // As the page of the visitor makes it.
+        val visitor = inbox.bytes("note").copyOf(65)
+        val made = ShareCrypto.keyPair(inbox.bytes("visitorPrivate"), visitor)
+        val seal = InboxNote(made.agree(owner.publicKey), visitor, owner.publicKey, inbox.text("id")!!, inbox.text("inbox")!!)
+        assertArrayEquals(inbox.bytes("note"), visitor + seal.seal(note, notes.bytes("nonce")))
     }
 
     @Test fun whatANoteShowsIsMadeFit() {

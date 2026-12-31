@@ -40,15 +40,26 @@ const percent = transfer =>
 // It lies on the server for a while, because the other device is, or was, off.
 const isHeld = transfer => transfer.way === 'held';
 
+// It goes to whoever has a link, or came through a receive link: LinkRules.js.
+const isLink = transfer => transfer.kind === 'link';
+const isFromLink = transfer => transfer.kind === 'inbox';
+
 const deviceName = (transfer, t) => transfer.device || t('share.unnamed');
 
-const transferTitle = (transfer, t) =>
-  t(transfer.outgoing ? 'share.titleTo' : 'share.titleFrom', {device: deviceName(transfer, t)});
+const transferTitle = (transfer, t) => {
+  if (isLink(transfer)) return t('links.rowTitle');
+  if (isFromLink(transfer)) return transfer.device ? t('links.fromVisitor', {name: transfer.device}) : t('links.fromNobody');
+  return t(transfer.outgoing ? 'share.titleTo' : 'share.titleFrom', {device: deviceName(transfer, t)});
+};
 
 // A folder goes by its name. How many files it has shows with the progress.
 const fileNames = (transfer, t) =>
   !transfer.name ? t('share.heldUnnamed') // sent before a restart, and the key is another one since
     : transfer.files > 1 && !transfer.folders ? `${transfer.name} ${t('share.more', {count: transfer.files - 1})}` : transfer.name;
+
+// Where there is no device, some ends need other words.
+const LINK_ENDS = {link: ['heldLost', 'heldOff'], inbox: ['heldGone', 'damaged', 'heldNoSpace', 'heldNotSaved']};
+const endKey = ({kind, outcome}) => (LINK_ENDS[kind]?.includes(outcome) ? `links.outcome.${kind}.${outcome}` : `share.end.${outcome}`);
 
 // One line: what is going on, or how it ended and what to do.
 const transferStatus = (transfer, t, language, folderLabel) => {
@@ -63,12 +74,13 @@ const transferStatus = (transfer, t, language, folderLabel) => {
     return transfer.speed > 0 ? `${progress} · ${formatBytes(transfer.speed, language)}/s` : progress;
   }
   if (transfer.outcome === 'done') {
+    if (isLink(transfer)) return t('links.ready');
     if (transfer.outgoing && isHeld(transfer)) return t('share.heldTaken', {device: deviceName(transfer, t)});
     return transfer.outgoing
       ? t('share.sent', {count: transfer.files})
       : t('files.saved', {count: transfer.files, folder: folderLabel(transfer.folder)});
   }
-  const reason = t(`share.end.${transfer.outcome}`, {
+  const reason = t(endKey(transfer), {
     device: deviceName(transfer, t), used: formatBytes(transfer.used ?? 0, language), limit: formatBytes(transfer.limit ?? 0, language),
   });
   // Finished files stay on the other device, or here.
@@ -78,6 +90,7 @@ const transferStatus = (transfer, t, language, folderLabel) => {
 
 // How it goes, or went, when that is not the usual way. Empty when there is nothing to say.
 const transferWay = (transfer, t) => {
+  if (isFromLink(transfer)) return '';
   if (isHeld(transfer)) return !transfer.outgoing ? t('share.heldWhileOff') : isMoving(transfer) ? t('share.heldSending') : '';
   return isMoving(transfer) && transfer.way === 'relay' ? t('share.viaServer') : '';
 };
@@ -112,5 +125,5 @@ const devicesState = state => {
 const folderProblem = (state, device) => (!state.words ? 'server' : device.folders ? null : 'device');
 
 module.exports = {
-  folderProblem, waitingTime, transferWay, devicesOff, likelyOff, canWait, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  isLink, isFromLink, folderProblem, waitingTime, transferWay, devicesOff, likelyOff, canWait, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
 };

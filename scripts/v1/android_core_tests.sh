@@ -34,7 +34,7 @@ LIBRARIES=$(jars 'kotlin-stdlib-[0-9]*.jar' 'kotlinx-serialization-core-jvm-*.ja
   'junit-4*.jar' 'hamcrest-core-*.jar')
 if [ -n "$PHONE" ]; then
   mkdir -p "$PHONE"
-  mapfile -t SOURCES < <(ls "$APP"/main/java/com/clipcascade/{files,held,keys}/*.kt | grep -v '/Android[^/]*$')
+  mapfile -t SOURCES < <(ls "$APP"/main/java/com/clipcascade/{files,held,keys,share}/*.kt | grep -v '/Android[^/]*$')
   java -cp "$COMPILER" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -nowarn \
     -no-stdlib -no-reflect -jvm-target 17 -cp "$LIBRARIES" -d "$PHONE" "${SOURCES[@]}" "$ROOT/scripts/v1/e2e/phone/Phone.kt"
   printf '%s:%s' "$PHONE" "$LIBRARIES" >"$PHONE/classpath"

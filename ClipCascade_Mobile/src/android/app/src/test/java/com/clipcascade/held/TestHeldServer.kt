@@ -1,9 +1,13 @@
 package com.clipcascade.held
 
+import com.clipcascade.files.FileCrypto
+import com.clipcascade.files.Source
+import com.clipcascade.files.TestDevices.Shelf
 import com.clipcascade.files.number
 import com.clipcascade.files.parseObject
 import com.clipcascade.files.text
 import com.clipcascade.keys.Letters
+import com.clipcascade.share.ShareCrypto
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -23,13 +27,17 @@ internal class TestHeldServer {
 
     class Parcel(val asked: JsonObject, val sender: Login) {
         val id = asked.text("id")!!
-        val to = asked.text("to")!!
+        val kind = asked.text("kind")!!
+        val to = asked.text("to").orEmpty()
         val plainBytes = asked.number("plainBytes")!!
         val content: File = File.createTempFile("held", null).apply { deleteOnExit() }
         var received = 0L
         var state = "coming"
-        var secondsLeft = 86_400L
+        var secondsLeft = asked.number("seconds") ?: 86_400L
+        var downloadsLeft = asked.number("downloads")?.takeIf { it > 0 }
     }
+
+    class Inbox(val id: String, val owner: Login, val mostBytes: Long, var secondsLeft: Long)
 
     private class No(val status: Int, val reason: String, val more: String = "") : Exception()
 
@@ -47,6 +55,7 @@ internal class TestHeldServer {
     @Volatile var isUsedUp = false
     val logins = CopyOnWriteArrayList<Login>()
     val parcels = LinkedHashMap<String, Parcel>()
+    val inboxes = LinkedHashMap<String, Inbox>()
     val asked = CopyOnWriteArrayList<String>()
 
     fun requests(login: Login) = object : HeldRequests {
@@ -86,7 +95,19 @@ internal class TestHeldServer {
                     """{"id":"${it.id}","name":"${it.name}","kind":"${it.kind}","connected":${it.isConnected},"current":${it === login},"held":${it.held},"lastUsedAt":${it.lastUsedAt}}"""
                 }}]}""")
                 "/held" -> if (request.method == "GET") json(list(login)) else create(login, body(request))
-                else -> about(login, request, path.substringBefore('?').split('/').drop(2), path.substringAfter("count=", "1").toInt())
+                "/inboxes" -> body(request).let {
+                    if (it.number("mostBytes")!! > accountBytes) throw No(413, "tooLarge")
+                    inboxes[it.text("id")!!] = Inbox(it.text("id")!!, login, it.number("mostBytes")!!, it.number("seconds")!!)
+                    201 to ByteArray(0)
+                }
+                else -> if (path.startsWith("/inboxes/")) {
+                    check(request.method == "DELETE")
+                    path.substringAfterLast('/').let { id ->
+                        inboxes.remove(id)
+                        parcels.values.removeAll { it.to == id }
+                    }
+                    204 to ByteArray(0)
+                } else about(login, request, path.substringBefore('?').split('/').drop(2), path.substringAfter("count=", "1").toInt())
             }
         } catch (no: No) {
             no.status to """{"reason":"${no.reason}"${no.more}}""".toByteArray()
@@ -101,15 +122,67 @@ internal class TestHeldServer {
     private fun list(login: Login): String {
         fun entry(parcel: Parcel) = JsonObject(parcel.asked + mapOf(
             "received" to JsonPrimitive(parcel.received), "state" to JsonPrimitive(parcel.state), "secondsLeft" to JsonPrimitive(parcel.secondsLeft),
-        ))
+        ) + listOfNotNull(parcel.downloadsLeft?.let { "downloadsLeft" to JsonPrimitive(it) }))
         val all = parcels.values
-        return """{"forMe":[${all.filter { it.to == login.id && it.state == "ready" }.joinToString(",") { "${JsonObject(entry(it) - "to" - "state")}" }}],
-            "mine":[${all.filter { it.sender === login }.joinToString(",") { "${entry(it)}" }}],"inboxes":[],"usedBytes":7${if (isUsedUp) ""","usedUp":"day"""" else ""}}"""
+        fun waiting(inbox: Inbox) = all.filter { it.to == inbox.id && it.state == "ready" }
+        val fromLinks = inboxes.values.filter { it.owner === login }.flatMap(::waiting)
+        return """{"forMe":[${(all.filter { it.to == login.id && it.state == "ready" } + fromLinks).joinToString(",") { "${JsonObject(entry(it) - "to" - "state")}" }}],
+            "mine":[${all.filter { it.sender === login && it.kind == "device" || it.kind == "link" }.joinToString(",") { "${entry(it)}" }}],
+            "inboxes":[${inboxes.values.joinToString(",") {
+                """{"id":"${it.id}","mine":${it.owner === login},"secondsLeft":${it.secondsLeft},"mostBytes":${it.mostBytes},"usedBytes":5,"waiting":${waiting(it).size}}"""
+            }}],"usedBytes":7${if (isUsedUp) ""","usedUp":"day"""" else ""}}"""
+    }
+
+    /** What somebody without an account does with a link that others were given. */
+    inner class Visitor(address: String) {
+        private val parts = address.substringAfter("#1,").split(',')
+        private val id = parts[0]
+        private val key = Letters.read(parts[1])
+
+        /** The note, and what the records hold. */
+        fun load(shelf: Shelf): HeldNote = synchronized(parcels) {
+            val parcel = parcels[id]!!
+            check(parcel.kind == "link" && parcel.state == "ready")
+            parcel.downloadsLeft = parcel.downloadsLeft?.minus(1)
+            val note = LinkNote(key, id).open(Letters.read(parcel.asked.text("note")))!!
+            val content = parcel.content.readBytes()
+            Unpacker(parcel.plainBytes, shelf.storage()).use { unpacker ->
+                val records = HeldContent.records(parcel.plainBytes)
+                for (number in 0 until records) {
+                    val start = (number * (HeldContent.PIECE + 28)).toInt()
+                    val record = content.copyOfRange(start, start + HeldContent.recordLength(number, parcel.plainBytes))
+                    unpacker.add(HeldContent.open(note.key, number, number == records - 1, record))
+                }
+                check(unpacker.isWhole)
+            }
+            note
+        }
+
+        /** Answers the id of the parcel. [seal] makes another note than the right one. */
+        fun send(from: String, vararg files: Source, seal: (NoteSeal, HeldNote) -> ByteArray = { own, note -> own.seal(note) }): String {
+            val inbox = inboxes[id]!!
+            val contentKey = FileCrypto.randomBytes(32)
+            val packer = Packer(files.toList(), contentKey)
+            val note = HeldNote(contentKey, files[0].name, files.size, 0, files.sumOf { it.size }, from)
+            val pair = ShareCrypto.newKeyPair()
+            val parcelId = Letters.of(FileCrypto.randomBytes(16))
+            val sealed = pair.publicKey + seal(InboxNote(pair.agree(key), pair.publicKey, key, parcelId, id), note)
+            val asked = parseObject("""{"id":"$parcelId","kind":"inbox","inbox":"$id","to":"$id","note":"${Letters.of(sealed)}","plainBytes":${packer.plainBytes}}""")
+            val parcel = Parcel(asked, inbox.owner)
+            packer.use { while (it.number < it.records) parcel.content.appendBytes(it.next()) }
+            parcel.received = packer.records
+            parcel.state = "ready"
+            synchronized(parcels) { parcels[parcelId] = parcel }
+            inbox.owner.tell()
+            return parcelId
+        }
     }
 
     private fun create(login: Login, asked: JsonObject): Pair<Int, ByteArray> {
-        val receiver = logins.find { it.id == asked.text("to") } ?: throw No(404, "noDevice")
-        if (!receiver.held) throw No(409, "cannotTake")
+        if (asked.text("kind") == "device") {
+            val receiver = logins.find { it.id == asked.text("to") } ?: throw No(404, "noDevice")
+            if (!receiver.held) throw No(409, "cannotTake")
+        }
         Letters.read(asked.text("note"))
         val parcel = parcels.getOrPut(asked.text("id")!!) { Parcel(asked, login) }
         if (parcel.asked != asked) throw No(409, "exists")
@@ -119,12 +192,13 @@ internal class TestHeldServer {
 
     private fun about(login: Login, request: HeldRequest, path: List<String>, count: Int): Pair<Int, ByteArray> {
         val parcel = parcels[path[0]]
-        val sends = parcel?.sender === login
+        val sends = parcel?.sender === login && parcel.kind != "inbox"
         if (request.method == "DELETE") {
-            if (sends) parcels.remove(path[0])
+            if (sends || parcel?.kind == "link") parcels.remove(path[0])
             return 204 to ByteArray(0)
         }
-        if (parcel == null || !sends && (parcel.to != login.id || parcel.state == "coming")) throw No(404, "gone")
+        val receives = parcel != null && (parcel.to == login.id || inboxes[parcel.to]?.owner === login)
+        if (parcel == null || !sends && (!receives || parcel.state == "coming")) throw No(404, "gone")
         fun start(number: Long) = number * (HeldContent.PIECE + 28)
         when ("${request.method} ${path[1]}") {
             "PUT records" -> {

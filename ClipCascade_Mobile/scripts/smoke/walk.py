@@ -853,13 +853,18 @@ class Walk:
         self.port, self.password = port, password
         self.peer = Peer(f"http://localhost:{port}", "admin", password)
 
+    @staticmethod
+    def may_save():
+        """The app asks for it on the first connection."""
+        for permission in ("WRITE", "READ"):
+            shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+
     def sign_in_and_start_sync(self):
         sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
         screen("home-stopped-vi", "light")
         self.peer.connect()
-        if SDK < 29:  # here the app asks for it on the first connection
-            for permission in ("WRITE", "READ"):
-                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+        if SDK < 29:
+            self.may_save()
         tap(t("sync.start"))
         asked = wait_for("Allow", t("sync.connected"), timeout=40)
         if asked.text == "Allow":
@@ -1882,8 +1887,7 @@ class Walk:
         from file_peer import Computer
 
         if SDK < 29:  # The app would ask for it now, and only once.
-            for permission in ("WRITE", "READ"):
-                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+            self.may_save()
         port = int(self.port) + 2
         self.computer = Computer(port, int(self.port), self.peer.shared_key())
         try:
@@ -2645,6 +2649,192 @@ class Walk:
         self.away.send({"đến ngay.txt": b"now"}, phone["id"], "đến ngay.txt")
         wait_until(lambda nodes: "đến ngay.txt" in self.all_downloads(), "a file that comes at once", 20)
 
+    # Links for people without an account (docs/v1/HELD.md, section 6). The app makes them only for https and for localhost,
+    # which browsers trust as well. So adb gives the phone a localhost that is the server, and the app has no switch for this.
+
+    def signed_in_at_localhost(self):
+        adb("reverse", f"tcp:{self.port}", f"tcp:{self.port}", check=True)
+        sign_in(f"localhost:{self.port}", self.password, t("sync.start"), timeout=90)
+        if SDK < 29:
+            self.may_save()
+        tap(t("sync.start"))
+        asked = wait_for("Allow", t("sync.connected"), timeout=60)
+        if asked.text == "Allow":
+            tap_node(asked)
+            wait_for(t("sync.connected"), timeout=60)
+
+    def no_links_from_an_http_address(self):
+        """The person hears why, beside the button."""
+        self.open_saved("phim về.bin")
+        reveal(t("links.problem.plain"))
+        screen("links-only-with-https-vi-light", "light")
+        launch()
+        open_tab("home")
+        self.sign_out()
+
+    def link_on_screen(self, page):
+        """The same in letters and in the QR code."""
+        link = self.read_qr(t("links.qrLabel"))
+        reveal(link)
+        if not re.fullmatch(rf"http://localhost:{self.port}/{page}#1,[\w-]{{22}},[\w-]{{{43 if page == 'get' else 87}}}", link):
+            problem(f"Not a link for others: {link.split('#')[0]}")
+        reveal(t("links.local"))
+        return link
+
+    def files_come_through_a_receive_link(self):
+        """Nothing before a yes. Share is switched off on this server, and the links are there all the same."""
+        from link_visitor import LinkVisitor
+
+        self.signed_in_at_localhost()
+        open_tab("share")
+        wait_for(t("shareOff.offTitle"))
+        tap_node(reveal(t("links.title")))
+        tap_node(reveal(t("links.receive")))
+        wait_for(t("links.receiveMost"))
+        tap(t("links.hour"))
+        screen("receive-link-choices-vi-light", "light")
+        tap_node(reveal(t("links.makeNow")))
+        wait_for(t("links.qrLabel"), timeout=20)
+        screen("receive-link-vi-light", "light")
+        dark(True)
+        screen("receive-link-vi-dark", "dark")
+        dark(False)
+        visitor = self.visitor = LinkVisitor(self.link_on_screen("give"))
+        scroll(down=False)
+        tap(t("common.back"))
+        wait_for(t("links.receiveText"))
+
+        film = os.urandom(5_000_000)
+        visitor.send({"Ảnh cưới.bin": film, "đọc trước.txt": "Chúc mừng".encode()}, "Ảnh cưới.bin", "Chị Hoa")
+        wait_for(t("links.requestTitle"), timeout=30)
+        what = f"Ảnh cưới.bin {t('share.more.one')}"
+        for words in (what, t("links.requestFrom", name="Chị Hoa"), t("links.stranger")):
+            reveal(words)
+        if any("cưới" in name or "đọc trước" in name for name in self.all_downloads()):
+            problem("Files of a stranger were saved without a yes")
+        scroll(down=False)
+        screen("links-request-vi-light", "light")
+        dark(True)
+        screen("links-request-vi-dark", "dark")
+        dark(False)
+        font_scale(1.3)
+        open_tab("share")
+        tap_node(reveal(t("links.title")))
+        wait_for(t("links.requestTitle"))
+        screen("links-request-vi-large-text", "light")
+        font_scale(1.0)
+        open_tab("share")
+        tap_node(reveal(t("links.title")))
+        tap_node(reveal(f"{t('pair.accept')}: {what}"))
+        wait_for(t("files.saved.other", count=2, folder=t("share.downloads")), timeout=60)
+        reveal(t("links.fromVisitor", name="Chị Hoa"))
+        screen("links-received-vi-light", "light")
+        if adb("exec-out", f"cat '{self.downloads}/Ảnh cưới.bin'") != film:
+            problem("The file from the link is not what was sent")
+        if find(read_nodes(), t("links.requestTitle")):
+            problem("The request is still there after the yes")
+
+    def a_no_after_the_notice(self):
+        """With the app closed the notice comes, once, and leads to the question."""
+        shell("input", "keyevent", "3")
+        self.visitor.send({"quảng cáo.txt": b"spam"}, "quảng cáo.txt", "")
+        end = time.time() + 30
+        while t("links.noticeTitle") not in self.notification():
+            if time.time() > end:
+                fail("No notice that files wait")
+            time.sleep(1)
+        shell("cmd", "statusbar", "expand-notifications")
+        time.sleep(1)
+        end = time.time() + 90
+        while True:
+            nodes = read_nodes()
+            if find(nodes, t("links.requestUnnamed")):
+                break
+            if time.time() > end:
+                screen("links-notice", layout=False)
+                fail("The notice does not lead to the question")
+            # Below those of Google's apps, which miss their Play services here. The first tap may only unfold a group.
+            shade = [n for n in nodes if n.package == "com.android.systemui"]
+            notice = next((n for n in shade if n.kind == "TextView" and t("links.noticeTitle") in n.text), None)
+            if notice:
+                tap_node(notice)
+            elif shade:
+                scroll()
+            time.sleep(2)
+        tap_node(reveal(f"{t('pair.decline')}: quảng cáo.txt"))
+        wait_gone(t("links.requestTitle"))
+        time.sleep(3)
+        if t("links.noticeTitle") in self.notification():
+            problem("The notice is still there after the answer")
+        if "quảng cáo.txt" in self.all_downloads():
+            problem("A file was saved after a no")
+
+    def a_link_for_somebody_without_the_app(self):
+        from link_visitor import LinkVisitor, b64u
+
+        content = adb("exec-out", f"cat '{self.downloads}/Ảnh cưới.bin'")
+        self.open_saved("Ảnh cưới.bin")
+        tap_node(reveal(t("links.make")))
+        reveal(t("links.anybody"))
+        screen("link-choices-vi-light", "light")
+        dark(True)
+        screen("link-choices-vi-dark", "dark")
+        dark(False)
+        tap_node(reveal("1"))
+        tap_node(reveal(t("links.makeNow")))
+        wait_for(t("links.ready"), timeout=60)
+        tap(t("links.show"))
+        wait_for(t("links.qrLabel"))
+        screen("link-vi-light", "light")
+        link = self.link_on_screen("get")
+        visitor = LinkVisitor(link)
+        note, files = visitor.load()
+        if files != {"Ảnh cưới.bin": content} or note["name"] != "Ảnh cưới.bin" or not note["from"]:
+            problem(f"Somebody with the link gets something else: {list(files)}")
+        scroll(down=False)
+        tap(t("common.back"))
+        wait_for(t("links.ended.usedUp"), timeout=30)
+        screen("links-ended-vi-light", "light")
+        # That is news only once.
+        tap(t("common.back"))
+        tap_node(reveal(t("links.title")))
+        wait_gone(t("links.ended.usedUp"))
+        if not visitor.is_gone():
+            problem("The link still works after its last download")
+
+        # One that stays, for as long as the person wants.
+        launch()
+        self.open_saved("Ảnh cưới.bin")
+        tap_node(reveal(t("links.make")))
+        tap_node(reveal(t("links.makeNow")))
+        wait_for(t("links.ready"), timeout=60)
+        shell("am", "force-stop", APP)
+        self.sync_after_a_start()
+        open_tab("share")
+        tap_node(reveal(t("links.title")))
+        tap_node(reveal(f"{t('links.show')}: Ảnh cưới.bin"))
+        kept = LinkVisitor(self.link_on_screen("get"))
+        if kept.load()[1] != files:
+            problem("The link does not work after a new start of the app")
+        scroll(down=False)
+        tap(t("common.back"))
+        tap_node(reveal(f"{t('history.delete')}: Ảnh cưới.bin"))
+        wait_gone("Ảnh cưới.bin")
+        if not kept.is_gone():
+            problem("The link still works after it was deleted")
+
+        self.sign_out()
+        if not self.visitor.is_gone():
+            problem("The receive link still works after signing out")
+        as_root()
+        log = check_log() + (OUT / "server.log").read_text(errors="replace")
+        for one in (visitor, kept, self.visitor):
+            secret = b64u(one.key)
+            if secret in log:
+                problem("What opens a link is in a log")
+            if shell("grep", "-rlF", "-e", secret, self.folder).strip():
+                problem("What opens a link is readable on the phone")
+
     # The Share tab, with a server that offers it: a real page in Chrome on the
     # other side (directly) and the page's protocol under Node (through the server).
 
@@ -2658,9 +2848,15 @@ class Walk:
 
     def code_on_screen(self):
         """The link in the QR code as a camera would read it, and the six digits below it."""
+        link = self.read_qr(t("pair.qrLabel"))
+        self.codes.append(link.split(",")[2])
+        return link, next(n.text for n in read_nodes() if re.fullmatch(r"\d{3} \d{3}", n.text)).replace(" ", "")
+
+    @staticmethod
+    def read_qr(label):
         from share_partner import read_code
 
-        x1, y1, x2, y2 = reveal(t("pair.qrLabel")).box
+        x1, y1, x2, y2 = reveal(label).box
         width, height = x2 - x1, y2 - y1
         for version in range(1, 16):
             side = version * 4 + 17
@@ -2674,9 +2870,7 @@ class Walk:
             except (RuntimeError, UnicodeDecodeError):
                 continue
             print(f"ok: the QR code can be read: version {version}, {pixel} pixels for a module, {width} x {height}")
-            self.codes.append(link.split(",")[2])
-            digits = next(n.text for n in read_nodes() if re.fullmatch(r"\d{3} \d{3}", n.text)).replace(" ", "")
-            return link, digits
+            return link
         fail(f"The QR code cannot be read, {width} x {height}")
 
     def the_share_tab_shows_a_code(self):
@@ -4289,8 +4483,7 @@ class Walk:
         self.peer = Peer(f"http://localhost:{self.port}", self.name, self.passwords["before"])
         self.peer.connect()
         if SDK < 29:
-            for permission in ("WRITE", "READ"):
-                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+            self.may_save()
         send_sign_in(self.at(), self.passwords["before"], t("login.olderWayTitle"), name=self.name)
         screen("keys-older-way-question", layout=False)
         tap_dialog(t("common.cancel"))
@@ -5033,7 +5226,13 @@ class Walk:
         a_folder_goes_both_ways_with_the_real_computer,
         files_wait_for_a_computer_that_is_off,
         files_from_the_time_when_the_phone_was_off,
+        no_links_from_an_http_address,
+        files_come_through_a_receive_link,
+        a_no_after_the_notice,
+        a_link_for_somebody_without_the_app,
     ]
+    # Only what has to do with links, for work on them.
+    PARTS["links"] = [files_come_through_a_receive_link, a_no_after_the_notice, a_link_for_somebody_without_the_app]
     # An account with a key of its own, docs/v1/KEYS.md.
     PARTS["keys"] = [
         an_account_from_before_syncs_as_before,

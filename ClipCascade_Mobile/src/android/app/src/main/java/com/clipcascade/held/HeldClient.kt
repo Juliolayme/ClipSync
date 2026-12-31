@@ -9,6 +9,7 @@ import java.io.IOException
 import java.io.InputStream
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -43,20 +44,29 @@ internal class HeldDevice(
     }
 }
 
-/** A parcel as the server lists it. */
+/** A parcel as the server lists it. [inbox]: the receive link that it came through. [downloadsLeft] is null for a link without a limit. */
 internal class HeldEntry(
     val id: String, val kind: String, val to: String, val note: ByteArray, val plainBytes: Long, val received: Long, val state: String,
-    val secondsLeft: Long,
+    val secondsLeft: Long, val inbox: String, val downloadsLeft: Long?,
 ) {
     companion object {
         const val ID_LENGTH = 16
         const val DEVICE = "device"
+        const val LINK = "link"
+        const val INBOX = "inbox"
         const val COMING = "coming"
+        const val READY = "ready"
     }
 }
 
+/** A receive link of the account. [isMine]: its files come to this phone. [waiting]: how many parcels nobody has taken yet. */
+internal class HeldInbox(val id: String, val isMine: Boolean, val secondsLeft: Long, val mostBytes: Long, val usedBytes: Long, val waiting: Long)
+
 /** [isUsedUp]: the account has no traffic left for one more record. */
-internal class HeldList(val forMe: List<HeldEntry>, val mine: List<HeldEntry>, val isUsedUp: Boolean)
+internal class HeldList(
+    val forMe: List<HeldEntry> = emptyList(), val mine: List<HeldEntry> = emptyList(), val inboxes: List<HeldInbox> = emptyList(),
+    val usedBytes: Long = 0, val isUsedUp: Boolean = false,
+)
 
 /** docs/v1/HELD.md, section 4. Everything throws [Refused], or an IOException when nothing says what is the matter. */
 internal class HeldClient(private val requests: HeldRequests) {
@@ -86,17 +96,35 @@ internal class HeldClient(private val requests: HeldRequests) {
 
     fun list(): HeldList {
         val answer = ask("GET", "/held", read = ::json)
-        return HeldList(entries(answer, "forMe"), entries(answer, "mine"), "usedUp" in answer)
+        return HeldList(entries(answer, "forMe"), entries(answer, "mine"), inboxes(answer), answer.number("usedBytes") ?: 0, "usedUp" in answer)
     }
 
     /** Asks for room, or for the same once more. Answers how many records the server has. */
-    fun create(id: String, to: String, note: ByteArray, plainBytes: Long): Long = received(ask("POST", "/held", buildJsonObject {
+    fun create(id: String, to: String, note: ByteArray, plainBytes: Long): Long = create(id, HeldEntry.DEVICE, note, plainBytes) { put("to", to) }
+
+    /** The same for a link that lasts so many [seconds] and [downloads]; 0 for as many as anybody wants. */
+    fun createLink(id: String, note: ByteArray, plainBytes: Long, seconds: Long, downloads: Int): Long =
+        create(id, HeldEntry.LINK, note, plainBytes) {
+            put("seconds", seconds)
+            put("downloads", downloads)
+        }
+
+    private fun create(id: String, kind: String, note: ByteArray, plainBytes: Long, more: JsonObjectBuilder.() -> Unit): Long =
+        received(ask("POST", "/held", buildJsonObject {
+            put("id", id)
+            put("kind", kind)
+            put("note", Letters.of(note))
+            put("plainBytes", plainBytes)
+            more()
+        }, ::json))
+
+    fun createInbox(id: String, seconds: Long, mostBytes: Long) = ask("POST", "/inboxes", buildJsonObject {
         put("id", id)
-        put("kind", HeldEntry.DEVICE)
-        put("to", to)
-        put("note", Letters.of(note))
-        put("plainBytes", plainBytes)
-    }, ::json))
+        put("seconds", seconds)
+        put("mostBytes", mostBytes)
+    }) {}
+
+    fun deleteInbox(id: String) = ask("DELETE", "/inboxes/$id") {}
 
     /** Answers how many records the server has now, also when it wants others than these. */
     fun put(id: String, number: Long, records: List<ByteArray>): Long = try {
@@ -141,6 +169,19 @@ internal class HeldClient(private val requests: HeldRequests) {
                 entry.text("id").also { Letters.read(it, HeldEntry.ID_LENGTH) }!!, entry.text("kind").orEmpty(), entry.text("to").orEmpty(),
                 Letters.read(entry.text("note")), requireNotNull(entry.number("plainBytes")).also { require(it in 1..MOST_BYTES) },
                 entry.number("received") ?: 0, entry.text("state").orEmpty(), maxOf(0, entry.number("secondsLeft") ?: 0),
+                entry.text("inbox").orEmpty(), entry.number("downloadsLeft"),
+            )
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun inboxes(answer: JsonObject): List<HeldInbox> = (answer["inboxes"] as? JsonArray).orEmpty().mapNotNull { entry ->
+        try {
+            require(entry is JsonObject)
+            HeldInbox(
+                entry.text("id").also { Letters.read(it, HeldEntry.ID_LENGTH) }!!, entry.flag("mine"), maxOf(0, entry.number("secondsLeft") ?: 0),
+                entry.number("mostBytes") ?: 0, entry.number("usedBytes") ?: 0, entry.number("waiting") ?: 0,
             )
         } catch (_: IllegalArgumentException) {
             null

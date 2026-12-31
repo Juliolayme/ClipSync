@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -47,6 +48,8 @@ internal class HeldTransfer(
     val id: String, val outgoing: Boolean, val device: String, val name: String, val count: Int, val folders: Int, val total: Long,
     /** The id of the device that it is for. */
     val to: String = "",
+    /** One of those in [HeldEntry]: for a download link and from a receive link too. */
+    val kind: String = HeldEntry.DEVICE,
 ) {
     private val since = System.currentTimeMillis()
     @Volatile var phase = HeldPhase.WAITING
@@ -103,6 +106,7 @@ internal class HeldTransfer(
         }
         put("outcome", outcome?.code)
         put("way", "held")
+        put("kind", kind)
         put("folder", folder)
         put("used", usedBytes)
         put("limit", accountBytes)
@@ -116,7 +120,8 @@ internal class HeldTransfer(
 /**
  * Files for devices that are off, and those that came while this phone was off: docs/v1/HELD.md, section 5. The
  * server tells what there is each time it is asked; nothing is kept here but the ids of what has arrived.
- * [accountKey] is null when encryption is off, and then this only says so.
+ * [accountKey] is null when encryption is off, and then this only says so. [HeldLinks] knows the links, section 6,
+ * and what goes to them and comes through them is moved here too.
  */
 internal class HeldFiles(
     private val host: Host, private val accountKey: ByteArray?, requests: () -> HeldRequests, private val limits: HeldLimits = HeldLimits(),
@@ -128,6 +133,10 @@ internal class HeldFiles(
         /** Throws a Failure when nothing can be saved. */
         fun storage(): Storage
         fun deviceName(): String
+
+        /** For what came through a receive link. It is saved at the same time as other files. */
+        fun linkStorage(): Storage = storage()
+        val linkVault: HeldLinks.Vault
 
         /** The ids of what was taken, kept over a restart. */
         var taken: String
@@ -142,10 +151,12 @@ internal class HeldFiles(
     // Each has its own thread. The server lets a login ask four things at a time.
     private val asking = HeldClient(requests())
     private val sending = HeldClient(requests())
-    private val receiving = HeldClient(requests())
+    private val fromDevices = Receiver(HeldClient(requests()), HeldEntry.DEVICE)
+    private val fromLinks = Receiver(HeldClient(requests()), HeldEntry.INBOX)
+    private val receivers = listOf(fromDevices, fromLinks)
+    private val links = HeldLinks(host.linkVault)
     private val clock = ScheduledThreadPoolExecutor(1) { daemon(it, "HeldClock") }.apply { removeOnCancelPolicy = true }
     private val sender = Executors.newSingleThreadExecutor { daemon(it, "HeldSender") }
-    private val receiver = Executors.newSingleThreadExecutor { daemon(it, "HeldReceiver") }
 
     private fun daemon(task: Runnable, name: String) = Thread(task, name).apply { isDaemon = true }
 
@@ -160,6 +171,16 @@ internal class HeldFiles(
     private var isUsedUp = false
     private val transfers = LinkedHashMap<String, HeldTransfer>()
 
+    /** Whether the server has links. */
+    private var hasLinks = false
+
+    /** What a stranger has sent. The size is what the server says. [note] is null when it does not open. */
+    private class Request(val note: HeldNote?, val bytes: Long)
+    private var requests = emptyMap<String, Request>()
+
+    /** Of [requests], what the person wants to have. */
+    private val accepted = HashSet<String>()
+
     /** Could not be saved. Tried again with the next connection. */
     private val left = HashSet<String>()
     private var atWork = 0
@@ -172,13 +193,22 @@ internal class HeldFiles(
         else -> null
     }
 
+    /** Links have keys of their own, so they need no encryption of the account. */
+    private val linkProblem get() = when {
+        accountBytes == null -> "server"
+        accountBytes == 0L -> "off"
+        !hasLinks -> "links"
+        else -> links.problem
+    }
+
     /* The connection */
 
     /** [accountBytes] is null for a server that does not know about this. */
-    fun connected(accountBytes: Long?) {
+    fun connected(accountBytes: Long?, hasLinks: Boolean = false) {
         synchronized(lock) {
             isConnected = true
             this.accountBytes = accountBytes
+            this.hasLinks = hasLinks
             left.clear()
             lock.notifyAll()
         }
@@ -190,7 +220,7 @@ internal class HeldFiles(
     /** What the old network carried is lost, however long it would still look alive. */
     fun networkChanged() {
         sending.cancel()
-        receiving.cancel()
+        receivers.forEach { it.client.cancel() }
         synchronized(lock) { lock.notifyAll() }
     }
 
@@ -200,10 +230,12 @@ internal class HeldFiles(
             transfers.values.removeAll { it.isHeld }
             transfers.values.forEach { it.end(Outcome.SIGNED_OUT) }
             forMe = emptyList()
+            requests = emptyMap()
             lock.notifyAll()
         }
+        try { links.forgetInboxes() } catch (_: IOException) {}
         sending.cancel()
-        receiving.cancel()
+        receivers.forEach { it.client.cancel() }
         receive()
         host.changed()
     }
@@ -250,31 +282,59 @@ internal class HeldFiles(
             val devices = asking.devices().orEmpty()
             // What moves during the question is not as the answer says.
             val held = synchronized(lock) { transfers.values.filterTo(HashSet()) { it.outgoing && (it.isHeld || it.outcome != null) } }
+            val moving = synchronized(lock) { transfers.values.filter { it.outcome == null }.map { it.id } }
+            val known = try { links.known() - moving.toSet() } catch (_: IOException) { null }
             // A server that was switched off has thrown everything away. An older one knows nothing, also not that something is gone.
-            val list = when (synchronized(lock) { problem }) {
-                null -> asking.list()
-                "off" -> HeldList(emptyList(), emptyList(), false)
-                else -> null
-            }
+            val list = synchronized(lock) { accountBytes }?.let { if (it > 0) asking.list() else HeldList() }
             synchronized(lock) {
                 isKnown = true
                 this.devices = devices
                 if (list != null) {
-                    forMe = list.forMe.filter { it.kind == HeldEntry.DEVICE }
+                    forMe = list.forMe.filter { it.kind == HeldEntry.INBOX || it.kind == HeldEntry.DEVICE && accountKey != null }
                     isUsedUp = list.isUsedUp
                 }
             }
-            val over = if (list == null) emptyList() else compare(list.mine.filter { it.kind == HeldEntry.DEVICE }, held)
+            val over = if (list == null || accountKey == null) emptyList() else compare(list.mine.filter { it.kind == HeldEntry.DEVICE }, held)
             host.changed()
-            receive()
+            fromDevices.receive()
             if (list != null) tellAgain()
             over.forEach(::delete)
+            // Last, because nothing else has to wait for a phone that cannot open what it keeps of its links.
+            if (list != null) lookAtLinks(list, known ?: throw IOException("The links cannot be read"))
             misses = 0
         } catch (_: Refused) {
             lookIn(again(misses++))
         } catch (_: IOException) {
             lookIn(again(misses++))
         }
+    }
+
+    private fun lookAtLinks(list: HeldList, known: Set<String>) {
+        val lost = links.compare(list, known)
+        readRequests()
+        host.changed()
+        fromLinks.receive()
+        for (id in lost) {
+            asking.delete(id)
+            links.forget(id)
+        }
+        for ((id, isInbox) in links.toRemove()) {
+            if (isInbox) asking.deleteInbox(id) else asking.delete(id)
+            links.removed(id)
+            host.changed()
+        }
+    }
+
+    /** What strangers have sent. Anybody can make up notes that do not open, and those are not shown. */
+    private fun readRequests() {
+        val (there, before) = synchronized(lock) { forMe.filter { it.kind == HeldEntry.INBOX } to requests }
+        val now = there.associate { it.id to (before[it.id] ?: Request(links.open(it), it.plainBytes)) }
+        synchronized(lock) {
+            requests = now
+            accepted.retainAll(now.keys)
+        }
+        val taken = taken()
+        now.forEach { (id, request) -> if (request.note == null && id !in taken) fromLinks.refuse(id, "unreadable") }
     }
 
     /** What this phone has sent, as the server has it. [held] are those that can be compared. Answers which ones the server need not keep. */
@@ -295,7 +355,9 @@ internal class HeldFiles(
                 if (end != null || transfer.phase == HeldPhase.CANCELLING) over.add(entry.id) else transfer.hold(entry.secondsLeft)
             }
             val there = mine.mapTo(HashSet()) { it.id }
-            held.forEach { if (it.id !in there) it.end(if (it.phase == HeldPhase.CANCELLING) Outcome.CANCELLED else Outcome.HELD_LOST) }
+            // Links are compared in HeldLinks.kt.
+            held.filter { it.kind == HeldEntry.DEVICE && it.id !in there }
+                .forEach { it.end(if (it.phase == HeldPhase.CANCELLING) Outcome.CANCELLED else Outcome.HELD_LOST) }
         }
         return over
     }
@@ -329,33 +391,77 @@ internal class HeldFiles(
 
     /** All files together. [folder] when they are one: then their names are paths that fit together. */
     fun send(deviceId: String, files: List<Source>, folder: String? = null) {
+        upload(files, folder, { name, count, folders, total ->
+            HeldTransfer(newId(), true, nameOf(deviceId), name, count, folders, total, deviceId)
+        }) { transfer ->
+            object : Goal {
+                override fun seal(note: HeldNote) = DeviceNote(accountKey!!, transfer.id, deviceId).seal(note)
+                override fun ask(note: ByteArray, plainBytes: Long) = sending.create(transfer.id, deviceId, note, plainBytes)
+                override fun reached() = transfer.hold(DAY)
+            }
+        }
+    }
+
+    /** The same for whoever gets the link, for so many [seconds] and [downloads]. Answers the id of the link. */
+    fun makeLink(files: List<Source>, folder: String?, seconds: Long, downloads: Int): String = upload(files, folder, { name, count, folders, total ->
+        HeldTransfer(newId(), true, "", name, count, folders, total, kind = HeldEntry.LINK)
+    }) { transfer ->
+        object : Goal {
+            override fun seal(note: HeldNote): ByteArray {
+                val secret = FileCrypto.randomBytes(KEY_LENGTH)
+                keeping { links.begin(transfer.id, secret, note.name, note.count, note.bytes, seconds) }
+                return LinkNote(secret, transfer.id).seal(note)
+            }
+            override fun ask(note: ByteArray, plainBytes: Long) = sending.createLink(transfer.id, note, plainBytes, seconds, downloads)
+            override fun reached() {
+                keeping { links.ready(transfer.id, seconds) }
+                transfer.end(Outcome.DONE)
+            }
+        }
+    }
+
+    private fun newId() = Letters.of(FileCrypto.randomBytes(HeldEntry.ID_LENGTH))
+
+    private fun keeping(action: () -> Unit) = try { action() } catch (error: IOException) { throw Failure(Outcome.LINK_NOT_KEPT, error) }
+
+    /** What differs between files for a device and files for a link. */
+    private interface Goal {
+        fun seal(note: HeldNote): ByteArray
+
+        /** Again after each break, with the same note. */
+        fun ask(note: ByteArray, plainBytes: Long): Long
+        fun reached()
+    }
+
+    private fun upload(
+        files: List<Source>, folder: String?, start: (name: String, count: Int, folders: Int, total: Long) -> HeldTransfer,
+        goal: (HeldTransfer) -> Goal,
+    ): String {
         val transfer: HeldTransfer
         val named: List<Source>
         synchronized(lock) {
             val names = FilePaths.Names()
             named = if (folder != null) files else files.map { Named(it, names.next(it.name)) }
-            transfer = HeldTransfer(
-                Letters.of(FileCrypto.randomBytes(HeldEntry.ID_LENGTH)), true, nameOf(deviceId), folder ?: named.first().name, files.size,
-                if (folder == null) 0 else 1, files.sumOf { it.size }, deviceId,
-            )
+            transfer = start(folder ?: named.first().name, files.size, if (folder == null) 0 else 1, files.sumOf { it.size })
             add(transfer)
         }
         sender.run {
-            if (transfer.outcome == null) working { send(transfer, deviceId, named) }
+            if (transfer.outcome == null) working { send(transfer, named, goal(transfer)) }
             files.forEach { runCatching { it.release() } }
             host.changed()
             look()
         }
         host.changed()
+        return transfer.id
     }
 
     private class Named(source: Source, override val name: String) : Source by source
 
-    private fun send(transfer: HeldTransfer, to: String, files: List<Source>) {
+    private fun send(transfer: HeldTransfer, files: List<Source>, goal: Goal) {
         val key = FileCrypto.randomBytes(KEY_LENGTH)
         try {
             Packer(files, key).use { packer ->
-                val note = DeviceNote(accountKey!!, transfer.id, to).seal(HeldNote(
+                val note = goal.seal(HeldNote(
                     key, transfer.name, transfer.count, transfer.folders, transfer.total, HeldNote.deviceName(host.deviceName()),
                 ))
                 val course = object : Course {
@@ -364,10 +470,10 @@ internal class HeldFiles(
                         moved(transfer, packer.fileBytes(number), packer.finishedFiles)
                     }
                 }
-                val upload = Upload(sending, transfer.id, packer, course, { sending.create(transfer.id, to, note, packer.plainBytes) }) { isBusy ->
+                val upload = Upload(sending, transfer.id, packer, course, { goal.ask(note, packer.plainBytes) }) { isBusy ->
                     rest(transfer, isBusy)
                 }
-                if (upload.run()) transfer.hold(DAY)
+                if (upload.run()) goal.reached()
             }
         } catch (failure: Failure) {
             transfer.end(failure.outcome)
@@ -377,9 +483,19 @@ internal class HeldFiles(
         } catch (_: RuntimeException) {
             transfer.end(Outcome.UNREADABLE)
         }
-        if (transfer.outcome != null) {
-            // Without an answer it is done with the next list.
-            try { sending.delete(transfer.id) } catch (_: Refused) {} catch (_: IOException) {}
+        if (transfer.outcome != null && transfer.outcome != Outcome.DONE) giveUp(transfer)
+    }
+
+    /** Without an answer it is done with the next list. */
+    private fun giveUp(transfer: HeldTransfer) {
+        val isLink = transfer.kind == HeldEntry.LINK
+        try {
+            sending.delete(transfer.id)
+            if (isLink) links.forget(transfer.id)
+        } catch (_: Refused) {
+            if (isLink) links.remove(transfer.id)
+        } catch (_: IOException) {
+            if (isLink) links.remove(transfer.id)
         }
     }
 
@@ -421,121 +537,175 @@ internal class HeldFiles(
         }
     }
 
-    private var coming: Coming? = null
+    /**
+     * Fetches one after the other, on a thread of its own. What came through a receive link comes after the person
+     * has said yes to it, also during a pause: a tap counts then for everything else too.
+     */
+    private inner class Receiver(val client: HeldClient, val kind: String) {
+        private val thread = Executors.newSingleThreadExecutor { daemon(it, "HeldReceiver") }
+        private val isAsked = kind == HeldEntry.INBOX
+        private var coming: Coming? = null
 
-    /** What the server has for this phone, one after the other. */
-    private fun receive() = receiver.run {
-        while (true) {
-            val one = coming ?: begin() ?: return@run
-            coming = one
-            val transfer = one.transfer
-            if (synchronized(lock) { forMe.none { it.id == transfer.id } }) transfer.end(Outcome.HELD_GONE)
-            if (transfer.outcome == null && !fetch(one)) return@run
-            coming = null
-            one.unpacker.close()
-            tell(transfer)
-            host.changed()
-        }
-    }
-
-    private fun begin(): Coming? {
-        while (true) {
-            val (entry, own) = synchronized(lock) {
-                val taken = taken()
-                (forMe.firstOrNull { it.id !in taken && it.id !in left } ?: return null) to (devices.find { it.isThis }?.id ?: return null)
-            }
-            if (!mayReceive()) return null
-            begin(entry, own)?.let { return it }
-        }
-    }
-
-    /** Null when it cannot come. Then it is one of those that are [left]. */
-    private fun begin(entry: HeldEntry, own: String): Coming? {
-        val note = DeviceNote(accountKey!!, entry.id, own).open(entry.note)
-        if (note == null) {
-            synchronized(lock) { left.add(entry.id) }
-            tell(entry.id, "unreadable")
-            return null
-        }
-        // Said once, not again with each connection.
-        val before = synchronized(lock) { transfers[entry.id]?.outcome.takeIf { isUsedUp } }
-        if (before == Outcome.HELD_DAY_HERE || before == Outcome.HELD_MONTH_HERE) {
-            synchronized(lock) { left.add(entry.id) }
-            return null
-        }
-        val transfer = HeldTransfer(entry.id, false, note.from, note.name, note.count, note.folders, note.bytes)
-        var problem: Outcome? = null
-        val storage = try {
-            host.storage().also {
-                val free = it.freeBytes()
-                if (free != null && free - entry.plainBytes < SPARE_BYTES) problem = Outcome.HELD_NO_SPACE
-            }
-        } catch (failure: Failure) {
-            problem = stillThere(failure.outcome)
-            null
-        } catch (_: RuntimeException) {
-            problem = Outcome.HELD_NOT_SAVED
-            null
-        }
-        if (storage == null || problem != null) {
-            transfer.end(problem!!)
-            synchronized(lock) {
-                left.add(entry.id)
-                if (transfers[entry.id]?.outcome != problem) add(transfer)
-            }
-            host.changed()
-            return null
-        }
-        transfer.folder = storage.folder
-        synchronized(lock) { add(transfer) }
-        val unpacker = Unpacker(entry.plainBytes, storage)
-        val front = entry.plainBytes - note.bytes
-        val course = object : Course {
-            override fun goesOn() = transfer.outcome == null && host.receivesIn() == 0L
-            override fun reached(number: Long) {
-                transfer.folder = unpacker.folder
-                moved(transfer, (number * HeldContent.PIECE - front).coerceIn(0, transfer.total), unpacker.finishedFiles)
-            }
-        }
-        return Coming(transfer, Download(receiving, entry.id, note.key, entry.plainBytes, unpacker, course), unpacker)
-    }
-
-    /** Whether files may come now. If not, but later by itself, this looks again then. */
-    private fun mayReceive(): Boolean {
-        val wait = host.receivesIn()
-        if (wait != null && wait > 0) lookIn(wait)
-        return wait == 0L
-    }
-
-    /** False when it waits for something. Otherwise it is over. */
-    private fun fetch(one: Coming): Boolean {
-        val transfer = one.transfer
-        while (transfer.outcome == null) {
-            if (!mayReceive()) {
-                transfer.phase = HeldPhase.BLOCKED
+        /** What the server has for this phone, one after the other. */
+        fun receive() = thread.run {
+            while (true) {
+                val one = coming ?: begin() ?: return@run
+                coming = one
+                val transfer = one.transfer
+                if (synchronized(lock) { forMe.none { it.id == transfer.id } }) transfer.end(Outcome.HELD_GONE)
+                if (transfer.outcome == null && !fetch(one)) return@run
+                coming = null
+                one.unpacker.close()
+                tell(transfer)
                 host.changed()
-                return false
             }
-            transfer.phase = HeldPhase.MOVING
-            transfer.speed.reset()
-            try {
-                if (working { one.download.run() }) transfer.end(Outcome.DONE)
+        }
+
+        private fun begin(): Coming? {
+            while (true) {
+                val (entry, own) = synchronized(lock) {
+                    val taken = taken()
+                    val next = forMe.firstOrNull { it.kind == kind && it.id !in taken && if (isAsked) it.id in accepted else it.id !in left }
+                    (next ?: return null) to (devices.find { it.isThis }?.id ?: return null)
+                }
+                if (!mayReceive()) return null
+                begin(entry, own)?.let { return it }
+            }
+        }
+
+        /** Null when it cannot come. */
+        private fun begin(entry: HeldEntry, own: String): Coming? {
+            val note = if (isAsked) synchronized(lock) { requests[entry.id]?.note } else DeviceNote(accountKey!!, entry.id, own).open(entry.note)
+            if (note == null) {
+                leave(entry.id)
+                tell(entry.id, "unreadable")
+                return null
+            }
+            // Said once, not again with each connection.
+            val before = synchronized(lock) { transfers[entry.id]?.outcome.takeIf { isUsedUp } }
+            if (!isAsked && (before == Outcome.HELD_DAY_HERE || before == Outcome.HELD_MONTH_HERE)) {
+                leave(entry.id)
+                return null
+            }
+            // What a stranger says about the size is not believed.
+            val bytes = if (isAsked) entry.plainBytes else note.bytes
+            val transfer = HeldTransfer(entry.id, false, note.from, note.name, note.count, note.folders, bytes, kind = kind)
+            var problem: Outcome? = null
+            val storage = try {
+                (if (isAsked) host.linkStorage() else host.storage()).also {
+                    val free = it.freeBytes()
+                    if (free != null && free - entry.plainBytes < SPARE_BYTES) problem = Outcome.HELD_NO_SPACE
+                }
             } catch (failure: Failure) {
-                transfer.end(stillThere(failure.outcome))
-            } catch (refused: Refused) {
-                if (refused.reason != "busy") transfer.end(stillThere(outcomeOf(refused) ?: Outcome.HELD_GONE))
-                else synchronized(lock) { if (transfer.outcome == null) lock.wait(limits.busy) }
-            } catch (_: IOException) {
-                if (transfer.outcome != null) break
-                transfer.phase = HeldPhase.PAUSED
-                host.changed()
-                lookIn(again(one.broke()))
-                return false
+                problem = stillThere(failure.outcome)
+                null
             } catch (_: RuntimeException) {
-                transfer.end(Outcome.HELD_NOT_SAVED)
+                problem = Outcome.HELD_NOT_SAVED
+                null
+            }
+            if (storage == null || problem != null) {
+                transfer.end(problem!!)
+                leave(entry.id)
+                synchronized(lock) {
+                    if (transfers[entry.id]?.outcome != problem) add(transfer)
+                }
+                host.changed()
+                return null
+            }
+            transfer.folder = storage.folder
+            synchronized(lock) { add(transfer) }
+            val unpacker = Unpacker(entry.plainBytes, storage)
+            val front = entry.plainBytes - bytes
+            val course = object : Course {
+                override fun goesOn() = transfer.outcome == null && (isAsked || host.receivesIn() == 0L)
+                override fun reached(number: Long) {
+                    transfer.folder = unpacker.folder
+                    moved(transfer, (number * HeldContent.PIECE - front).coerceIn(0, transfer.total), unpacker.finishedFiles)
+                }
+            }
+            return Coming(transfer, Download(client, entry.id, note.key, entry.plainBytes, unpacker, course), unpacker)
+        }
+
+        /** Whether files may come now. If not, but later by itself, this looks again then. */
+        private fun mayReceive(): Boolean {
+            if (isAsked) return true
+            val wait = host.receivesIn()
+            if (wait != null && wait > 0) lookIn(wait)
+            return wait == 0L
+        }
+
+        /** False when it waits for something. Otherwise it is over. */
+        private fun fetch(one: Coming): Boolean {
+            val transfer = one.transfer
+            while (transfer.outcome == null) {
+                if (!mayReceive()) {
+                    transfer.phase = HeldPhase.BLOCKED
+                    host.changed()
+                    return false
+                }
+                transfer.phase = HeldPhase.MOVING
+                transfer.speed.reset()
+                try {
+                    if (working { one.download.run() }) transfer.end(Outcome.DONE)
+                } catch (failure: Failure) {
+                    transfer.end(stillThere(failure.outcome))
+                } catch (refused: Refused) {
+                    if (refused.reason != "busy") transfer.end(stillThere(outcomeOf(refused) ?: Outcome.HELD_GONE))
+                    else synchronized(lock) { if (transfer.outcome == null) lock.wait(limits.busy) }
+                } catch (_: IOException) {
+                    if (transfer.outcome != null) break
+                    transfer.phase = HeldPhase.PAUSED
+                    host.changed()
+                    lookIn(again(one.broke()))
+                    return false
+                } catch (_: RuntimeException) {
+                    transfer.end(Outcome.HELD_NOT_SAVED)
+                }
+            }
+            return true
+        }
+
+        private fun tell(transfer: HeldTransfer) = when (transfer.outcome) {
+            Outcome.DONE -> tell(transfer.id, "saved")
+            Outcome.DAMAGED -> tell(transfer.id, "damaged")
+            Outcome.CANCELLED -> tell(transfer.id, "declined")
+            else -> leave(transfer.id)
+        }
+
+        /** It stays on the server. What was asked for is asked for again, the rest comes with the next connection. */
+        private fun leave(id: String) {
+            synchronized(lock) { if (isAsked) accepted.remove(id) else left.add(id) }
+        }
+
+        /** Noted down first: whatever happens now, it is not taken twice. */
+        private fun tell(id: String, result: String) {
+            remember(id, result)
+            try {
+                client.taken(id, result)
+                if (isAsked) look() // The list of links says how many still wait.
+            } catch (_: Refused) {
+                lookIn(limits.again)
+            } catch (_: IOException) {
+                lookIn(limits.again)
             }
         }
-        return true
+
+        /** Without having fetched anything of it. */
+        fun refuse(id: String, result: String) = thread.run { tell(id, result) }
+
+        fun close() {
+            thread.shutdown()
+            thread.awaitTermination(CLOSE_SECONDS, TimeUnit.SECONDS)
+        }
+    }
+
+    private fun receive() = receivers.forEach { it.receive() }
+
+    private fun remember(id: String, result: String) = synchronized(receivers) {
+        val others = taken().filterKeys { it != id }.map { "${it.key} ${it.value}" }
+        val last = listOf("$id $result")
+        // What did not open is forgotten first. Anybody can make up such notes, and then give out again what was taken before.
+        host.taken = (if (result == "unreadable") last + others else others + last).takeLast(MOST_TAKEN).joinToString("\n")
     }
 
     /** What this phone could not save stays on the server, and nobody has to send it again. */
@@ -545,28 +715,6 @@ internal class HeldFiles(
         Outcome.HELD_DAY -> Outcome.HELD_DAY_HERE
         Outcome.HELD_MONTH -> Outcome.HELD_MONTH_HERE
         else -> outcome
-    }
-
-    private fun tell(transfer: HeldTransfer) = when (transfer.outcome) {
-        Outcome.DONE -> tell(transfer.id, "saved")
-        Outcome.DAMAGED -> tell(transfer.id, "damaged")
-        Outcome.CANCELLED -> tell(transfer.id, "declined")
-        else -> synchronized(lock) { left.add(transfer.id) }
-    }
-
-    /** Noted down first: whatever happens now, it is not taken twice. */
-    private fun tell(id: String, result: String) {
-        val others = taken().filterKeys { it != id }.map { "${it.key} ${it.value}" }
-        val last = listOf("$id $result")
-        // What did not open is forgotten first. Anybody can make up such notes, and then give out again what was taken before.
-        host.taken = (if (result == "unreadable") last + others else others + last).takeLast(MOST_TAKEN).joinToString("\n")
-        try {
-            receiving.taken(id, result)
-        } catch (_: Refused) {
-            lookIn(limits.again)
-        } catch (_: IOException) {
-            lookIn(limits.again)
-        }
     }
 
     private fun taken(): Map<String, String> = host.taken.lines().filter { ' ' in it }.associate { it.substringBefore(' ') to it.substringAfter(' ') }
@@ -588,7 +736,7 @@ internal class HeldFiles(
         } else if (transfer.phase != HeldPhase.CANCELLING) {
             val isAlive = transfer.phase != HeldPhase.WAITING // Its turn has come.
             transfer.end(Outcome.CANCELLED)
-            if (isAlive) (if (transfer.outgoing) sending else receiving).cancel()
+            if (isAlive) (if (transfer.outgoing) sending else receivers.first { it.kind == transfer.kind }.client).cancel()
             synchronized(lock) { lock.notifyAll() }
             if (!transfer.outgoing) receive()
         }
@@ -598,6 +746,82 @@ internal class HeldFiles(
     /** Takes one that is over off the screen. */
     fun dismiss(id: String) {
         if (synchronized(lock) { transfers.values.removeAll { it.id == id && it.outcome != null } }) host.changed()
+    }
+
+    /** The person wants what a stranger has sent. */
+    fun accept(id: String) {
+        synchronized(lock) { if (requests[id]?.note != null) accepted.add(id) }
+        fromLinks.receive()
+        host.changed()
+    }
+
+    fun decline(id: String) {
+        synchronized(lock) { requests = requests - id }
+        fromLinks.refuse(id, "declined")
+        host.changed()
+    }
+
+    /** Asks the server for a link with which others can send files here. [done] gets its id, or null and why not. */
+    fun makeInbox(seconds: Long, mostBytes: Long, done: (id: String?, reason: String?) -> Unit) {
+        val id = newId()
+        try {
+            clock.execute {
+                try {
+                    links.beginInbox(id, seconds)
+                    asking.createInbox(id, seconds, mostBytes)
+                    links.ready(id, seconds)
+                    done(id, null)
+                } catch (refused: Refused) {
+                    done(null, refused.reason)
+                } catch (_: IOException) {
+                    done(null, "offline") // Should it be there after all, the next list shows it.
+                }
+                look()
+            }
+        } catch (_: RejectedExecutionException) {
+            done(null, "offline")
+        }
+    }
+
+    fun linkAddress(id: String): String? = links.address(id)
+
+    /** At the server first. Until it has answered, the screens show that it is on its way out. */
+    fun removeLink(id: String) = removing { links.remove(id) }
+    fun removeAllLinks() = removing(links::removeAll)
+
+    /** The person has left the screen that says how links have ended. That is news only once. */
+    fun linksSeen() = removing(links::seen)
+
+    private fun removing(mark: () -> Unit) {
+        try { mark() } catch (_: IOException) {}
+        look()
+        host.changed()
+    }
+
+    /** The links, what strangers have sent, and why nobody can make a link. Null until the server has answered. */
+    fun links(): JsonElement {
+        val taken = taken()
+        val more = synchronized(lock) {
+            if (!isKnown) return JsonNull
+            mapOf(
+                "problem" to JsonPrimitive(linkProblem), "limit" to JsonPrimitive(accountBytes ?: 0),
+                "requests" to buildJsonArray {
+                    for ((id, request) in requests) {
+                        val note = request.note
+                        if (note == null || id in accepted || id in taken) continue
+                        add(buildJsonObject {
+                            put("id", id)
+                            put("from", note.from)
+                            put("name", note.name)
+                            put("files", note.count)
+                            put("folders", note.folders)
+                            put("bytes", request.bytes)
+                        })
+                    }
+                },
+            )
+        }
+        return try { links.state(more) } catch (_: IOException) { JsonNull }
     }
 
     /** The devices that are off, and why nothing can wait for them. Null until the server has answered. */
@@ -678,12 +902,11 @@ internal class HeldFiles(
             lock.notifyAll()
         }
         clock.shutdownNow()
-        listOf(asking, sending, receiving).forEach { it.cancel() }
+        (listOf(asking, sending) + receivers.map { it.client }).forEach { it.cancel() }
         receive()
         sender.shutdown()
-        receiver.shutdown()
         sender.awaitTermination(CLOSE_SECONDS, TimeUnit.SECONDS)
-        receiver.awaitTermination(CLOSE_SECONDS, TimeUnit.SECONDS)
+        receivers.forEach { it.close() }
         host.changed()
     }
 

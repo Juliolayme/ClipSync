@@ -4,9 +4,10 @@ import {Alert, StyleSheet, View} from 'react-native';
 import {Body, Card, Small, TextButton} from './ui';
 import {cancelTransfer, dismissTransfer, folderLabel, openReceivedFolder} from '../FileSharing';
 import {
-  fileNames, isMoving, isOver, isWaiting, percent, splitTransfers, transferStatus, transferTitle, transferTone, transferWay, waitingTime,
+  fileNames, isLink, isMoving, isOver, isWaiting, percent, splitTransfers, transferStatus, transferTitle, transferTone, transferWay, waitingTime,
 } from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
+import {showLinks} from '../Links';
 import {useTheme} from '../theme';
 
 function Progress({transfer, label}) {
@@ -60,6 +61,9 @@ function TransferItem({transfer}) {
             danger
             onPress={() => cancelTransfer(transfer.id)}
           />
+        )}
+        {over && isLink(transfer) && transfer.outcome === 'done' && (
+          <TextButton label={t('links.show')} onPress={() => showLinks(transfer.id)} />
         )}
         {over && !transfer.outgoing && transfer.finishedFiles > 0 && (
           <TextButton label={t('share.openFolder')} onPress={openFolder} />

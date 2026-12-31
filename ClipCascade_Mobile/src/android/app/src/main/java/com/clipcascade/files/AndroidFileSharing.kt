@@ -12,6 +12,7 @@ import com.clipcascade.AsyncStorageBridge
 import com.clipcascade.ProtectedStorage
 import com.clipcascade.ServerRequests
 import com.clipcascade.held.AndroidHeldRequests
+import com.clipcascade.held.AndroidLinkVault
 import com.clipcascade.held.HeldFiles
 import com.clipcascade.keys.AndroidAccountLogin
 import com.clipcascade.pause.AndroidSyncPause
@@ -42,6 +43,7 @@ internal class AndroidFileSharing(
     private val saved = AsyncStorageBridge(context)
     private val files = AndroidStorage(context, saved)
     private val heldFiles = AndroidStorage(context, saved, "held_files_part")
+    private val linkFiles = AndroidStorage(context, saved, "link_files_part")
     private val line = Executors.newSingleThreadScheduledExecutor { Thread(it, "FileSharing").apply { isDaemon = true } }
     /** Looked up each time, because it can move (find/HomeServer.kt). */
     private val server get() = saved.getValue("server_url").orEmpty().trim().trimEnd('/')
@@ -75,7 +77,9 @@ internal class AndroidFileSharing(
     fun state(): JsonObject {
         val state = engine.state()
         val transfers = JsonArray(state["transfers"] as JsonArray + held.transfers())
-        return JsonObject(state + mapOf("support" to JsonPrimitive(support), "held" to held.state(), "transfers" to transfers))
+        return JsonObject(state + mapOf(
+            "support" to JsonPrimitive(support), "held" to held.state(), "links" to held.links(), "transfers" to transfers,
+        ))
     }
 
     private val reporting = Any()
@@ -85,7 +89,7 @@ internal class AndroidFileSharing(
 
     /** Connects now, also when the next try was to come later. */
     fun connectNow(isFirst: Boolean = false) = onLine {
-        if (isFirst) listOf(files, heldFiles).forEach { it.removeLeftover() }
+        if (isFirst) listOf(files, heldFiles, linkFiles).forEach { it.removeLeftover() }
         wait = FIRST_WAIT
         connect()
     }
@@ -176,11 +180,14 @@ internal class AndroidFileSharing(
             null
         }
         answer?.takeIf { it.number("version") == 1L }?.number("relayLimitBytes")
-            ?.let { Offer(it, (answer["held"] as? JsonObject)?.number("accountBytes")) }
+            ?.let {
+                val held = answer["held"] as? JsonObject
+                Offer(it, held?.number("accountBytes"), held?.get("links") == JsonPrimitive(true))
+            }
     }
 
     /** [heldBytes]: how much of an account the server keeps for devices that are off. Null when it cannot. */
-    private class Offer(val relayLimit: Long, val heldBytes: Long?)
+    private class Offer(val relayLimit: Long, val heldBytes: Long?, val hasLinks: Boolean)
 
     private inner class Connection(private val offer: Offer) : WebSocketListener(), Signal {
         @Volatile private var socket: WebSocket? = null
@@ -207,7 +214,7 @@ internal class AndroidFileSharing(
                     openedAt = SystemClock.elapsedRealtime()
                     toldName = deviceName()
                     engine.connected(this, toldName, offer.relayLimit)
-                    held.connected(offer.heldBytes)
+                    held.connected(offer.heldBytes, offer.hasLinks)
                 }
             }
         }
@@ -263,6 +270,9 @@ internal class AndroidFileSharing(
     /** For a device that is off. [folder] is the name of the folder that all of them are in. */
     fun hold(deviceId: String, sources: List<Source>, folder: String? = null) = held.send(deviceId, sources, folder)
     override fun lookAtHeld() = held.look()
+
+    /** For people without an account. */
+    val links get() = held
 
     fun cancel(id: String) {
         engine.cancel(id)
@@ -345,6 +355,8 @@ internal class AndroidFileSharing(
         }
 
         override fun storage() = heldFiles.open()
+        override fun linkStorage() = linkFiles.open()
+        override val linkVault = AndroidLinkVault(context, saved)
         override fun deviceName() = this@AndroidFileSharing.deviceName()
         override var taken: String
             get() = saved.getValue("held_taken").orEmpty()

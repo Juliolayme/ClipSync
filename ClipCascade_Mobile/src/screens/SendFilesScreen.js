@@ -1,21 +1,22 @@
 // Pick files or a folder, pick one of the person's devices, watch them go. What another app
-// has shared can also go to somebody else, by a code (ShareScreen.js).
+// has shared can also go to somebody else, by a code (ShareScreen.js), and files by a link.
 import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, AppState, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
 import {Body, Button, Card, Heading, PageHeader, Screen, Small, TextButton} from '../components/ui';
+import {MyLinks, NewLink} from '../components/links';
 import {CurrentTransfers, TransferList} from '../components/transfers';
 import {
-  describeFiles, forgetFiles, holdFiles, holdFolder, lookAtHeld, pickFiles, pickFolder, sendFiles, sendFolder, stopCounting, takeShared,
+  describeFiles, forgetFiles, holdFiles, holdFolder, pickFiles, pickFolder, sendFiles, sendFolder, stopCounting, takeShared, useFreshHeld,
 } from '../FileSharing';
 import {canWait, devicesOff, devicesState, folderProblem, formatBytes, likelyOff, splitTransfers} from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
+import {makeLink} from '../Links';
 import {deviceName, timeOf} from '../SignedInDevices';
 import {useTheme} from '../theme';
 
 const SHOWN_NAMES = 5;
 const SHOWN_OFF = 5;
-const LOOK_MS = 10000;
 const KINDS = {windows: 'Windows', mac: 'Mac', linux: 'Linux', android: 'Android'};
 
 function ChosenFiles({files}) {
@@ -86,8 +87,9 @@ function DevicesThatAreOff({sharing, disabled, onSend}) {
 const FOLDER_ERRORS = {TOO_MANY: 'share.folderTooMany', UNREADABLE: 'share.folderFailed'};
 
 // toDevices  whether files can go to the person's own devices now
+// running    whether sync is on
 // onByCode   gets {files} or {text} for somebody else; missing when the server does not offer it
-export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, notify}) {
+export default function SendFilesScreen({sharing, toDevices, running, onByCode, onLinks, onBack, notify}) {
   const t = useT();
   const theme = useTheme();
   const [files, setFiles] = useState([]);
@@ -150,18 +152,7 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
     if (shared.text === undefined) choose(() => describeFiles(shared.uris));
   }, [sharing.shared, choose]);
 
-  // Nobody says when a device goes off that shares only its clipboard. Sync keeps this
-  // running in the background too, where nobody looks at it.
-  useEffect(() => {
-    const look = () => { if (AppState.currentState === 'active') lookAtHeld(); };
-    lookAtHeld();
-    const timer = setInterval(look, LOOK_MS);
-    const coming = AppState.addEventListener('change', look);
-    return () => {
-      clearInterval(timer);
-      coming.remove();
-    };
-  }, []);
+  useFreshHeld();
 
   // Leaving without sending gives back the access to the files.
   useEffect(() => () => {
@@ -169,10 +160,9 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
     forgetFiles(latest.current);
   }, []);
 
-  const send = async (device, isOff = false) => {
+  const start = async begin => {
     try {
-      if (folder) await (isOff ? holdFolder : sendFolder)(device.id, folder);
-      else await (isOff ? holdFiles : sendFiles)(device.id, files);
+      await begin();
       latest.current = [];
       setFiles([]);
       setFolder(null);
@@ -183,6 +173,9 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
       notify(t('share.notSent'), 'danger');
     }
   };
+
+  const send = (device, isOff = false) => start(() => (folder
+    ? (isOff ? holdFolder : sendFolder)(device.id, folder) : (isOff ? holdFiles : sendFiles)(device.id, files)));
 
   const sendTheUsualWay = () => {
     sendAsBefore();
@@ -274,6 +267,17 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
           <>
             <Button label={t('pair.toSomeone')} disabled={!ready || reading} onPress={byCode} />
             <Small style={styles.help}>{t('pair.toSomeoneHelp')}</Small>
+          </>
+        )}
+        {text === null && (
+          <>
+            <NewLink
+              sharing={sharing}
+              running={running}
+              chosen={chosen && !busy}
+              onMake={(seconds, downloads) => start(() => makeLink({files, folder}, seconds, downloads))}
+            />
+            <MyLinks sharing={sharing} onOpen={onLinks} />
           </>
         )}
       </Card>

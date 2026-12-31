@@ -47,6 +47,7 @@ class HeldFilesTest {
         @Volatile var isBusy = false
         @Volatile var saves: (() -> Storage)? = null
         override var taken: String = remembers?.taken.orEmpty()
+        override val linkVault = TestVault()
         val held = HeldFiles(this, key, { server.requests(login) }, limits)
 
         init { phones.add(this) }
@@ -504,6 +505,20 @@ class HeldFilesTest {
         there.shelf.free = null
         there.comeOn()
         until("it arrives") { there.one().text("outcome") == "done" }
+    }
+
+    @Test fun filesDoNotWaitForLinksThatCannotBeRead() {
+        val (here, there) = two()
+        here.send(there, Memory(bytes(10), "a"))
+        here.phase("held")
+        there.linkVault.locked = true
+        there.comeOn()
+        there.ends("done")
+        until("the end") { isGone() }
+        assertTrue(there.held.links() is JsonNull)
+        // It may only need a moment, for example right after the phone has started.
+        there.linkVault.locked = false
+        until("the links are there") { there.held.links() !is JsonNull }
     }
 
     @Test fun trafficThatIsUsedUpIsSaidOnceAndLosesNothing() {

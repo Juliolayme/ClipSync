@@ -8,8 +8,9 @@ import {useTheme} from '../theme';
 
 const PATIENCE_MS = 1000;
 
-// `support` as in ShareSession.js. `silent`: the server gave no answer.
-export default function ShareOffScreen({support, silent, onCheck}) {
+// `support` as in ShareSession.js. `silent`: the server gave no answer. `links`: the
+// way to the links of the account, which the server can have without Share.
+export default function ShareOffScreen({support, silent, links, onCheck}) {
   const t = useT();
   const theme = useTheme();
   const [checking, setChecking] = useState(false);
@@ -54,6 +55,7 @@ export default function ShareOffScreen({support, silent, onCheck}) {
         ))}
         <Button kind="accent" label={t('shareOff.check')} busy={checking} onPress={check} style={styles.step} />
       </Card>
+      {links}
     </Screen>
   );
 }

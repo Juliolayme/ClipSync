@@ -153,6 +153,7 @@ jobs:
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
           {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
+          {"android": "Android 9, links", "api": 28, "part": "links"},
           {"android": "Android 14, the whole computer", "api": 34, "part": "pair"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
           {"android": "Android 11", "api": 30, "part": "short"}

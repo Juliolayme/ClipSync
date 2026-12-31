@@ -118,9 +118,12 @@ test('a device that is off counts when the server can keep something for it', ()
   assert.ok(canWait(state(null, true), {held: true}));
   // The words of the engine for what is the matter.
   const source = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/clipcascade/held/HeldFiles.kt'), 'utf8');
-  const problems = [...source.matchAll(/ -> "(\w+)"$/gm)].map(match => match[1]);
+  const problemsOf = name => [...source.split(`private val ${name} get()`)[1].split('\n    }\n')[0].matchAll(/ -> "(\w+)"$/gm)].map(match => match[1]);
+  const problems = problemsOf('problem');
   assert.deepEqual(problems, ['server', 'off', 'encryption']);
   for (const problem of problems) assert.ok(STRINGS.en[`share.offProblem.${problem}`], problem);
+  assert.deepEqual(problemsOf('linkProblem'), ['server', 'off', 'links']);
+  for (const problem of problemsOf('linkProblem')) assert.ok(STRINGS.en[`links.problem.${problem}`], problem);
   const phases = /enum class HeldPhase \{([^}]*)\}/.exec(source)[1].match(/[A-Z]+/g).map(phase => phase.toLowerCase());
   for (const phase of phases.filter(phase => phase !== 'moving')) assert.ok(STRINGS.en[`share.phase.${phase}`], phase);
 });

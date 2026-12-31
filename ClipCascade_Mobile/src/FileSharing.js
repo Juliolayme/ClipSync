@@ -2,7 +2,7 @@
 // android/app/src/main/java/com/clipcascade/files; this file keeps its latest
 // state for the screens, passes commands on and shows the notifications.
 import {AppState, DeviceEventEmitter, NativeModules} from 'react-native';
-import {useSyncExternalStore} from 'react';
+import {useEffect, useSyncExternalStore} from 'react';
 import notifee from '@notifee/react-native';
 import {pick, pickDirectory} from '@react-native-documents/picker';
 import {getDataFromAsyncStorage} from './AsyncStorageManagement';
@@ -10,14 +10,17 @@ import {downloadDirectoryLabel} from './DownloadDirectory';
 import {onPreferenceSaved} from './DevicePreferences';
 import {devicesState, isMoving, isOver, isWaiting, percent, transferStatus, transferTitle, transferWay, waitingTime} from './FileSharingRules';
 import {currentLanguage, t} from './I18n';
+import {linkProblem} from './LinkRules';
 import {onPauseChanged} from './Pause';
 
 const native = NativeModules.FileSharing;
 const NOTHING = {
   support: 'unknown', connected: false, self: null, seals: false, words: false, otherKey: false, devices: [], transfers: [],
   held: null, // {problem, devices}, the devices that are off, once the server has told them
+  links: null, // of the account, and what came through them, see LinkRules.js
 };
 const SETTLE_MS = 2000;
+const LOOK_MS = 10000;
 
 const parse = json => {
   try {
@@ -43,9 +46,11 @@ const subscribe = listener => {
   return () => listeners.delete(listener);
 };
 
+// For PinSync.js and Links.js.
+export const onSharingChanged = subscribe;
+
 /* For pinned items, PinSync.js: the devices, and a way to say something to them that the server cannot read. */
 
-export const onDevicesChanged = subscribe;
 export const connectedDevices = () => {
   const {connected, self, seals, devices} = current;
   return {self: connected && seals ? self : null, devices: devices.filter(device => device.pins).map(device => device.id)};
@@ -181,11 +186,12 @@ const settled = () => new Promise(resolve => {
 });
 
 // Files from another app's Share menu. False when no device can take them
-// directly, now or when it comes on, so that they go the usual way.
+// directly, now or when it comes on, and no link can be made for them either, so
+// that they go the usual way.
 export const offerSharedFiles = async (uris, sendAsBefore) => {
   // The app may have been opened by the share itself.
   await settled();
-  if (current.support !== 'yes' || devicesState(current) !== 'ready') return false;
+  if (current.support !== 'yes' || (devicesState(current) !== 'ready' && linkProblem(current, true))) return false;
   change({shared: {uris, sendAsBefore}});
   return true;
 };
@@ -241,6 +247,21 @@ export const sendFolder = (deviceId, folder) => native.sendFolder(deviceId, fold
 export const holdFiles = (deviceId, files) => native.hold(deviceId, files);
 export const holdFolder = (deviceId, folder) => native.holdFolder(deviceId, folder.uri);
 export const lookAtHeld = () => native?.lookAtHeld();
+
+// While a screen shows it. Nobody says when a device goes off that shares only its
+// clipboard, or when somebody has used a link. Sync keeps the screens running in the
+// background too, where nobody looks at them.
+export const useFreshHeld = () => useEffect(() => {
+  const look = () => { if (AppState.currentState === 'active') lookAtHeld(); };
+  lookAtHeld();
+  const timer = setInterval(look, LOOK_MS);
+  const coming = AppState.addEventListener('change', look);
+  return () => {
+    clearInterval(timer);
+    coming.remove();
+  };
+}, []);
+
 // Files may come now, or no longer.
 onPauseChanged(lookAtHeld);
 onPreferenceSaved(field => { if (field === 'receive_files') lookAtHeld(); });
