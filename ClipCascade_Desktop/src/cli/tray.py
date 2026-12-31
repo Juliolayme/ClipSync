@@ -11,16 +11,25 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.utils import get_cwidth
 
+from cli import account
 from cli.echo import Echo
 from cli.info import CustomDialog
 from core.config import Config
 from core.constants import *
 from clipboard.file_utils import save_download_file
 from history.present import pause_arrived, pause_status
+from i18n import t
 
 
 if PLATFORM != WINDOWS:
     import subprocess
+
+
+# What stays in the menu while nothing is synced.
+STOPPED = {
+    "changed": ("⚠️  Not syncing. Choose Logoff and Quit, then start ClipCascade again to sign in.", "account_changed"),
+    "server_older": ("⚠️  Not syncing. The server needs an update.", "notify_server_older_message"),
+}
 
 
 class TaskbarPanel:
@@ -35,6 +44,7 @@ class TaskbarPanel:
         config: Config = None,
         update_checker=None,  # type= utils.update_checker.UpdateChecker
         pause=None,  # type= utils.pause.Pause
+        mover=None,  # type= account.moving.Mover
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -48,6 +58,8 @@ class TaskbarPanel:
         self.config = config
         self.pause = pause
         self._shown_pause = ""
+        self.mover = mover
+        self._shown_account = None  # What the menu says about the account now.
 
         self.is_disconnecting = False
         self.disconnecting_items = None
@@ -203,6 +215,15 @@ class TaskbarPanel:
                 pause = self.pause.snapshot()
                 menu_items.insert(0, (" ".join(filter(None, (pause_status(pause) + ".", pause_arrived(pause)))), None))
 
+        # The account's own key (docs/v1/KEYS.md)
+        stopped, can_move, readable = self._shown_account or (None, False, False)
+        if can_move:
+            menu_items.insert(len(menu_items) - 2, ("🔑 " + t("tray_move_key"), self._on_move_key))
+        if readable:
+            menu_items.insert(0, (t("tray_not_encrypted"), None))
+        if stopped in STOPPED:
+            menu_items.insert(0, (STOPPED[stopped][0], None))
+
         # Add update option (before the last 3 items)
         if self.new_version:
             menu_items[len(menu_items) - 3:len(menu_items) - 3] = [
@@ -251,6 +272,12 @@ class TaskbarPanel:
                 self.previous_stats = current_stats
                 self.previous_stats_items = (current_stats, 0, None)
                 self.update_menu(no_dialog=True)
+            found = self._account_state()
+            if found != self._shown_account:
+                if found[0] in STOPPED and (self._shown_account or (None,))[0] != found[0]:
+                    CustomDialog(t(STOPPED[found[0]][1]), msg_type="warning").mainloop()
+                self._shown_account = found
+                self.update_menu(no_dialog=True)
             if self.pause is not None:
                 state = self.pause.snapshot()
                 pause = f"{pause_status(state)} {pause_arrived(state)}" if state["active"] else ""
@@ -258,6 +285,15 @@ class TaskbarPanel:
                     self._shown_pause = pause
                     self.update_menu(no_dialog=True)
             time.sleep(1)  # Sleep for 1 second
+
+    def _account_state(self):
+        data = self.config.data
+        return (getattr(self.ws_interface, "stopped_for", None),
+                self.mover is not None and getattr(self.ws_interface, "can_move", False) is True,
+                not data["cipher_enabled"] and not data.get("accountKey"))
+
+    def _on_move_key(self):
+        account.move(self.mover)
 
     def _look_at_updates(self, checker):
         offer = checker.offer

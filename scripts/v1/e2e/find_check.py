@@ -173,6 +173,7 @@ def signs_in_with_what_was_found():
             screen.type(text)
             screen.key("Tab")
         screen.key("Return")
+    computer.goes_on_over_an_open_line()
     computer.wait_ready(60)
     assert computer.ask("setting", name="server_url") == f"http://{OLD}:{PORT}"
     wait(lambda: computer.ask("setting", name="server_id"), "the app to keep the server's id", 15, 0.2)

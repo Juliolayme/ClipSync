@@ -3,7 +3,7 @@
 Made here from well-known words and habits, not copied from anywhere. Every app and the page has the same list
 (docs/v1/KEYS.md, section 3). Small letters, one in each line, sorted by code point.
 
-    python scripts/v1/common_passwords.py            # writes the list, and the page's copy of it
+    python scripts/v1/common_passwords.py            # writes the list, and the copies of the page and the desktop app
     python scripts/v1/common_passwords.py --check    # fails when a file says something else
 """
 import pathlib
@@ -13,6 +13,7 @@ import unicodedata
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TARGET = ROOT / "docs" / "v1" / "common_passwords.txt"
 PAGE = ROOT / "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/common-passwords.js"
+DESKTOP = ROOT / "ClipCascade_Desktop/src/account/common_passwords.py"
 
 WORDS = """
 password passwort passw0rd p@ssword p@ssw0rd pass admin administrator root user guest test demo login welcome letmein
@@ -63,7 +64,10 @@ def main():
     words = build()
     page = ("/* Made by scripts/v1/common_passwords.py from docs/v1/KEYS.md: what everybody tries first. */\n"
             "window.ClipCascadeCommonPasswords = new Set(`" + "\n".join(words) + "`.split(\"\\n\"));\n")
-    for path, text in ((TARGET, "\n".join(words) + "\n"), (PAGE, page)):
+    # A module, so that the packaged app has it without being told to.
+    desktop = ('"""Made by scripts/v1/common_passwords.py from docs/v1/KEYS.md: what everybody tries first."""\n'
+               'COMMON = frozenset("""' + "\n".join(words) + '""".splitlines())\n')
+    for path, text in ((TARGET, "\n".join(words) + "\n"), (PAGE, page), (DESKTOP, desktop)):
         if "--check" not in sys.argv[1:]:
             path.write_text(text, encoding="utf-8", newline="\n")
             print(f"Wrote {len(words)} passwords to {path.relative_to(ROOT)}")

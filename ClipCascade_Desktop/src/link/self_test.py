@@ -5,7 +5,9 @@ Run with --self-test-link REPORT, like the check of the history (history/self_te
 import json
 import time
 
+from account import keys
 from core.config import Config
+from link import crypto
 from link.panel import LinkPanel
 from link.service import DONE, WAITING, LinkService
 
@@ -27,10 +29,10 @@ class _Server:
     def __init__(self):
         self.answer = {"state": WAITING}
 
-    def check(self):
+    def check(self, content):
         pass
 
-    def create(self, verifier, box):
+    def create(self, verifier, box=None):
         return "A" * 22, 120
 
     def state(self, link_id):
@@ -61,8 +63,13 @@ def _check(report):
     report["done"] = _within(10, lambda: service.snapshot()["phase"] == DONE)
     time.sleep(1)
     report["window_still_open"] = panel.is_open
+    # What an account with a key of its own needs besides: the curve, and the list of common passwords.
+    public, box = crypto.seal_box_v2(bytes(32), crypto.b64u(crypto._raw_public_key(
+        crypto._curve().generate(curve="P-256"))), crypto.box_content_v2({
+            "username": "lan", "accountKey": keys.b64u(bytes(32)), "accountKeyId": keys.key_id(bytes(32))}))
+    report["own_key"] = len(public) == 87 and bool(box) and keys.refuse_new_password("Matkhau123456") == "common"
     service.stop()
     panel.close()
     report["window_closes"] = not panel.is_open
     report["ok"] = all(report[name] for name in (
-        "code", "window_stays_open", "done", "window_still_open", "window_closes"))
+        "own_key", "code", "window_stays_open", "done", "window_still_open", "window_closes"))

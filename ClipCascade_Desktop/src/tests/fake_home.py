@@ -98,9 +98,12 @@ class HomeServer(Device):
             if self.key is None or headers["Host"] != f"{self.address}:{self.port}" or headers["X-ClipCascade-Find"] != "1":
                 return 404, b"", {}
             return 200, self.key.proof(parse_qs(urlsplit(path).query)["n"][0], self.url), {}
+        if path.startswith("/sign-in-parameters"):
+            return 200, {"v": 1}, {}
         if f"JSESSIONID={self.session};" not in (headers.get("Cookie") or ""):
             return 302, b"", {"Location": f"{self.url}/login"}
-        return 200, {"/server-mode": {"mode": "P2S"}, "/max-size": {"maxsize": 5}}.get(path, {}), {}
+        return 200, {"/server-mode": {"mode": "P2S"}, "/max-size": {"maxsize": 5},
+                     "/account-protection": {"v": 1, "keyId": None}}.get(path, {}), {}
 
 
 class Relay(Device):

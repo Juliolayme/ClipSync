@@ -72,4 +72,10 @@ class GuiWindow(tk.Toplevel):
         try:
             self.wait_window()
         finally:
+            try:
+                # Without this an X11 display hears of the closed window only when Tk is used again. When the tray's
+                # loop comes next, the window would stay on the screen and not react to anything.
+                get_gui_root().update_idletasks()
+            except tk.TclError:
+                pass  # Tk itself has ended.
             get_gui_root().raise_callback_interrupt()

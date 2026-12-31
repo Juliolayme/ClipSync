@@ -104,7 +104,21 @@ def _found(app, request):
     return None
 
 
+def _account(app, request):
+    import key_operations
+    if app is None or not hasattr(app, "transport_manager"):
+        return None
+    return {**key_operations.account(app.config, app.transport_manager, app.file_service),
+            "question": key_operations.question(), "unknown": app.mover._unknown if hasattr(app, "mover") else False}
+
+
+def _secrets(app, request):
+    import key_operations
+    return key_operations.secrets(app.config)
+
+
 _OPERATIONS = {
+    "account": _account, "secrets": _secrets,
     "status": _status, "click": _click, "history": _history, "fill_history": _fill_history, "setting": _setting,
     "files": _files, "link": _link, "found": _found, "pause": _pause, "pid": lambda app, request: os.getpid(),
 }

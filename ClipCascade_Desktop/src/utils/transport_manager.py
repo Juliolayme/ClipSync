@@ -1,12 +1,18 @@
 """Keep tray callbacks and reconnect workers stable across transport changes."""
 import logging
 
+from account import protection
+from account.client import AccountClient
 from finding.home_server import HomeServer
 from i18n import t
 from utils import login_errors
 from utils.notification_manager import NotificationManager
 from utils.reconnect import ReconnectMixin
 from utils.server_discovery import SignInNeeded, discover_server
+
+
+SIGNED_OUT, CHANGED, SERVER_OLDER = "signed_out", "changed", "server_older"
+CLOSE_SEC = 10
 
 
 class TransportManager(ReconnectMixin):
@@ -19,7 +25,11 @@ class TransportManager(ReconnectMixin):
         self.is_login_phase = True
         self.is_auto_reconnecting = False
         self.sign_in_needed = False  # The session has ended, so reconnecting cannot succeed.
+        self.stopped_for = None  # Then why: SIGNED_OUT, CHANGED or SERVER_OLDER.
+        self.can_move = False  # Whether the account could get a key of its own (docs/v1/KEYS.md, section 8).
+        self.on_stopped = lambda: None  # Whatever else runs with this login has to end too.
         self._last_error = None
+        self._login_over = None
         self.home_server = HomeServer(config, self._tell_about_server)
         self._init_reconnect()
         for manager in self.managers.values():
@@ -37,6 +47,8 @@ class TransportManager(ReconnectMixin):
         computer is unusable. Both need the sign-in window.
         """
         error = self._last_error
+        if isinstance(self._last_error, protection.ServerTooOld):
+            return True  # Nobody can sign in there, but an update of the server makes all well again.
         if self.was_signed_out:
             return False
         if getattr(getattr(error, "response", None), "status_code", None) in (401, 403):
@@ -49,17 +61,25 @@ class TransportManager(ReconnectMixin):
         """After a failed connection: whether the server no longer knows the saved sign-in."""
         return isinstance(self._last_error, SignInNeeded)
 
+    @property
+    def ended(self):
+        """Why a failed connection ended the saved login, or ""."""
+        return self.why(self._last_error) if self.was_signed_out else ""
+
     def keep_trying(self):
         """Go on in the background as after a lost connection, without the sign-in window."""
         self.is_login_phase = False
         self._start_reconnect()
 
     def _connect_once(self):
-        self._last_error = None
+        self._last_error = self._login_over
+        if self._login_over is not None:
+            return False, str(self._login_over)  # There is nothing left to ask the server with.
         try:
             self.home_server.before_connecting()
             discover_server(self.config, self.request_manager)
-            self.sign_in_needed = False
+            self.can_move = protection.check(self.config)
+            self.sign_in_needed, self.stopped_for = False, None
             if self.disconnected:
                 return False, "Websocket disconnected"
             selected = self.managers[self.config.data["server_mode"]]
@@ -88,7 +108,8 @@ class TransportManager(ReconnectMixin):
             return result
         except SignInNeeded as error:
             self._last_error = error
-            self._ask_to_sign_in()
+            self.can_move = False
+            self._ask_to_sign_in(self.why(error))
             return False, str(error)
         except Exception as error:
             self._last_error = error
@@ -102,18 +123,70 @@ class TransportManager(ReconnectMixin):
             preference=None,
         )
 
-    def _ask_to_sign_in(self):
+    @staticmethod
+    def why(error):
+        return {protection.AccountChanged: CHANGED, protection.ServerTooOld: SERVER_OLDER}.get(type(error), SIGNED_OUT)
+
+    def _ask_to_sign_in(self, reason):
+        if self.sign_in_needed and self.stopped_for in (reason, SIGNED_OUT, CHANGED):
+            return  # Said already. After "older server" the login itself can still have ended.
+        self._close_direct()
+        if reason != SERVER_OLDER:
+            self._forget_key(reason)
         # At startup the sign-in window opens by itself.
-        if self.sign_in_needed or self.is_login_phase:
+        if self.is_login_phase:
             return
-        logging.warning("The server ended this session; the user has to sign in again")
-        self.sign_in_needed = True
-        self.managers["P2P"].leave_peers()
-        NotificationManager(self.config).notify(
-            title=t("notify_sign_in_needed"),
-            message=t("notify_sign_in_needed_message", menu=t("tray_sign_in_again")),
-            preference=None,
-        )
+        logging.warning("Nothing is synced until the user signs in again (%s)", reason)
+        self.sign_in_needed, self.stopped_for = True, reason
+        self.on_stopped()
+        menu = t("tray_sign_in_again")
+        title, message = {
+            SIGNED_OUT: lambda: (t("notify_sign_in_needed"), t("notify_sign_in_needed_message", menu=menu)),
+            CHANGED: lambda: (t("notify_account_changed"), t("notify_account_changed_message", menu=menu)),
+            SERVER_OLDER: lambda: (t("notify_server_older"), t("notify_server_older_message")),
+        }[reason]()
+        NotificationManager(self.config).notify(title=title, message=message, preference=None)
+
+    def _close_direct(self):
+        """First of all when a login ends: the other devices do not have to have heard of it."""
+        closing = self.managers["P2P"].leave_peers()
+        if self.config.data.get("accountKey") and closing is not None:
+            try:
+                closing.result(timeout=CLOSE_SEC)
+            except Exception as error:
+                logging.warning("Direct connections took long to close (%s)", type(error).__name__)
+
+    def _forget_key(self, reason):
+        """The login of an account with a key of its own ends with its session, here and in what is saved."""
+        data = self.config.data
+        if not data.get("accountKey"):
+            return
+        if reason == CHANGED:
+            AccountClient(self.config).sign_out()  # That session may still count, but nobody will use it again.
+        self._login_over = self._last_error
+        data.update(accountKey=None, accountKeyId=None, cookie=None, csrf_token="", login_ended=reason)
+        self.config.save()
+
+    def renew(self, change):
+        """End everything that runs with the present login, let `change` put another one in its place, and connect anew."""
+        with self._connect_lock:
+            self._close_direct()
+            if self.active is not None:
+                self.active.disconnect()
+                self.wait_until_closed()
+            change()
+            self._login_over = None
+            self.can_move = False
+        if not self.disconnected:
+            with self._retry_lock:
+                self._reconnect_attempts = 0
+            self._start_reconnect(immediate=True)
+
+    def wait_until_closed(self):
+        """After disconnect(): direct connections take a moment."""
+        pending = getattr(self.active, "_disconnect_future", None)
+        if pending is not None:
+            pending.result(timeout=90)
 
     def disconnect(self):
         self._stop_reconnect()

@@ -8,6 +8,7 @@ on:
       - "ClipCascade_Mobile/src/BinaryProtocol.js"
       - "ClipCascade_Mobile/src/__tests__/**"
       - "ClipCascade_Desktop/src/tests/qr_fixtures.json"
+      - "ClipCascade_Desktop/src/tests/keys_reference.py"
       - "docs/v1/*_vectors.json"
       - "docs/v1/common_passwords.txt"
       - "scripts/v1/trial/*.bat"

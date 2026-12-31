@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,10 +39,18 @@ jobs:
           cache: maven
       - run: ./mvnw -B -q -DskipTests package
         working-directory: ClipCascade_Server/ClipCascade_Backend
+      - name: The server of version 3.12.0, for the check of the account's key
+        run: |
+          git worktree add -q "$RUNNER_TEMP/older" 2fd60f4
+          (cd "$RUNNER_TEMP/older/ClipCascade_Server/ClipCascade_Backend" && ./mvnw -B -q -DskipTests package)
+          cp "$RUNNER_TEMP/older/ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar" \
+            ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-3.12.0.jar
       - uses: actions/upload-artifact@v4
         with:
           name: e2e-server
-          path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+          path: |
+            ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+            ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-3.12.0.jar
           retention-days: 1
           if-no-files-found: error
 
@@ -79,6 +89,10 @@ jobs:
             os: ubuntu-latest
           - check: devices
             os: windows-latest
+          - check: keys
+            os: ubuntu-latest
+          - check: keys
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -89,7 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ matrix.check == 'resume' && '0' || '1' }}  # It runs version 3.11.0 too.
+          fetch-depth: ${{ (matrix.check == 'resume' || matrix.check == 'keys') && '0' || '1' }}  # They run older versions too.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -123,7 +137,7 @@ jobs:
         working-directory: ClipCascade_Mobile/src/android
       - name: Tests of the parts this check has covered
         # V1 Desktop runs them on feat/v1-app.
-        if: github.ref_name == 'feat/v1-e2e' && matrix.check != 'p2p' && matrix.check != 'files' && matrix.check != 'link' && matrix.check != 'resume' && matrix.check != 'phone'
+        if: github.ref_name == 'feat/v1-e2e' && matrix.check != 'p2p' && matrix.check != 'files' && matrix.check != 'link' && matrix.check != 'resume' && matrix.check != 'phone' && matrix.check != 'keys'
         timeout-minutes: 4
         working-directory: ClipCascade_Desktop/src/tests
         env:
@@ -144,5 +158,8 @@ jobs:
           # A throwaway password for a server that only lives during this step.
           export CC_ADMIN_INITIAL_PASSWORD="$(openssl rand -hex 16)"
           export E2E_JAR="$PWD/e2e-server/ClipCascade-Server-JRE_21.jar" E2E_WORK="$PWD/e2e-work"
-          if [ "$RUNNER_OS" = "Windows" ]; then E2E_JAR="$(cygpath -w "$E2E_JAR")" E2E_WORK="$(cygpath -w "$E2E_WORK")"; fi
+          export E2E_OLDER_JAR="$PWD/e2e-server/ClipCascade-Server-3.12.0.jar"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            E2E_JAR="$(cygpath -w "$E2E_JAR")" E2E_WORK="$(cygpath -w "$E2E_WORK")" E2E_OLDER_JAR="$(cygpath -w "$E2E_OLDER_JAR")"
+          fi
           python -u scripts/v1/e2e/${{ matrix.check }}_check.py

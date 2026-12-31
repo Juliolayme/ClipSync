@@ -2,6 +2,8 @@ import json
 import logging
 
 
+from account import content as sealed
+from account.packets import SESSION_HEADER, VERSION, Dropped, new_line
 from interfaces.ws_interface import WSInterface
 from utils import binary_protocol as binary
 from utils.relay_recipients import RelayRecipients
@@ -28,6 +30,8 @@ else:
 
 
 class STOMPManager(ReconnectMixin, WSInterface):
+    _line = None  # For an account with a key of its own: what this device is on the present connection.
+
     def __init__(self, config: Config, is_login_phase=True):
         self.config = config
         self._relay_recipients = RelayRecipients()
@@ -73,6 +77,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
             if self.client is not None:
                 self.client.disconnect()
             cache = self._relay_recipients = RelayRecipients()
+            line = self._line = new_line(self.config)
             self._unreadable.reset()
             identity.require(self.config)  # The connection brings the cookie.
             client = Client(
@@ -87,11 +92,12 @@ class STOMPManager(ReconnectMixin, WSInterface):
             )
             self.client = client
             client.connect(
-                headers={"x-clipcascade-recipient-updates": "1", "x-clipcascade-binary": "ccb1", "x-clipcascade-no-self-echo": "true", LIMIT_HEADER: receive_limit_header(self.config)},
+                headers={"x-clipcascade-recipient-updates": "1", "x-clipcascade-binary": "ccb1", "x-clipcascade-no-self-echo": "true", LIMIT_HEADER: receive_limit_header(self.config),
+                         **({} if line is None else {SESSION_HEADER: line.session})},
                 timeout=WEBSOCKET_TIMEOUT,
                 connectCallback=lambda _: client.subscribe(  # receive event
                     destination=SUBSCRIPTION_DESTINATION,
-                    callback=lambda frame: self._receive(frame, cache) if self.client is client and not self.disconnected else None,
+                    callback=lambda frame: self._receive(frame, cache, line) if self.client is client and not self.disconnected else None,
                 ),
             )
             if self.disconnected:
@@ -148,7 +154,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
 
     def send(self, payload: str, payload_type: str = "text", is_current=lambda: True, content_size_bytes=None):
         generation = self._transfer_generation
-        client = self.client
+        client, line = self.client, self._line
         if not is_current() or not self.config.data.get("send_clipboard", True):
             return
         try:
@@ -167,6 +173,15 @@ class STOMPManager(ReconnectMixin, WSInterface):
                 if payload_hash != self.clipboard_manager.previous_clipboard_hash:
                     if not valid_size(content_size_bytes):
                         content_size_bytes = content_size(payload, payload_type)
+                    if line is not None:
+                        def may_go():
+                            return (is_current() and generation == self._transfer_generation and self.is_connected
+                                    and client is self.client and self.config.data.get("send_clipboard", True))
+
+                        if self._send_sealed(client, line, payload, payload_type, content_size_bytes, may_go,
+                                             on_send_skipped) and may_go():
+                            self.clipboard_manager.previous_clipboard_hash = payload_hash
+                        return
                     plan = self._relay_recipients.get()
                     if plan is None:
                         plan = RequestManager(self.config).binary_recipients()
@@ -219,6 +234,21 @@ class STOMPManager(ReconnectMixin, WSInterface):
         except Exception as e:
             logging.error(f"Failed to send data: {e}")
 
+    def _send_sealed(self, client, line, payload, kind, size, may_go, on_skipped):
+        """Returns False only when something newer came between."""
+        peers = self._relay_recipients.named()
+        if peers is None:
+            peers = RequestManager(self.config).named_recipients() or {}
+        names = line.others(peers)
+        if not names:
+            logging.info("No other device is connected that could open this")
+            return True
+        return line.send(kind, names, sealed.pack(payload, kind, on_skipped), lambda packet: client.send(
+            destination="/app/clipbinary",
+            body=binary.encode_frame(packet, kind, {SIZE_FIELD: size}, True, sealed=VERSION),
+            headers={"content-type": binary.CONTENT_TYPE,
+                     "x-clipcascade-recipients": ",".join(peers[name] for name in names)}), may_go)
+
     def _notify_skipped_files(self, count: int, action: str) -> None:
         if count <= 0:
             return
@@ -231,7 +261,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
         except Exception as err:
             logging.error("Failed to display skipped-files notification: %s", err)
 
-    def _receive(self, frame: any, recipient_cache=None) -> str:
+    def _receive(self, frame: any, recipient_cache=None, line=None) -> str:
         # Controls must be accepted before clipboard permissions or connection-ready checks.
         parsed_body = None
         if not isinstance(frame.body, bytes):
@@ -247,13 +277,16 @@ class STOMPManager(ReconnectMixin, WSInterface):
         try:
             if self.is_connected:
                 is_binary = isinstance(frame.body, bytes)
-                body = binary.decode_frame(frame.body) if is_binary else parsed_body
+                body = self._decode_frame(frame, parsed_body, line)
                 if not allows_content(receive_limit(self.config), metadata_size(body.get("metadata"))):
                     logging.info("Incoming clipboard content exceeds the local size limit")
                     return
                 payload = body["payload"]
                 payload_type = body.get("type", "text")
-                if is_binary:
+                if line is not None:
+                    payload = sealed.unpack(line, payload, payload_type, receive_limit(self.config),
+                                            lambda n: self._notify_skipped_files(n, "receiving"))
+                elif is_binary:
                     if body["encrypted"] != bool(self.config.data["cipher_enabled"]):
                         raise EncryptionDiffers("Encryption settings differ between devices")
                     payload = binary.decode_content(payload, payload_type,
@@ -279,9 +312,26 @@ class STOMPManager(ReconnectMixin, WSInterface):
                         content=payload, type_=payload_type,
                         is_current=lambda: generation == self._transfer_generation
                     )
+                if line is not None and line.is_full:
+                    logging.info("Connecting anew, to begin another table of senders")
+                    self.client.ws.close()
+        except Dropped as error:
+            line.count_dropped(error)
+            self._unreadable.tell(error)
         except Exception as e:
             if not self._unreadable.tell(e):
                 logging.error(f"Failed to receive data: {e}")
+
+    @staticmethod
+    def _decode_frame(frame, parsed_body, line):
+        if line is None:
+            return binary.decode_frame(frame.body) if isinstance(frame.body, bytes) else parsed_body
+        try:
+            body = binary.decode_frame(frame.body)
+        except (ValueError, RecursionError):
+            raise Dropped("form") from None
+        sealed.require_sealed(body)
+        return body
 
     def disconnect(self):
         self._relay_recipients.reset()

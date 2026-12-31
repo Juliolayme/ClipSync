@@ -12,11 +12,14 @@ from urllib.parse import urlsplit
 import requests
 import websocket
 
+from account import protection
+from account.packets import new_line, read_name
 from core.config import Config
 from core.constants import RECONNECT_WS_JITTER_RATIO, RECONNECT_WS_TIMER, SESSION_ENDED
 from files.crypto import compact_json
 from finding import identity
 from utils.request_manager import RequestManager
+from utils.server_discovery import SignInNeeded
 from utils.ssl_helper import requests_verify_arg, websocket_sslopt_for_config
 from utils.watched_socket import WatchedSocket
 
@@ -58,6 +61,7 @@ class SignalConnection:
         self._stopped = threading.Event()
         self._retry_now = threading.Event()
         self._socket = None
+        self.line = None  # What this device is on the present connection, for an account with a key of its own.
         self._thread = threading.Thread(target=self._run, name="FilesSignal", daemon=True)
 
     @property
@@ -113,8 +117,10 @@ class SignalConnection:
         except websocket.WebSocketException as error:
             raise ConnectionError(str(error)) from error
 
-    def send(self, message):
-        """Raises ConnectionError when there is no connection."""
+    def send(self, message, line=None):
+        """Raises ConnectionError when there is no connection. `line` is the one that this was sealed on, if any."""
+        if line is not self.line:
+            raise ConnectionError("Sealed for a connection that has ended")
         self._send(compact_json(message), websocket.ABNF.OPCODE_TEXT)
 
     def send_frame(self, frame):
@@ -169,7 +175,17 @@ class SignalConnection:
             raise ValueError("Unexpected answer")
         return result
 
+    def name_of(self, device_id):
+        """What this device calls itself on its connection; None for one that can open nothing sealed."""
+        return next((read_name(device.get("session")) for device in self.devices if device["id"] == device_id), None)
+
     def _ask_server(self):
+        try:
+            protection.check(self._config)
+        except protection.ServerTooOld:
+            return NEEDS_UPDATE
+        except SignInNeeded:
+            return SIGN_IN
         info = self._get(INFO_URL)
         if info == SIGN_IN:
             # An older server shows its sign-in page for an address it does not know.
@@ -190,8 +206,10 @@ class SignalConnection:
         try:
             WatchedSocket.watch(types.SimpleNamespace(sock=web_socket, keep_running=True))
             name, kind = self._describe()
+            line = self.line = new_line(self._config)
             web_socket.send(compact_json(
-                {"type": "HELLO", "version": 1, "name": name, "kind": kind, "features": FEATURES}))
+                {"type": "HELLO", "version": 1, "name": name, "kind": kind, "features": FEATURES,
+                 **({} if line is None else {"session": line.session})}))
             web_socket.settimeout(CONNECT_TIMEOUT_SEC)  # For the WELCOME.
             self._socket = web_socket
             started = time.monotonic()
@@ -205,7 +223,7 @@ class SignalConnection:
                     web_socket.settimeout(None)
             return 1 if time.monotonic() - started > RECONNECT_WS_TIMER else None
         finally:
-            self._socket = None
+            self._socket = self.line = None
             web_socket.shutdown()
             self._set_state(CONNECTING)
 
@@ -236,7 +254,8 @@ class SignalConnection:
         self._all_devices = [
             {"id": device["id"], "kind": device["kind"] if device["kind"] in KINDS else "",
              "name": clean_name(device["name"]) or device["kind"],
-             "features": features.split() if isinstance(features := device.get("features"), str) else []}
+             "features": features.split() if isinstance(features := device.get("features"), str) else [],
+             **({"session": device["session"]} if self.line is not None and "session" in device else {})}
             for device in devices if is_canonical_uuid(device["id"])
         ]
         self._become_ready()

@@ -853,6 +853,89 @@ STRINGS = {
         "programs_keep": "Still keep it in the history",
         "programs_full": "The list is full. Remove a program you no longer need.",
         "programs_remove": "Remove",
+
+        # The account's own key (docs/v1/KEYS.md, section 10)
+        "tray_move_key": "Change to the new key…",
+        "tray_not_encrypted": "Not encrypted: the server can read what you copy.",
+        "status_server_older": "The server needs an update",
+        "account_move_title": "Change to the new key?",
+        "account_move_text": (
+            "What you copy will be better protected, and you set a new password. Your other devices will be signed out "
+            "and need to sign in once more. Update the app on them first, because older versions will say that the "
+            "password is wrong even when it is right. The web page will no longer have a box for sending text, and "
+            "encryption can no longer be turned off. Your history and files stay as they are."
+        ),
+        "account_old_protection": "This account still uses the old protection.",
+        "account_current_password": "Current password",
+        "account_new_password": "New password",
+        "account_new_password_again": "New password again",
+        "account_make_password": "Make a password for me",
+        "account_password_made": (
+            "Write this password down. On a phone you can scan the QR code instead of typing."
+        ),
+        "account_move_now": "Change now",
+        "account_moved": "Your account uses the new key. Please sign in again on your other devices.",
+        "account_moved_elsewhere": (
+            "Another device has just changed your account. Sign in with the password that was set there."
+        ),
+        "account_making_key": "Making the key. An older device can take about a minute. Keep the app open.",
+        "account_move_unknown": (
+            "The server has not answered, so it is not known yet whether your account has changed. Check your network, "
+            "then try again. Until then, keep both passwords."
+        ),
+        "account_changed": (
+            "You need to sign in again. The password or the key of your account has changed, so this device has "
+            "stopped syncing."
+        ),
+        "account_ask.older_way": (
+            "This device has used the new key with this username, but the server now says that the account uses the "
+            "old way. Go on only if this is another server, or if the server was just restored or its password was "
+            "just reset. Use the password from the time of the backup. One that was set later is no longer right."
+        ),
+        "account_ask.first_on_http": (
+            "The server says that this account uses the old way to sign in. This is an http:// address, so somebody "
+            "on the same network could fake that answer to guess your password. If you have changed your account to "
+            "the new key, do not go on."
+        ),
+        "account_ask.new_password": (
+            "The server is using an old key again, perhaps because it was restored from a backup. Set a new "
+            "password, so that a device you lost or removed cannot read what you copy."
+        ),
+        "account_ask.new_key": (
+            "Your password is right, but the account's key on the server cannot be opened. You can make a new key. "
+            "No data is lost; your other devices only need to sign in again."
+        ),
+        "account_yes.older_way": "Sign in anyway",
+        "account_yes.first_on_http": "Sign in anyway",
+        "account_yes.new_password": "Set the new password",
+        "account_yes.new_key": "Make a new key",
+        "account_field.wrong": "The current password is wrong. Type it again.",
+        "account_field.missing": "Type your current password.",
+        "account_field.same": "Choose a password that differs from the current one.",
+        "account_field.characters": "This password has a character that cannot be used.",
+        "account_field.short": "Use at least 10 characters.",
+        "account_field.long": "Use at most 200 characters.",
+        "account_field.common": "This password is common and easy to guess. Choose another one.",
+        "account_field.different": "The two passwords are different. Type them again.",
+        "account_easy_to_mistype": (
+            "A password with accents, or with a space at either end, is easy to mistype on another device."
+        ),
+        "login_error.wait": "Too many wrong tries. Try again in {minutes} min.",
+        "login_error.asked_too_often": "This network has asked too often. Try again in a minute.",
+        "notify_account_changed": "Sign in again",
+        "notify_account_changed_message": (
+            "The password or the key of your account has changed, so this device has stopped syncing. "
+            "Choose “{menu}” in the tray menu."
+        ),
+        "notify_server_older": "The server needs an update",
+        "notify_server_older_message": (
+            "This server runs an older version that does not know your account's new key. Update the server."
+        ),
+        "notify_other_key": (
+            "The other device uses a different key, so its content cannot be read. Sign out and in again on that device."
+        ),
+        "notify_account_moved": "Your account uses the new key",
+        "notify_account_moved_message": "Please sign in again on your other devices.",
     },
     "vi": {
         # Dùng chung
@@ -1687,6 +1770,81 @@ STRINGS = {
         "programs_keep": "Vẫn lưu trong lịch sử",
         "programs_full": "Danh sách đã đầy. Bạn bỏ bớt một chương trình không còn cần.",
         "programs_remove": "Bỏ",
+
+        # Khóa riêng của tài khoản
+        "tray_move_key": "Chuyển sang khóa mới…",
+        "tray_not_encrypted": "Không mã hóa: máy chủ đọc được nội dung bạn chép.",
+        "status_server_older": "Máy chủ cần cập nhật",
+        "account_move_title": "Chuyển sang khóa mới?",
+        "account_move_text": (
+            "Nội dung bạn chép sẽ được bảo vệ tốt hơn, và bạn đặt một mật khẩu mới. Các máy khác sẽ bị đăng xuất và "
+            "phải đăng nhập lại một lần. Hãy cập nhật app trên các máy đó trước, vì bản cũ sẽ báo sai mật khẩu dù bạn "
+            "gõ đúng. Trang web sẽ không còn ô gửi chữ, và không tắt mã hóa được nữa. Lịch sử và tệp vẫn còn nguyên."
+        ),
+        "account_old_protection": "Tài khoản này còn dùng cách bảo vệ cũ.",
+        "account_current_password": "Mật khẩu hiện tại",
+        "account_new_password": "Mật khẩu mới",
+        "account_new_password_again": "Gõ lại mật khẩu mới",
+        "account_make_password": "Tạo mật khẩu giúp mình",
+        "account_password_made": "Hãy ghi mật khẩu này lại. Trên điện thoại, bạn quét mã QR thì không phải gõ.",
+        "account_move_now": "Chuyển ngay",
+        "account_moved": "Tài khoản đã dùng khóa mới. Bạn đăng nhập lại trên các máy khác nhé.",
+        "account_moved_elsewhere": (
+            "Một máy khác vừa chuyển tài khoản. Đăng nhập bằng mật khẩu đã đặt trên máy đó."
+        ),
+        "account_making_key": "Đang tạo khóa. Máy cũ có thể mất khoảng một phút, đừng đóng app.",
+        "account_move_unknown": (
+            "Máy chủ chưa trả lời nên chưa biết tài khoản đã chuyển xong chưa. Bạn kiểm tra mạng rồi thử lại. "
+            "Trong lúc đó hãy giữ cả hai mật khẩu."
+        ),
+        "account_changed": (
+            "Bạn cần đăng nhập lại. Mật khẩu hoặc khóa của tài khoản đã đổi, nên máy này tạm ngừng đồng bộ."
+        ),
+        "account_ask.older_way": (
+            "Máy này từng dùng khóa mới với tên đăng nhập này, nhưng máy chủ lại nói tài khoản dùng cách cũ. Chỉ tiếp "
+            "tục nếu đây là một máy chủ khác, hoặc máy chủ vừa được khôi phục hay vừa đặt lại mật khẩu. Hãy dùng mật "
+            "khẩu của lúc sao lưu. Mật khẩu đặt sau đó không còn đúng."
+        ),
+        "account_ask.first_on_http": (
+            "Máy chủ nói tài khoản này dùng cách đăng nhập cũ. Địa chỉ này là http://, nên người khác trong cùng mạng "
+            "có thể giả câu trả lời đó để dò mật khẩu. Nếu bạn đã chuyển tài khoản sang khóa mới thì đừng tiếp tục."
+        ),
+        "account_ask.new_password": (
+            "Máy chủ đang dùng lại một khóa cũ, có thể vì vừa được khôi phục từ bản sao lưu. Hãy đặt mật khẩu mới để "
+            "máy đã mất hoặc đã bỏ không đọc được nội dung của bạn."
+        ),
+        "account_ask.new_key": (
+            "Mật khẩu đúng, nhưng không mở được khóa của tài khoản trên máy chủ. Bạn có thể tạo khóa mới. Không mất dữ "
+            "liệu nào, chỉ cần đăng nhập lại trên các máy khác."
+        ),
+        "account_yes.older_way": "Vẫn đăng nhập",
+        "account_yes.first_on_http": "Vẫn đăng nhập",
+        "account_yes.new_password": "Đặt mật khẩu mới",
+        "account_yes.new_key": "Tạo khóa mới",
+        "account_field.wrong": "Mật khẩu hiện tại chưa đúng. Hãy gõ lại.",
+        "account_field.missing": "Hãy gõ mật khẩu hiện tại.",
+        "account_field.same": "Hãy chọn mật khẩu khác với mật khẩu hiện tại.",
+        "account_field.characters": "Mật khẩu có ký tự không dùng được.",
+        "account_field.short": "Cần ít nhất 10 ký tự.",
+        "account_field.long": "Nhiều nhất 200 ký tự.",
+        "account_field.common": "Mật khẩu này hay gặp nên dễ bị đoán. Hãy chọn mật khẩu khác.",
+        "account_field.different": "Hai mật khẩu không giống nhau. Hãy gõ lại.",
+        "account_easy_to_mistype": "Mật khẩu có dấu hoặc dấu cách ở đầu, cuối dễ gõ nhầm trên máy khác.",
+        "login_error.wait": "Bạn đã thử sai quá nhiều lần. Thử lại sau {minutes} phút.",
+        "login_error.asked_too_often": "Mạng này vừa hỏi quá nhiều lần. Thử lại sau một phút.",
+        "notify_account_changed": "Bạn cần đăng nhập lại",
+        "notify_account_changed_message": (
+            "Mật khẩu hoặc khóa của tài khoản đã đổi, nên máy này tạm ngừng đồng bộ. Bạn chọn “{menu}” trong menu ở khay."
+        ),
+        "notify_server_older": "Máy chủ cần cập nhật",
+        "notify_server_older_message": (
+            "Máy chủ này đang chạy bản cũ, chưa hiểu khóa mới của tài khoản. Hãy cập nhật máy chủ."
+        ),
+        "notify_other_key": (
+            "Máy kia đang dùng khóa khác nên chưa đọc được nội dung. Bạn đăng xuất rồi đăng nhập lại trên máy đó."
+        ),
+        "notify_account_moved": "Tài khoản đã dùng khóa mới",
+        "notify_account_moved_message": "Bạn đăng nhập lại trên các máy khác nhé.",
     },
 }
 

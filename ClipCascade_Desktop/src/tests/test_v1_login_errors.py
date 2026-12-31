@@ -308,7 +308,7 @@ class TestMessages(unittest.TestCase):
     def test_every_cause_has_its_own_text_in_both_languages(self):
         kinds = [value for name, value in vars(login_errors).items()
                  if name.isupper() and isinstance(value, str)]
-        self.assertEqual(len(kinds), 20)
+        self.assertEqual(len(kinds), 22)
         self.addCleanup(i18n.set_language, "en")
         for language in i18n.LANGUAGES:
             i18n.set_language(language)

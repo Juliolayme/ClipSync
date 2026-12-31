@@ -9,6 +9,12 @@ import threading
 
 from core.constants import *
 
+from account import notes
+from account.client import AccountClient, NoAnswer
+from account.keys import b64u as account_key_text
+from account.moving import Mover
+from account.panel import AccountPanel
+from account.sign_in import CANCELLED, OLDER_WAY, Question, SignIn
 import i18n
 from i18n import t
 from core.config import Config
@@ -37,7 +43,8 @@ from utils.programs_panel import ProgramsPanel
 from utils.request_manager import RequestManager
 from utils.share_page import SharePage
 from utils.signed_in import SignedInPanel
-from utils.transport_manager import TransportManager
+from utils.transport_manager import CHANGED, SIGNED_OUT, TransportManager
+from utils.unreadable_notice import UnreadableNotice
 from utils.cipher_manager import CipherManager
 from utils.update_checker import UpdateChecker
 from utils.update_panel import UpdatePanel
@@ -56,12 +63,20 @@ if PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI:
     from cli.info import CustomDialog
     from cli.tray import TaskbarPanel
     from cli.echo import Echo
+    from cli import account as account_cli
 else:
     from gui.login import LoginForm
     from gui.info import CustomDialog
     from gui.tray import TaskbarPanel
 
 USE_CLI = PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI
+WHY_ENDED = {SIGNED_OUT: "login_signed_out", CHANGED: "account_changed"}
+
+
+def notes_of_before(config):
+    """A login from before there were notes: this device knows its account, and only as one without a key of its own."""
+    if not config.data["accountKey"] and notes.of(config, config.data["username"]) is None:
+        notes.signed_in(config, 1)
 
 
 class Application:
@@ -84,6 +99,8 @@ class Application:
         self.update_checker = None
         self.update_panel = None
         self.signed_in_panel = None
+        self.account_panel = None
+        self._signing_in = None  # (SignIn, the password as typed) while a sign-in waits for an answer of the person.
         self._starts_again = False
         self._mutex = None
         try:
@@ -254,7 +271,9 @@ class Application:
         """Offer sending files straight to the user's other devices. The terminal interface has no window for it."""
         if USE_CLI:
             return
-        self.file_service = FileService(self.config, on_end=self._tell_file_transfer_ended)
+        self.file_service = FileService(
+            self.config, on_end=self._tell_file_transfer_ended,
+            on_other_key=UnreadableNotice(NotificationManager(self.config)).tell)
         self.files_panel = FilesPanel(self.file_service, open_location)
         self.file_service.start()
 
@@ -266,6 +285,16 @@ class Application:
         if notice is not None:
             NotificationManager(self.config).notify(
                 *notice, preference="download_notifications" if receiving and transfer["reason"] == "done" else None)
+
+    def _end_file_transfers(self, reason="signed_out"):
+        """With the login they belong to."""
+        if self.file_service is not None:
+            self.file_service.end_all(reason)
+
+    def _login_stopped(self):
+        self._end_file_transfers()
+        if self.file_service is not None:
+            self.file_service.connect_anew()  # Finds out by itself that it may not.
 
     def stop_files(self):
         if self.file_service is not None:
@@ -280,11 +309,40 @@ class Application:
         self.link_panel = LinkPanel(self.link_service)
         self.signed_in_panel = SignedInPanel(self.config)
 
+    def prepare_account(self):
+        """Moving to a key of the account's own (docs/v1/KEYS.md, section 8)."""
+        self.transport_manager.on_stopped = self._login_stopped
+        self.mover = Mover(self.config, self.request_manager, self._take_over_key)
+        if not USE_CLI:
+            self.account_panel = AccountPanel(self.mover, self._tell_account_moved)
+
+    def _tell_account_moved(self):
+        NotificationManager(self.config).notify(
+            t("notify_account_moved"), t("notify_account_moved_message"), preference=None)
+
+    def _take_over_key(self, account_key, key_id, cookie):
+        """The account has moved. Everything that runs with the login of before ends first."""
+        def change():
+            self.config.data.update(
+                accountKey=account_key_text(account_key), accountKeyId=key_id, cookie=cookie, hashed_password=None,
+                password="", login_ended="")
+            if not self.config.save():
+                logging.error("The new login could not be saved")
+            notes.signed_in(self.config, 2, key_id)
+            self.config.data["csrf_token"] = self.request_manager.get_csrf_token() or ""
+
+        self._end_file_transfers("signed_out_there")  # The other devices were, by the move.
+        self.transport_manager.renew(change)
+        if self.file_service is not None:
+            self.file_service.connect_anew()
+
     def stop_link(self):
         if self.link_service is not None:
             self.link_service.stop()
             self.link_panel.close()
             self.signed_in_panel.close()
+        if self.account_panel is not None:
+            self.account_panel.close()
 
     def setup_logging(self):
         LOG_FORMAT = "%(asctime)s - %(levelname)s - %(message)s"
@@ -375,12 +433,14 @@ class Application:
         self.lock_file = None
 
     def authenticate_and_connect(self):
-        was_signed_out = False
+        ended = self.config.data["login_ended"]  # Why there is no login any more, if there was one.
         # Attempt to connect with existing cookie
         if self.config.data.get("cookie") and (
-            not self.config.data["cipher_enabled"]
+            self.config.data["accountKey"]
+            or not self.config.data["cipher_enabled"]
             or self.config.data.get("hashed_password") is not None
         ):
+            notes_of_before(self.config)
             ws_conn_successful, msg = self._get_ws_manager().connect()
             if ws_conn_successful:
                 self._get_ws_manager().is_login_phase = False
@@ -392,7 +452,7 @@ class Application:
                 self.stomp_manager.clipboard_manager.watch_before_connecting()
                 self._get_ws_manager().keep_trying()
                 return False
-            was_signed_out = self._get_ws_manager().was_signed_out
+            ended = self._get_ws_manager().ended
 
         # enable login form
         used_saved_credentials = False
@@ -406,28 +466,39 @@ class Application:
                 and self.config.data["cipher_enabled"] == False
                 and not used_saved_credentials
                 # Signed out on another device, usually. A saved password must not undo that by itself.
-                and not was_signed_out
+                and not ended
             ):
                 # Attempt to connect with password when using saved credentials
                 used_saved_credentials = True
-                error = self._sign_in()
+                error = self._sign_in_with_saved_password()
+                if error == CHANGED:
+                    ended = CHANGED
+                    continue
             else:
                 display_login_success_dialog = True
                 self.config.data["password"] = ""  # Clear the password
                 if USE_CLI:
+                    if ended:
+                        CustomDialog(t(WHY_ENDED[ended]), msg_type="warning").mainloop()
+                        ended = ""
                     LoginForm(self.config).mainloop()
-                    error = self._sign_in_with_form_data()
+                    error = account_cli.answer_questions(self._sign_in_with_form_data(), self._answer_question)
+                    if error == CANCELLED:
+                        continue
                 else:
                     # The form stays open while signing in and shows its errors itself.
-                    login_form = LoginForm(self.config, on_submit=self._sign_in_with_form_data)
+                    login_form = LoginForm(
+                        self.config, on_submit=self._sign_in_with_form_data, on_answer=self._answer_question,
+                        is_making_key=self._is_making_key)
                     login_form.watch_updates(self.update_checker, self.update_panel)
                     login_form.watch_servers(home_server.servers_nearby)
-                    if was_signed_out:
-                        login_form.explain("login_signed_out")
-                        was_signed_out = False
+                    if ended:
+                        login_form.explain(WHY_ENDED[ended])
+                        ended = ""
                     login_form.offer_programs(self.programs_panel)
                     login_form.mainloop()  # wait until login form is closed
                     if login_form.cancelled:
+                        self._leave_sign_in()
                         # Exit outside Tk's callback: SystemExit inside a callback
                         # can be intercepted by Tcl while wait_window is running.
                         sys.exit(0)
@@ -464,11 +535,52 @@ class Application:
         except ConnectionError as error:
             kind = classify_exception(error.__cause__, url) if error.__cause__ else SERVER_ERROR
             return LoginFailure(UNREACHABLE if kind == UNKNOWN else kind, status=503)
-        raw_password = self.config.data["password"]
-        self.config.data["password"] = (
-            CipherManager.string_to_sha3_512_lowercase_hex(raw_password)
-        )  # Hash the password
-        return self._sign_in(raw_password)
+        raw_password, self.config.data["password"] = self.config.data["password"], ""
+        return self._begin_sign_in(raw_password)
+
+    def _begin_sign_in(self, raw_password):
+        """Returns None, the message to show, CANCELLED, or a Question whose answer goes to _answer_question."""
+        self._signing_in = SignIn(self.config, self.request_manager, raw_password), raw_password
+        return self._go_on(self._signing_in[0].start())
+
+    def _answer_question(self, answer):
+        return self._go_on(self._signing_in[0].answer(answer))
+
+    def _is_making_key(self):
+        return self._signing_in is not None and self._signing_in[0].is_making_key
+
+    def _go_on(self, result):
+        if isinstance(result, Question):
+            return result
+        _, raw_password = self._signing_in
+        self._signing_in = None
+        if result == OLDER_WAY:
+            self.config.data["password"] = (
+                CipherManager.string_to_sha3_512_lowercase_hex(raw_password)
+            )  # Hash the password
+            return self._sign_in(raw_password)
+        if result is not None:
+            return result
+        # The key and the cookie are there. Connecting looks whether the server agrees.
+        self.config.data["csrf_token"] = self.request_manager.get_csrf_token()
+        return self._connect_after_sign_in()
+
+    def _leave_sign_in(self):
+        """The window was closed while it asked something. That signs out, if it may take a moment at most."""
+        if self._signing_in is not None:
+            leaving = threading.Thread(target=self._signing_in[0].cancel, daemon=True)
+            leaving.start()
+            leaving.join(3)
+
+    def _sign_in_with_saved_password(self):
+        """An account without encryption keeps its password, in the form that a server gets for v 1. Nobody is there to
+        be asked, so it goes only to a server that is as it was. CHANGED when it is not."""
+        try:
+            settings = AccountClient(self.config).parameters()
+        except NoAnswer as error:
+            return error.failure
+        note = notes.of(self.config, self.config.data["username"])
+        return CHANGED if settings is not None or note is not None and note["v"] == 2 else self._sign_in()
 
     def _sign_in(self, raw_password=None):
         """Sign in and connect. Returns None, or the message to show."""
@@ -481,6 +593,8 @@ class Application:
         )
         if not login_successful:
             return msg_login
+        self.config.data["login_ended"] = ""
+        notes.signed_in(self.config, 1)
         self.config.data["csrf_token"] = self.request_manager.get_csrf_token()
         # Connecting installs clipboard listeners immediately. Prepare the
         # key before either transport can send or receive clipboard data.
@@ -488,6 +602,9 @@ class Application:
             self.config.data["hashed_password"] = (
                 self.cipher_manager.hash_password(raw_password)
             )
+        return self._connect_after_sign_in()
+
+    def _connect_after_sign_in(self):
         ws_conn_successful, msg = self._get_ws_manager().connect()
         if not ws_conn_successful:
             logging.error("Signed in, but could not connect: %s", msg)
@@ -524,9 +641,13 @@ class Application:
             self.stop_link()
             self.stop_files()
             self._get_ws_manager().disconnect()
+            if self.config.data["accountKey"]:
+                self._get_ws_manager().wait_until_closed()  # No direct connection outlives the key.
             self.request_manager.logout()
             home_server.forget(self.config)
             self.config.data["hashed_password"] = None
+            self.config.data["accountKey"] = self.config.data["accountKeyId"] = None
+            self.config.data["login_ended"] = ""
             self.config.data["cookie"] = None
             self.config.data["maxsize"] = None
             self.config.data["password"] = ""
@@ -683,6 +804,7 @@ class Application:
             self.update_checker.start()
             self.prepare_pause()
             self.prepare_history()  # Connecting starts the clipboard monitor.
+            self.prepare_account()
             manual_login = self.authenticate_and_connect()
             if self.history_service is not None:
                 # Copies made meanwhile are waiting. Only now may the computer
@@ -703,7 +825,8 @@ class Application:
                 config=self.config,
                 pause=self.pause,
                 **({"on_shutdown_callback": self._shutdown_macos} if PLATFORM == MACOS else {}),
-                **({"update_checker": self.update_checker} if USE_CLI else {
+                **({"update_checker": self.update_checker, "mover": self.mover} if USE_CLI else {
+                    "account_panel": self.account_panel,
                     "history_panel": self.history_panel, "files_panel": self.files_panel,
                     "link_panel": self.link_panel, "share_page": SharePage(self.config),
                     "update_panel": self.update_panel, "signed_in_panel": self.signed_in_panel,
@@ -730,6 +853,8 @@ class Application:
                 prepare.daemon = True
                 prepare.start()
             self._get_ws_manager().set_tray_ref(sys_tray)
+            if self.account_panel is not None:
+                self.account_panel.on_sign_in_again = sys_tray.sign_in_again
             sys_tray.run()
         except Exception as e:
             logging.exception("An unexpected error has occurred")

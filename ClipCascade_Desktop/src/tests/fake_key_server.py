@@ -173,6 +173,8 @@ class FakeKeyServer:
                 "/server-mode": {"mode": "P2S"}, "/max-size": {"maxsize": 1 << 20}, "/whoami": {"username": user, "role": "USER"},
                 "/clipbinary/recipients": {"format": "ccb1", "recipients": []},
             }.get(path)
+            if path == "/":  # Where a sign-in leads.
+                return 200, "<html><title>ClipCascade</title></html>", {}
             if path == "/validate-session":
                 return 200, "OK", {}
             if path == "/account-protection":

@@ -83,7 +83,11 @@ def signed_out():
     web = server.web(ACCOUNT, PASSWORD)
     found = {device["name"]: device["id"] for device in web.get(server.url + "/my-devices", timeout=10).json()["devices"]}
     for app in apps:
+        networks[app].freeze()  # Or the second would still hear that the first has left the server, and leave it too.
+    for app in apps:
         networks[app].down()
+    for app in apps:
+        networks[app].thaw()
     assert web.delete(f"{server.url}/my-devices/{found[an.name]}", timeout=10).status_code == 204
     time.sleep(2)
     assert an.ask("status")["peers"] == 1, "it already left, so this shows nothing"

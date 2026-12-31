@@ -45,6 +45,8 @@ def item(key, text, action, **kwargs):
 
 
 class TaskbarPanel:
+    _offers_move = False  # Whether the menu has the entry that moves the account to a key of its own.
+
     def __init__(
         self,
         on_connect_callback: callable = None,
@@ -61,6 +63,7 @@ class TaskbarPanel:
         share_page=None,  # type= utils.share_page.SharePage
         update_panel=None,  # type= utils.update_panel.UpdatePanel
         signed_in_panel=None,  # type= utils.signed_in.SignedInPanel
+        account_panel=None,  # type= account.panel.AccountPanel
         on_sign_in_again_callback: callable = None,
         pause=None,  # type= utils.pause.Pause
         hold=None,  # type= utils.hold_next.HoldNext
@@ -82,6 +85,7 @@ class TaskbarPanel:
         self.share_page = share_page
         self.update_panel = update_panel
         self.signed_in_panel = signed_in_panel
+        self.account_panel = account_panel
         self.on_sign_in_again_callback = on_sign_in_again_callback
         self.pause, self.hold = pause, hold
         self.programs_panel = programs_panel
@@ -335,6 +339,7 @@ class TaskbarPanel:
               if self.share_address and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("devices", t("tray_devices"), self._open_devices)]
               if self.signed_in_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
+            *([item("move_key", t("tray_move_key"), self._open_account)] if self._can_move() else []),
             item("language", t("tray_language"), self._create_language_menu()),
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
@@ -429,6 +434,8 @@ class TaskbarPanel:
                 ),
             )
 
+        if not self.config.data.get("cipher_enabled", True) and not self.config.data.get("accountKey"):
+            menu_items.insert(0, item("not_encrypted", t("tray_not_encrypted"), None, enabled=False))
         if self.on_sign_in_again_callback is not None and getattr(self.ws_interface, "sign_in_needed", False):
             menu_items.insert(0, item("sign_in_again", t("tray_sign_in_again"), self._on_sign_in_again))
         menu_items.insert(0, item("connection_status", t("tray_status", status=status), None, enabled=False))
@@ -500,6 +507,14 @@ class TaskbarPanel:
     def _open_devices(self, icon=None, item=None):
         self.signed_in_panel.open()
 
+    def _can_move(self):
+        """Always there for an account without a key of its own, when the server can give it one."""
+        return (self.account_panel is not None and getattr(self.ws_interface, "can_move", False) is True
+                and not self.ws_interface.sign_in_needed)
+
+    def _open_account(self, icon=None, item=None):
+        self.account_panel.open()
+
     def _open_share(self, icon=None, item=None):
         # Starting a browser can take a while, and the menu has to go on working.
         threading.Thread(target=self.open_webbrowser, args=(self.share_address,), daemon=True).start()
@@ -521,6 +536,8 @@ class TaskbarPanel:
             return t("status_connected")
         if self.ws_interface is not None and self.ws_interface.disconnected:
             return t("status_disconnected")
+        if getattr(self.ws_interface, "stopped_for", None) == "server_older":
+            return t("status_server_older")
         if getattr(self.ws_interface, "sign_in_needed", False):
             return t("status_sign_in_needed")
         return t("status_reconnecting")
@@ -558,7 +575,9 @@ class TaskbarPanel:
             armed = self.hold is not None and self.hold.armed
             self._show_title()
             if (stats_changed or armed != was_armed or connection_status != self.previous_connection_status
-                    or files_status != self.files_status or share_address != self.share_address):
+                    or files_status != self.files_status or share_address != self.share_address
+                    or self._can_move() != self._offers_move):
+                self._offers_move = self._can_move()
                 was_armed = armed
                 self.previous_connection_status = connection_status
                 self.files_status = files_status
@@ -966,6 +985,11 @@ class TaskbarPanel:
             self._begin_macos_shutdown(sign_in_again=True)
             return
         self._begin_threaded_shutdown(self.on_sign_in_again_callback)
+
+    @on_main_thread
+    def sign_in_again(self):
+        """What the entry in the menu does. From any thread."""
+        self._on_sign_in_again(None, None)
 
     def _on_quit(self, icon, item):
         if PLATFORM == MACOS:

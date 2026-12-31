@@ -112,7 +112,7 @@ QR: byte mode, error correction M, smallest version that fits, all 8 masks tried
 
 ## Content v 2
 
-`claimKey` and `verifier` come from `S` as above, because a phone cannot know the content before it asks. Both devices make a fresh key on P-256 for each code or claim. Public keys are 65 bytes uncompressed (`04`, x, y), 87 letters in b64u. Whoever gets one checks that it is on the curve.
+`claimKey` and `verifier` come from `S` as above, because a phone cannot know the content before it asks. Both devices make a fresh key on P-256 for each code or claim. Public keys are 65 bytes uncompressed (`04`, x, y), 87 letters in b64u. Whoever gets one checks that it is on the curve. `04` and 64 zeros is not, though some libraries take it for the point at infinity and then "agree" on zeros.
 
 ```
 shared  the x-coordinate of ECDH(own private key, public key of the other), 32 bytes with zeros in front

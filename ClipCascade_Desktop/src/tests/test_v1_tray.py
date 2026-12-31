@@ -59,7 +59,7 @@ class TestTrayMenu(unittest.TestCase):
         self.history, self.files, self.link = mock.Mock(), mock.Mock(), mock.Mock()
         self.devices, self.sign_in_again = mock.Mock(), mock.Mock()
         panel.__dict__.update(
-            config=self.config, update_panel=None, version_is_latest=False, new_version="", is_connected=True, is_disconnecting=False,
+            config=self.config, update_panel=None, account_panel=None, version_is_latest=False, new_version="", is_connected=True, is_disconnecting=False,
             disconnecting_items=None, is_file_download_enabled=False, _download_in_progress=False,
             file_download_items=None, download_status="", previous_stats_items=None,
             ws_interface=self.connection, history_panel=self.history, history_hotkey="",
@@ -87,6 +87,27 @@ class TestTrayMenu(unittest.TestCase):
         self.panel.is_connected = False
         self.assertEqual(self.texts()[:4], ["Đồng bộ: Đã dừng", "Lịch sử sao chép…", "Gửi tệp…", "Bật đồng bộ"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
+
+    def test_the_account_and_its_key(self):
+        """The way to a key of its own is always there for an account without one, and what is wrong stays in sight."""
+        moving = self.panel.account_panel = mock.Mock()
+        self.assertNotIn("Chuyển sang khóa mới…", self.texts())  # The server has not said yet that it can.
+        self.connection.can_move, self.connection.sign_in_needed = True, False
+        next(entry for entry in self.rows() if entry.text == "Chuyển sang khóa mới…")(self.panel.icon)
+        moving.open.assert_called_once_with()
+        self.connection.can_move = False
+        self.assertNotIn("Chuyển sang khóa mới…", self.texts())
+
+        self.config.data["cipher_enabled"] = False
+        self.assertEqual(self.texts()[1], "Không mã hóa: máy chủ đọc được nội dung bạn chép.")
+        self.assertFalse(self.rows()[1].enabled)
+        self.config.data["accountKey"] = "x"  # What was chosen before has no effect any more.
+        self.assertNotIn("Không mã hóa: máy chủ đọc được nội dung bạn chép.", self.texts())
+
+        self.connection.__dict__.update(is_connected=False, sign_in_needed=True, stopped_for="changed")
+        self.assertEqual(self.texts()[:2], ["Đồng bộ: Cần đăng nhập lại", "Đăng nhập lại…"])
+        self.connection.stopped_for = "server_older"
+        self.assertEqual(self.texts()[:2], ["Đồng bộ: Máy chủ cần cập nhật", "Đăng nhập lại…"])
 
     def test_a_waiting_file_becomes_the_default(self):
         with mock.patch.object(self.panel, "create_clipboard_icon_with_dot"):

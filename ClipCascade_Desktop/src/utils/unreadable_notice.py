@@ -2,6 +2,7 @@
 import logging
 import threading
 
+from account.packets import OtherKey
 from i18n import t
 
 
@@ -48,6 +49,8 @@ class UnreadableNotice:
             message = t("notify_key_differs")
         elif isinstance(error, EncryptionDiffers):
             message = t("notify_encryption_differs")
+        elif isinstance(error, OtherKey):
+            message = t("notify_other_key")
         else:
             return False
         if self._told:

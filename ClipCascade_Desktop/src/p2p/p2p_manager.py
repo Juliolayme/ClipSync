@@ -8,6 +8,8 @@ from collections import OrderedDict
 
 from threading import Lock, Thread
 from typing import Dict, List, Optional
+from account import content as sealed
+from account.packets import VERSION, Dropped, new_line, read_name
 from core.config import Config
 from interfaces.ws_interface import WSInterface
 from utils import binary_protocol as binary
@@ -41,7 +43,14 @@ if PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI:
 else:
     from gui.tray import TaskbarPanel
 
+NAMES_WAIT_SEC = 2  # For what the other devices call themselves, right after a channel has opened.
+
+
 class P2PManager(ReconnectMixin, WSInterface):
+    # For an account with a key of its own: what this device is on the present connection to the server and on the
+    # channels that belong to it.
+    _line = None
+
     def __init__(self, config: Config, is_login_phase=True):
         install_stun_retry_guard()
         limit_to_dtls_1_2()
@@ -60,6 +69,8 @@ class P2PManager(ReconnectMixin, WSInterface):
         self.is_clipboard_monitoring_on = False
         self._init_reconnect()
         self._disconnect_future = None
+
+        self._sealing = asyncio.Lock()  # From taking a number until its last piece has left, so that they leave in order.
 
         # Fragment variables
         self._send_generation = 0
@@ -116,7 +127,7 @@ class P2PManager(ReconnectMixin, WSInterface):
         if self.disconnected or self._p2p_shutting_down or not self.is_connected:
             return
         self._prune_stale_receiving_fragments()
-        ping = capability_message(self.config)
+        ping = self._capabilities()
         for ch in list(self.data_channels.values()):
             try:
                 if getattr(ch, "readyState", "") == "open":
@@ -132,6 +143,10 @@ class P2PManager(ReconnectMixin, WSInterface):
         self._dc_heartbeat_handle = self.loop.call_later(
             P2P_DC_HEARTBEAT_INTERVAL_SEC, self._dc_heartbeat_tick
         )
+
+    def _capabilities(self):
+        line = self._line
+        return capability_message(self.config, None if line is None else line.session)
 
     def _restart_dc_heartbeat(self) -> None:
         self._cancel_dc_heartbeat()
@@ -193,6 +208,7 @@ class P2PManager(ReconnectMixin, WSInterface):
             self.schedule_task(self._prepare_reconnect_bootstrap()).result(timeout=90)
             if self.disconnected:
                 return False, "Websocket disconnected"
+            self._line = new_line(self.config)  # The channels of the one before are closed.
             identity.require(self.config)  # The connection brings the cookie.
             self.ws_client = websocket.WebSocketApp(
                 url=self.config.data["websocket_url"],
@@ -348,7 +364,7 @@ class P2PManager(ReconnectMixin, WSInterface):
 
     def leave_peers(self):
         """This computer was signed out: nothing goes on directly either, whether or not the others have noticed."""
-        self.schedule_task(self._cleanup_peer_connections())
+        return self.schedule_task(self._cleanup_peer_connections())
 
     def disconnect(self):
         self._stop_reconnect()
@@ -863,7 +879,7 @@ class P2PManager(ReconnectMixin, WSInterface):
             self._cancel_peer_connection_deadline(remote_peer_id)
             self._peer_retry_attempts.pop(remote_peer_id, None)
             self._sync_live_connections_count()
-            channel.send(capability_message(self.config))
+            channel.send(self._capabilities())
 
         if channel.readyState == "open":
             on_open()
@@ -944,6 +960,11 @@ class P2PManager(ReconnectMixin, WSInterface):
                 logging.info("P2P %s %s: skipped duplicate clipboard content", payload_type, transfer_id)
                 return
             self.reset_receiving_fragments()
+            line = self._line
+            if line is not None:
+                if await self._send_sealed(line, transfer_id, payload, payload_type, content_size_bytes, check_current):
+                    self.clipboard_manager.previous_clipboard_hash = payload_hash
+                return
 
             recipients = [ch for peer, ch in self.data_channels.items()
                           if ch.readyState == "open" and allows_content(self._peer_receive_limits.get(peer), content_size_bytes)]
@@ -1043,6 +1064,59 @@ class P2PManager(ReconnectMixin, WSInterface):
                 self.sending_fragment_id = ""
                 self.sending_fragment_stats = None
 
+    async def _names_of_channels(self, size, check_current):
+        """[(channel, name)] of those that can take this. Waits a little for a name after a channel has opened."""
+        deadline = time.monotonic() + NAMES_WAIT_SEC
+        while True:
+            check_current()
+            channels = [channel for peer, channel in self.data_channels.items() if channel.readyState == "open"
+                        and allows_content(self._peer_receive_limits.get(peer), size)]
+            named = [(channel, name) for channel in channels if (name := getattr(channel, "_cc_name", None)) is not None]
+            if len(named) == len(channels) or time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(0.05)
+        if len(named) < len(channels):
+            logging.warning("P2P: %d device(s) did not say a name and get nothing", len(channels) - len(named))
+        return named
+
+    async def _send_sealed(self, line, transfer_id, payload, kind, size, check_current):
+        """One packet for all. Returns whether anybody has got the whole of it."""
+        content = await asyncio.to_thread(
+            sealed.pack, payload, kind, lambda n: self._notify_skipped_files(n, "sending"))
+        payload = None
+
+        def progress(index, total):
+            if self.sending_fragment_id == transfer_id:
+                self.sending_fragment_stats = f"{index}/{total}"
+
+        async with self._sealing:
+            named = await self._names_of_channels(size, check_current)
+            names = line.others(name for _, name in named)
+            channels = [channel for channel, name in named if name in names]
+            if not channels:
+                logging.info("P2P %s %s: no other device could open this", kind, transfer_id)
+                return False
+            packet = await asyncio.to_thread(line.seal, kind, names, content)
+            pieces = [memoryview(packet)[at:at + FRAGMENT_SIZE] for at in range(0, len(packet), FRAGMENT_SIZE)]
+            if len(pieces) > 65536:
+                logging.error("P2P %s %s: too large to be sent directly", kind, transfer_id)
+                return False
+            check_current()
+            self.sending_fragment_id = transfer_id
+            peers = {id(channel): peer for peer, channel in self.data_channels.items()}
+            metadata = dict(id=transfer_id, isFragmented=len(pieces) > 1, index=0, totalFragments=len(pieces),
+                            combinedRawPayloadSizeInBytes=len(content), contentSizeBytes=size)
+            completed = await send_shared_fragments(
+                pieces, channels, metadata, kind, check_current, progress,
+                lambda channel: self.data_channels.get(peers.get(id(channel))) is channel
+                    and allows_content(self._peer_receive_limits.get(peers[id(channel)]), size),
+                lambda piece, meta: binary.encode_frame(piece, kind, meta, True, sealed=VERSION))
+        if not completed:
+            logging.warning("P2P %s %s: no peer completed sending", kind, transfer_id)
+            return False
+        check_current()
+        return True
+
     def _discard_fragment_id(self, fragment_id):
         self._discarded_fragments[fragment_id] = None
         self._discarded_fragments.move_to_end(fragment_id)
@@ -1087,8 +1161,9 @@ class P2PManager(ReconnectMixin, WSInterface):
 
     def _receive(self, frame: any, peer_id=None) -> str:
         generation = self._send_generation
+        line = self._line
         try:
-            body = binary.decode_frame(frame) if isinstance(frame, bytes) else json.loads(frame)
+            body = self._decode(frame, line)
             is_binary = body.get("_cc_binary") is True
             if isinstance(body, dict) and body.get("_cc_keepalive") is True:
                 channel = self.data_channels.get(peer_id)
@@ -1097,6 +1172,8 @@ class P2PManager(ReconnectMixin, WSInterface):
                     channel._cc_binary = (isinstance(caps, dict) and caps.get("version") == 1
                                           and isinstance(caps.get("transferFormats"), list)
                                           and "ccb1" in caps["transferFormats"])
+                    if line is not None and "session" in body:
+                        channel._cc_name = read_name(body["session"])
                 read_capability(body, self._peer_receive_limits, peer_id)
                 return
             if not self.config.data.get("receive_clipboard", True):
@@ -1126,6 +1203,9 @@ class P2PManager(ReconnectMixin, WSInterface):
                 logging.debug("Incoming clipboard content exceeds the local size limit")
                 return
 
+            if line is not None and metadata.get("index", 0) == 0:
+                # Before it takes the place of anything, and before its other pieces are waited for.
+                line.look(payload, payload_type, complete=not metadata.get("isFragmented"))
             if metadata is None or metadata["index"] == 0:
                 self.reset_sending_fragment_id()
                 self.clipboard_manager.cancel_preparation()
@@ -1150,7 +1230,8 @@ class P2PManager(ReconnectMixin, WSInterface):
                     generation = entry["generation"]
                     if is_binary:
                         if (metadata["index"] != entry["next_index"] or metadata_size(metadata) != entry["size"]
-                                or entry["bytes"] + len(payload) > entry["size"] + binary.MAX_HEADER + 64):
+                                or entry["bytes"] + len(payload) > entry["size"] + (
+                                    binary.MAX_HEADER + 64 if line is None else sealed.MOST_AROUND_IT)):
                             raise ValueError("Invalid binary fragment sequence or size")
                         entry["next_index"] += 1
                         entry["bytes"] += len(payload)
@@ -1186,7 +1267,10 @@ class P2PManager(ReconnectMixin, WSInterface):
             if generation != self._send_generation:
                 return
             self.reset_receiving_fragments()
-            if is_binary:
+            if line is not None:
+                payload = sealed.unpack(line, payload, payload_type, receive_limit(self.config),
+                                        lambda n: self._notify_skipped_files(n, "receiving"))
+            elif is_binary:
                 if body["encrypted"] != bool(self.config.data["cipher_enabled"]):
                     raise EncryptionDiffers("Encryption settings differ between devices")
                 payload = binary.decode_content(payload, payload_type,
@@ -1207,10 +1291,30 @@ class P2PManager(ReconnectMixin, WSInterface):
                     content=payload, type_=payload_type,
                     is_current=lambda: generation == self._send_generation
                 )
+            if line is not None and line.is_full and self.ws_client is not None:
+                logging.info("P2P: connecting anew, to begin another table of senders")
+                self.ws_client.close()
+        except Dropped as error:
+            line.count_dropped(error)
+            self._unreadable.tell(error)
         except Exception as e:
             self.reset_receiving_fragments()
             if not self._unreadable.tell(e):
                 logging.error(f"Failed to receive data: {e}")
+
+    @staticmethod
+    def _decode(frame, line):
+        if line is None:
+            return binary.decode_frame(frame) if isinstance(frame, bytes) else json.loads(frame)
+        try:
+            body = binary.decode_frame(frame) if isinstance(frame, bytes) else json.loads(frame)
+        except (ValueError, RecursionError):
+            raise Dropped("form") from None
+        if not (isinstance(body, dict) and body.get("_cc_keepalive") is True):
+            sealed.require_sealed(body)
+            if body["metadata"].get("isFragmented") is None or not isinstance(body["metadata"].get("id"), str):
+                raise Dropped("form")
+        return body
 
     def _notify_skipped_files(self, count: int, action: str) -> None:
         if count <= 0:

@@ -27,7 +27,7 @@ class _Client:
     def __init__(self, handler, user):
         self.handler, self.user = handler, user
         self.id = str(uuid.uuid4())
-        self.name = self.kind = None
+        self.name = self.kind = self.session = None
         self.features = ""
         self._lock = threading.Lock()
 
@@ -79,6 +79,7 @@ class FakeFileServer:
         self.signed_out = set()  # Cookies. "lan.phone" is one device of the user "lan".
         self.knows_signing_out = True  # Whether the others are told; not from a server before 3.13.
         self.messages = []  # What was passed on: (from name, to name, body).
+        self.protection = None  # What /account-protection says; None for a server that does not know it.
         self.on_frame = lambda sender, sealed: [sealed]  # What the relay makes of a record.
         self.relayed = {}  # Transfer id: bytes of records.
         self.used_up = False  # Whether the account may pass on nothing more today.
@@ -166,6 +167,8 @@ class FakeFileServer:
             self._reply(handler, 200, b'{"mode":"P2S"}')
         elif self.old:
             self._reply(handler, 404, b"")
+        elif handler.path == "/account-protection" and self.protection:
+            self._reply(handler, 200, json.dumps(self.protection).encode())
         elif handler.path == "/file-sharing":
             self._reply(handler, 200, json.dumps({"version": 1, "relayLimitBytes": self.relay_limit}).encode())
         elif handler.path == "/filesharing" and handler.headers.get("Upgrade", "").lower() == "websocket":
@@ -222,6 +225,7 @@ class FakeFileServer:
             name = "".join(char for char in message["name"] if unicodedata.category(char) != "Cc").strip()[:64]
             client.name = name or client.kind
             client.features = message.get("features", "") if self.passes_features else ""
+            client.session = message.get("session")
             client.send(TEXT, {"type": "WELCOME", "id": client.id})
             with self._lock:
                 self._clients[client.id] = client
@@ -266,7 +270,8 @@ class FakeFileServer:
         with self._lock:
             clients = [client for client in self._clients.values() if client.user == user]
             devices = [{"id": client.id, "name": client.name, "kind": client.kind,
-                        **({"features": client.features} if client.features else {})} for client in clients]
+                        **({"features": client.features} if client.features else {}),
+                        **({"session": client.session} if client.session else {})} for client in clients]
             for client in clients:
                 self._pass_on(client, TEXT, {"type": "DEVICES", "devices": devices})
 

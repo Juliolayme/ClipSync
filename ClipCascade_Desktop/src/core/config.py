@@ -5,12 +5,17 @@ import re
 import tempfile
 import uuid
 from core.constants import *
+from account import notes
 from utils import secret_storage
 from utils.private_file import restrict_to_current_user
 
 
 class Config:
-    SECRET_FIELDS = ("hashed_password", "cookie", "password", "csrf_token")
+    OLDER_SECRET_FIELDS = ("hashed_password", "cookie", "password", "csrf_token")
+    # An account with a key of its own (docs/v1/KEYS.md, section 6). Its cookie is saved under a name of its own too,
+    # so that an older version of the app asks for a sign-in instead of sending what nobody can read.
+    SECRET_FIELDS = (*OLDER_SECRET_FIELDS, "accountKey", "accountKeyId")
+    NO_LOGIN = {"hashed_password": None, "cookie": None, "password": "", "csrf_token": "", "accountKey": None, "accountKeyId": None}
     # Version 1 records a real choice in use_keyring. Before it, every DATA file
     # said false because that was the default, so false does not prove a choice.
     CREDENTIAL_STORAGE_VERSION = 1
@@ -22,7 +27,7 @@ class Config:
         "hide_login_success_dialog", "use_keyring",
         "language", "history_enabled", "history_hotkey",
         "receive_files", "device_name", "update_choice", "pause", "program_rules", "plain_text_hotkey",
-        "server_id", "server_known", "server_known_at",
+        "server_id", "server_known", "server_known_at", "accountNotes",
     })
 
     def __init__(self, file_name=DATA_FILE_NAME):
@@ -34,6 +39,10 @@ class Config:
             "username": "",
             "hashed_password": None,
             "cookie": None,
+            "accountKey": None,  # As base64url. Its presence says that this login is one with a key of its own.
+            "accountKeyId": None,
+            "accountNotes": {},  # What this device knows about each name it signed in with (account/notes.py)
+            "login_ended": "",  # Why the last login was given up, for the sign-in window after a restart.
             "maxsize": None,
             "hash_rounds": 664937,
             "salt": "",
@@ -111,6 +120,8 @@ class Config:
         Return False if preferences or credentials cannot be saved.
         """
         saved = self.data.copy()
+        if saved["accountKey"]:
+            saved.update(hashed_password=None, password="")
         use_keyring = saved["use_keyring"] if commit_storage else self.credentials_use_keyring
         if commit_storage:
             saved["credential_storage_version"] = self.CREDENTIAL_STORAGE_VERSION
@@ -129,7 +140,7 @@ class Config:
         ):
             # A desktop without an available keyring can still keep preferences.
             # Never use this fallback to overwrite credentials from an older install.
-            saved.update(hashed_password=None, cookie=None, password="", csrf_token="")
+            saved.update(self.NO_LOGIN)
             self._save_data(saved, use_keyring=True)
             # Saving preferences alone does not mean the login was saved.
             return False
@@ -183,7 +194,8 @@ class Config:
 
     def change_server_address(self, url):
         """The server has moved. What is saved follows, but a login that is not saved stays so."""
-        moved = {"server_url": url, "server_url_before": self.data["server_url"].rstrip("/"), "server_known_at": url}
+        moved = {"server_url": url, "server_url_before": self.data["server_url"].rstrip("/"), "server_known_at": url,
+                 "accountNotes": notes.at_new_address(self.data["accountNotes"], self.data["server_url"], url)}
         is_saved = self._saved_data["cookie"] and all(
             self._saved_data[key] == self.data[key] for key in ("cookie", "username", "server_url"))
         self.data.update(moved)
@@ -227,7 +239,7 @@ class Config:
         new_entry_verified = False
         try:
             temp = data.copy()
-            secrets = {key: temp.pop(key) for key in self.SECRET_FIELDS}
+            secrets = self._to_be_saved({key: temp.pop(key) for key in self.SECRET_FIELDS})
             if not use_keyring:
                 # The user chose the DATA file, or the login is still there. Base64
                 # is only serialization for the derived key, not encryption.
@@ -284,6 +296,24 @@ class Config:
             return False
 
     @staticmethod
+    def _to_be_saved(secrets):
+        """One of the two kinds of login. What the other one uses is empty, or not there at all."""
+        if not secrets["accountKey"]:
+            del secrets["accountKey"], secrets["accountKeyId"]
+            return secrets
+        return {**secrets, "hashed_password": None, "password": "", "cookie": None, "accountCookie": secrets["cookie"]}
+
+    @staticmethod
+    def _from_saved(secrets):
+        cookie = secrets.pop("accountCookie", None)
+        # A cookie in the old place is newer: an older version, used again for a while, has signed in there.
+        if secrets.get("cookie") or not (cookie and secrets.get("accountKey") and secrets.get("accountKeyId")):
+            secrets.update(accountKey=None, accountKeyId=None)
+        else:
+            secrets["cookie"] = cookie
+        return secrets
+
+    @staticmethod
     def _delete_secret(ref, store=None):
         try:
             secret_storage.delete_password(store if store is not None else secret_storage.backend(), ref)
@@ -302,8 +332,9 @@ class Config:
                     file_data = json.load(f)
                 self._secret_ref = file_data.pop("secret_ref", None)
                 reading_keyring = self.credentials_use_keyring
-                legacy = {key: file_data.pop(key) for key in self.SECRET_FIELDS if key in file_data}
-                if self._secret_ref and any(legacy.values()):
+                legacy = {
+                    key: file_data.pop(key) for key in (*self.SECRET_FIELDS, "accountCookie") if key in file_data}
+                if self._secret_ref and any(legacy.get(key) for key in self.OLDER_SECRET_FIELDS):
                     # An older version, used again for a while, knows nothing of the
                     # entry and saved a newer login in the file.
                     self._stale_ref, self._secret_ref = self._secret_ref, None
@@ -318,7 +349,7 @@ class Config:
                         file_data["use_keyring"] = True
                 self.data.update(file_data)
                 loaded = self.data.copy()
-                loaded.update(hashed_password=None, cookie=None, password="", csrf_token="")
+                loaded.update(self.NO_LOGIN)
                 if not isinstance(loaded["use_keyring"], bool):
                     raise ValueError("Invalid credential storage preference")
                 if self._secret_ref:
@@ -330,10 +361,10 @@ class Config:
                     if entry["server_url"] != loaded["server_url"] or entry["username"] != loaded["username"]:
                         self._secret_ref = None
                         raise ValueError("Saved credentials belong to a different login")
-                    secrets = entry["secrets"]
+                    secrets = self._from_saved(entry["secrets"])
                     loaded.update({key: secrets[key] for key in self.SECRET_FIELDS if key in secrets})
                 else:
-                    loaded.update(legacy)
+                    loaded.update(self._from_saved(legacy))
                 if loaded.get("hashed_password"):
                     loaded["hashed_password"] = base64.b64decode(loaded["hashed_password"])
                 self.data = loaded
@@ -342,7 +373,7 @@ class Config:
                 return True
             except Exception as e:
                 self._credentials_unavailable = True
-                self.data.update(hashed_password=None, cookie=None, password="", csrf_token="")
+                self.data.update(self.NO_LOGIN)
                 if self.credential_load_error is None:
                     self.credential_load_error = (
                         "The credential service is unavailable."
