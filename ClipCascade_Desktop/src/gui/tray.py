@@ -45,6 +45,8 @@ def item(key, text, action, **kwargs):
 
 
 class TaskbarPanel:
+    _offers_move = False  # Whether the menu has the entry that moves the account to a key of its own.
+
     def __init__(
         self,
         on_connect_callback: callable = None,
@@ -84,7 +86,6 @@ class TaskbarPanel:
         self.update_panel = update_panel
         self.signed_in_panel = signed_in_panel
         self.account_panel = account_panel
-        self._offers_move = False  # Whether the menu has the entry for it.
         self.on_sign_in_again_callback = on_sign_in_again_callback
         self.pause, self.hold = pause, hold
         self.programs_panel = programs_panel

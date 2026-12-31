@@ -32,6 +32,7 @@ except Exception as error:
     raise unittest.SkipTest(f"needs the app's packages: {error}")
 
 import i18n  # noqa: E402
+from account import keys  # noqa: E402
 from core import application  # noqa: E402
 from fake_file_server import FakeFileServer  # noqa: E402
 from fake_key_server import FakeKeyServer  # noqa: E402
@@ -342,6 +343,58 @@ class TestApplication(unittest.TestCase):
         self.assertEqual(started, [([sys.executable, os.path.join(v1_support.SRC_DIR, "main.py")], None, "lan")])
         if persistent:  # Not on a computer without a place for its key.
             self.assertTrue(os.path.exists(os.path.join(folder.name, application.HISTORY_FILE_NAME)))
+
+    def test_an_account_with_a_key_of_its_own(self):
+        """Signed in with the window, then the key is changed, as if by moving, and the person signs out."""
+        server = FakeKeyServer().start()
+        self.addCleanup(server.stop)
+        server.add("lan", "một mật khẩu dài", v=2)
+        app, folder = self.new_app(server_url=server.url, use_keyring=False)
+        app.request_manager.get_metadata = lambda: None
+        connections = []
+
+        def connect():
+            manager = app.stomp_manager
+            connections.append((app.config.data["accountKeyId"], app.config.data["cookie"]))
+            manager.is_connected = True
+            return True, ""
+
+        app.stomp_manager.connect = connect
+
+        class SignsItselfIn(login.LoginForm):
+            def __init__(self, *args, **options):
+                super().__init__(*args, **options)
+                self.username_var.set("lan")
+                self.password_var.set("một mật khẩu dài")
+                self.after(100, self.login_button.invoke)
+
+        def saved():
+            with open(os.path.join(folder.name, "DATA")) as source:
+                return json.load(source)
+
+        def use(panel):
+            data, key_id = app.config.data, server.accounts["lan"]["keyId"]
+            wait(lambda: app.transport_manager.is_connected, "the connection")
+            self.assertEqual((data["accountKeyId"], data["password"], data["hashed_password"]), (key_id, "", None))
+            self.assertEqual((saved()["accountKeyId"], saved()["cookie"]), (key_id, None))
+            self.assertEqual(saved()["accountNotes"]["lan"]["v"], 2)
+            self.assertFalse(app.transport_manager.can_move)
+
+            another = keys.new_key()
+            server.accounts["lan"]["keyId"] = keys.key_id(another)
+            app._take_over_key(another, keys.key_id(another), data["cookie"])
+            wait(lambda: len(connections) == 2, "connecting anew", 20)
+            self.assertEqual(connections[1][0], keys.key_id(another))
+            self.assertEqual(saved()["accountKey"], keys.b64u(another))
+
+            app.logoff_and_exit()
+            self.assertEqual([data[name] for name in ("accountKey", "accountKeyId", "cookie")], [None] * 3)
+            self.assertNotIn("accountKey", saved())
+            self.assertEqual(saved()["accountNotes"]["lan"]["replaced"], [key_id])
+            self.assertEqual([one for one in server.sessions.values() if one["user"]], [])
+
+        with mock.patch.object(application, "LoginForm", SignsItselfIn):
+            self.run_app(app, use)
 
     def test_from_sign_in_to_quit(self):
         copy_as_another_program("trước khi mở app")

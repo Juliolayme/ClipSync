@@ -195,7 +195,8 @@ class _Attempt(threading.Thread):
 
     def _watch(self, link_id, make_box):
         """Follow one link until the server has ended it. Returns None when it still has to be ended."""
-        phone, accepted, away_since, sealed = None, False, None, ()
+        phone = public_key = away_since = None
+        accepted, sealed = False, ()
         while True:
             self._wake.wait(POLL_SEC)
             self._wake.clear()
