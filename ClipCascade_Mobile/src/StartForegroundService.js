@@ -4,7 +4,7 @@ import {
   DeviceEventEmitter,
 } from 'react-native';
 
-import notifee, { AndroidImportance } from '@notifee/react-native';
+import notifee, { AndroidImportance, AndroidStyle } from '@notifee/react-native';
 import { Client } from '@stomp/stompjs';
 import * as encoding from 'text-encoding'; //do not remove this (polyfills for TextEncoder/TextDecoder stompjs)
 import { xxHash32 } from 'js-xxhash';
@@ -34,6 +34,8 @@ import * as binary from './BinaryProtocol';
 import {normalizeInboundPayload} from './InboundFiles';
 import {RelayRecipients} from './RelayRecipients';
 import {offerContent, offerSharedFiles, startFileSharing, stopFileSharing} from './FileSharing';
+import {checkLogin, noteLogin, noteOlderLogin, savedKeyId} from './Account';
+import {SealedLine, SEALED_HEADER, SEALED_ROOM, dropped, droppedWhy} from './SealedLine';
 import {canShareByCode} from './ShareSession';
 import {normalizeReceiveLimit, receiveLimitHeader, allowsContentSize, metadataContentSize,
   receiveCapabilityMessage, readReceiveCapability, base64ContentSize} from './TransferLimits';
@@ -55,17 +57,32 @@ function cleanupClipboardListeners() {
   DeviceEventEmitter.removeAllListeners('onClipboardChange');
 }
 
+// What the person has to know all the time about the protection of the account, docs/v1/KEYS.md, sections 6 and 9.
+const accountWarning = hasOwnKey => {
+  const flags = JSON.parse(NativeModules.NativeBridgeModule.getFlagsSync(['wsStatusMessage']));
+  const kind = syncDetail(flags.wsStatusMessage || '')?.kind;
+  if (['accountChanged', 'olderServer'].includes(kind) || (hasOwnKey && kind === 'signInExpired')) return t(`sync.detail.${kind}`);
+  return '';
+};
+const isReadable = hasOwnKey => !hasOwnKey && JSON.parse(NativeModules.NativeBridgeModule.getFlagsSync(['cipher_enabled'])).cipher_enabled === 'false';
+
 // The lasting notification: whether sync is on or paused, and what came meanwhile.
 const SYNC_NOTIFICATION = 'ClipCascade_Sync';
-const syncNotification = channelId => {
+const syncNotification = (channelId, hasOwnKey) => {
   const {paused, until, kept, lost} = readPause();
   const state = !paused ? t('notify.syncOn') : until ? t('notify.pausedUntil', {time: until}) : t('notify.paused');
   const came = kept + lost;
+  // A warning in place of the state, because then nothing is synced.
+  const warning = accountWarning(hasOwnKey);
+  const text = [warning || state, came && t('notify.cameWhilePaused', {count: came}), !warning && isReadable(hasOwnKey) && t('account.notEncrypted')]
+    .filter(Boolean).join('. ').replace(/\.\. /g, '. ');
   return {
     id: SYNC_NOTIFICATION,
     title: 'ClipCascade',
-    body: came ? `${state}. ${t('notify.cameWhilePaused', {count: came})}` : state,
+    body: text,
     android: {
+      // Without this Android shows only the first line of it.
+      ...(text.length > 60 && {style: {type: AndroidStyle.BIGTEXT, text}}),
       channelId,
       ongoing: true,
       onlyAlertOnce: true,
@@ -87,6 +104,10 @@ module.exports = async (inputData = null) => {
   }
   const run = serviceRun(bridge, runId);
   const setDataInAsyncStorage = run.setData;
+  // Signing in, out and moving stop this service first, so this cannot change while it runs.
+  const keyId = await savedKeyId().catch(() => '');
+  const hasOwnKey = keyId !== '';
+  await noteOlderLogin().catch(() => {});
   let runnerStarted = false;
   let shownNotification = '';
   // Constants
@@ -112,7 +133,7 @@ module.exports = async (inputData = null) => {
     // place, never shown again after the service has ended.
     let notificationWork = Promise.resolve();
     const showPause = () => {
-      const next = syncNotification('ClipCascade');
+      const next = syncNotification('ClipCascade', hasOwnKey);
       if (heartbeatStopped || !run.isCurrent() || JSON.stringify(next) === shownNotification) return;
       shownNotification = JSON.stringify(next);
       notificationWork = notificationWork.then(() => notifee.displayNotification(next))
@@ -124,7 +145,7 @@ module.exports = async (inputData = null) => {
       if (heartbeatStopped || heartbeatPending) return;
       heartbeatPending = true;
       try {
-        showPause(); // A pause can also run out.
+        showPause(); // A pause can also run out, and a warning can come or go.
         const flags = JSON.parse(NativeModules.NativeBridgeModule.getFlagsSync([
           'wsIsRunning', 'echo',
         ]));
@@ -226,6 +247,7 @@ module.exports = async (inputData = null) => {
         // wsStatusMessage also carries notes about single items, so whether the
         // server connection is up has its own flag: 'true', 'lost' or 'false'.
         await setDataInAsyncStorage('wsConnected', 'false');
+        await setDataInAsyncStorage('otherKey', 'false');
         const connectionLost = async () => {
           if ((await getDataFromAsyncStorage('wsConnected')) === 'true') {
             await setDataInAsyncStorage('wsConnected', 'lost');
@@ -262,6 +284,24 @@ module.exports = async (inputData = null) => {
         let leavePeers = async () => {};
         // Everything the app sends waits for the same proof (find/HomeServer.kt). This also looks where the server is.
         const {HomeServer} = NativeModules;
+        // Before anything goes to the server: is the login of this phone still the one that it knows?
+        const checkAccount = async address => {
+          const {says} = await checkLogin(address);
+          if (says === 'go') {
+            if (hasOwnKey) noteLogin(await getDataFromAsyncStorage('username'), address, keyId).catch(() => {});
+            return;
+          }
+          if (says === 'unknown') throw new Error('Network request failed');
+          if (hasOwnKey || says !== 'signedOut') {
+            await leavePeers();
+            await stopFileSharing();
+            // The direct connections are closed, so nothing needs the key any more.
+            if (hasOwnKey && says !== 'olderServer') await NativeModules.AccountKey.forgetKey();
+          }
+          if (says === 'changed') throw new Error('The key of the account has changed');
+          if (says === 'olderServer') throw new Error('The server does not know the key of the account');
+          // Signed out: what follows says so.
+        };
         const refreshSettings = async () => {
           const isOver = () => !run.isCurrent() || serviceController.signal.aborted || transportStopped;
           let latest = settings;
@@ -273,6 +313,8 @@ module.exports = async (inputData = null) => {
                 await HomeServer.moveTo(moved);
                 latest = {...latest, server_url: moved};
               }
+              await checkAccount(latest.server_url);
+              if (isOver()) return null;
               const next = await discoverServer(latest, fetch, serviceController.signal);
               if (!run.isCurrent() || serviceController.signal.aborted || transportStopped || (await getDataFromAsyncStorage('wsIsRunning')) !== 'true') return null;
               for (const key of ['server_mode', 'websocket_url', 'stun_url', 'maxsize']) {
@@ -385,6 +427,31 @@ module.exports = async (inputData = null) => {
           if (!Number.isInteger(n) || n < 8 || n > 32 || raw.length < 1 + n + 16) throw new Error('Invalid encrypted binary payload');
           return cryptBinary(raw.subarray(1 + n + 16), true, raw.subarray(1, 1 + n), raw.subarray(1 + n, 1 + n + 16));
         };
+        // The connection that sealed packets go over, for an account with its own key.
+        let line = null;
+        const useLine = next => {
+          line?.close();
+          line = next;
+        };
+        // Everything that is not a packet for this connection is left out. Only another key is told, once.
+        const leaveOut = async (why, from = line) => {
+          if (from?.leaveOut(why)) await setDataInAsyncStorage('otherKey', 'true');
+        };
+        const openSealed = async (message, from) => {
+          if (!from || message.sealed !== 2 || message.encrypted !== true) throw dropped('form');
+          if (localReceiveLimit !== null && message.payload.length > localReceiveLimit + SEALED_ROOM) throw new Error('Binary content exceeds receive limit');
+          const generation = clipboardJobs.generation;
+          const content = await from.open(message.type, message.payload, () => checkClipboardJob(generation));
+          return binary.decodeContent(content, message.type, null, localReceiveLimit, true, n => notifySkippedFiles(n, 'receiving'), SEALED_HEADER);
+        };
+        const frameOf = data => {
+          try {
+            return typeof data === 'string' ? JSON.parse(data) : binary.decodeFrame(data);
+          } catch (error) {
+            throw hasOwnKey ? dropped('form') : error;
+          }
+        };
+        const sealedFrame = (part, type, metadata) => binary.pack({type, metadata, encrypted: true, sealed: 2}, part);
         const notifySkippedFiles = (count, action) => {
           if (!count || count <= 0) return;
           console.warn(`Skipped ${count} unsafe ${count === 1 ? 'file' : 'files'} while ${action}.`);
@@ -738,6 +805,11 @@ module.exports = async (inputData = null) => {
                 // Do not await deactivate inside beforeConnect: it can wait on
                 // this very connection attempt. The poll loop completes cleanup.
                 void stompClient.deactivate();
+                return;
+              }
+              if (hasOwnKey && stompClient) {
+                useLine(await SealedLine.open().catch(() => null)); // Without one nothing is sent or taken.
+                stompClient.connectHeaders = {...stompClient.connectHeaders, 'x-clipcascade-session': line?.name ?? ''};
               }
             },
             reconnectDelay: RECONNECT_WS_TIMER,
@@ -750,6 +822,8 @@ module.exports = async (inputData = null) => {
             // appendMissingNULLonIncoming: true, // https://stomp-js.github.io/api-docs/latest/classes/Client.html#appendMissingNULLonIncoming
             onConnect: track(async () => {
               const recipientCache = relayRecipientCache = new RelayRecipients();
+              const ownLine = line;
+              await setDataInAsyncStorage('otherKey', 'false');
               await setDataInAsyncStorage('wsStatusMessage', '✅ Connected');
               await setDataInAsyncStorage('wsConnected', 'true');
 
@@ -763,7 +837,8 @@ module.exports = async (inputData = null) => {
 
                   if (message && (message.isBinaryBody || message.body)) {
                     const isBinary = message.headers?.['content-type']?.split(';')[0] === binary.CONTENT_TYPE;
-                    const body = isBinary ? binary.decodeFrame(message.binaryBody) : parsedBody;
+                    if (hasOwnKey && !isBinary) throw dropped('form');
+                    const body = isBinary ? frameOf(message.binaryBody) : parsedBody;
                     if (!allowsContentSize(localReceiveLimit, metadataContentSize(body.metadata))) {
                       await setDataInAsyncStorage('wsStatusMessage', '⚠️ Incoming clipboard ignored: original content exceeds the local size limit.');
                       return;
@@ -772,7 +847,11 @@ module.exports = async (inputData = null) => {
                     const type_ = body.type ?? 'text';
 
                     //decrypt
-                    if (isBinary) {
+                    if (hasOwnKey) {
+                      cb = await patiently(() => openSealed(body, ownLine));
+                      // The table of numbers is never shortened, so then it takes a new connection.
+                      if (ownLine.isFull) stompSocket.close();
+                    } else if (isBinary) {
                       cb = await patiently(() => decodeBinary(body));
                     } else if (cipher_enabled === 'true') {
                       try {
@@ -835,6 +914,10 @@ module.exports = async (inputData = null) => {
                     await clearShareFailure(generation);
                   }
                 } catch (e) {
+                  if (droppedWhy(e)) {
+                    await leaveOut(droppedWhy(e), ownLine);
+                    return;
+                  }
                   countIfLost(e);
                   if (isClipboardSuperseded(e)) return;
                   await setDataInAsyncStorage(
@@ -959,7 +1042,10 @@ module.exports = async (inputData = null) => {
                   checkCurrent();
                   // The server lists every connection of this account, this phone
                   // included. Without a plan (older servers) nobody knows.
-                  outcome.status = plan && plan.binary.length + plan.legacy.length <= 1 ? 'noDevice' : 'sent';
+                  const others = hasOwnKey && line ? plan?.named.filter(({session}) => session !== line.name).slice(0, 256) : null;
+                  if (hasOwnKey && !others) return false;
+                  outcome.status = hasOwnKey ? (others.length ? 'sent' : 'noDevice')
+                    : plan && plan.binary.length + plan.legacy.length <= 1 ? 'noDevice' : 'sent';
                   outcome.content = clipContent;
                   // clipboard content hash
                   let sendSkippedNotified = false;
@@ -980,6 +1066,28 @@ module.exports = async (inputData = null) => {
                   if (await newCB(hcb)) {
                     if (block_image_once) {
                       block_image_once = false;
+                    } else if (hasOwnKey) {
+                      if (others.length) {
+                        const content = await binary.encodeContent(clipContent, type_, null, undefined, checkCurrent, onSendSkipped, SEALED_HEADER);
+                        await line.inOrder(async () => {
+                          const packet = await line.seal(type_, others.map(({session}) => session), content, checkCurrent);
+                          if (!(await isClipboardSyncEnabled('send_clipboard'))) outcome.status = 'sendOff';
+                          // A large item can take a while to get ready.
+                          else if (!(await isTypeSharingEnabled(type_))) outcome.status = 'typeOff';
+                          checkCurrent();
+                          if (outcome.status !== 'sent') return;
+                          stompClient.publish({
+                            destination: '/app/clipbinary',
+                            headers: {'content-type': binary.CONTENT_TYPE, 'x-clipcascade-recipients': others.map(({id}) => id).join(',')},
+                            binaryBody: sealedFrame(packet, type_, {contentSizeBytes}),
+                          });
+                        });
+                        await socket.flush();
+                        checkCurrent();
+                      }
+                      if (outcome.status !== 'sent' && outcome.status !== 'noDevice') return true;
+                      await setDataInAsyncStorage('wsStatusMessage', '✅ Connected');
+                      previous_clipboard_content_hash = last_sent_hash = hcb;
                     } else {
 
                       checkCurrent();
@@ -1084,6 +1192,7 @@ module.exports = async (inputData = null) => {
               }
             }
             stompClient = null;
+            useLine(null);
 
             await setDataInAsyncStorage('wsStatusMessage', '✅ Disconnected');
             await setDataInAsyncStorage('wsConnected', 'false');
@@ -1108,7 +1217,7 @@ module.exports = async (inputData = null) => {
           const peerConnectionDeadlines = {};
           const pendingIce = new WeakMap();
           const dataChannelHeartbeatTimers = {};
-          const P2P_DC_KEEPALIVE_JSON = receiveCapabilityMessage(localReceiveLimit);
+          const keepalive = () => receiveCapabilityMessage(localReceiveLimit, line?.name);
 
           // Fragment variables
           let sendingFragmentId = '';
@@ -1221,7 +1330,7 @@ module.exports = async (inputData = null) => {
               try {
                 pruneStaleReceivingFragments();
                 if (run.isCurrent() && channel.readyState === 'open') {
-                  channel.send(P2P_DC_KEEPALIVE_JSON);
+                  channel.send(keepalive());
                 }
               } catch (e) {
                 // no-op
@@ -1297,6 +1406,12 @@ module.exports = async (inputData = null) => {
           const initializeWebSocketSignalingClient = track(async () => {
             if (!signalingStopped && wsSignalingClient == null) {
               if (!(await prepareReconnect()) || !run.isCurrent() || signalingStopped) return;
+              // For this connection and the direct ones that begin with it.
+              const ownLine = hasOwnKey ? await SealedLine.open().catch(() => null) : null;
+              if (signalingStopped || wsSignalingClient != null) {
+                ownLine?.close();
+                return;
+              }
               const socket = new WebSocket(websocket_url);
               wsSignalingClient = socket;
               const current = () =>
@@ -1304,7 +1419,10 @@ module.exports = async (inputData = null) => {
 
               socket.onopen = track(async () => {
                 if (!current()) return;
-                await cleanupPeerConnections();
+                const cleaned = cleanupPeerConnections(); // The connections are closed when this comes back.
+                useLine(ownLine);
+                await cleaned;
+                await setDataInAsyncStorage('otherKey', 'false');
                 if (!current()) return;
 
                 await setDataInAsyncStorage('wsStatusMessage', '✅ Connected');
@@ -1417,7 +1535,8 @@ module.exports = async (inputData = null) => {
                   ) {
                     initializeWebSocketSignalingClient();
                   }
-                }, RECONNECT_WS_TIMER);
+                // The direct connections of a login that has ended must not go on for longer than it takes to ask.
+                }, hasOwnKey && event.reason === 'Session revoked' ? 0 : RECONNECT_WS_TIMER);
               });
             }
           });
@@ -1440,8 +1559,23 @@ module.exports = async (inputData = null) => {
               }
 
               let contentSizeBytes = await measureClipboardContent(clipContent, type_, 'Outbound');
+              if (hasOwnKey) {
+                // A channel that has just opened says its name in its first message.
+                const opened = () => Object.values(dataChannels).filter(channel => channel.readyState === 'open');
+                for (const until = Date.now() + 2000; Date.now() < until && opened().some(channel => !channel._ccSession);) {
+                  await sleep(50);
+                  checkCurrent();
+                }
+                const unnamed = opened().filter(channel => !channel._ccSession).length;
+                if (unnamed) console.info(`${unnamed} direct connections have no name and get nothing`);
+                if (unnamed === opened().length) {
+                  outcome.status = 'noDevice';
+                  outcome.content = type_ === 'text' ? clipContent : null;
+                  return true;
+                }
+              }
               const eligiblePeers = () => Object.entries(dataChannels).filter(([peer, channel]) =>
-                channel.readyState === 'open' && allowsContentSize(peerReceiveLimits.get(peer), contentSizeBytes))
+                channel.readyState === 'open' && (!hasOwnKey || channel._ccSession) && allowsContentSize(peerReceiveLimits.get(peer), contentSizeBytes))
                 .map(([, channel]) => channel);
               outcome.status = 'tooLarge';
               if (await validateClipboardSize(clipContent, type_, 'Outbound', contentSizeBytes)) {
@@ -1507,7 +1641,18 @@ module.exports = async (inputData = null) => {
                     if (!recipients.length) return false;
                     const encrypted = cipher_enabled === 'true';
                     const groups = [];
-                    for (let useBinary of [false, true]) {
+                    // One packet for all of them, sealed first and cut into pieces after that.
+                    const sealGroup = async () => {
+                      let combinedRawPayloadSizeInBytes = 0;
+                      const content = await binary.encodeContent(clipContent, type_, null,
+                        size => { combinedRawPayloadSizeInBytes = size; }, checkCurrent, onP2pSendSkipped, SEALED_HEADER);
+                      const names = [...new Set(recipients.map(channel => channel._ccSession))].filter(name => name !== line.name).slice(0, 256);
+                      const channels = recipients.filter(channel => names.includes(channel._ccSession));
+                      const parts = binary.fragments(await line.seal(type_, names, content, checkCurrent), FRAGMENT_SIZE);
+                      if (parts.length > 65536) throw new Error('Too large for a direct connection');
+                      groups.push({useBinary: true, channels, fragments: parts, combinedRawPayloadSizeInBytes});
+                    };
+                    for (let useBinary of hasOwnKey ? [] : [false, true]) {
                       const channels = recipients.filter(channel => binaryPeers.has(channel) === useBinary);
                       if (!channels.length) continue;
                       checkCurrent();
@@ -1535,13 +1680,14 @@ module.exports = async (inputData = null) => {
                       groups.push({useBinary, channels, fragments: parts, combinedRawPayloadSizeInBytes});
                     }
                     checkCurrent();
-                    clipContent = null;
                     const metadata = {
                       id: await generateUuid(), contentSizeBytes,
                     };
                     checkCurrent();
                     sendingFragmentId = metadata.id;
-                    try {
+                    const sendGroups = async () => {
+                      if (hasOwnKey) await sealGroup();
+                      clipContent = null;
                       const results = await Promise.all(groups.map(group => sendSharedClipboardFragments(
                         group.fragments, group.channels,
                         {...metadata, combinedRawPayloadSizeInBytes: group.combinedRawPayloadSizeInBytes,
@@ -1564,12 +1710,16 @@ module.exports = async (inputData = null) => {
                         },
                         channel => dataChannels[recipientIds.get(channel)] === channel
                           && allowsContentSize(peerReceiveLimits.get(recipientIds.get(channel)), contentSizeBytes),
-                        group.useBinary ? (part, meta) => binary.encodeFrame(part, type_, meta, encrypted) : null,
+                        hasOwnKey ? (part, meta) => sealedFrame(part, type_, meta)
+                          : group.useBinary ? (part, meta) => binary.encodeFrame(part, type_, meta, encrypted) : null,
                       )));
                       const completed = results.reduce((sum, count) => sum + count, 0);
                       checkCurrent();
-                      if (!completed) return false;
-                      previous_clipboard_content_hash = last_sent_hash = hcb;
+                      if (completed) previous_clipboard_content_hash = last_sent_hash = hcb;
+                      return completed > 0;
+                    };
+                    try {
+                      if (!(await (hasOwnKey ? line.inOrder(sendGroups) : sendGroups()))) return false;
                     } finally {
                       if (sendingFragmentId === metadata.id) await resetSendingFragmentId();
                     }
@@ -1628,6 +1778,7 @@ module.exports = async (inputData = null) => {
 
             // 3) Close all DataChannels and RTCPeerConnections
             await cleanupPeerConnections();
+            useLine(null);
 
             // 4) Finally, stop the foreground service
             await setDataInAsyncStorage('wsStatusMessage', '✅ Disconnected');
@@ -1659,7 +1810,7 @@ module.exports = async (inputData = null) => {
           // receive clipboard content P2P
           const onDataChannelMessage = async (messageJson, peerId) => {
             try {
-              const message = typeof messageJson === 'string' ? JSON.parse(messageJson) : binary.decodeFrame(messageJson);
+              const message = frameOf(messageJson);
               const isBinary = message._cc_binary === true;
               if (message && message._cc_keepalive === true) {
                 const channel = dataChannels[peerId];
@@ -1668,6 +1819,7 @@ module.exports = async (inputData = null) => {
                 readReceiveCapability(message, peerReceiveLimits, peerId);
                 return;
               }
+              if (hasOwnKey && (!isBinary || message.sealed !== 2)) throw dropped('form');
 
               if (!(await isClipboardSyncEnabled('receive_clipboard'))) {
                 await resetReceivingFragments();
@@ -1726,7 +1878,7 @@ module.exports = async (inputData = null) => {
                   checkArrival(entry.generation);
                   if (isBinary) {
                     if (metadata.index !== entry.nextIndex || metadata.contentSizeBytes !== entry.size
-                        || entry.bytes + cb.length > entry.size + 65536 + 64) throw new Error('Invalid binary fragment sequence or size');
+                        || entry.bytes + cb.length > entry.size + (hasOwnKey ? SEALED_ROOM : 65536 + 64)) throw new Error('Invalid binary fragment sequence or size');
                     entry.nextIndex++;
                     entry.bytes += cb.length;
                   }
@@ -1774,7 +1926,8 @@ module.exports = async (inputData = null) => {
               // decrypt
               if (isBinary) {
                 const payload = cb;
-                cb = await patiently(() => decodeBinary({...message, payload}));
+                cb = await patiently(() => (hasOwnKey ? openSealed({...message, payload}, line) : decodeBinary({...message, payload})));
+                if (hasOwnKey && line?.isFull) wsSignalingClient?.close();
               } else if (cipher_enabled === 'true') {
                 try {
                   cb = await decrypt(JSON.parse(cb));
@@ -1835,6 +1988,10 @@ module.exports = async (inputData = null) => {
               }
               await clearShareFailure(generation);
             } catch (e) {
+              if (droppedWhy(e)) {
+                await leaveOut(droppedWhy(e));
+                return;
+              }
               countIfLost(e);
               if (isClipboardSuperseded(e)) return;
               await resetReceivingFragments();
@@ -2186,7 +2343,7 @@ module.exports = async (inputData = null) => {
               if (dataChannels[remotePeerId] !== channel) return;
               cancelPeerConnectionDeadline(remotePeerId);
               delete peerRetryAttempts[remotePeerId];
-              channel.send(P2P_DC_KEEPALIVE_JSON);
+              channel.send(keepalive());
               startDataChannelHeartbeat(remotePeerId, channel);
               await syncLiveConnectionsCount();
             });
@@ -2196,7 +2353,20 @@ module.exports = async (inputData = null) => {
                 await onDataChannelMessage(data, remotePeerId);
               }
             }, () => localClipboardEpoch);
-            channel.onmessage = track(e => receiveMessage(e.data));
+            // The name of a device counts at once. Something that is copied here meanwhile drops what waits in the queue.
+            const readName = data => {
+              if (!hasOwnKey || typeof data !== 'string' || !data.includes('"_cc_keepalive"')) return;
+              try {
+                const {session} = JSON.parse(data);
+                if (binary.isSession(session)) channel._ccSession = session;
+              } catch {
+                // Whatever it is, it is looked at in its turn.
+              }
+            };
+            channel.onmessage = track(e => {
+              readName(e.data);
+              return receiveMessage(e.data);
+            });
 
             channel.onclose = track(async () => {
               if (dataChannels[remotePeerId] !== channel) return;
@@ -2517,7 +2687,7 @@ module.exports = async (inputData = null) => {
     });
 
     // Display a notification to start the foreground service
-    const first = syncNotification(channelId);
+    const first = syncNotification(channelId, hasOwnKey);
     shownNotification = JSON.stringify(first);
     await notifee.displayNotification({...first, android: {...first.android, asForegroundService: true}});
 

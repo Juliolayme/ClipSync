@@ -23,7 +23,7 @@ function Problem({message, onSignIn}) {
   return (
     <Banner tone="warn">
       <Body>{t(`sync.detail.${detail.kind}`)}</Body>
-      {['signInExpired', 'stranger'].includes(detail.kind) && <TextButton label={t('sync.signInAgain')} onPress={onSignIn} />}
+      {['signInExpired', 'stranger', 'accountChanged', 'olderServer'].includes(detail.kind) && <TextButton label={t('sync.signInAgain')} onPress={onSignIn} />}
       <TextButton
         label={t('common.details')}
         icon={open ? 'down' : 'chevron'}
@@ -98,7 +98,7 @@ function PauseChoices({onStart}) {
   );
 }
 
-export default function HomeScreen({sync, onToggle, pause, onSignIn, sending, onSend, files, sharing, account, update}) {
+export default function HomeScreen({sync, onToggle, pause, onSignIn, protection, sending, onSend, files, sharing, account, update}) {
   const t = useT();
   const {language} = useLanguage();
   const theme = useTheme();
@@ -134,6 +134,15 @@ export default function HomeScreen({sync, onToggle, pause, onSignIn, sending, on
         <Problem message={sync.message} onSignIn={onSignIn} />
         {running && <DirectConnections message={sync.direct} />}
         {running && <Problem message={directStatus(sync.direct)?.problem} onSignIn={onSignIn} />}
+        {!!protection.problem && (
+          <Banner tone="warn">
+            <Body>{t(protection.problem === 'changed' ? 'sync.detail.accountChanged' : 'sync.detail.olderServer')}</Body>
+            <TextButton label={t('sync.signInAgain')} onPress={onSignIn} />
+          </Banner>
+        )}
+        {running && protection.otherKey && <Banner tone="warn">{t('account.otherKey')}</Banner>}
+        {protection.readable && <Body color={theme.warn} style={styles.gap}>{t('account.notEncrypted')}</Body>}
+        {protection.onMove && <TextButton label={t('account.line')} icon="chevron" onPress={protection.onMove} />}
         {pause.paused && <Button label={t('pause.resume')} onPress={pause.onResume} />}
         {/* Only one accent button: starting comes first, then sending. */}
         <Button

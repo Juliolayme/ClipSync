@@ -107,6 +107,26 @@ class AsyncStorageBridge(private val context: Context) {
     }
 
 
+    /** All of them or none. */
+    @Synchronized
+    fun setValues(values: Map<String, String>): Boolean {
+        ensureConnection()
+        val database = db ?: return false
+        return try {
+            database.beginTransaction()
+            try {
+                val saved = values.all { (key, value) -> setValue(key, value) }
+                if (saved) database.setTransactionSuccessful()
+                saved
+            } finally {
+                database.endTransaction()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error setting values", e)
+            false
+        }
+    }
+
     // Method to set a key-value pair
     @Synchronized
     fun setValue(key: String, value: String): Boolean {

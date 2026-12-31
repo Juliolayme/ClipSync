@@ -185,27 +185,32 @@ export function SecuritySettings({settings}) {
   const {data, set, disabled, certificate} = settings;
   return (
     <Card title={t('settings.security')}>
-      <Preference settings={settings} field="cipher_enabled" label={t('settings.encryption')} help={t('settings.encryptionHelp')} />
-      <Field
-        label={t('settings.rounds')}
-        help={t('settings.roundsHelp')}
-        keyboardType="number-pad"
-        editable={!disabled}
-        value={data.hash_rounds}
-        onChangeText={text => {
-          if (/^\d*$/.test(text)) set('hash_rounds', text);
-        }}
-      />
-      <Field
-        label={t('settings.salt')}
-        help={t('settings.saltHelp')}
-        editable={!disabled}
-        value={data.salt}
-        onChangeText={text => set('salt', text)}
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-      <Preference settings={settings} field="save_password" label={t('settings.savePassword')} help={t('settings.savePasswordHelp')} />
+      {/* An account with its own key is always encrypted and has no use for these. */}
+      {!settings.hasOwnKey && (
+        <>
+          <Preference settings={settings} field="cipher_enabled" label={t('settings.encryption')} help={t('settings.encryptionHelp')} />
+          <Field
+            label={t('settings.rounds')}
+            help={t('settings.roundsHelp')}
+            keyboardType="number-pad"
+            editable={!disabled}
+            value={data.hash_rounds}
+            onChangeText={text => {
+              if (/^\d*$/.test(text)) set('hash_rounds', text);
+            }}
+          />
+          <Field
+            label={t('settings.salt')}
+            help={t('settings.saltHelp')}
+            editable={!disabled}
+            value={data.salt}
+            onChangeText={text => set('salt', text)}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <Preference settings={settings} field="save_password" label={t('settings.savePassword')} help={t('settings.savePasswordHelp')} />
+        </>
+      )}
       <View style={styles.block}>
         <Body>{t('settings.ca')}</Body>
         <Small numberOfLines={1} ellipsizeMode="middle">

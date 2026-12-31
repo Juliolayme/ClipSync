@@ -15,6 +15,10 @@ on:
       - "docs/v1/share_vectors.json"
       - "docs/v1/update_vectors.json"
       - "docs/v1/find_vectors.json"
+      - "docs/v1/keys_vectors.json"
+      - "docs/v1/common_passwords.txt"
+      - "ClipCascade_Desktop/src/tests/keys_reference.py"
+      - "ClipCascade_Desktop/src/tests/fake_key_server.py"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/qr.js"
       - ".github/workflows/v1-android.yml"
@@ -38,7 +42,14 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: ClipCascade_Mobile/src/package-lock.json
-      - name: Unit tests (no dependencies needed)
+      # For the stand-in server of the account's key, which the desktop's tests use as well.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pycryptodome==3.20.0
+      - name: Unit tests
+        env:
+          NEEDS_KEY_SERVER: "1"
         run: node --test ClipCascade_Mobile/src/__tests__/*.test.mjs
       - uses: actions/setup-java@v4
         with:
@@ -122,7 +133,8 @@ jobs:
         include: >-
           ${{ fromJSON(github.ref_name == 'feat/key-android' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
-          {"android": "Android 14, the server at home", "api": 34, "part": "find"}
+          {"android": "Android 14, a key of its own", "api": 34, "part": "keys"},
+          {"android": "Android 9, a key of its own", "api": 28, "part": "keys"}
           ]' || github.ref_name == 'feat/g2-key' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"}
           ]' || '[
@@ -132,6 +144,8 @@ jobs:
           {"android": "Android 9, folders on the Share tab", "api": 28, "part": "share-folders"},
           {"android": "Android 14, a new version", "api": 34, "part": "updates"},
           {"android": "Android 14, the server at home", "api": 34, "part": "find"},
+          {"android": "Android 14, a key of its own", "api": 34, "part": "keys"},
+          {"android": "Android 9, a key of its own", "api": 28, "part": "keys"},
           {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
           {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
           {"android": "Android 9, pause", "api": 28, "part": "pause"},

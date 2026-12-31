@@ -1,6 +1,7 @@
-import {useEffect, useRef, useState} from 'react';
-import {NativeModules, Pressable, StyleSheet, findNodeHandle} from 'react-native';
-import {Banner, Body, Button, Card, Field, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
+import {useRef, useState} from 'react';
+import {Pressable, StyleSheet} from 'react-native';
+import PasswordField from '../components/PasswordField';
+import {Banner, Body, Button, Card, Field, Heading, Screen, Small, TextButton} from '../components/ui';
 import {
   BackgroundSettings, ClipboardSettings, NotificationSettings, SecuritySettings,
 } from '../components/settings';
@@ -9,7 +10,7 @@ import {RADIUS, useTheme} from '../theme';
 
 // onScan is missing where there is no camera.
 export default function SignInScreen({
-  form, onChange, password, onPassword, remembered, busy, failure, onSubmit, onScan, settings, nearby = [],
+  form, onChange, password, onPassword, remembered, busy, making, failure, onSubmit, onScan, settings, nearby = [],
 }) {
   const t = useT();
   const theme = useTheme();
@@ -17,16 +18,6 @@ export default function SignInScreen({
   const [visible, setVisible] = useState(false);
   const passwordRef = useRef(null);
   const usernameRef = useRef(null);
-
-  // The native side masks the last typed letter too and keeps the keyboard
-  // from learning the password, whether it is shown or hidden.
-  const applyVisibility = () => {
-    const tag = findNodeHandle(passwordRef.current);
-    if (tag != null) {
-      NativeModules.NativeBridgeModule.setPasswordVisibility(tag, visible).catch(() => {});
-    }
-  };
-  useEffect(applyVisibility, [visible]);
 
   const missing = failure?.reason === 'missing';
   return (
@@ -93,30 +84,17 @@ export default function SignInScreen({
         submitBehavior="submit"
         onSubmitEditing={() => passwordRef.current?.focus()}
       />
-      <Field
+      <PasswordField
         inputRef={passwordRef}
         label={t('login.password')}
         value={password}
         onChangeText={onPassword}
-        onLayout={applyVisibility}
+        visible={visible}
+        onVisible={setVisible}
         editable={!busy}
         placeholder={remembered ? t('login.remembered') : undefined}
-        // Keep password keyboard semantics even when native code reveals the text.
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        autoComplete="off"
-        importantForAutofill="no"
         returnKeyType="go"
         onSubmitEditing={onSubmit}
-        trailing={
-          <IconButton
-            icon={visible ? 'hide' : 'show'}
-            label={visible ? t('login.hide') : t('login.show')}
-            onPress={() => setVisible(value => !value)}
-          />
-        }
       />
       {failure && (
         <Banner tone="danger">
@@ -130,6 +108,7 @@ export default function SignInScreen({
         busy={busy}
         onPress={onSubmit}
       />
+      {busy && making && <Body muted accessibilityLiveRegion="polite" style={styles.making}>{t('newKey.making')}</Body>}
       <TextButton
         label={t('login.advanced')}
         icon={advanced ? 'down' : 'chevron'}
@@ -151,5 +130,6 @@ export default function SignInScreen({
 
 const styles = StyleSheet.create({
   form: {marginTop: 20},
+  making: {marginTop: 8},
   server: {minHeight: 48, justifyContent: 'center', borderWidth: 1, borderRadius: RADIUS, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8},
 });

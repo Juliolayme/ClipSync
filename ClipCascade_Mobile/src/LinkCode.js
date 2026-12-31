@@ -55,7 +55,7 @@ function parseLinkCode(text) {
 // The sentence for each way a sign-in with a code can end. The sign-in form has
 // words for the rest.
 const ENDS = new Set(['incomplete', 'taken', 'expired', 'refused', 'interrupted', 'unreadable', 'unreachable',
-  'unreachableAtHome', 'notClipCascade']);
+  'unreachableAtHome', 'notClipCascade', 'olderCode', 'replacedKey']);
 const linkEndKey = reason => `${ENDS.has(reason) ? 'link' : 'login'}.error.${reason}`;
 
 module.exports = {ADDRESS, ENDS, linkEndKey, parseLinkCode};
