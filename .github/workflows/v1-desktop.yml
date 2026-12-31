@@ -2,7 +2,7 @@ name: V1 Desktop
 
 on:
   push:
-    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android]
+    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android, feat/ocr-windows]
     paths:
       - "ClipCascade_Desktop/**"
       - "docs/v1/find_vectors.json"
@@ -51,7 +51,8 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if [ "$RUNNER_OS" = "Windows" ]; then list=requirements_win.txt; else list=requirements_linux_gui.txt; fi
-          pip install -r "ClipCascade_Desktop/src/$list" pytest ruff==0.17.8
+          # The Linux app does not have tesserocr yet, but its tests run here too.
+          pip install -r "ClipCascade_Desktop/src/$list" tesserocr==2.13.0 pytest ruff==0.17.8
       - name: Check undefined names
         run: python scripts/ci/check_undefined_names.py ClipCascade_Desktop/src
       - name: Logic tests
@@ -109,6 +110,15 @@ jobs:
           pip install pyinstaller -r requirements_win.txt
       - name: Build ClipCascade.exe
         run: python -m PyInstaller ClipCascade_win.spec --noconfirm
+      - name: Its size, and what Windows Defender says of it
+        shell: pwsh
+        run: |
+          $app = Get-Item dist/ClipCascade.exe
+          "{0:N1} MB" -f ($app.Length / 1MB)
+          $defender = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          if (Test-Path $defender) { & $defender -Scan -ScanType 3 -File $app.FullName -DisableRemediation }
+          "Defender ended with code $LASTEXITCODE"
+          exit 0
       - name: Start it and look at it
         env:
           PYTHONUTF8: "1"

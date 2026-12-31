@@ -47,6 +47,7 @@ REMOTE = "remote"
 # that the file stays readable for an older version of the app.
 HERE = "here"  # Copied here and deliberately not sent to the other devices.
 PAUSED = "paused"  # Arrived while sync was paused, and has not been used since.
+FOUND = "found"  # The text that was read from an image, once the user asked for it.
 
 
 class WrongKey(Exception):
@@ -433,6 +434,8 @@ class HistoryStore(SealedFile):
                 # One damaged row must not hide the others.
                 logging.warning("Clipboard history: skipped an item that could not be read")
                 continue
+            if shown.get(FOUND):
+                shown = {**shown, FOUND: " ".join(shown[FOUND][:PREVIEW_CHARS * 4].split())[:PREVIEW_CHARS]}
             result.append({
                 "id": row_id, "kind": kind, "source": source, "used_at": used_at,
                 "pinned": bool(pinned), "has_thumbnail": bool(has_thumbnail), **shown,
@@ -475,6 +478,26 @@ class HistoryStore(SealedFile):
             return None
         kind, content = found
         return kind, content.decode("utf-8") if kind == "text" else content
+
+    def found_text(self, row_id):
+        """The text that was read from this image before, "" if it has none, or None if it was never read."""
+        found = self._read(row_id, "preview")
+        return None if found is None else json.loads(found[1]).get(FOUND)
+
+    def keep_found_text(self, row_id, text):
+        """Remember the text on an image, so that a search finds it. Returns False if the image is gone."""
+        with self._lock, self._transaction():
+            found = self._read(row_id, "preview")
+            if found is None or found[0] != "image":
+                return False
+            shown = {**json.loads(found[1]), FOUND: text}
+            for column, value in (("preview", json.dumps(shown, ensure_ascii=False)),
+                                  ("search", normalize_search(text[:SEARCH_CHARS]))):
+                self._db.execute(f"UPDATE items SET {column} = ? WHERE id = ?", (
+                    self._sealer.seal(value.encode("utf-8"), row_id, "image", column), row_id))
+                if self._ready is not None:
+                    self._ready[column].pop(row_id, None)
+            return True
 
     def is_here(self, row_id):
         """Whether it was kept on this device only."""

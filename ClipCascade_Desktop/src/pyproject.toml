@@ -74,8 +74,10 @@ packages = [
     "interfaces",
     "link",
     "finding",
+    "ocr",
     "p2p",
     "pins",
+    "snippets",
     "stomp_ws",
     "utils",
 ]

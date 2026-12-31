@@ -62,7 +62,8 @@ def _day_number(moment):
 
 def item_title(item):
     if item["kind"] == "image":
-        return t("history_image", width=item["width"], height=item["height"])
+        size = t("history_image", width=item["width"], height=item["height"])
+        return f"{size} · {item['found']}" if item.get("found") else size
     return item["text"]
 
 

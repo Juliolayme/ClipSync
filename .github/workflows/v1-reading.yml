@@ -1,0 +1,43 @@
+name: V1 Reading trial
+
+# Reads the 40 made-up pictures of docs/v1/ocr_trial with the code of the app, drawn with the fonts of Windows.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/ocr-windows]
+    paths:
+      - "ClipCascade_Desktop/src/ocr/**"
+      - "ClipCascade_Desktop/src/tessdata/**"
+      - "docs/v1/ocr_trial/**"
+      - ".github/workflows/v1-reading.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-reading-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: 40 pictures
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install what the app reads with
+        shell: bash
+        run: pip install $(grep -E '^(Pillow|tesserocr)==' ClipCascade_Desktop/src/requirements_win.txt | cut -d';' -f1)
+      - name: Read them
+        run: python docs/v1/ocr_trial/read_trial.py pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clipcascade-reading-trial
+          path: pictures
+          retention-days: 14
