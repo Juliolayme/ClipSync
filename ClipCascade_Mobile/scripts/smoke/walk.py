@@ -4142,6 +4142,9 @@ class Walk:
     def both_ways_with_a_second_device_of_the_new_kind(self):
         self.peer.connect()
         self.both_ways(self.peer, "Khóa mới: Đường Nguyễn Huệ", "With the new key, from the phone")
+        # Files wait only until something newer is copied, so they come before the image.
+        self.peer.send({"ghi chú.txt": b"hello"}, "files")
+        wait_for(t("files.available.one"))
         open_tab("history")
         self.peer.send(gradient_png(320, 200), "image")
         size = t("history.imageSize", width=320, height=200)
@@ -4150,9 +4153,6 @@ class Walk:
         if not self.peer.wait_for_image():
             problem("The image from the history did not reach the other device")
         time.sleep(2)  # until Android shows its preview, which open_tab swipes away
-        self.peer.send({"ghi chú.txt": b"hello"}, "files")
-        open_tab("home")
-        wait_for(t("files.available.one"))
         if self.peer.dropped:
             problem(f"The second device could not take everything: {self.peer.dropped}")
 
