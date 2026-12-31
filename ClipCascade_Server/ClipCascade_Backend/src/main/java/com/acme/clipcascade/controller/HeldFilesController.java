@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import org.apache.catalina.connector.ClientAbortException;
+import org.apache.coyote.CloseNowException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -89,7 +89,7 @@ public class HeldFilesController {
             int received = held.append(device(user, login), id(id), number(number), request.getContentLengthLong(),
                     request.getInputStream());
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("received", received));
-        } catch (ClientAbortException e) {
+        } catch (CloseNowException e) {
             // Once an answer has begun, Tomcat cuts the connection. Before that it would still wait for the rest.
             response.setStatus(HttpStatus.REQUEST_TIMEOUT.value());
             response.flushBuffer();

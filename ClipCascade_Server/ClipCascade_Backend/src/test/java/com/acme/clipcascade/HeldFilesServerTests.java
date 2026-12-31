@@ -3,7 +3,7 @@ package com.acme.clipcascade;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
-import java.io.OutputStream;
+import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -429,40 +429,63 @@ class HeldFilesServerTests {
             assertArrayEquals(content, Files.readAllBytes(file));
             assertEquals(204, laptop.send("POST", "/held/" + id + "/ready", "").statusCode());
 
-            String slow = laptop.announce(phone, PIECE);
-            try (java.net.Socket crawling = connection(laptop, "PUT /held/" + slow + "/records/0",
-                    "Content-Type: application/octet-stream\r\nContent-Length: " + RECORD + "\r\n")) {
-                crawling.getOutputStream().write(random(1000));
-                for (int i = 0; i < 100 && Files.size(file.resolveSibling(slow)) == 0; i++) {
-                    Thread.sleep(100);
-                }
-                ReflectionTestUtils.setField(server.getBean(HeldFiles.class), "clock",
-                        Clock.offset(Clock.systemUTC(), Duration.ofSeconds(121)));
-                crawling.getOutputStream().write(1);
-                long before = System.nanoTime();
-                String answer = new String(crawling.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
-                assertTrue(System.nanoTime() - before < 10_000_000_000L, "the rest is not waited for");
-                assertTrue(answer.isEmpty() || answer.startsWith("HTTP/1.1 408"), answer);
-                assertEquals(0, Files.size(file.resolveSibling(slow)));
+            try (java.net.Socket broken = connection(phone, "GET /held/" + id + "/records/0?count=8", "")) {
+                assertEquals('H', broken.getInputStream().read());
             }
-
-            try (java.net.Socket reading = connection(phone, "GET /held/" + id + "/records/0?count=8", "")) {
-                assertEquals('H', reading.getInputStream().read());
-                assertEquals(204, laptop.delete("/held/" + id).statusCode());
-                long arrived = 0;
-                try {
-                    arrived = reading.getInputStream().transferTo(OutputStream.nullOutputStream());
-                } catch (SocketException e) {
-                    // Cut off, which is another way to say that this is not all.
-                }
-                assertTrue(arrived < content.length, arrived + " bytes");
+            List<?> running = (List<?>) ReflectionTestUtils.getField(server.getBean(HeldFiles.class), "running");
+            for (int i = 0; i < 100 && !running.isEmpty(); i++) {
+                Thread.sleep(100);
             }
+            assertEquals(List.of(), running);
+            assertArrayEquals(content, phone.get("/held/" + id + "/records/0?count=8").body());
         } finally {
             root.detachAppender(log);
         }
         for (ILoggingEvent event : List.copyOf(log.list)) {
             assertFalse(event.getLevel().isGreaterOrEqual(Level.WARN), event.getFormattedMessage());
         }
+    }
+
+    @Test
+    void theServerCutsAConnectionThatTakesTooLongOrReadsWhatIsGone() throws Exception {
+        start(true);
+        App laptop = new App().signIn("lan");
+        App phone = new App().signIn("lan").canTake();
+        String id = laptop.announce(phone, 8 * PIECE);
+        Path file = folder.resolve("held").resolve(id);
+        assertEquals(200, laptop.put(id, 0, random(7 * RECORD)).statusCode());
+        try (java.net.Socket crawling = connection(laptop, "PUT /held/" + id + "/records/7",
+                "Content-Type: application/octet-stream\r\nContent-Length: " + RECORD + "\r\n")) {
+            crawling.getOutputStream().write(random(1000));
+            for (int i = 0; i < 100 && Files.size(file) == 7 * RECORD; i++) {
+                Thread.sleep(100);
+            }
+            ReflectionTestUtils.setField(server.getBean(HeldFiles.class), "clock",
+                    Clock.offset(Clock.systemUTC(), Duration.ofSeconds(121)));
+            crawling.getOutputStream().write(1);
+            String answer = new String(untilCut(crawling), StandardCharsets.US_ASCII);
+            assertTrue(answer.isEmpty() || answer.startsWith("HTTP/1.1 408"), answer);
+        }
+        assertEquals(7 * RECORD, Files.size(file));
+        assertEquals(200, laptop.put(id, 7, random(RECORD)).statusCode());
+        assertEquals(204, laptop.send("POST", "/held/" + id + "/ready", "").statusCode());
+
+        try (java.net.Socket reading = connection(phone, "GET /held/" + id + "/records/0?count=8", "")) {
+            assertEquals('H', reading.getInputStream().read());
+            assertEquals(204, laptop.delete("/held/" + id).statusCode());
+            assertTrue(untilCut(reading).length < 8 * RECORD);
+        }
+    }
+
+    /** What still arrives. Fails when the connection is only left alone. */
+    private static byte[] untilCut(java.net.Socket connection) throws Exception {
+        ByteArrayOutputStream arrived = new ByteArrayOutputStream();
+        try {
+            connection.getInputStream().transferTo(arrived);
+        } catch (SocketException e) {
+            // Another way to say that this is all.
+        }
+        return arrived.toByteArray();
     }
 
     /* ---- Attacks ---- */
