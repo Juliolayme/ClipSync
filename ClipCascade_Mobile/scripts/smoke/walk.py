@@ -4032,6 +4032,8 @@ class Walk:
             problem("The older login is not kept as before")
 
     def open_form(self):
+        if find(read_nodes(), t("newKey.title")):  # because the step before did not get to its end
+            tap_node(reveal(t("newKey.later")))
         open_tab("home")
         tap_node(reveal(t("account.line")))
         wait_for(t("newKey.title"))
@@ -4040,15 +4042,11 @@ class Walk:
         self.open_form()
         self.one_look("keys-form", self.open_form_again)
         if SDK >= 33:
-            set_language("en-US")
-            time.sleep(3)
-            tap(text("en", "tab.home"), timeout=60)
-            tap_node(reveal(text("en", "account.line")))
-            wait_for(text("en", "newKey.title"))
+            set_language("en-US")  # The form stays open.
+            wait_for(text("en", "newKey.title"), timeout=60)
             screen("keys-form-en", "light")
             set_language("vi-VN")
-            time.sleep(3)
-            self.open_form_again()
+            wait_for(t("newKey.title"), timeout=60)
         tap_node(reveal(t("newKey.make")))
         wait_for(t("newKey.made"))
         # Nothing here prints the password that is on the screen now.
