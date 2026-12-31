@@ -267,7 +267,7 @@ internal class HeldFiles(
             val over = if (list == null) emptyList() else compare(list.mine.filter { it.kind == HeldEntry.DEVICE }, held)
             host.changed()
             receive()
-            tellAgain()
+            if (list != null) tellAgain()
             over.forEach(::delete)
             misses = 0
         } catch (_: Refused) {
