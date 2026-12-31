@@ -1,7 +1,7 @@
 """Files that go through the server's keeping: on their way there, waiting there, and coming from there.
 
 They stand in the same list as those that go from device to device, so they are transfers as in files/transfer.py,
-with requests in place of a connection. See docs/v1/HELD.md, section 5.
+with requests in place of a connection. See docs/v1/HELD.md, sections 5 and 6.
 """
 import logging
 import os
@@ -27,19 +27,25 @@ REFUSALS = {
     "off": "held_off", "noDevice": "held_signed_out", "cannotTake": "held_cannot_take", "gone": "held_gone"}
 
 
-def _reason_of(refused):
+# The same words said of a link.
+LINK_REFUSALS = {**REFUSALS, "off": "link_off"}
+NOBODY = {"id": "", "name": "", "kind": ""}
+
+
+def reason_of(refused, refusals=REFUSALS):
     if refused.reason == "usedUp":
         return "held_used_up_month" if refused.more.get("until") == "month" else "held_used_up_day"
-    return REFUSALS.get(refused.reason, "held_failed")
+    return refusals.get(refused.reason, "held_failed")
 
 
 class _Held(Transfer):
     needs_server = needs_name = False  # The connection between the devices has no part in it.
+    means = "held"  # Or "link", for and from people without an account.
 
     def __init__(self, held, device, parcel, **known):
         super().__init__(held.files, device, parcel, None, None, **known)
         self.held = held
-        self.way = "held"
+        self.way = self.means
         self.used = None  # What lay there already, when that was too much.
 
     def snapshot(self):
@@ -86,6 +92,7 @@ class _Moving(_Held):
 class Upload(_Moving):
     """To the server, for a device that is off. It becomes a Kept once everything is there."""
     direction = "send"
+    refusals = REFUSALS
 
     def __init__(self, held, device, chosen):
         directories = list(filter(os.path.isdir, chosen))
@@ -96,12 +103,13 @@ class Upload(_Moving):
         self._source = None
         self._key = get_random_bytes(32)
         self._asked = self._said_ready = False  # What the server may have heard.
+        self._is_there = False  # Whole, and the server knows it.
         self.kept = None
 
     def _work(self):
         self._look_through()
         there = None  # Records that the server has. None while that is not known.
-        while self.kept is None:
+        while not self._is_there:
             try:
                 if there is None:
                     there = self._begin() if not self._asked else self._find_place()
@@ -114,9 +122,8 @@ class Upload(_Moving):
                     self._said_ready = True
                     self.client.ready(self.id)
                     self._check_ended()
-                    self.kept = self.held.keep(self)
-                    if self.reason is not None:  # Cancelled in this very moment.
-                        self.kept.cancel()
+                    self._is_there = True
+                    self._leave_there()
             except Refused as refused:
                 if refused.reason == "busy":
                     self._check_time_left()
@@ -126,7 +133,7 @@ class Upload(_Moving):
                     self._wait_or_give_up()
                 else:
                     self.used = refused.number("usedBytes")
-                    raise TransferError(_reason_of(refused)) from None
+                    raise TransferError(reason_of(refused, self.refusals)) from None
             except NoAnswer:
                 there = None
                 self._pace.broke()
@@ -147,20 +154,32 @@ class Upload(_Moving):
 
     def _begin(self):
         # The same words each time, so the server knows them again when its answer got lost.
-        self._note = notes.seal_for_device(self.held.key, self.id, self.device["id"], notes.write(
+        self._note = self._seal(notes.write(
             self._key, self.name, self.count, self.folder_count, self.total, self.hub.device_name))
         self._asked = True
-        return self._create()
+        return min(self._records, self._create())
+
+    def _seal(self, note):
+        return notes.seal_for_device(self.held.key, self.id, self.device["id"], note)
 
     def _create(self):
-        return min(self._records, self.client.create(self.id, self.device["id"], self._note, self._source.plain_bytes))
+        """Returns how many records the server has."""
+        return self.client.create(self.id, self.device["id"], self._note, self._source.plain_bytes)
+
+    @staticmethod
+    def _those_like_this(listed):
+        return listed.mine
+
+    def _leave_there(self):
+        self.kept = self.held.keep(self)
+        if self.reason is not None:  # Cancelled in this very moment.
+            self.kept.cancel()
 
     def _find_place(self):
         """After a break: where the server is."""
-        _, mine = self.client.list()
-        found = next((parcel for parcel in mine if parcel["id"] == self.id), None)
+        found = next((parcel for parcel in self._those_like_this(self.client.list()) if parcel["id"] == self.id), None)
         if found is None:
-            return self._create()  # It has not heard of it, or has thrown it away meanwhile.
+            return min(self._records, self._create())  # It has not heard of it, or has thrown it away meanwhile.
         if found["state"] == "coming":
             return min(self._records, found.get("received", 0))
         if found["state"] == "signedOut":
@@ -206,7 +225,7 @@ class Upload(_Moving):
     def _clean_up(self):
         if self._source is not None:
             self._source.close()
-        if self._asked and self.kept is None:
+        if self._asked and not self._is_there:
             try:
                 self.client.delete(self.id)
             except (NoAnswer, Refused, LoginEnded):
@@ -218,6 +237,38 @@ class Upload(_Moving):
 
     def snapshot(self):
         return super().snapshot() if self.kept is None else self.kept.snapshot()
+
+
+class LinkUpload(Upload):
+    """For whoever gets the link. Where that is and how long it works, held/links.py knows."""
+    means = "link"
+    refusals = LINK_REFUSALS
+
+    def __init__(self, held, chosen, seconds, downloads):
+        super().__init__(held, NOBODY, chosen)
+        self.seconds, self.downloads = seconds, downloads
+        self._link_secret = b64u(get_random_bytes(32))
+
+    def _seal(self, note):
+        self.held.links.remember(self, self._link_secret)  # Before anything is there that only this secret opens.
+        return notes.seal_for_link(self._link_secret, self.id, note)
+
+    def _create(self):
+        return self.client.create_link(self.id, self._note, self._source.plain_bytes, self.seconds, self.downloads)
+
+    @staticmethod
+    def _those_like_this(listed):
+        return listed.links
+
+    def _leave_there(self):
+        self.held.links.is_there(self.id)
+        if self.reason is not None:  # Cancelled in this very moment.
+            self.held.links.delete(self.id)
+
+    def _clean_up(self):
+        super()._clean_up()
+        if not self._is_there:
+            self.held.links.forget(self.id)
 
 
 class Kept(_Held):
@@ -261,12 +312,13 @@ class Kept(_Held):
 
 
 class Download(_Moving):
-    """What was sent while this device was off."""
+    """What was sent while this device was off, or with a link from here."""
     direction = "receive"
 
-    def __init__(self, held, sender, parcel, note, plain_bytes, seconds_left, root):
+    def __init__(self, held, sender, parcel, note, plain_bytes, seconds_left, root, means="held"):
+        self.means = means
         super().__init__(
-            held, {"id": "", "name": sender, "kind": ""}, parcel, count=note["count"], total=note["bytes"],
+            held, {**NOBODY, "name": sender}, parcel, count=note["count"], total=note["bytes"],
             name=note["name"], folder_count=note["folders"])
         self._key, self._plain_bytes, self._root = note["key"], plain_bytes, root
         self._until = time.monotonic() + seconds_left
@@ -303,7 +355,7 @@ class Download(_Moving):
                 # The word that this device was signed out can come just after.
                 self._wait_for(lambda: False, BUSY_SEC if refused.reason == "busy" else LOST_GRACE_SEC)
                 if refused.reason != "busy":
-                    raise TransferError(_reason_of(refused)) from None
+                    raise TransferError(reason_of(refused)) from None
             except NoAnswer:
                 if time.monotonic() > self._until:
                     raise TransferError("held_gone") from None
@@ -311,8 +363,8 @@ class Download(_Moving):
                 self._wait_after_break()
 
     def _wait_while_held_back(self):
-        if not self.held.holds_back:
-            return
+        if self.means == "link" or not self.held.holds_back:
+            return  # What came with a link, the person has asked for.
         self.held_back = True
         self._set_phase(PAUSED)
         while self.held.holds_back:

@@ -253,11 +253,14 @@ class HeldCase(Folder):
         device.config, device.test_folder = config, folder
         device.pause = Pause(config)
         self.addCleanup(device.stop)
-        HeldService(config, device, device.pause)
+        self.add_held(device, login)
         self.addCleanup(device.held.stop)
         device.start()
         device.held.start()
         return device
+
+    def add_held(self, device, login):
+        HeldService(device.config, device, device.pause)
 
     def quit(self, device):
         device.held.stop()
@@ -425,7 +428,7 @@ class TestSending(HeldCase):
     def test_what_waits_for_the_network_does_not_hold_up_the_others(self):
         desk = self.desk()
         near = self.device("Máy tính", "lan.laptop")
-        wait(lambda: desk.signals.devices, "each other")
+        wait(lambda: desk.signals.devices and near.signals.own_id, "each other")
         self.server.fault = lambda method, path: "before" if path.startswith("/held") else None
         self.send(desk, self.write("a.bin", b"abc"))
         self.send(desk, self.write("b.bin", b"def"), to=near.signals.own_id)

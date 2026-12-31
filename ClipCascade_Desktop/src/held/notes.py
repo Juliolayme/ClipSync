@@ -8,9 +8,10 @@ from files import folders
 from files.crypto import compact_json, derive_key
 from files.saving import without_odd_characters
 from files.signaling import clean_name
+from link.crypto import PUBLIC_KEY_BYTES, curve, raw_public_key, read_public_key, shared_secret
 from utils.binary_protocol import MAX_FILENAME_BYTES, _truncate_utf8_filename, parse_safe_integral
 
-_DEVICE = b"clipcascade held note v1"
+_DEVICE, _LINK, _INBOX = b"clipcascade held note v1", b"clipcascade link v1", b"clipcascade inbox v1"
 
 
 def account_key(config):
@@ -56,3 +57,41 @@ def open_for_device(key, parcel, to, sealed):
     """The bytes of the note. Raises ValueError when it was made with another key, or for another device or parcel."""
     note_key, aad = _device(key, parcel, to)
     return unseal(note_key, aad, unb64u(sealed))
+
+
+def _link(secret, parcel):
+    return derive_key(unb64u(secret, 32), b"", _LINK), _LINK + unb64u(parcel, 16)
+
+
+def seal_for_link(secret, parcel, plain, nonce=None):
+    """For whoever has the link with this secret."""
+    note_key, aad = _link(secret, parcel)
+    return b64u(seal(note_key, nonce or get_random_bytes(NONCE_BYTES), aad, plain))
+
+
+def open_for_link(secret, parcel, sealed):
+    note_key, aad = _link(secret, parcel)
+    return unseal(note_key, aad, unb64u(sealed))
+
+
+def new_private_key():
+    """Of a link with which others can send files."""
+    return b64u(int(curve().generate(curve="P-256").d).to_bytes(32, "big"))
+
+
+def _pair(private_key):
+    return curve().construct(curve="P-256", d=int.from_bytes(unb64u(private_key, 32), "big"))
+
+
+def public_key(private_key):
+    """What stands in the link."""
+    return b64u(raw_public_key(_pair(private_key)))
+
+
+def open_for_inbox(private_key, parcel, inbox, sealed):
+    """The bytes of a note that somebody with the link has written. Raises ValueError."""
+    own, sealed = _pair(private_key), unb64u(sealed)
+    point = sealed[:PUBLIC_KEY_BYTES]
+    note_key = derive_key(
+        shared_secret(own, read_public_key(b64u(point))), b"", _INBOX + point + raw_public_key(own))
+    return unseal(note_key, _INBOX + unb64u(parcel, 16) + unb64u(inbox, 16), sealed[PUBLIC_KEY_BYTES:])

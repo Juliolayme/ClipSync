@@ -1,7 +1,11 @@
-"""The requests of docs/v1/HELD.md, section 4. Records go out and come in one at a time, however many a request has."""
+"""The requests of docs/v1/HELD.md, sections 4 and 6, that a signed-in device makes.
+
+Records go out and come in one at a time, however many a request has.
+"""
 import http.cookiejar
 import logging
 import re
+from dataclasses import dataclass
 
 import requests
 
@@ -11,12 +15,20 @@ from utils import login_errors
 from utils.login_errors import LoginFailure
 from utils.request_manager import RequestManager
 
-URL = "/held"
+URL, INBOXES_URL = "/held", "/inboxes"
 MOST_RECORDS = 8
 QUICK_SEC, SLOW_SEC = 2, 20  # A request that took less lets the next one be larger, one that took more smaller.
 SLICE = 64 * 1024  # Each has the whole time limit, so a slow line is enough.
 UPLOAD_TIMEOUT = (10, 120)  # Much can still be on its way when the last byte has been handed over.
-STATES = ("coming", "ready", "saved", "unreadable", "damaged", "declined", "expired", "signedOut")
+STATES = ("coming", "ready", "saved", "unreadable", "damaged", "declined", "expired", "signedOut", "usedUp")
+
+
+def _is_id(value):
+    return isinstance(value, str) and bool(re.fullmatch("[A-Za-z0-9_-]{22}", value))
+
+
+def _is_number(value):
+    return type(value) is int and value >= 0
 
 
 class Refused(Exception):
@@ -28,7 +40,17 @@ class Refused(Exception):
 
     def number(self, name):
         value = self.more.get(name)
-        return value if type(value) is int and value >= 0 else None
+        return value if _is_number(value) else None
+
+
+@dataclass(frozen=True)
+class Listed:
+    """What the server has, as it lists it."""
+    for_me: list  # Parcels that wait for this device, also those from people with a link.
+    mine: list  # Those that this device has sent to others.
+    links: list  # The rest is of the whole account.
+    inboxes: list
+    used_up: str | None = None  # "day" or "month" while no more may pass through the server.
 
 
 class Pace:
@@ -67,7 +89,6 @@ class HeldClient(AccountClient):
     def __init__(self, config):
         super().__init__(config)
         self._http = requests.Session()
-        self.used_up = False  # Whether the server had traffic left for the account when it gave the last list.
         # The cookie of the login goes along by hand, and none that a server sets may take its place.
         self._http.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
 
@@ -89,32 +110,42 @@ class HeldClient(AccountClient):
         raise LoginEnded
 
     def list(self):
-        """What the server has for this device and from it, and how much the account has there."""
         found = self._object(self._ask("GET", URL))
-        self.used_up = "usedUp" in found
-        for_me = [parcel for parcel in self._parcels(found, "forMe") if parcel.get("kind") == "device"]
-        mine = [parcel for parcel in self._parcels(found, "mine") if parcel.get("kind") == "device"
-                and parcel.get("state") in STATES and isinstance(parcel.get("to"), str)]
-        return for_me, mine
+        mine = [parcel for parcel in self._parcels(found, "mine") if parcel.get("state") in STATES]
+        return Listed(
+            for_me=[parcel for parcel in self._parcels(found, "forMe") if parcel.get("kind") == "device"
+                    or parcel.get("kind") == "inbox" and _is_id(parcel.get("inbox"))],
+            mine=[parcel for parcel in mine if parcel.get("kind") == "device" and isinstance(parcel.get("to"), str)],
+            links=[parcel for parcel in mine if parcel.get("kind") == "link"
+                   and all(_is_number(parcel.get(field, 0)) for field in ("downloads", "downloadsLeft"))],
+            inboxes=self._rows(found, "inboxes", "secondsLeft", "mostBytes", "usedBytes", "waiting"),
+            used_up=found.get("usedUp") if found.get("usedUp") in ("day", "month") else None)
+
+    def _rows(self, found, name, *numbers):
+        rows = found.get(name)
+        if not isinstance(rows, list):
+            raise self._failure(login_errors.UNKNOWN, "(not a list)")
+        return [row for row in rows if isinstance(row, dict) and _is_id(row.get("id"))
+                and all(_is_number(row.get(field)) for field in numbers)]
 
     def _parcels(self, found, name):
-        parcels = found.get(name)
-        if not isinstance(parcels, list):
-            raise self._failure(login_errors.UNKNOWN, "(not a list)")
-        return [
-            parcel for parcel in parcels
-            if isinstance(parcel, dict) and isinstance(parcel.get("note"), str) and isinstance(parcel.get("id"), str)
-            and re.fullmatch("[A-Za-z0-9_-]{22}", parcel["id"])
-            and all(type(parcel.get(field)) is int and parcel[field] >= 0 for field in ("plainBytes", "secondsLeft"))]
+        return [parcel for parcel in self._rows(found, name, "plainBytes", "secondsLeft")
+                if isinstance(parcel.get("note"), str)]
 
     def create(self, parcel, to, note, plain_bytes):
         """Returns how many records are there. More than none when the server has heard this before."""
         return self._received(self._ask("POST", URL, json={
             "id": parcel, "kind": "device", "to": to, "note": note, "plainBytes": plain_bytes}))
 
+    def create_link(self, parcel, note, plain_bytes, seconds, downloads):
+        """The same for a link. `downloads` is 0 when nobody counts them."""
+        return self._received(self._ask("POST", URL, json={
+            "id": parcel, "kind": "link", "note": note, "plainBytes": plain_bytes, "seconds": seconds,
+            "downloads": downloads}))
+
     def _received(self, answer):
         received = self._object(answer).get("received")
-        if type(received) is not int or received < 0:
+        if not _is_number(received):
             raise self._failure(login_errors.UNKNOWN, "(no number of records)")
         return received
 
@@ -150,3 +181,9 @@ class HeldClient(AccountClient):
 
     def delete(self, parcel):
         self._ask("DELETE", f"{URL}/{parcel}")
+
+    def create_inbox(self, inbox, seconds, most_bytes):
+        self._ask("POST", INBOXES_URL, json={"id": inbox, "seconds": seconds, "mostBytes": most_bytes})
+
+    def delete_inbox(self, inbox):
+        self._ask("DELETE", f"{INBOXES_URL}/{inbox}")

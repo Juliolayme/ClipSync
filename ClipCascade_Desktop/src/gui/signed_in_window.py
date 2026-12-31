@@ -6,7 +6,7 @@ from tkinter import ttk
 import i18n
 from files.present import time_of
 from gui import child_window
-from gui.files_window import Scroller
+from gui.scroller import Scroller
 from i18n import t
 
 WIDTH, HEIGHT = 500, 560

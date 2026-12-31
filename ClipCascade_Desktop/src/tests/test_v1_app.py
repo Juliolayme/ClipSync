@@ -35,12 +35,14 @@ import i18n  # noqa: E402
 from account import keys  # noqa: E402
 from core import application  # noqa: E402
 from fake_file_server import FakeFileServer  # noqa: E402
+from fake_held_server import FakeHeldServer  # noqa: E402
 from fake_key_server import FakeKeyServer  # noqa: E402
 from fake_link_server import FakeLinkServer  # noqa: E402
 from files import network, transfer  # noqa: E402
 from files.service import FileService  # noqa: E402
 from gui import info, login, tk_owner  # noqa: E402
 from gui import tray as tray_module  # noqa: E402
+from held_visitor import Visitor  # noqa: E402
 from link import crypto as link_crypto, service as link_service  # noqa: E402
 from utils import reconnect, secret_storage  # noqa: E402
 from utils.login_errors import LoginFailure  # noqa: E402
@@ -260,6 +262,48 @@ class TestApplication(unittest.TestCase):
         self.assertEqual(len(notices), 1, "the open window says itself what it sent")
         self.assertFalse(self.window.is_alive(), "the window outlived the app")
         wait(lambda: not phone.signals.devices, "leaving the list of devices")
+
+    def test_links(self):
+        """Made, copied and used while the app runs. Signing out ends the ones with which others send files."""
+        server = FakeHeldServer().start()
+        self.addCleanup(server.stop)
+        server.held = {**server.held, "links": True}
+        app, folder = self.new_app(**self.saved_login(server_url=server.url, device_name="Máy bàn"))
+        app.request_manager.get_metadata = app.request_manager.logout = lambda: None
+        app.transport_manager.connect = lambda: (True, "")
+        path = os.path.join(folder.name, "Ảnh.jpg")
+        with open(path, "wb") as target:
+            target.write(b"x" * 1000)
+        notices, copied, asked = [], [], threading.Event()
+
+        def use(tray):
+            wait(lambda: app.file_service.signals.state == "ready", "the server")
+            app._copy = lambda kind, content: copied.append((kind, content))
+            answer = app.files_panel._answer
+            app.files_panel._answer = lambda request: (
+                asked.set() if request["op"] == "links" else None, answer(request))[1]
+            tray._open_links()
+            self.assertTrue(asked.wait(60), "the page did not open")
+            made = answer({"op": "link", "paths": [path], "seconds": 3600, "downloads": 0})
+            inbox = answer({"op": "link_inbox", "seconds": 3600, "bytes": 1 << 20})
+            wait(lambda: len(app.held.links.snapshot()["rows"]) == 2, "both")
+            for link in (made, inbox):
+                self.assertTrue(answer({"op": "link_copy", "id": link["id"]}))
+            (_, download), (_, receive) = copied
+            self.assertEqual(Visitor(server).download(download), {"Ảnh.jpg": b"x" * 1000})
+            Visitor(server).send(receive, {"cv.pdf": b"abc"}, "Hoa")
+            wait(lambda: notices, "the notification")
+            self.assertEqual(app.link_book.entries().keys(), {made["id"], inbox["id"]})
+            app.logoff_and_exit()
+            self.assertEqual(app.link_book.entries().keys(), {made["id"]}, "that one belongs to the account")
+
+        store = v1_support.FakeCredentialStore()
+        with mock.patch.object(secret_storage, "backend", lambda: store), \
+                mock.patch.object(application.NotificationManager, "notify",
+                                  lambda manager, title, message, **options: notices.append((title, message))):
+            self.run_app(app, use)
+        self.assertEqual(notices, [("Có người gửi tệp cho bạn",
+                                    "Hoa: cv.pdf. Mở “Gửi tệp” trong ClipCascade để nhận hoặc từ chối.")])
 
     def test_adding_a_phone(self):
         server = FakeLinkServer().start()

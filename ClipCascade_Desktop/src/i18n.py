@@ -689,6 +689,115 @@ STRINGS = {
             "This computer does not have enough free space. Make room. The server still has the files, and they "
             "come with the next connection."
         ),
+        # Links, to download files and to send some here (docs/v1/HELD.md, sections 6 and 7)
+        "tray_links": "My links…",
+        "tray_link_moving": "Sending files to the server for a link",
+        "tray_link_paused": "Waiting for the network to make a link",
+        "tray_links_wait.one": "Somebody has sent you files",
+        "tray_links_wait.other": "Files that others have sent wait for you ({count})",
+        "links_choice": "Make a download link…",
+        "links_how": "For people without ClipCascade. They open the link in a browser and download the files.",
+        "links_make": "Next",
+        "links_make_title": "Make a download link",
+        "links_make_now": "Make link",
+        "links_time_label": "The link works for",
+        "links_time.3600": "1 hour",
+        "links_time.86400": "1 day",
+        "links_time.604800": "7 days",
+        "links_downloads_label": "How many downloads",
+        "links_no_limit": "No limit",
+        "links_anybody": "Anybody with this link can download. Send it only to people you mean to have it.",
+        "links_anybody_sends": (
+            "Anybody with this link can send you files. Nothing comes to this computer before you press “Receive”."
+        ),
+        "links_here_only": "The server runs on this computer, so this link opens only here.",
+        "links_not_kept": (
+            "This computer's password store is missing or locked, so ClipCascade forgets this link when you quit. "
+            "Copy it now."
+        ),
+        "links_book_closed": (
+            "This computer's password store is missing or locked, so links made here before cannot be copied or "
+            "opened now. Unlock or turn on the store, then open this page again."
+        ),
+        "links_making": "Making a download link",
+        "links_made_title": "Your link is ready",
+        "links_made_text": "Open “My links” to copy the link for {name}.",
+        "links_not_made_title": "The link was not made",
+        "links_until": "It works until {clock} on {day}.",
+        "links_copy": "Copy link",
+        "links_copied": "Copied",
+        "links_show": "Show link",
+        "links_code": "QR code",
+        "links_mine": "My links",
+        "links_none": (
+            "No links yet. To make a download link, close this page, choose files and then “Make a download link…”."
+        ),
+        "links_receive": "Make a receive link…",
+        "links_receive_title": "Make a receive link",
+        "links_receive_how": "Others open the link in a browser and send files to this computer. They need no ClipCascade.",
+        "links_receive_working": "Asking the server…",
+        "links_most_label": "It takes at most",
+        "links_all_room": "All my room ({size})",
+        "links_download": "Download link",
+        "links_inbox": "Receive link",
+        "links_inbox_elsewhere": "Receive link of another device",
+        "links_elsewhere": "Link made on another device",
+        "links_lasts": "{left} left",
+        "links_hours.one": "{count} hour",
+        "links_hours.other": "{count} hours",
+        "links_days.one": "{count} day",
+        "links_days.other": "{count} days",
+        "links_downloads_left.one": "{count} download left",
+        "links_downloads_left.other": "{count} downloads left",
+        "links_no_downloads_left": "no downloads left",
+        "links_takes_no_more": "takes no more files",
+        "links_room": "{used} of {most} received",
+        "links_waiting.one": "{count} waiting for you",
+        "links_waiting.other": "{count} waiting for you",
+        "links_state.deleting": "Deleting…",
+        "links_state.expired": "Its time is over.",
+        "links_state.usedUp": "All downloads have been used.",
+        "links_state.lost": "It was deleted, or the server no longer has it.",
+        "links_delete": "Delete",
+        "links_delete_title": "Delete this receive link?",
+        "links_delete_text.one": "What somebody has sent with it and you have not received is deleted too.",
+        "links_delete_text.other": "The {count} times that somebody has sent files with it and you have not received them are deleted too.",
+        "links_delete_all": "Delete all links",
+        "links_delete_all_title": "Delete all links?",
+        "links_delete_all_text": (
+            "All download and receive links of your account stop working at once, also those from other devices. "
+            "What you have not received yet is deleted too."
+        ),
+        "links_requests.one": "Waiting for you",
+        "links_requests.other": "Waiting for you ({count})",
+        "links_requests_all": "Show all ({count})",
+        "links_somebody": "somebody with your link",
+        "links_from": "From {name}",
+        "links_careful": (
+            "This comes from somebody with your receive link, not from a device of yours. Take it only if you expect it."
+        ),
+        "links_accept": "Receive",
+        "links_decline": "Decline",
+        "links_came": "Sent with your link",
+        "links_waits_title": "Somebody has sent you files",
+        "links_waits_text": "{sender}: {name}. Open “Send files” in ClipCascade to receive or decline.",
+        "files_end.link_made": "The link is ready.",
+        "files_end.link_old_server": "Update the server to make links.",
+        "files_end.link_off": (
+            "Links are switched off on this server. Whoever runs it can switch them on with CC_LINKS_ENABLED=true."
+        ),
+        "files_end.link_http": (
+            "Others cannot open links from this server yet, because its address is http://. Links need a server with "
+            "HTTPS."
+        ),
+        "files_end.link_not_kept": (
+            "This computer's password store is missing or locked, so files sent with a receive link could not be "
+            "opened later. Unlock or turn on the store, then try again."
+        ),
+        "files_end.link_too_many": "There are 10 receive links already. Delete one and try again.",
+        "files_end.link_no_answer": "The server does not answer. Check the network on this computer, then try again.",
+        "files_end.link_over": "This link no longer works.",
+        "files_end.link_gone": "The server no longer has these files. Ask {device} to send them again.",
         "files_sent_title": "Files sent",
         "files_not_sent_title": "Files not sent",
         "files_from_to.one": "“{name}” from {device} is in {folder}",
@@ -1707,6 +1816,110 @@ STRINGS = {
             "Máy này không đủ chỗ trống. Bạn dọn bớt nhé. Máy chủ vẫn giữ tệp, lần kết nối sau tệp sẽ tự "
             "về."
         ),
+        # Link tải và link nhận tệp (docs/v1/HELD.md, mục 6 và 7)
+        "tray_links": "Link của tôi…",
+        "tray_link_moving": "Đang gửi tệp lên máy chủ để tạo link",
+        "tray_link_paused": "Đang chờ mạng để tạo link",
+        "tray_links_wait.one": "Có người gửi tệp cho bạn",
+        "tray_links_wait.other": "Có {count} lần gửi tệp chờ bạn nhận",
+        "links_choice": "Tạo link tải…",
+        "links_how": "Dành cho người không cài ClipCascade. Họ mở link bằng trình duyệt và tải tệp về.",
+        "links_make": "Tiếp",
+        "links_make_title": "Tạo link tải",
+        "links_make_now": "Tạo link",
+        "links_time_label": "Link dùng được trong",
+        "links_time.3600": "1 giờ",
+        "links_time.86400": "1 ngày",
+        "links_time.604800": "7 ngày",
+        "links_downloads_label": "Số lượt tải",
+        "links_no_limit": "Không giới hạn",
+        "links_anybody": "Ai có link này đều tải được. Chỉ gửi cho người bạn muốn.",
+        "links_anybody_sends": "Ai có link này đều gửi được tệp cho bạn. Chưa có gì về máy này trước khi bạn bấm “Nhận”.",
+        "links_here_only": "Máy chủ chạy trên chính máy này, nên link chỉ mở được ở đây.",
+        "links_not_kept": (
+            "Kho mật khẩu của máy không có hoặc đang khóa, nên app sẽ quên link này khi bạn thoát. "
+            "Bạn chép link ngay nhé."
+        ),
+        "links_book_closed": (
+            "Kho mật khẩu của máy không có hoặc đang khóa, nên chưa chép hay mở được link đã tạo ở đây trước đó. "
+            "Bạn mở khóa hoặc bật kho rồi mở lại trang này."
+        ),
+        "links_making": "Tạo link tải",
+        "links_made_title": "Link đã sẵn sàng",
+        "links_made_text": "Mở “Link của tôi” để chép link của {name}.",
+        "links_not_made_title": "Chưa tạo được link",
+        "links_until": "Dùng được đến {clock} ngày {day}.",
+        "links_copy": "Sao chép link",
+        "links_copied": "Đã sao chép",
+        "links_show": "Xem link",
+        "links_code": "Mã QR",
+        "links_mine": "Link của tôi",
+        "links_none": "Chưa có link nào. Muốn tạo link tải, bạn đóng trang này, chọn tệp rồi chọn “Tạo link tải…”.",
+        "links_receive": "Tạo link nhận tệp…",
+        "links_receive_title": "Tạo link nhận tệp",
+        "links_receive_how": "Người khác mở link bằng trình duyệt và gửi tệp về máy này. Họ không cần cài ClipCascade.",
+        "links_receive_working": "Đang hỏi máy chủ…",
+        "links_most_label": "Nhận tối đa",
+        "links_all_room": "Hết mức ({size})",
+        "links_download": "Link tải",
+        "links_inbox": "Link nhận tệp",
+        "links_inbox_elsewhere": "Link nhận tệp của máy khác",
+        "links_elsewhere": "Link tạo trên máy khác",
+        "links_lasts": "còn {left}",
+        "links_hours.one": "{count} giờ",
+        "links_hours.other": "{count} giờ",
+        "links_days.one": "{count} ngày",
+        "links_days.other": "{count} ngày",
+        "links_downloads_left.one": "còn {count} lượt tải",
+        "links_downloads_left.other": "còn {count} lượt tải",
+        "links_no_downloads_left": "hết lượt tải",
+        "links_takes_no_more": "không nhận thêm",
+        "links_room": "đã nhận {used} / {most}",
+        "links_waiting.one": "{count} lần gửi chờ bạn",
+        "links_waiting.other": "{count} lần gửi chờ bạn",
+        "links_state.deleting": "Đang xóa…",
+        "links_state.expired": "Đã hết hạn.",
+        "links_state.usedUp": "Đã hết lượt tải.",
+        "links_state.lost": "Đã bị xóa, hoặc máy chủ không còn giữ.",
+        "links_delete": "Xóa",
+        "links_delete_title": "Xóa link nhận này?",
+        "links_delete_text.one": "Tệp người khác đã gửi qua link mà bạn chưa nhận cũng bị xóa.",
+        "links_delete_text.other": "{count} lần gửi qua link mà bạn chưa nhận cũng bị xóa.",
+        "links_delete_all": "Xóa tất cả link",
+        "links_delete_all_title": "Xóa tất cả link?",
+        "links_delete_all_text": (
+            "Mọi link tải và link nhận của tài khoản ngừng dùng được ngay, cả link tạo trên máy khác. "
+            "Tệp bạn chưa nhận cũng bị xóa."
+        ),
+        "links_requests.one": "Chờ bạn nhận",
+        "links_requests.other": "Chờ bạn nhận ({count})",
+        "links_requests_all": "Hiện tất cả ({count})",
+        "links_somebody": "người có link của bạn",
+        "links_from": "Từ {name}",
+        "links_careful": (
+            "Tệp này đến từ người có link nhận của bạn, không phải từ máy của bạn. Chỉ nhận nếu bạn đang chờ."
+        ),
+        "links_accept": "Nhận",
+        "links_decline": "Không nhận",
+        "links_came": "Gửi qua link của bạn",
+        "links_waits_title": "Có người gửi tệp cho bạn",
+        "links_waits_text": "{sender}: {name}. Mở “Gửi tệp” trong ClipCascade để nhận hoặc từ chối.",
+        "files_end.link_made": "Link đã sẵn sàng.",
+        "files_end.link_old_server": "Hãy cập nhật máy chủ để tạo được link.",
+        "files_end.link_off": (
+            "Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng CC_LINKS_ENABLED=true."
+        ),
+        "files_end.link_http": (
+            "Người khác chưa mở được link từ máy chủ này, vì địa chỉ của nó là http://. Link cần máy chủ có HTTPS."
+        ),
+        "files_end.link_not_kept": (
+            "Kho mật khẩu của máy không có hoặc đang khóa, nên sau này không mở được tệp gửi qua link nhận. "
+            "Bạn mở khóa hoặc bật kho rồi thử lại."
+        ),
+        "files_end.link_too_many": "Bạn đang có 10 link nhận. Xóa bớt rồi thử lại.",
+        "files_end.link_no_answer": "Máy chủ không trả lời. Bạn kiểm tra mạng của máy này rồi thử lại.",
+        "files_end.link_over": "Link này không còn dùng được.",
+        "files_end.link_gone": "Máy chủ không còn giữ tệp này. Bạn nhờ {device} gửi lại nhé.",
         "files_sent_title": "Đã gửi tệp",
         "files_not_sent_title": "Chưa gửi được tệp",
         "files_from_to.one": "“{name}” từ {device} nằm trong {folder}",
