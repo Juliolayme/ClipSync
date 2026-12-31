@@ -933,6 +933,7 @@ class LoginForm(GuiWindow):
         px, width = self.theme.px, self.CONTENT_WIDTH
         self.main_page.pack_forget()
         page = self.question_page = ttk.Frame(self, padding=px(24))
+        page.kind = question.kind
         page.pack(fill="both", expand=True)
         ttk.Frame(page, width=px(width)).pack()
         ttk.Label(page, text=APP_NAME, style="Title.TLabel").pack(anchor="w")

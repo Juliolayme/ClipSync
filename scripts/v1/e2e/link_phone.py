@@ -17,6 +17,7 @@ from harness import REPO, WORK
 sys.path.insert(0, str(REPO / "ClipCascade_Mobile" / "scripts" / "smoke"))
 from peer import Peer  # noqa: E402  Puts the desktop app's folder on the path too.
 
+import keys_reference as keys  # noqa: E402
 from core.config import Config  # noqa: E402
 from core.constants import SEND_DESTINATION  # noqa: E402
 from files.network import own_addresses  # noqa: E402,F401  For the check.
@@ -87,6 +88,34 @@ class Phone:
 
     def clipboard(self):
         return Clipboard(self.server, self.account, self.cookies())
+
+
+class NewPhone(Phone):
+    """One that knows content v 2 as well. After it is let in, `account_key` is the key of the account."""
+
+    def __init__(self, code, name="RMX3301"):
+        super().__init__(code, name)
+        self.pair = keys.ECC.generate(curve="P-256")
+
+    def try_claim(self):
+        return self._tell("claim", {
+            "claimKey": self.claim_key, "ticket": self.ticket, "name": self.name, "kind": "android",
+            "publicKey": b64u(keys.public_bytes(self.pair))})
+
+    def finish(self):
+        answer = self._tell("finish", {"ticket": self.ticket})
+        if answer.status_code == 200:
+            said = answer.json()
+            theirs, own = keys.unb64u(said["publicKey"], 65), keys.public_bytes(self.pair)
+            account = json.loads(keys.unseal(
+                keys.link_box_key(keys.agree(self.pair, theirs), self.secret), keys.link_box_aad(own, theirs),
+                unb64u(said["box"])))
+            assert account["v"] == 2 and account["username"] == said["username"], "another account"
+            self.account_key = keys.unb64u(account["key"], 32)
+            assert keys.key_id(self.account_key) == account["keyId"], "a key with another name"
+            Phone.private += [account["key"], self.cookies()["JSESSIONID"]]
+            self.account = account
+        return answer.status_code
 
 
 class Clipboard(Peer):

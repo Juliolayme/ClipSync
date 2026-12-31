@@ -14,13 +14,14 @@ from PIL import Image, ImageGrab
 
 import read_qr
 from harness import WINDOWS, App, Report, Server, print_logs, wait
-from link_phone import AppPhone, Phone, own_addresses
+from link_phone import AppPhone, NewPhone, Phone, own_addresses
 
 ACCOUNT, PASSWORD, NEW_PASSWORD = "lan", "Mat-khau-2026", "Mat-khau-moi-2027"
+OWN_ACCOUNT = "mai"  # With a key of its own.
 TITLES = ("Thêm điện thoại", "Add a phone")
 
 report = Report(f"Sign in with a code, {'Windows' if WINDOWS else 'Linux'}")
-server = Server(18200, CC_SHARE_ENABLED="true")
+server = Server(18200, CC_SHARE_ENABLED="true", CC_NEW_ACCOUNTS_WITH_OWN_KEY="true")
 app_phones = []
 
 if WINDOWS:
@@ -44,17 +45,18 @@ else:
 # One at a time, because on Windows they share the screen and the clipboard.
 computer, elsewhere = make("link-an", "vi"), make("link-elsewhere", "en")
 plain = make("link-plain", "en", cipher_enabled=False)
-apps = [computer, elsewhere, plain]
+own_key = make("link-own-key", "vi")
+apps = [computer, elsewhere, plain, own_key]
 
 
 # The person at the computer --------------------------------------------------
 
-def sign_in(app, address, password=PASSWORD):
+def sign_in(app, address, password=PASSWORD, account=ACCOUNT):
     app.start()
     if WINDOWS:
-        desktop.sign_in(app, address, ACCOUNT, password)
+        desktop.sign_in(app, address, account, password)
     else:
-        type_sign_in(app, password, address, ACCOUNT)
+        type_sign_in(app, password, address, account)
     app.wait_ready(60)
 
 
@@ -406,6 +408,29 @@ def without_encryption():
     plain.quit()
 
 
+def a_key_of_its_own():
+    """Content v 2: the box is made when somebody lets the phone in, with keys that both have made for it."""
+    server.add_user(OWN_ACCOUNT, PASSWORD, own_key=True)
+    sign_in(own_key, server.url, account=OWN_ACCOUNT)
+    Phone.private.extend(own_key.ask("secrets"))
+    code = open_window(own_key)
+    assert Phone(code).try_claim().status_code == 403, "a phone that does not know the new key got further"
+    phone = NewPhone(code)
+    number = phone.claim()
+    shown = reach(own_key, "claimed")
+    assert shown["number"] == number, shown
+    let_in(own_key)
+    wait(lambda: phone.finish() == 200, "the phone to be let in", 10, 0.2)
+    reach(own_key, "done")
+    close_window(own_key)
+    login = own_key.ask("account")
+    assert login["own_key"] and phone.account["keyId"] == login["keyId"], "another key"
+    answer = phone.web.get(phone.server + "/account-protection", timeout=10).json()
+    assert answer == {"v": 2, "keyId": login["keyId"]}, answer
+    own_key.quit()
+    return "the phone has the key of the account; one from before is refused and the code stays good"
+
+
 def nothing_private_in_logs():
     texts = {"server": server.log(), **{f"{app.name} {kind}": text for app in apps
                                        for kind, text in (("log", app.log()), ("output", app.output()))}}
@@ -438,6 +463,7 @@ def main():
     check("The password changes meanwhile", password_changes)
     elsewhere.kill()
     check("A computer without encryption", without_encryption)
+    check("An account with a key of its own", a_key_of_its_own)
     check("Nothing private in the logs", nothing_private_in_logs)
 
 

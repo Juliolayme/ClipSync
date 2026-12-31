@@ -1,4 +1,5 @@
 """Shared parts of the end-to-end check: the real server, real desktop apps and a user's hands."""
+import base64
 import hashlib
 import io
 import json
@@ -20,6 +21,7 @@ from PIL import Image
 REPO = Path(__file__).resolve().parents[3]
 DESKTOP_SRC = REPO / "ClipCascade_Desktop" / "src"
 PROBE = Path(__file__).resolve().parent / "probe"
+sys.path.append(str(DESKTOP_SRC / "tests"))  # For keys_reference.
 WORK = Path(os.environ.get("E2E_WORK", REPO / "e2e-work")).resolve()
 WINDOWS = sys.platform == "win32"
 ADMIN_PASSWORD = os.environ["CC_ADMIN_INITIAL_PASSWORD"]
@@ -39,6 +41,19 @@ def wait(condition, what, seconds=20, step=0.02):
 def sha3(password):
     """What the web page and the apps send in place of the password."""
     return hashlib.sha3_512(password.encode()).hexdigest()
+
+
+ROUNDS = 1_000_000
+
+
+def new_salt():
+    return base64.urlsafe_b64encode(os.urandom(16)).decode().rstrip("=")
+
+
+def proof(password, salt, rounds=ROUNDS):
+    """The same for an account with a key of its own (docs/v1/KEYS.md, section 3)."""
+    import keys_reference
+    return keys_reference.proof(keys_reference.stretch(password, keys_reference.unb64u(salt, 16), rounds))
 
 
 # Results --------------------------------------------------------------------
@@ -155,26 +170,49 @@ class Server:
     def log(self):
         return (self.folder / "server.log").read_text(encoding="utf-8", errors="replace")
 
+    def settings(self, username):
+        """Salt and rounds of an account with a key of its own; None for others."""
+        try:
+            answer = requests.get(self.url + "/sign-in-parameters", timeout=10, params={"username": username}).json()
+        except ValueError:  # The sign-in page of an older server.
+            return None
+        return (answer["salt"], answer["rounds"]) if answer["v"] == 2 else None
+
     def web(self, username, password):
         """A signed-in browser: cookies and the token its requests carry."""
+        settings = self.settings(username)
         session = requests.Session()
         session.trust_env = False
         page = session.get(self.url + "/login", timeout=10).text
         token = page.split('name="_csrf"', 1)[1].split('value="', 1)[1].split('"', 1)[0]
         answer = session.post(self.url + "/login", timeout=20, data={
-            "username": username, "password": sha3(password), "_csrf": token})
+            "username": username, "password": proof(password, *settings) if settings else sha3(password), "_csrf": token})
         assert answer.ok and "/login" not in answer.url, f"web sign-in of {username} was refused ({answer.url})"
         session.headers["X-CSRF-TOKEN"] = session.get(self.url + "/csrf-token", timeout=10).json()["token"]
         return session
 
-    def add_user(self, username, password):
+    def add_user(self, username, password, own_key=False):
+        """`own_key`: as the page does it once new accounts begin that way."""
+        salt = new_salt()
+        forms = {"password": proof(password, salt), "salt": salt, "rounds": ROUNDS} if own_key else {"password": sha3(password)}
         answer = self.web("admin", ADMIN_PASSWORD).post(self.url + "/admin/register-user", timeout=20, json={
-            "username": username, "password": sha3(password), "role": "USER"})
+            "username": username, "role": "USER", **forms})
+        assert answer.ok, f"{answer.status_code} {answer.text}"
+
+    def rename_user(self, old, new):
+        answer = self.web("admin", ADMIN_PASSWORD).put(self.url + "/admin/update-username", timeout=20, json={
+            "oldUsername": old, "newUsername": new})
         assert answer.ok, f"{answer.status_code} {answer.text}"
 
     def change_password(self, username, old, new):
-        answer = self.web(username, old).put(self.url + "/update-password", timeout=20, json={
-            "currentPassword": sha3(old), "newPassword": sha3(new)})
+        """On the web page, which does it in the way of this account."""
+        settings = self.settings(username)
+        if settings:
+            salt = new_salt()
+            forms = {"currentPassword": proof(old, *settings), "newPassword": proof(new, salt), "salt": salt, "rounds": ROUNDS}
+        else:
+            forms = {"currentPassword": sha3(old), "newPassword": sha3(new)}
+        answer = self.web(username, old).put(self.url + "/update-password", timeout=20, json=forms)
         assert answer.ok, f"{answer.status_code} {answer.text}"
 
 
@@ -352,7 +390,7 @@ class App:
         wait(started, f"{self.name} to start", 30)
 
     def ask(self, operation, **values):
-        with socket.create_connection(("127.0.0.1", int(self.port_file.read_text())), timeout=60) as connection:
+        with socket.create_connection(("127.0.0.1", int(self.port_file.read_text())), timeout=120) as connection:
             with connection.makefile("rw", encoding="utf-8") as stream:
                 stream.write(json.dumps({"op": operation, **values}) + "\n")
                 stream.flush()
@@ -421,6 +459,48 @@ class App:
 
     def history(self, query=""):
         return self.ask("history", query=query)["items"]
+
+
+class StartedAgain:
+    """The app that started itself again. Nobody here is its parent, so it is only known by its number."""
+
+    def __init__(self, pid):
+        self.pid = pid
+        self.returncode = None
+
+    def poll(self):
+        if self.returncode is None and not self._runs():
+            self.returncode = 0
+        return self.returncode
+
+    def _runs(self):
+        if WINDOWS:
+            import win32api
+            import win32con
+            import win32event
+            try:
+                handle = win32api.OpenProcess(
+                    win32con.PROCESS_QUERY_LIMITED_INFORMATION | win32con.SYNCHRONIZE, False, self.pid)
+            except win32api.error:
+                return False
+            running = win32event.WaitForSingleObject(handle, 0) == win32event.WAIT_TIMEOUT
+            win32api.CloseHandle(handle)
+            return running
+        try:
+            with open(f"/proc/{self.pid}/stat") as stat:
+                return stat.read().rpartition(")")[2].split()[0] != "Z"
+        except OSError:
+            return False
+
+    def wait(self, seconds):
+        wait(lambda: self.poll() is not None, "the app that started again to end", seconds)
+        return self.returncode
+
+    def send_signal(self, number):
+        os.kill(self.pid, number)
+
+    def kill(self):
+        os.kill(self.pid, signal.SIGTERM if WINDOWS else signal.SIGKILL)
 
 
 class Device(App):

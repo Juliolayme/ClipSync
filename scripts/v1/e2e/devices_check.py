@@ -3,13 +3,11 @@ while it sends a file, says so, and signs in again.
 
 One real app, a second computer without a window (device.py) and a browser.
 """
-import os
-import signal
 import sys
 import time
 
 from file_steps import MIB, NAMES, arrives_whole, ends, files, long_file, moving, names, nothing_left, random_file, see_each_other, send
-from harness import WINDOWS, App, Device, Report, Server, print_logs, wait
+from harness import WINDOWS, App, Device, Report, Server, StartedAgain, print_logs, wait
 
 ACCOUNT, PASSWORD = "lan", "Mat-khau-2026"
 AN, BINH, TITLE = "Máy của An", "Máy của Bình", "Thiết bị đang đăng nhập"
@@ -18,7 +16,6 @@ report = Report(f"Signed-in devices, {'Windows' if WINDOWS else 'Linux'}")
 server = Server(18120, CC_FILE_RELAY_DAILY_MiB="-1")
 
 if WINDOWS:
-    import win32api
     import win32con
 
     import windows_desktop as desktop
@@ -42,45 +39,6 @@ else:
 binh = Device("devices-binh", server.url, ACCOUNT, PASSWORD, BINH)
 NAMES.update({an: AN, binh: BINH})
 web = None
-
-
-class StartedAgain:
-    """The app that started itself again. Nobody here is its parent, so it is only known by its number."""
-
-    def __init__(self, pid):
-        self.pid = pid
-        self.returncode = None
-
-    def poll(self):
-        if self.returncode is None and not self._runs():
-            self.returncode = 0
-        return self.returncode
-
-    def _runs(self):
-        if WINDOWS:
-            try:
-                handle = win32api.OpenProcess(win32con.PROCESS_QUERY_LIMITED_INFORMATION | win32con.SYNCHRONIZE, False, self.pid)
-            except win32api.error:
-                return False
-            import win32event
-            running = win32event.WaitForSingleObject(handle, 0) == win32event.WAIT_TIMEOUT
-            win32api.CloseHandle(handle)
-            return running
-        try:
-            with open(f"/proc/{self.pid}/stat") as stat:
-                return stat.read().rpartition(")")[2].split()[0] != "Z"
-        except OSError:
-            return False
-
-    def wait(self, seconds):
-        wait(lambda: self.poll() is not None, "the app that started again to end", seconds)
-        return self.returncode
-
-    def send_signal(self, number):
-        os.kill(self.pid, number)
-
-    def kill(self):
-        os.kill(self.pid, signal.SIGTERM if WINDOWS else signal.SIGKILL)
 
 
 # What the checks do ----------------------------------------------------------
