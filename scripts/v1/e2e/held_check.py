@@ -387,6 +387,19 @@ def both_restart_while_it_waits(sender, receiver):
     arrives(sender, receiver, {path.name: path.read_bytes()}, parcel)
 
 
+def power_fails():
+    """At the server, right after it has taken the last word of the sender. What it has said must still be so."""
+    turn_off(binh, an)
+    path = small()
+    parcel = hold(an, binh, path)
+    waits(an, parcel)
+    server.process.kill()
+    server.process.wait(10)
+    server.start()
+    turn_on(binh)
+    arrives(an, binh, {path.name: path.read_bytes()}, parcel, seconds=60)
+
+
 def goes_on(device, parcel, seconds=60):
     """How long it takes until more is there than what was already in the line."""
     started, before = time.monotonic(), row(device, parcel)["done"] + 2 * MIB
@@ -822,6 +835,7 @@ def main():
         check("The server restarts on the way", server_restarts, some)
         check("The line breaks", line_breaks, some)
         if not own_key:
+            check("The server loses its power", power_fails)
             check("The line breaks and nobody tells the server", nobody_tells_the_server, some[:1])
             check("Cancelled", cancelled, some)
             check("Receiving is switched off", receiving_is_off, some[:2])
