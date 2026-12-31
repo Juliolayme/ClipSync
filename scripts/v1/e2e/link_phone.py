@@ -112,7 +112,7 @@ class NewPhone(Phone):
                 unb64u(said["box"])))
             assert account["v"] == 2 and account["username"] == said["username"], "another account"
             self.account_key = keys.unb64u(account["key"], 32)
-            assert keys.key_id(self.account_key) == account["keyId"], "a key with another name"
+            assert b64u(keys.key_id(self.account_key)) == account["keyId"], "a key with another name"
             Phone.private += [account["key"], self.cookies()["JSESSIONID"]]
             self.account = account
         return answer.status_code

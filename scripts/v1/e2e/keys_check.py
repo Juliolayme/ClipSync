@@ -14,9 +14,9 @@ import tarfile
 import threading
 import time
 
+import harness
 from file_steps import MIB, NAMES, arrives_whole, files, random_file, saved, see_each_other
-from harness import (
-    DESKTOP_SRC, REPO, WINDOWS, WORK, App, Device, Report, Server, StartedAgain, print_logs, sha3, wait)
+from harness import DESKTOP_SRC, REPO, WINDOWS, WORK, App, Device, Report, Server, StartedAgain, print_logs, sha3
 from middle import CLIPBOARD, FILES, Middle, page
 
 sys.path.append(str(DESKTOP_SRC))
@@ -75,6 +75,14 @@ old = None  # The computer with version 3.12.0.
 
 
 # People and their computers ---------------------------------------------------------
+
+def wait(condition, what, seconds=20, step=0.02):
+    """`what` may be a function, for what can be said only when it has failed."""
+    try:
+        return harness.wait(condition, "", seconds, step)
+    except AssertionError as error:
+        raise AssertionError(f"{error}{what() if callable(what) else what}") from None
+
 
 def has_window(device):
     return not isinstance(device, Device)
@@ -196,7 +204,7 @@ def close_window(app):
 def is_out(*devices, why="signed_out", seconds=45):
     """It has stopped, says why, and has no key any more."""
     for device in devices:
-        wait(lambda: look(device)["stopped_for"] == why, f"{device.name} to say {why}; it is {look(device)}", seconds, 0.1)
+        wait(lambda: look(device)["stopped_for"] == why, lambda: f"{device.name} to say {why}; it is {look(device)}", seconds, 0.1)
         state = look(device)
         assert not state["connected"] and not state["own_key"] and state["peers"] == 0, state
         if has_window(device):
@@ -208,7 +216,7 @@ def is_connected(*devices, seconds=60, **expected):
         def there():
             state = look(device)
             return state["connected"] and all(state[name] == value for name, value in expected.items())
-        wait(there, f"{device.name} to be connected with {expected}; it is {look(device)}", seconds, 0.1)
+        wait(there, lambda: f"{device.name} to be connected with {expected}; it is {look(device)}", seconds, 0.1)
     if server.settings["CC_P2P_ENABLED"] == "false":
         time.sleep(0.5)  # Until each has heard who is there.
 
@@ -244,7 +252,7 @@ def arrives(source, *targets, text=None):
     text = text or f"từ {source.name} {time.time()}"
     copy(source, text)
     for target in targets:
-        wait(lambda: clipboard(target) == text, f"{source.name}'s text on {target.name}; {look_or_none(target)}", 25, 0.1)
+        wait(lambda: clipboard(target) == text, lambda: f"{source.name}'s text on {target.name}; {look_or_none(target)}", 25, 0.1)
     time.sleep(0.8)  # An app looks at an X11 clipboard about three times a second.
 
 
@@ -364,13 +372,13 @@ def ends_before_it_saves():
     line.loses.add(MOVE)
     line.closes = True
     move_in_window(an, OLD, NEW)
-    wait(lambda: look(an)["unknown"], f"it to say that nobody knows; it is {look(an)}", 60, 0.1)
+    wait(lambda: look(an)["unknown"], lambda: f"it to say that nobody knows; it is {look(an)}", 60, 0.1)
     assert window(an), "the window is gone"
     assert not look(an)["own_key"]
     an.kill()
     line.closed = line.closes = False
     an.start()
-    wait(lambda: (look(an) or {}).get("ended") == "changed", f"it to say that the account has changed; {look(an)}", 40, 0.1)
+    wait(lambda: (look(an) or {}).get("ended") == "changed", lambda: f"it to say that the account has changed; {look(an)}", 40, 0.1)
     is_out(binh)
     sign_in(an, NEW)
     comes_in(an)
@@ -607,7 +615,7 @@ def older_server():
     try:
         server.start()
         for device in (an, binh):
-            wait(lambda: look(device)["stopped_for"] == "server_older", f"{device.name} to say so; {look(device)}", 60, 0.1)
+            wait(lambda: look(device)["stopped_for"] == "server_older", lambda: f"{device.name} to say so; {look(device)}", 60, 0.1)
             assert look(device)["own_key"], "it gave its key away for nothing"
         text = clipboard(binh)
         copy(an, "không cho máy chủ cũ")

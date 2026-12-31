@@ -14,7 +14,7 @@ def account(config, transport, service):
         "keyId": config.data["accountKeyId"], "own_key": bool(config.data["accountKey"]),
         "older_login": bool(config.data["hashed_password"]), "connected": bool(transport.is_connected),
         "stopped_for": transport.stopped_for, "can_move": transport.can_move, "dropped": dropped,
-        "note": (config.data["accountNotes"] or {}).get(config.data["username"]), "ended": config.data["login_ended"],
+        "note": (config.data["accountNotes"] or {}).get(config.data["username"]), "ended": config.data["login_ended"] or transport.ended,
         "mode": config.data["server_mode"], "peers": transport.managers["P2P"].live_connections}
 
 
