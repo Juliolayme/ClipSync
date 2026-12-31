@@ -239,6 +239,8 @@ What is not allowed is answered like what is not there: 404 `gone`.
 
 `docs/v1/held_vectors.json`, made by `scripts/v1/held_vectors.py` with `ClipCascade_Desktop/src/tests/held_reference.py`: notes of the three kinds, small contents with their records for given nonces, sizes, lists that are refused, and changed records with the reason. Desktop, Android and the pages check all that concerns them.
 
+All parts together: `scripts/v1/e2e/held_check.py` has two real desktop apps and the phone's own code without a phone at the real server, with breaks, restarts and everything that ends a parcel (in "V1 end to end"). The parts `computer` and `keys` of `ClipCascade_Mobile/scripts/smoke/walk.py` do it with the whole app on a phone.
+
 ## 10. Order
 
 1. This page, the vectors. 2. Server part of sections 3 and 4 without links; desktop; Android, at the same time. 3. Two real devices with a real server. 4. A review. 5. Section 6 the same way. 6. A review for security of everything, by people who did not write it.
