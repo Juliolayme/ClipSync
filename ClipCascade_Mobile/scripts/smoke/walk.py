@@ -3453,6 +3453,9 @@ class Walk:
         enter(t("login.username"), "admin")
         enter(t("login.password"), self.password)
         shell("input", "keyevent", "66")
+        # The first sign-in at an http:// address, see sign_in().
+        if wait_for(t("login.olderWayTitle"), t("sync.start"), timeout=90).text == t("login.olderWayTitle"):
+            tap_dialog(t("login.anyway"))
         wait_for(t("sync.start"), timeout=90)
         self.peer.connect()
         tap(t("sync.start"))
@@ -4420,7 +4423,8 @@ class Walk:
         tap_node(reveal(t("share.sendTo", device=f"{away.name} (Linux)")))
         wait_for(t("share.phase.held", device=away.name, hours=24), timeout=60)
         taken = away.take()
-        if [files for _, files in taken] != [{"từ máy chủ.txt": b"kept"}]:
+        # Before Android 10 the address this walk shares a file by says nothing about its name.
+        if [files for _, files in taken] != [{"từ máy chủ.txt" if SDK >= 29 else taken[0][0]["name"]: b"kept"}]:
             fail(f"The computer got something else: {taken}")
         wait_for(t("share.heldTaken", device=away.name))
         open_tab("home")
