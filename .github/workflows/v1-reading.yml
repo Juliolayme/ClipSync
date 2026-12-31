@@ -4,7 +4,7 @@ name: V1 Reading trial
 on:
   workflow_dispatch:
   push:
-    branches: [feat/ocr-windows]
+    branches: [feat/next3]
     paths:
       - "ClipCascade_Desktop/src/ocr/**"
       - "ClipCascade_Desktop/src/tessdata/**"

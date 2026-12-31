@@ -1,4 +1,4 @@
-# Cài ClipCascade bản dùng thử 3.12.0
+# Cài ClipCascade bản dùng thử 3.13.0
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử nên Windows và Android sẽ cảnh báo khi cài. Các bước dưới đây nói rõ bấm gì lúc đó.
 
@@ -59,7 +59,7 @@ Không quét được thì tự đăng nhập. Cùng Wi-Fi thì app hiện **Tì
 - **Trên máy tính:** bấm chuột phải vào biểu tượng ở khay, chọn **Gửi tệp…**, chọn máy nhận, chọn tệp rồi bấm **Gửi**.
 - **Trên điện thoại:** ở màn hình chính, bấm **Gửi tệp**. Bạn cũng có thể bấm **Chia sẻ** trong app khác rồi chọn ClipCascade.
 - Tệp tự lưu vào thư mục `ClipCascade` trong thư mục tải xuống của máy nhận.
-- **Cả thư mục:** bấm **Chọn thư mục**. Máy nhận có đúng thư mục đó, không cần nén. Hai máy đều phải dùng bản 3.12.0.
+- **Cả thư mục:** bấm **Chọn thư mục**. Máy nhận có đúng thư mục đó, không cần nén. Hai máy đều phải dùng bản 3.12.0 trở lên.
 - **Mạng đứt giữa chừng:** hai máy chờ tối đa 10 phút rồi tự gửi tiếp từ chỗ dừng. Tắt app thì phải gửi lại.
 - Cùng Wi-Fi thì tệp đi thẳng, không giới hạn dung lượng. Khác mạng thì tệp đi qua máy chủ, tối đa 100 MB mỗi lần gửi.
 - Gửi giữa hai máy Windows, tường lửa có thể hỏi một lần. Chọn mạng **Private** rồi **Allow access**.

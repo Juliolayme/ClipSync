@@ -65,6 +65,7 @@ clipcascade = "main:main"
 [tool.setuptools]
 py-modules = ["main", "i18n"]
 packages = [
+    "account",
     "cli",
     "clipboard",
     "core",
