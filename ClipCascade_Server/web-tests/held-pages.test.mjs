@@ -190,13 +190,20 @@ test('a download that broke off waits, stops after a while, and goes on with the
   assert.equal(other.server.taken, 1, 'beginning again costs no other download');
 });
 
-test('a link that ends in the middle, and files that are damaged', async () => {
+test('a link that ends before the button or in the middle, and files that are damaged', async () => {
   const {server, hash} = await linkTo(folder);
   const page = open('get', server, hash);
   await page.shows('offer');
   server.fault = (method, address, number) => { if (number === 4) server.links.clear(); return null; };
   page.click('offer-download');
   await page.shows('message', 'Link đã dừng trước khi tải xong');
+
+  const gone = await linkTo(folder);
+  const late = open('get', gone.server, gone.hash);
+  await late.shows('offer');
+  gone.server.links.clear();
+  late.click('offer-download');
+  await late.shows('message', 'hết lượt tải'); // Nothing had begun.
 
   const damaged = await linkTo(folder);
   damaged.server.damage = () => true;

@@ -108,13 +108,13 @@
       renderMoving();
       return;
     }
-    const { finished, ticket } = download;
+    const { finished, ticket, moved } = download;
     const isPartly = sink.keepsPart && finished > 0;
     const { count } = found.note;
     await sink.abort();
     sink = null;
     const { reason, detail } = problem;
-    if (reason === "gone") message(() => t("get.goneHeading"), () => t("get.endedBody"));
+    if (reason === "gone") message(() => t("get.goneHeading"), () => t(moved ? "get.endedBody" : "get.goneBody"));
     else {
       const key = reason === "stopped" ? "get.stopped" : reason !== "saving" ? "get.damaged" : detail.error?.reason === "space" ? "share.failedSpaceMe" : "get.failedSave";
       if (reason === "saving") console.warn("Could not save:", detail.error);
