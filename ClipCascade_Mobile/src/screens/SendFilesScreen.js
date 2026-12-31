@@ -10,6 +10,7 @@ import {
 } from '../FileSharing';
 import {canWait, devicesOff, devicesState, folderProblem, formatBytes, splitTransfers} from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
+import {deviceName} from '../SignedInDevices';
 import {useTheme} from '../theme';
 
 const SHOWN_NAMES = 5;
@@ -45,8 +46,8 @@ function ChosenFolder({folder}) {
   );
 }
 
-const sendLabel = (device, t) =>
-  t('share.sendTo', {device: `${device.name || t('share.unnamed')}${KINDS[device.kind] ? ` (${KINDS[device.kind]})` : ''}`});
+const sendLabel = ({name, kind}, t) =>
+  t('share.sendTo', {device: `${name || t('share.unnamed')}${KINDS[kind] ? ` (${KINDS[kind]})` : ''}`});
 
 // For these the server keeps the files. When it cannot, the reason stands here instead.
 function DevicesThatAreOff({sharing, disabled, onSend}) {
@@ -60,9 +61,13 @@ function DevicesThatAreOff({sharing, disabled, onSend}) {
       {able.length > 0 && <Small>{t('share.offText', {device: (able.length === 1 && able[0].name) || t('share.offThat')})}</Small>}
       {devices.map(device => (
         <Fragment key={device.id}>
-          <Button label={sendLabel(device, t)} disabled={disabled || !canWait(sharing, device)} onPress={() => onSend(device)} />
+          <Button
+            label={sendLabel(device.name ? device : {name: deviceName(device, t)}, t)}
+            disabled={disabled || !canWait(sharing, device)}
+            onPress={() => onSend(device)}
+          />
           {!problem && !device.held && (
-            <Small style={styles.help}>{t('share.offNeedsUpdate', {device: device.name || t('share.offThat')})}</Small>
+            <Small style={styles.help}>{t('share.offNeedsUpdate', {device: deviceName(device, t)})}</Small>
           )}
         </Fragment>
       ))}
@@ -243,7 +248,9 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
             )}
           </Fragment>
         ))}
-        {toDevice && state !== 'sync' && showsOff && <DevicesThatAreOff sharing={sharing} disabled={!chosen || busy} onSend={device => send(device, true)} />}
+        {toDevice && state !== 'sync' && showsOff && (
+          <DevicesThatAreOff sharing={sharing} disabled={!chosen || busy} onSend={device => send(device, true)} />
+        )}
         {/* These two ways take files and text only. */}
         {!!sendAsBefore && ready && !folder && (
           onByCode ? <Button label={t('pair.toAll')} disabled={reading} onPress={sendTheUsualWay} />

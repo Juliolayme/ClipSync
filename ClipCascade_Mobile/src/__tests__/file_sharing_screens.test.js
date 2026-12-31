@@ -344,8 +344,11 @@ test('nobody is here, but somebody who is off can get something', async () => {
   await shows(en['share.pickFirst']);
   expect(texts()).not.toContain(en['share.aloneTitle']);
   // With nobody who can, both are said.
-  await report(held([{...OFF, held: false}, {...OFF, id: 'other', name: ''}]));
+  await report(held([{...OFF, held: false}, {...OFF, id: 'other', name: '', kind: 'computer', held: false}]));
   await shows(translate('en', 'share.offNeedsUpdate', {device: 'Máy của Lan'}));
+  // As on the page with the devices.
+  await shows(translate('en', 'share.offNeedsUpdate', {device: en['devices.unnamed.computer']}));
+  expect(button(`Send to ${en['devices.unnamed.computer']}`).props.disabled).toBe(true);
   expect(button('Send to Máy của Lan (Android)').props.disabled).toBe(true);
   await report(held([{...OFF, held: false}]));
   await shows(en['share.aloneTitle']);
