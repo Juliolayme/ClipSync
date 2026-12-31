@@ -42,7 +42,14 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: ClipCascade_Mobile/src/package-lock.json
-      - name: Unit tests (no dependencies needed)
+      # For the stand-in server of the account's key, which the desktop's tests use as well.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pycryptodome==3.20.0
+      - name: Unit tests
+        env:
+          NEEDS_KEY_SERVER: "1"
         run: node --test ClipCascade_Mobile/src/__tests__/*.test.mjs
       - uses: actions/setup-java@v4
         with:

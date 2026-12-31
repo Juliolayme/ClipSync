@@ -38,6 +38,10 @@ function loginFailureReason({reason, status, probe, refusals = 0}) {
     case 'encryptionKey':
     case 'limit':
     case 'signedOut':
+    // An account with its own key, docs/v1/KEYS.md
+    case 'askedTooOften':
+    case 'wait':
+    case 'accountChanged':
       return reason;
     default:
       return 'unknown';
