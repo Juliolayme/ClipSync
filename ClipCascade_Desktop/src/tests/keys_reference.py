@@ -201,6 +201,8 @@ def public_key(data):
     """Raises ValueError for anything that is not a point of P-256."""
     if len(data) != 65 or data[0] != 4:
         raise ValueError("not a public key")
+    if not any(data[1:]):  # Some libraries, this one too, take it for the point at infinity.
+        raise ValueError("not a public key")
     return ECC.construct(curve="P-256", point_x=int.from_bytes(data[1:33], "big"), point_y=int.from_bytes(data[33:], "big"))
 
 
