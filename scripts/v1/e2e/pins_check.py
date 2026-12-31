@@ -1,6 +1,6 @@
 """Pinned items on two real desktop apps at the real server (docs/v1/PINS.md): with an account as it is today, and with
-one that has a key of its own. Linux only, because it needs two screens."""
-import sqlite3
+one that has a key of its own. Linux only, because it needs two screens. There is no password store on the machine
+that runs this, so an app that ends takes its history with it and begins like a new device."""
 import sys
 import time
 
@@ -37,6 +37,10 @@ def start(account, own_key):
     for app in pair:
         app.quit()
         app.screen.close()
+    if own_key:
+        server.saved()
+        server.stop()
+        server.start(CC_NEW_ACCOUNTS_WITH_OWN_KEY="true")
     pair = tuple(App(f"pins-{account}-{name}", "vi", {"device_name": name}, Screen()) for name in ("an", "binh"))
     server.add_user(account, PASSWORD, own_key=own_key)
     for app in pair:
@@ -72,7 +76,7 @@ def one_is_off():
     binh.start()
     binh.wait_ready(60)
     alike({"ghim lúc máy kia tắt", LONG[:40]}, "what happened while it was off")
-    assert any(item.get("text") == "số tài khoản của An" for item in binh.history()), "deleting there deleted it here"
+    assert len(binh.history()) == 2, "more than what is pinned"
 
 
 def the_server_restarts():
@@ -101,14 +105,11 @@ def switched_off_and_cleared():
 
 def nothing_readable():
     for app in pair:
-        content = app.history_file.read_bytes()
-        assert "ghim lúc".encode() not in content
-        with sqlite3.connect(app.history_file) as database:
-            assert database.execute("PRAGMA user_version").fetchone() == (1,), "an older version could not open it"
-    for path in server.folder.rglob("*"):
-        if path.is_file():
-            assert "ghim lúc".encode() not in path.read_bytes(), path
-    return "neither in the files of the server nor in those of the history"
+        assert "ghim lúc" not in app.log() + app.output()
+    for folder in (server.folder, *(app.user_data for app in pair)):
+        for path in folder.rglob("*"):
+            assert not path.is_file() or "ghim lúc".encode() not in path.read_bytes(), path
+    return "neither in the files of the server nor in those and the logs of the apps"
 
 
 def main():
