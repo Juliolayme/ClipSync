@@ -7,7 +7,11 @@ on:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
       - "scripts/v1/android_core_tests.sh"
+      # The walk uses the desktop app itself for the parts "computer" and "pair".
+      - "ClipCascade_Desktop/src/account/**"
       - "ClipCascade_Desktop/src/files/**"
+      - "ClipCascade_Desktop/src/link/**"
+      - "ClipCascade_Desktop/src/pins/**"
       - "docs/v1/file_share_vectors.json"
       - "docs/v1/next3_vectors.json"
       - "docs/v1/link_vectors.json"

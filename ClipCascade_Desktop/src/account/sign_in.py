@@ -36,6 +36,10 @@ class _Again(Exception):
     """Something changed on the server meanwhile. Begin with the first step."""
 
 
+class _Earlier(Exception):
+    """A new password counts that was typed before the last one. The person has to know which one it is."""
+
+
 def is_open_line(url):
     """Whether others in the network could answer in place of the server."""
     parts = urlsplit(url.strip())
@@ -112,6 +116,8 @@ class SignIn:
                 if self._has_session:
                     self._client.sign_out()
                     self._has_session = False
+            except _Earlier:
+                return LoginFailure(login_errors.EARLIER_PASSWORD)
             except NoAnswer as error:
                 return error.failure
             except Refused as error:
@@ -213,14 +219,14 @@ class SignIn:
                 question = Question(NEW_PASSWORD, error=refused)
                 continue
             try:
-                self._go_on_if_taken(sent)
+                self._go_on_if_taken(sent, new)
                 salt = keys.b64u(keys.new_salt())
                 stretched = self._stretch((salt, keys.ROUNDS), new)
                 sent[salt] = new, stretched
                 try:
                     self._client.change_password(proof, salt, keys.ROUNDS, keys.proof(stretched))
                 except (NoAnswer, LoginEnded):
-                    self._go_on_if_taken(sent)
+                    self._go_on_if_taken(sent, new)
                     raise
             except NoAnswer as error:
                 question = Question(NEW_PASSWORD, failure=error.failure)
@@ -234,11 +240,13 @@ class SignIn:
             else:
                 self._begin_with(salt, new, stretched)
 
-    def _go_on_if_taken(self, sent):
+    def _go_on_if_taken(self, sent, new):
         """After no clear answer: the salt says which password the server has now."""
         if sent:
             settings = self._client.parameters()
             if settings is not None and settings[0] in sent:
+                if sent[settings[0]][0] != new:
+                    raise _Earlier
                 self._begin_with(settings[0], *sent[settings[0]])
 
     def _begin_with(self, salt, password, stretched):

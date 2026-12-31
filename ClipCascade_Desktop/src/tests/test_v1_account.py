@@ -360,6 +360,18 @@ class TestQuestions(AccountCase):
         self.assertIsNone(flow.answer("một mật khẩu khác nữa"))
         self.sign_in(self.device("two"), "một mật khẩu khác nữa")
 
+    def test_another_new_password_after_one_that_was_taken(self):
+        config, _ = self.restored()
+        flow = self.flow(config)
+        flow.start()
+        self.server.loses.add("/update-password")
+        self.server.broken["/sign-in-parameters"] = 502
+        self.assertEqual(flow.answer("một mật khẩu khác").kind, "new_password")
+        self.server.broken.clear()
+        self.assertEqual(flow.answer("một mật khẩu khác nữa").kind, "earlier_password")
+        self.assert_no_login(config)
+        self.sign_in(config, "một mật khẩu khác")
+
     def test_the_administrator_does_not_get_the_password_everybody_knows(self):
         self.server.add("admin", PASSWORD, v=2)
         config = self.sign_in(self.device(username="admin"))
