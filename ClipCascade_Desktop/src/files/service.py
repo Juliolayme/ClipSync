@@ -238,7 +238,7 @@ class FileService:
             transfer = Outgoing(
                 self, device, str(uuid.uuid4()), [(name, size) for _, name, size in batch],
                 [path for path, _, _ in batch], known_by_name=is_only_one(device, devices))
-            self.queue(transfer)
+            self._queue(transfer)
         return None
 
     def _send_folders(self, device, devices, paths):
@@ -247,11 +247,11 @@ class FileService:
             return "folders_there" if self.signals.passes_features else "folders_server"
         if not all(os.path.isdir(path) or os.path.isfile(path) for path in paths):
             return "unreadable"
-        self.queue(Outgoing(
+        self._queue(Outgoing(
             self, device, str(uuid.uuid4()), None, None, known_by_name=is_only_one(device, devices), chosen=list(paths)))
         return None
 
-    def queue(self, transfer):
+    def _queue(self, transfer):
         """It has its turn after everything that was to be sent before."""
         self.add(transfer)
         self._outbox.put(transfer)

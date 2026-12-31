@@ -114,7 +114,8 @@ def status_text(transfer):
     if transfer["reason"] is not None:
         return _end_text(transfer)
     if transfer["phase"] == "held":
-        return t("files_held_waits", device=transfer["device"], hours=max(1, math.ceil(transfer["waits"] / 3600)))
+        return t("files_held_waits_on" if transfer["on"] else "files_held_waits", device=transfer["device"],
+                 hours=max(1, math.ceil(transfer["waits"] / 3600)))
     parts = [
         t("files_receive_from" if transfer["direction"] == "receive" else "files_send_to", device=transfer["device"]),
         t("files_state.held_back" if transfer.get("held_back") else f"files_state.{transfer['phase']}",

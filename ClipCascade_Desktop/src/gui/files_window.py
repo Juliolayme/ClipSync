@@ -17,7 +17,7 @@ WIDTH, HEIGHT = 480, 620
 MIN_WIDTH, MIN_HEIGHT = 420, 440
 REFRESH_MS = 1000  # While something moves: speed and time left also change without news.
 LOOK_MS = 10_000  # Who is off, and what the server keeps for them.
-OFF_SHOWN_AT_FIRST = 5  # Logins that nobody uses any more stay for long.
+OFF_SHOWN_AT_FIRST = 5
 COUNT_MS = 100
 MAX_NAME_LENGTH = 64
 
@@ -206,6 +206,7 @@ class FilesWindow(child_window.ChildWindow):
         self.notice_title.pack(anchor="w", fill="x")
         self.notice_text = ttk.Label(self.notice, justify="left")
         self.notice_text.pack(anchor="w", fill="x", pady=(px(6), 0))
+        self.notice_more = ttk.Button(self.notice, style="SmallLink.TButton", command=self._show_all_off)
 
         self.sending = ttk.Frame(top)
         ttk.Label(self.sending, text=t("files_to"), style="Heading.TLabel").pack(anchor="w")
@@ -322,11 +323,12 @@ class FilesWindow(child_window.ChildWindow):
         if shown == self._shown_devices:
             return
         self._shown_devices = shown
-        if not devices and not off["devices"]:
+        if not devices and not self._off_shown(off["devices"]):
             name = "no_devices" if state == "ready" else state
             self.notice_title.configure(text=t(f"files_{name}_title"))
             self.notice_text.configure(
                 text=t(f"files_{name}_text", **({"menu": t("tray_sign_in_again")} if name == "sign_in" else {})))
+            self._offer_all(self.notice_more, off["devices"])
             self.sending.pack_forget()
             self.notice.pack(fill="x")
             return
@@ -347,13 +349,23 @@ class FilesWindow(child_window.ChildWindow):
         else:
             # Nobody else takes the place of one that is away: the files would go to the wrong device.
             # One that was off and has come on is the same one. The other way round the person has to say so.
-            chosen = next((device for device in off["devices"] if device["id"] == self._remembered["id"]
+            chosen = next((device for device in self._off_shown(off["devices"]) if self._is_remembered(device)
                            and device["held"]), None) or find_again(self._remembered, devices, self._known_by_name)
         self.device_var.set(chosen["id"] if chosen else "")
 
     def _off(self):
         """The devices that are off, while there is a connection to the server that could keep something for them."""
         return self.state["off"] if self.state["state"] == "ready" else {"refusal": None, "devices": []}
+
+    def _is_remembered(self, device):
+        return self._remembered is not None and device["id"] == self._remembered["id"]
+
+    def _off_shown(self, devices):
+        """Not the old logins of a machine that has signed in again, and not too many, until the person asks for all."""
+        if self._shows_all_off:
+            return devices
+        likely = [device for device in devices if not device["old"]]
+        return [device for number, device in enumerate(likely) if number < OFF_SHOWN_AT_FIRST or self._is_remembered(device)]
 
     def _show_off(self, off, focused):
         devices, px = off["devices"], self.theme.px
@@ -367,7 +379,7 @@ class FilesWindow(child_window.ChildWindow):
             self.off_refusal.pack(fill="x", pady=(px(2), 0), after=self.off_title)
         else:
             self.off_refusal.pack_forget()
-        shown = devices if self._shows_all_off else devices[:OFF_SHOWN_AT_FIRST]
+        shown = self._off_shown(devices)
         for device in shown:
             self._add_device(self.off_list, device, focused, can_take=device["held"])
             if device["held"] or off["refusal"]:
@@ -378,11 +390,15 @@ class FilesWindow(child_window.ChildWindow):
                 label = ttk.Label(self.off_list, text=text, style="Muted.TLabel", justify="left")
                 label.pack(fill="x", padx=(px(28), 0), pady=(0, px(4)))
                 label.bind("<Configure>", lambda event: event.widget.configure(wraplength=event.width))
-        if len(shown) < len(devices):
-            self.off_more.configure(text=t("devices_show_all", count=len(devices)))
-            self.off_more.pack(anchor="w", after=self.off_list)
+        self._offer_all(self.off_more, devices if len(shown) < len(devices) else [], after=self.off_list)
+
+    @staticmethod
+    def _offer_all(button, devices, **place):
+        if devices:
+            button.configure(text=t("files_off_all", count=len(devices)))
+            button.pack(anchor="w", **place)
         else:
-            self.off_more.pack_forget()
+            button.pack_forget()
 
     def _show_all_off(self):
         self._shows_all_off = True
@@ -507,7 +523,8 @@ class FilesWindow(child_window.ChildWindow):
         self._chosen = next((device for device in devices + off if device["id"] == self.device_var.get()), None)
         if self._chosen and (self._remembered is None or self._chosen["id"] != self._remembered["id"]):
             self._remembered = self._chosen
-            self._known_by_name = is_only_one(self._chosen, devices + off if self._chosen in off else devices)
+            alike = [device for device in off if not device["old"] or device is self._chosen]
+            self._known_by_name = is_only_one(self._chosen, devices + alike if self._chosen in off else devices)
         if self._chosen in off:
             self.off_how.configure(text=t("files_off_how", device=self._chosen["name"]))
             self.off_how.pack(fill="x", pady=(self.theme.px(4), 0))

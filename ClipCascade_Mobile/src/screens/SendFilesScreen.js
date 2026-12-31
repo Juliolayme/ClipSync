@@ -1,19 +1,20 @@
 // Pick files or a folder, pick one of the person's devices, watch them go. What another app
 // has shared can also go to somebody else, by a code (ShareScreen.js).
 import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, AppState, StyleSheet, View} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
 import {Body, Button, Card, Heading, PageHeader, Screen, Small, TextButton} from '../components/ui';
 import {CurrentTransfers, TransferList} from '../components/transfers';
 import {
   describeFiles, forgetFiles, holdFiles, holdFolder, lookAtHeld, pickFiles, pickFolder, sendFiles, sendFolder, stopCounting, takeShared,
 } from '../FileSharing';
-import {canWait, devicesOff, devicesState, folderProblem, formatBytes, splitTransfers} from '../FileSharingRules';
+import {canWait, devicesOff, devicesState, folderProblem, formatBytes, likelyOff, splitTransfers} from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
-import {deviceName} from '../SignedInDevices';
+import {deviceName, timeOf} from '../SignedInDevices';
 import {useTheme} from '../theme';
 
 const SHOWN_NAMES = 5;
+const SHOWN_OFF = 5;
 const LOOK_MS = 10000;
 const KINDS = {windows: 'Windows', mac: 'Mac', linux: 'Linux', android: 'Android'};
 
@@ -52,25 +53,32 @@ const sendLabel = ({name, kind}, t) =>
 // For these the server keeps the files. When it cannot, the reason stands here instead.
 function DevicesThatAreOff({sharing, disabled, onSend}) {
   const t = useT();
+  const [showsAll, setShowsAll] = useState(false);
   const {problem, devices} = devicesOff(sharing);
-  const able = devices.filter(device => canWait(sharing, device));
+  const shown = showsAll ? devices : likelyOff(sharing).slice(0, SHOWN_OFF);
+  const able = shown.filter(device => canWait(sharing, device));
   return (
     <View style={styles.off}>
       <Heading level="section">{t('share.offTitle')}</Heading>
       {!!problem && <Body>{t(`share.offProblem.${problem}`)}</Body>}
       {able.length > 0 && <Small>{t('share.offText', {device: (able.length === 1 && able[0].name) || t('share.offThat')})}</Small>}
-      {devices.map(device => (
+      {shown.map(device => (
         <Fragment key={device.id}>
           <Button
             label={sendLabel(device.name ? device : {name: deviceName(device, t)}, t)}
             disabled={disabled || !canWait(sharing, device)}
             onPress={() => onSend(device)}
           />
-          {!problem && !device.held && (
+          {!problem && !device.held ? (
             <Small style={styles.help}>{t('share.offNeedsUpdate', {device: deviceName(device, t)})}</Small>
+          ) : !!device.lastUsedAt && (
+            <Small style={styles.help}>{t('devices.lastUsed', {time: timeOf(device.lastUsedAt, t, Date.now())})}</Small>
           )}
         </Fragment>
       ))}
+      {shown.length < devices.length && (
+        <TextButton label={t('share.offAll', {count: devices.length})} onPress={() => setShowsAll(true)} />
+      )}
     </View>
   );
 }
@@ -142,11 +150,17 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
     if (shared.text === undefined) choose(() => describeFiles(shared.uris));
   }, [sharing.shared, choose]);
 
-  // Nobody says when a device goes off that shares only its clipboard.
+  // Nobody says when a device goes off that shares only its clipboard. Sync keeps this
+  // running in the background too, where nobody looks at it.
   useEffect(() => {
+    const look = () => { if (AppState.currentState === 'active') lookAtHeld(); };
     lookAtHeld();
-    const timer = setInterval(lookAtHeld, LOOK_MS);
-    return () => clearInterval(timer);
+    const timer = setInterval(look, LOOK_MS);
+    const coming = AppState.addEventListener('change', look);
+    return () => {
+      clearInterval(timer);
+      coming.remove();
+    };
   }, []);
 
   // Leaving without sending gives back the access to the files.

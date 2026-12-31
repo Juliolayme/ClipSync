@@ -121,7 +121,7 @@ Refusals of the others: 403 `off` for all of them, 400 `form`, 404 `gone` (`DELE
 - `GET …/records`: 429 `busy`, 429 `usedUp`. When the parcel ends while it is being read, the connection is cut before `Content-Length` is reached.
 - `taken`: when the time has run out a moment before, what the receiver says still replaces `expired`.
 
-- **Times.** `device`: 24 h from `ready`. `link`: `seconds` of 3600, 86400 or 604800 from `ready`, `downloads` 1 to 100 or 0 for no limit. `inbox`: 7 days from `ready`. What is `coming` goes without a trace 1 hour after its last record, or after `POST`, so `expired` always means that the device was not on. The server looks every minute, and at every request before it answers: nothing is given out after its time.
+- **Times.** `device`: 24 h from `ready`. `link`: `seconds` of 3600, 86400 or 604800 from `ready`, `downloads` 1 to 100 or 0 for no limit. `inbox`: 7 days from `ready`. What is `coming` goes without a trace 1 hour after its last record, or after `POST`, so `expired` always means that the device did not take it: it was off, paused, or had no room. The server looks every minute, and at every request before it answers: nothing is given out after its time.
 - **When a login ends** (signed out here or elsewhere, new password, user renamed, disabled or deleted, backup restored) its parcels as receiver become `signedOut` within a minute, its `coming` ones go. When a user goes, everything goes.
 - **Telling the receiver:** `{"type":"HELD"}` on its `/filesharing` connection when something is ready, and on that of the sender when a state changed. It only means: ask `GET /held`. Every app also asks each time it has connected. Older apps ignore the word.
 - **Files:** `CC_HELD_FILES_DIR/<id>`, a name that the server checked to be 22 letters of b64u, opened without following links, readable by the server only (on Windows by whoever may read the folder; the content is sealed anyway). Rows in the table `held_parcels`; at start everything without a partner on the other side is deleted, and so is everything when the feature is off. Files with other names are left alone.
@@ -131,20 +131,23 @@ Refusals of the others: 403 `off` for all of them, 400 `form`, 404 `gone` (`DELE
 ## 5. The two apps, `device`
 
 - **Where:** the window or screen for sending files. Below the devices that are there now, those from `/my-devices` that are not `connected` and not this one, that are an app, each with "Đang tắt" (H1). One without `"held"` is shown but cannot be chosen, with H3. The same for encryption off, a server that is too old or has it switched off: one line that says why.
-- While the window or screen is open the app asks `/my-devices` and `GET /held` again every 10 seconds: nobody says when a device goes off that had only its clipboard connected.
+- **Old logins.** Whoever signs in again on the same machine leaves the old login behind, for up to a year, and it never comes back. A device that is off is `old` when `/my-devices` has another one of the same name and kind before it (the server lists this one, then those that are on, then the last used). At first only the others show, at most five, each with when it was last used, and a button for all of them, because two machines can have the same name. With nothing but old ones "no other device" is said as before.
+- While the window or screen is open and in front (Android) the app asks `/my-devices` and `GET /held` again every 10 seconds: nobody says when a device goes off that had only its clipboard connected.
 - One that was chosen while it was off and has come on stays chosen. One that goes off while it is chosen does not: this way of sending is another one, so the person chooses again. Old logins with the same name are often still there.
 - **Sending** looks like any other transfer in the list, with progress and cancel. After that the row stays as "waiting on the server" with the hours left and **Hủy gửi**, and at the end says what became of it. The app asks `GET /held` on `HELD`, when connected, and when the window opens.
-- **Break of the network while sending:** go on where the server is (`GET /held`, or the 409) for up to 10 minutes. Quitting the app or signing out while it is `coming` ends it (`DELETE`). A parcel that is `ready` needs the sender no more.
-- **Receiving** is by itself, like files of one's own devices today (D82): on `HELD` and after connecting, one after the other, when "receive files" is on. It uses the same folder, the same rows and the same notice as other received files, with "gửi lúc máy này tắt". A break: go on with the record that is missing, on the next connection. No space: say so, leave it on the server, try again on the next connection. `taken` is said only after the last file has its final name.
+- **Break of the network while sending:** go on where the server is (`GET /held`, or the 409) for up to 10 minutes. Quitting the app or signing out while it is `coming` ends it (`DELETE`). After a break the next request has half as many records: a `PUT` counts only as a whole, so the same size again might never get through. Uploads have a queue of their own, so that one which waits does not hold up what goes straight to another device. A parcel that is `ready` needs the sender no more.
+- **Receiving** is by itself, like files of one's own devices today (D82): on `HELD` and after connecting, one after the other, when "receive files" is on. It uses the same folder, the same rows and the same notice as other received files, with "gửi lúc máy này tắt". A break: go on with the record that is missing, on the next connection. That holds as long as the app runs. When it is closed in the middle, the parcel comes anew from the start: files that were whole already stay, so they are there twice, the second time with a number (the row says how many were saved). They are not removed, because the person may have them in use. No space: say so, leave it on the server, try again on the next connection. `taken` is said only after the last file has its final name.
 - **Hủy** on a device that is receiving says `declined`. The sender reads "{device} đã hủy".
 - Traffic that is used up while receiving, and a folder that cannot be written, count like no space.
 - A note that does not open: `unreadable`, and nothing is shown here. A record that does not open is fetched once more, then `damaged`.
-- While sync is paused nothing is fetched, as for other content.
+- While sync is paused nothing is fetched, as for other content. What is only partly here when sync is paused or receiving is switched off stays as it is and goes on afterwards.
+- What became of a parcel here is noted down before the server is told, with the result, so that something declined does not come again after a restart. Not on the desktop what did not open: anybody can make up such notes, and nothing of it is here.
+- Something that waited and is not in the list any more, or whose server keeps nothing any more, is said (H26), never just gone from the list.
 - While a transfer is running on Android, the same service, processor and Wi-Fi lock as for other files.
 - **On Android:** `com/clipcascade/held`. `HeldContent.kt` (records), `HeldNotes.kt`, `HeldClient.kt` (requests) and `HeldMoves.kt` (upload and download) know nothing about devices that are off, `HeldFiles.kt` does. The list of devices is asked for with each `DEVICES`, each `HELD`, and every 10 seconds while the screen is open.
   An end that the phone has shown is deleted from the server at once, so that it is news only once. The person who cancels something that waits sees "Đang hủy…" until the server has answered, because the other device may have it by then.
-  A parcel that is only partly here when sync is paused or receiving is switched off stays as it is and goes on afterwards. Only the first of these reasons is said: too old (H5), switched off (H4), encryption off (H6).
-  Texts of its own: "Máy chủ không còn giữ tệp này. Nếu {device} chưa nhận được thì bạn gửi lại nhé." when something that waited is not in the list any more, and "Đang chờ vì đồng bộ hoặc nhận tệp đang tạm dừng".
+  Only the first of these reasons is said: too old (H5), switched off (H4), encryption off (H6).
+  A request that got no answer is made again after 5, 10, 20, 40, then 80 seconds, only one however many want it.
 
 ## 6. Links
 
@@ -199,8 +202,9 @@ When the traffic of the day or month is used up the pages say so and when to try
 | H6 | Bật mã hóa để gửi được khi máy kia đang tắt. | Switch encryption on to send to a device that is off. |
 | H7 | Đang gửi lên máy chủ | Sending to the server |
 | H8 | Đang chờ {device} bật lên. Còn {hours} giờ. | Waiting for {device} to come on. {hours} h left. |
+| H8 while {device} is on, but paused, not receiving or without room | Đang chờ {device} nhận. Còn {hours} giờ. | Waiting for {device} to receive it. {hours} h left. |
 | H9 | {device} đã nhận. | {device} has received it. |
-| H10 | {device} không bật trong 24 giờ nên máy chủ đã xóa tệp. Hãy gửi lại. | {device} was not on within 24 hours, so the server deleted the files. Send them again. |
+| H10 | {device} chưa nhận trong 24 giờ nên máy chủ đã xóa tệp. Hãy gửi lại. | {device} did not receive the files within 24 hours, so the server deleted them. Send them again. |
 | H11 | {device} đã đăng xuất nên không nhận được tệp này. | {device} was signed out, so it could not get these files. |
 | H12 | {device} không mở được tệp vì dùng khóa khác. Đăng xuất rồi đăng nhập lại trên máy đó. | {device} uses a different key and could not open the files. Sign out and in again there. |
 | H13 | Tệp bị hỏng trên đường. Hãy gửi lại. | The files were damaged on the way. Send them again. |
@@ -215,6 +219,9 @@ When the traffic of the day or month is used up the pages say so and when to try
 | H22 ended while receiving | Máy chủ không còn giữ tệp này. Bạn gửi lại từ {device} nhé. | The server no longer has these files. Send them again from {device}. |
 | H23 no space here | Máy này không đủ chỗ trống. Bạn dọn bớt nhé. Máy chủ vẫn giữ tệp, lần kết nối sau tệp sẽ tự về. | This computer does not have enough free space. Make room. The server still has the files, and they come with the next connection. |
 | H24 title of the notice with H8 | Máy chủ đang giữ tệp | The server has the files |
+| H25 while receiving is held back | Đang chờ vì đồng bộ hoặc nhận tệp đang tạm dừng | Waiting, because sync or receiving files is paused |
+| H26 not on the server any more | Máy chủ không còn giữ tệp này. Nếu {device} chưa nhận được thì bạn gửi lại nhé. | The server no longer has these files. If {device} has not received them, send them again. |
+| H27 button for old logins too | Hiện mọi máy đang tắt ({count}) | Show everything that is off ({count}) |
 | L1 | Ai có link này đều tải được. Chỉ gửi cho người bạn muốn. | Anybody with this link can download. Send it only to people you mean to have it. |
 | L2 | Người khác chưa mở được link từ máy chủ này, vì địa chỉ của nó là `http://`. Link cần máy chủ có HTTPS. | Others cannot open links from this server yet, because its address is `http://`. Links need a server with HTTPS. |
 | L3 | Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng `CC_LINKS_ENABLED=true`. | Links are switched off on this server. Whoever runs it can switch them on with `CC_LINKS_ENABLED=true`. |

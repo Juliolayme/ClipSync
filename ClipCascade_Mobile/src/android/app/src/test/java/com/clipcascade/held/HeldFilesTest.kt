@@ -208,6 +208,36 @@ class HeldFilesTest {
         until("the server is told all the same") { isGone() }
     }
 
+    /** Or a proxy that lets none through. None of such a request counts, so the same size again would never do. */
+    @Test fun aLineThatLargeRequestsDoNotSurvive() {
+        val (here, there) = two()
+        val file = Memory(bytes(12_000_000), "a")
+        server.fault = { if (it.method == "PUT" && it.body!!.size > 3) Fault.BEFORE else null }
+        here.send(there, file)
+        here.phase("held")
+        there.comeOn()
+        there.ends("done")
+        assertArrayEquals(file.content, there.shelf.saved["a"])
+    }
+
+    /** However many want to know, a server without an answer is asked once, and less and less often. */
+    @Test fun aServerThatDoesNotAnswerIsLeftInPeace() {
+        val here = Phone("here").comeOn()
+        server.instead = { if (it.path == "/held") 502 to "<html>Bad gateway" else null }
+        server.asked.clear()
+        repeat(20) {
+            here.held.look()
+            Thread.sleep(20)
+        }
+        Thread.sleep(400)
+        server.asked.clear()
+        Thread.sleep(1_600)
+        assertTrue(server.asked.toString(), server.asked.count { it == "GET /held" } in 1..3)
+        server.instead = { null }
+        server.asked.clear()
+        until("it is asked again") { "GET /held" in server.asked }
+    }
+
     @Test fun theServerHasLessThanItSaid() {
         val (here, there) = two()
         val file = Memory(bytes(6_000_000), "a")
@@ -298,6 +328,26 @@ class HeldFilesTest {
         synchronized(server.parcels) { server.parcels.clear() }
         here.held.look()
         here.ends("heldLost")
+    }
+
+    @Test fun aServerThatWasSwitchedOffKeepsNothing() {
+        val (here, there) = two()
+        here.send(there, Memory(bytes(10), "a"))
+        here.phase("held")
+        here.goOff()
+        here.comeOn(0)
+        here.ends("heldLost")
+    }
+
+    @Test fun oneThatIsOnAndDoesNotTakeItIsNotCalledOff() {
+        val (here, there) = two()
+        here.send(there, Memory(bytes(10), "a"))
+        here.phase("held")
+        assertEquals("false", "${here.one()["isThere"]}")
+        there.wait = null
+        there.comeOn()
+        here.held.look()
+        until("it is on") { "${here.one()["isThere"]}" == "true" }
     }
 
     @Test fun itEndsWhileItIsStillSent() {
@@ -649,6 +699,25 @@ class HeldFilesTest {
         server.instead = { if (it.path == "/my-devices") 404 to "" else null }
         here.held.look()
         until("an older server has no list") { here.away().isEmpty() }
+    }
+
+    /** The last used one of a name and kind is most likely the one that comes back. */
+    @Test fun oldLoginsOfTheSameMachineAreMarked() {
+        fun login(name: String, kind: String, usedAt: Long) = Login("$name $kind $usedAt", name, kind, lastUsedAt = usedAt).also(server.logins::add)
+        login("PC", "windows", 500)
+        login("PC", "windows", 900)
+        login("PC", "linux", 100)
+        login("here", "android", 950)
+        login("on", "mac", 10).isConnected = true
+        login("on", "mac", 800)
+        val here = Phone("here").comeOn()
+        val devices = ((here.held.state() as JsonObject)["devices"] as JsonArray).map { it as JsonObject }
+        assertEquals(
+            listOf("here android 950 true", "PC windows 900 false", "on mac 800 true", "PC windows 500 true", "PC linux 100 false"),
+            devices.map { "${it.text("id")} ${it["old"]}" },
+        )
+        // The clock of the server says 1000.
+        assertTrue(System.currentTimeMillis() - 100 - devices[1].number("lastUsedAt")!! in 0..60_000)
     }
 
     /** With the memory that scripts/v1/android_core_tests.sh gives, a file that is kept in it would not fit. */

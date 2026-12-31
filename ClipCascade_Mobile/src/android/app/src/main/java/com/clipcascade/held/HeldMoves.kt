@@ -7,13 +7,18 @@ import java.io.IOException
 import java.io.InputStream
 import java.security.GeneralSecurityException
 
-/** How many records go in one request: more while the line is fast. */
+/** How many records go in one request: more while the line is fast, fewer when it breaks, because a request counts only as a whole. */
 private class Pace {
     private var count = 1
 
     fun <T> next(request: (Int) -> T): T {
         val since = System.nanoTime()
-        val answer = request(count)
+        val answer = try {
+            request(count)
+        } catch (error: IOException) {
+            count = maxOf(count / 2, 1)
+            throw error
+        }
         val seconds = (System.nanoTime() - since) / 1e9
         if (seconds < 2) count = minOf(count * 2, MOST) else if (seconds > 20) count = maxOf(count / 2, 1)
         return answer
@@ -83,13 +88,14 @@ internal class Upload(
     }
 
     private fun from(place: Long, count: Int): List<ByteArray> {
-        if (place != packer.number - pending.size) {
-            pending = emptyList()
-            packer.goTo(place)
-        }
         // The same bytes again when the last request did not arrive.
-        if (pending.isEmpty()) pending = List(minOf(count.toLong(), packer.records - place).toInt()) { packer.next() }
-        return pending
+        val first = packer.number - pending.size
+        pending = if (place in first..packer.number) pending.drop((place - first).toInt()) else emptyList()
+        if (pending.isEmpty()) {
+            packer.goTo(place)
+            pending = List(minOf(count.toLong(), packer.records - place).toInt()) { packer.next() }
+        }
+        return pending.take(count)
     }
 }
 

@@ -77,8 +77,8 @@ class Config:
             "sync_pins": True,  # Pinned items of the history are the same on all devices (pins/service.py)
             "receive_files": True,  # Files sent straight from the user's other devices
             "update_choice": {},  # The newer version the user was told about, and what they said (utils/update_checker.py)
-            "held_over": [],  # Ids of files kept by the server that this device has received (held/service.py)
-            "held_told": [],  # Ids of those sent from here whose end the user has heard of
+            "held_over": [],  # [id, result] of files kept by the server that this device is done with (held/service.py)
+            "held_told": [],  # The same of those sent from here whose end the user has heard of
             "device_name": "",  # What those devices call this one; empty for the computer's name
         }
         # The server at home, to find it again when its address changes (finding/home_server.py).

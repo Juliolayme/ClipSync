@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** The server that keeps files for a while, docs/v1/HELD.md, section 4, for devices of one account. Contents lie in temporary files. */
 internal class TestHeldServer {
-    class Login(val id: String, val name: String, val kind: String, var held: Boolean = true) {
+    class Login(val id: String, val name: String, val kind: String, var held: Boolean = true, val lastUsedAt: Long = 0) {
         @Volatile var isConnected = false
         @Volatile var tell: () -> Unit = {}
         val token = "token of $id"
@@ -79,8 +79,8 @@ internal class TestHeldServer {
         return try {
             when (val path = request.path) {
                 "/csrf-token" -> json("""{"token":"${login.token}"}""")
-                "/my-devices" -> json("""{"version":1,"now":1,"devices":[${logins.joinToString(",") {
-                    """{"id":"${it.id}","name":"${it.name}","kind":"${it.kind}","connected":${it.isConnected},"current":${it === login},"held":${it.held}}"""
+                "/my-devices" -> json("""{"version":1,"now":1000,"devices":[${listed(login).joinToString(",") {
+                    """{"id":"${it.id}","name":"${it.name}","kind":"${it.kind}","connected":${it.isConnected},"current":${it === login},"held":${it.held},"lastUsedAt":${it.lastUsedAt}}"""
                 }}]}""")
                 "/held" -> if (request.method == "GET") json(list(login)) else create(login, body(request))
                 else -> about(login, request, path.substringBefore('?').split('/').drop(2), path.substringAfter("count=", "1").toInt())
@@ -89,6 +89,9 @@ internal class TestHeldServer {
             no.status to """{"reason":"${no.reason}"${no.more}}""".toByteArray()
         }
     }
+
+    /** The one that asks first, then those that are on, then the last used. */
+    private fun listed(login: Login) = logins.sortedWith(compareBy<Login>({ it !== login }, { !it.isConnected }, { -it.lastUsedAt }))
 
     private fun body(request: HeldRequest) = parseObject(request.body!!.single().toString(Charsets.UTF_8))
 

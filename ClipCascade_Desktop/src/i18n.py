@@ -604,6 +604,7 @@ STRINGS = {
         "files_some_saved.other": "{number} files were saved before that.",
         # What the server keeps for a device that is off (docs/v1/HELD.md, section 7)
         "files_off": "Off now",
+        "files_off_all": "Show everything that is off ({count})",
         "files_off_held": "Off now. The server keeps the files for up to 24 hours",
         "files_off_how": (
             "Files are encrypted on this device. The server cannot read them and deletes them as soon as "
@@ -611,16 +612,17 @@ STRINGS = {
         ),
         "files_held_sending": "Sending to the server",
         "files_held_waits": "Waiting for {device} to come on. {hours} h left.",
+        "files_held_waits_on": "Waiting for {device} to receive it. {hours} h left.",
         "files_held_title": "The server has the files",
         "files_held_while_off": "Sent while this device was off",
         "files_held_cancel": "Cancel sending",
         "files_held_unnamed": "Files sent earlier",
         "files_held_other_device": "The other device",
         "files_state.cancelling": "cancelling…",
-        "files_state.held_back": "waiting, sync is paused",
+        "files_state.held_back": "waiting, because sync or receiving files is paused",
         "files_end.held_saved": "{device} has received it.",
         "files_end.held_expired": (
-            "{device} was not on within 24 hours, so the server deleted the files. Send them "
+            "{device} did not receive the files within 24 hours, so the server deleted them. Send them "
             "again."
         ),
         "files_end.held_signed_out": "{device} was signed out, so it could not get these files.",
@@ -650,6 +652,9 @@ STRINGS = {
             "again."
         ),
         "files_end.held_gone": "The server no longer has these files. Send them again from {device}.",
+        "files_end.held_lost": (
+            "The server no longer has these files. If {device} has not received them, send them again."
+        ),
         "files_end.held_space_here": (
             "This computer does not have enough free space. Make room. The server still has the files, and they "
             "come with the next connection."
@@ -1593,19 +1598,21 @@ STRINGS = {
         "files_some_saved.other": "Trước đó đã lưu xong {number} tệp.",
         # Tệp máy chủ giữ giúp khi máy kia tắt (docs/v1/HELD.md, mục 7)
         "files_off": "Đang tắt",
+        "files_off_all": "Hiện mọi máy đang tắt ({count})",
         "files_off_held": "Đang tắt, máy chủ giữ giúp tối đa 24 giờ",
         "files_off_how": "Tệp được mã hóa trên máy này. Máy chủ không đọc được, và xóa ngay khi {device} nhận xong.",
         "files_held_sending": "Đang gửi lên máy chủ",
         "files_held_waits": "Đang chờ {device} bật lên. Còn {hours} giờ.",
+        "files_held_waits_on": "Đang chờ {device} nhận. Còn {hours} giờ.",
         "files_held_title": "Máy chủ đang giữ tệp",
         "files_held_while_off": "Gửi lúc máy này đang tắt",
         "files_held_cancel": "Hủy gửi",
         "files_held_unnamed": "Tệp đã gửi trước đó",
         "files_held_other_device": "Máy kia",
         "files_state.cancelling": "đang hủy…",
-        "files_state.held_back": "đang chờ vì đồng bộ tạm dừng",
+        "files_state.held_back": "đang chờ vì đồng bộ hoặc nhận tệp đang tạm dừng",
         "files_end.held_saved": "{device} đã nhận.",
-        "files_end.held_expired": "{device} không bật trong 24 giờ nên máy chủ đã xóa tệp. Hãy gửi lại.",
+        "files_end.held_expired": "{device} chưa nhận trong 24 giờ nên máy chủ đã xóa tệp. Hãy gửi lại.",
         "files_end.held_signed_out": "{device} đã đăng xuất nên không nhận được tệp này.",
         "files_end.held_unreadable": (
             "{device} không mở được tệp vì dùng khóa khác. Đăng xuất rồi đăng nhập lại trên máy "
@@ -1630,6 +1637,7 @@ STRINGS = {
         "files_end.held_encryption": "Bật mã hóa để gửi được khi máy kia đang tắt.",
         "files_end.held_failed": "Chưa gửi được tệp lên máy chủ. Bạn kiểm tra mạng của máy này rồi gửi lại.",
         "files_end.held_gone": "Máy chủ không còn giữ tệp này. Bạn gửi lại từ {device} nhé.",
+        "files_end.held_lost": "Máy chủ không còn giữ tệp này. Nếu {device} chưa nhận được thì bạn gửi lại nhé.",
         "files_end.held_space_here": (
             "Máy này không đủ chỗ trống. Bạn dọn bớt nhé. Máy chủ vẫn giữ tệp, lần kết nối sau tệp sẽ tự "
             "về."

@@ -53,7 +53,8 @@ const fileNames = (transfer, t) =>
 // One line: what is going on, or how it ended and what to do.
 const transferStatus = (transfer, t, language, folderLabel) => {
   if (!isOver(transfer)) {
-    if (!isMoving(transfer)) return t(`share.phase.${transfer.phase}`, {device: deviceName(transfer, t), hours: transfer.hoursLeft});
+    const phase = transfer.phase === 'held' && transfer.isThere ? 'heldThere' : transfer.phase;
+    if (!isMoving(transfer)) return t(`share.phase.${phase}`, {device: deviceName(transfer, t), hours: transfer.hoursLeft});
     const bytes = t('share.progress', {
       moved: formatBytes(transfer.moved, language), total: formatBytes(transfer.total, language),
     });
@@ -97,10 +98,13 @@ const transferTone = transfer =>
 const devicesOff = state => state.held ?? {problem: null, devices: []};
 const canWait = (state, device) => !devicesOff(state).problem && device.held;
 
+// Without the logins from before the same machine signed in again. They never come back.
+const likelyOff = state => devicesOff(state).devices.filter(device => !device.old);
+
 // 'sync': there is no connection yet. 'alone': nobody can get anything.
 const devicesState = state => {
   if (!state.connected) return 'sync';
-  return state.devices.length || devicesOff(state).devices.some(device => canWait(state, device)) ? 'ready' : 'alone';
+  return state.devices.length || likelyOff(state).some(device => canWait(state, device)) ? 'ready' : 'alone';
 };
 
 // Why a folder cannot go to this device: 'server', 'device' or null. The server
@@ -108,5 +112,5 @@ const devicesState = state => {
 const folderProblem = (state, device) => (!state.words ? 'server' : device.folders ? null : 'device');
 
 module.exports = {
-  folderProblem, waitingTime, transferWay, devicesOff, canWait, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  folderProblem, waitingTime, transferWay, devicesOff, likelyOff, canWait, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
 };

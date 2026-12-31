@@ -2539,7 +2539,10 @@ class Walk:
         self.the_phone_is_there()
         self.open_saved("phim về.bin")
         button = t("share.sendTo", device=f"{self.real.name} (Linux)")
-        off = [device for device in self.away.devices() if device["held"] and not device["connected"]]
+        # Without old logins of something that is on, or was used later.
+        there, off = ({(device["name"], device["kind"]) for device in self.away.devices() if device["held"] and device["connected"] == is_on}
+                      for is_on in (True, False))
+        off -= there
         for words in (t("share.offTitle"), t("share.offText", device=self.real.name if len(off) == 1 else t("share.offThat")), button):
             reveal(words)
         screen("send-to-a-computer-that-is-off-vi-light", "light")

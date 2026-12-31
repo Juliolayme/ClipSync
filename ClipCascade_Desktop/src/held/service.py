@@ -3,16 +3,17 @@
     held = HeldService(config, files, pause)      # With files/service.py, whose list and window it shares.
     held.start(); held.stop()
 
-One thread asks the server what is there, another one receives. Sending has its turn in the queue of FileService.
+One thread asks the server what is there, another one receives, and a third one sends: what waits for the network
+here must not hold up files that go straight to another device.
 """
 import logging
 import os
+import queue
 import threading
 import time
-from collections import deque
 
 from account.client import LoginEnded, NoAnswer
-from files import folders, saving
+from files import saving
 from files.errors import TransferError
 from files.signaling import READY, SIGN_IN
 from held import notes
@@ -25,7 +26,7 @@ from utils.signed_in import SignedInClient
 APPS = ("windows", "mac", "linux", "android", "computer")
 REMEMBERED = 1000  # Ids in each of the two lists below.
 # Two, because a server can make up any number of ends, and then give out again what was taken before.
-TAKEN, TOLD = "held_over", "held_told"  # Settings: what this device has received, and ends that the person has heard of.
+TAKEN, TOLD = "held_over", "held_told"  # Settings: what became of parcels here, and of those from here as the person has heard it.
 RETRY_SEC = (3, 10, 30, 60)
 # What became of a parcel, as a key under "files_end.".
 ENDS = {"saved": "done", "unreadable": "held_unreadable", "damaged": "held_damaged", "declined": "cancelled_there",
@@ -37,23 +38,25 @@ class HeldService:
         self._config, self.files, self._pause = config, files, pause
         self._client, self._signed_in = self.new_client(), SignedInClient(config)
         self._devices = []  # As the server lists the logins of the account.
-        self._over = {name: deque(config.data.get(name) or (), maxlen=REMEMBERED) for name in (TAKEN, TOLD)}
+        self._over = {name: dict(config.data.get(name) or ()) for name in (TAKEN, TOLD)}  # Id: what became of it.
         self._results = {}  # Id: what the server still has to hear about a parcel for this device.
         self._deleted = set()  # Ids of parcels from this device that the server still has to throw away.
         self._waiting = []  # Parcels for this device, as the server lists them.
         self._put_off = set()  # Ids of those that could not be saved. Tried again on the next connection.
         self._told = set()  # Ids of those whose person has heard why.
         self._download = None
-        self._known = None  # The connection and the devices on it when the server was asked last.
+        self._outbox = queue.SimpleQueue()
+        self._known = None  # The connection, the devices on it and the setting when the server was asked last.
         self._stopped = False
         self._wake = threading.Event()
         self._condition = threading.Condition()  # Guards what the threads share.
+        self._sender = threading.Thread(target=self._send_queued, name="HeldSend", daemon=True)
         self._threads = [threading.Thread(target=self._run, name="Held", daemon=True),
-                         threading.Thread(target=self._receive, name="HeldReceive", daemon=True)]
+                         threading.Thread(target=self._receive, name="HeldReceive", daemon=True), self._sender]
         files.held = self
         files.add_listener(self._seen)
         if pause is not None:
-            pause.add_listener(self._on_pause)
+            pause.add_listener(self._nudge)
 
     def start(self):
         for thread in self._threads:
@@ -64,6 +67,7 @@ class HeldService:
         with self._condition:
             self._stopped = True
             self._condition.notify_all()
+        self._outbox.put(None)
         self._wake.set()
 
     def new_client(self):
@@ -75,16 +79,18 @@ class HeldService:
 
     def _seen(self):
         signals = self.files.signals
-        known = signals.state, signals.own_id, tuple(device["id"] for device in signals.devices)
+        known = (signals.state, signals.own_id, tuple(device["id"] for device in signals.devices),
+                 self._config.data["receive_files"])
         with self._condition:
             before, self._known = self._known, known
             if before is not None and before[1] != known[1]:
                 self._put_off.clear()
-            self._condition.notify_all()  # Receiving may have been switched on.
         if known != before:
+            self._nudge()
             self.look()
 
-    def _on_pause(self):
+    def _nudge(self):
+        """Files may come now, or no longer."""
         with self._condition:
             self._condition.notify_all()
             download = self._download
@@ -94,8 +100,9 @@ class HeldService:
     # What is possible -----------------------------------------------------------------
 
     @property
-    def paused(self):
-        return self._pause is not None and self._pause.active
+    def holds_back(self):
+        """Whether the person here wants nothing to come now."""
+        return self._pause is not None and self._pause.active or not self._config.data["receive_files"]
 
     @property
     def key(self):
@@ -115,13 +122,25 @@ class HeldService:
         return None if self.files.encrypts else "held_encryption"
 
     def snapshot(self):
-        """The devices that are off, the last used first, and why nothing can be sent to any of them."""
-        refusal = self.refusal
-        return {"refusal": refusal, "devices": [
-            {"id": device["id"], "name": self._name(device), "kind": device["kind"],
-             "held": device["held"] and refusal is None, "used": device["lastUsedAt"]}
-            for device in self._devices
-            if device["kind"] in APPS and not device["connected"] and not device["current"]]}
+        """The devices that are off, the last used first, and why nothing can be sent to any of them.
+
+        `old`: this name and kind were used later by another login. Mostly it is the same machine, signed in
+        anew since, and the old login never comes back.
+        """
+        refusal, later, off = self.refusal, set(), []
+        for device in self._devices:  # This one comes first, then those that are on, then the last used.
+            if device["kind"] not in APPS:
+                continue
+            looks = device["name"], device["kind"]
+            if not device["connected"] and not device["current"]:
+                off.append({
+                    "id": device["id"], "name": self._name(device), "kind": device["kind"],
+                    "held": device["held"] and refusal is None, "used": device["lastUsedAt"], "old": looks in later})
+            later.add(looks)
+        return {"refusal": refusal, "devices": off}
+
+    def is_on(self, device_id):
+        return any(device["id"] == device_id and device["connected"] for device in self._devices)
 
     @staticmethod
     def _name(device):
@@ -138,8 +157,16 @@ class HeldService:
             return self.refusal
         if not all(os.path.isdir(path) or os.path.isfile(path) for path in paths):
             return "unreadable"
-        self.files.queue(Upload(self, {"id": device_id, "name": self._name(device), "kind": ""}, list(paths)))
+        upload = Upload(self, {"id": device_id, "name": self._name(device), "kind": ""}, list(paths))
+        upload.thread = self._sender
+        self.files.add(upload)
+        self._outbox.put(upload)
+        self.files.changed()
         return None
+
+    def _send_queued(self):
+        for upload in iter(self._outbox.get, None):
+            upload.run()
 
     def keep(self, upload):
         """Everything is on the server. From now on its list says how it goes on."""
@@ -190,8 +217,10 @@ class HeldService:
         if self.refusal is None:
             self._say_results()
             for_me, mine = self._client.list()
-            self._take_mine(mine, started)
-            self._take_for_me(for_me)
+        else:
+            for_me = mine = []  # A server that was switched off has thrown everything away.
+        self._take_mine(mine, started)
+        self._take_for_me(for_me)
         self.files.changed()
 
     def _say_results(self):
@@ -241,10 +270,7 @@ class HeldService:
         listed = {parcel["id"] for parcel in mine}
         for kept in self._kept():
             if kept.reason is None and kept.id not in listed and kept.known_at < started:
-                if kept.cancelling:
-                    kept.become("cancelled_here")
-                else:
-                    self.files.drop([kept.id])
+                kept.become("cancelled_here" if kept.cancelling else "held_lost")
 
     def _follow(self, kept, parcel):
         if kept.reason is not None or parcel["state"] == "coming":
@@ -253,7 +279,7 @@ class HeldService:
         if parcel["state"] in ENDS:
             # Said once, also when this app is started again before the server forgets it.
             kept.become(ENDS[parcel["state"]], quietly=kept.id in self._over[TOLD])
-            self._remember(TOLD, kept.id)
+            self._remember(TOLD, kept.id, parcel["state"])
         elif kept.cancelling:
             self._try(self._client.delete, kept.id)
             kept.become("cancelled_here")
@@ -272,14 +298,16 @@ class HeldService:
         self._follow(kept, parcel)
         return kept
 
-    def _remember(self, name, parcel):
+    def _remember(self, name, parcel, result):
         with self._condition:
             over = self._over[name]
             if parcel in over:
                 return
-            over.append(parcel)
-            ids = list(over)
-        self._config.save_preferences({name: ids})
+            over[parcel] = result
+            if len(over) > REMEMBERED:
+                del over[next(iter(over))]
+            saved = list(map(list, over.items()))
+        self._config.save_preferences({name: saved})
 
     # Receiving -----------------------------------------------------------------------------
 
@@ -287,14 +315,14 @@ class HeldService:
         with self._condition:
             for parcel in for_me:
                 if parcel["id"] in self._over[TAKEN]:  # The server has not heard that, or gives it out again.
-                    self._results.setdefault(parcel["id"], "saved")
+                    self._results.setdefault(parcel["id"], self._over[TAKEN][parcel["id"]])
             self._waiting = for_me
             self._condition.notify_all()
             if self._results:
                 self.look()
 
     def _next(self):
-        if self.paused or not self._config.data["receive_files"] or self.files.signals.state != READY:
+        if self.holds_back or self.files.signals.state != READY:
             return None
         return next((parcel for parcel in self._waiting if parcel["id"] not in self._put_off
                      and parcel["id"] not in self._over[TAKEN] and parcel["id"] not in self._results), None)
@@ -311,6 +339,8 @@ class HeldService:
             except Exception as error:
                 logging.error("Files from the server could not be received (%s)", type(error).__name__)
                 result = None
+            if result not in (None, "unreadable"):  # Noted down first: it must not come again, whatever happens now.
+                self._remember(TAKEN, parcel["id"], result)
             with self._condition:
                 self._leave_out(parcel["id"])
                 if result is None:
@@ -347,7 +377,6 @@ class HeldService:
         download.run()
         self._download = None
         if download.reason == "done":
-            self._remember(TAKEN, download.id)
             return "saved"
         self._told.add(download.id)
         if download.declined:
