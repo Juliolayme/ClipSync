@@ -147,11 +147,15 @@ class HeldFilesServerTests {
         private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         private final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies)
                 .version(HttpClient.Version.HTTP_1_1).followRedirects(HttpClient.Redirect.NEVER).build();
-        private String csrf = "";
+        private String csrf; // Null until it has signed in.
 
         HttpResponse<byte[]> call(String method, String path, BodyPublisher body, String type) throws Exception {
-            return client.send(HttpRequest.newBuilder(URI.create(url(path))).method(method, body)
-                    .header("Content-Type", type).header("X-CSRF-TOKEN", csrf).build(), HttpResponse.BodyHandlers.ofByteArray());
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url(path))).method(method, body)
+                    .header("Content-Type", type);
+            if (csrf != null) {
+                request.header("X-CSRF-TOKEN", csrf);
+            }
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
         }
 
         HttpResponse<byte[]> get(String path) throws Exception {
