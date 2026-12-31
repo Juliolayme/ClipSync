@@ -61,7 +61,7 @@ What the receiver needs first, sealed for it alone. At most 2,900 bytes sealed.
 
 `A` is the account's key: `K` for a v 2 account, `hashed_password` for a v 1 account with encryption on. With encryption off there is no `device` parcel. `id` is the parcel's id as 16 raw bytes, `to` the id of the device as ASCII. `S` = 32 random bytes that stand only in the link. `P` is the public key in the receive link, `E` a fresh one of the visitor, both P-256, 65 bytes, checked to lie on the curve; `x` the ECDH x-coordinate.
 
-**What this does not give.** A dishonest server decides which device has which id, so it can give a parcel to another device of the same account (KEYS.md, section 11, has the same). It can hold parcels back, and give one out again: so a device remembers the last 1,000 `device` and `inbox` ids that it has taken and leaves them aside. After a new password old notes do not open any more.
+**What this does not give.** A dishonest server decides which device has which id, so it can give a parcel to another device of the same account (KEYS.md, section 11, has the same). It can hold parcels back, and give one out again: so a device remembers the last 1,000 `device` and `inbox` ids that it has taken and leaves them aside, and nothing else that the server says can push them out. After a new password old notes do not open any more.
 
 The sender of a `device` parcel can open its note too, and so can show what is waiting after a restart without keeping anything. For a `link` the creating device keeps `S`, the name and the address, sealed like its history; other devices see the link without its name and can only delete it.
 
