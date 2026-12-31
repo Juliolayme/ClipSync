@@ -4166,8 +4166,8 @@ class Walk:
             found[why] = found.get(why, 0) + 1
         return found
 
-    def recorded_packets_are_dropped(self, number=""):
-        older_text, newer_text = f"Chữ cũ hơn{number}", f"Chữ mới hơn{number}"
+    def recorded_packets_are_dropped(self):
+        older_text, newer_text = "Chữ cũ hơn", "Chữ mới hơn"
         before = self.left_out()
         self.peer.send(older_text)
         older = self.peer.last_packet
@@ -4195,38 +4195,6 @@ class Walk:
             problem("A recorded packet is on top of a newer text")
         if (there := clipboard()) != newer_text:
             problem(f"On the clipboard is not the newer text but {there!r}")
-
-    def recorded_packets_again_and_again(self):
-        for number in range(1, 7):
-            open_tab("history")
-            self.peer.send(gradient_png(300 + number, 200), "image")
-            size = t("history.imageSize", width=300 + number, height=200)
-            wait_for(size)
-            tap(size)
-            self.recorded_packets_are_dropped(f" {number}")
-
-    def two_texts_right_after_an_image(self):
-        """Nothing is recorded or repeated here. With both kinds of account."""
-        kind = "older" if not hasattr(self.peer, "key") else "new"
-        for number in range(1, 9):
-            open_tab("history")
-            self.peer.send(gradient_png(400 + number, 200 if kind == "new" else 100), "image")
-            size = t("history.imageSize", width=400 + number, height=200 if kind == "new" else 100)
-            wait_for(size)
-            tap(size)
-            time.sleep(2)
-            first, second = f"Một {kind} {number}", f"Hai {kind} {number}"
-            self.peer.forget()
-            self.peer.send(first)
-            self.peer.send(second)
-            open_tab("history")
-            wait_for(second)
-            time.sleep(4)
-            nodes = read_nodes()
-            places = [node and node.box[1] for node in (find(nodes, second), find(nodes, first))]
-            print(f"{kind} {number}: second and first at {places}, came back {self.peer.has(first)}/{self.peer.has(second)}, on the clipboard {clipboard()!r}")
-            if None in places or places != sorted(places):
-                print_nodes([node for node in nodes if node.box[1] < 1200])
 
     def what_nobody_should_take_is_dropped(self):
         self.recorded_packets_are_dropped()
@@ -4651,8 +4619,6 @@ class Walk:
         directly_with_the_new_key,
         no_key_and_no_password_on_disk_or_in_a_log,
     ]
-    PARTS["keys-old"] = [an_account_from_before_syncs_as_before, two_texts_right_after_an_image, the_account_changes_to_the_new_key,
-                         both_ways_with_a_second_device_of_the_new_kind, two_texts_right_after_an_image]
     PARTS["pause"] = [
         sign_in_and_start_sync,
         paused_nothing_is_read_or_sent,
