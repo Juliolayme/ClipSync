@@ -537,10 +537,11 @@ class HeldFilesTest {
         parcel.content.writeBytes(content)
         parcel.state = "ready"
         synchronized(server.parcels) { server.parcels[parcel.id] = parcel }
+        server.asked.clear()
         server.instead = { null }
         there.held.look()
         until("it says so") { parcel.state == "saved" }
-        assertEquals(1, there.shelf.saved.size)
+        assertFalse(server.asked.any { "/records/" in it })
     }
 
     @Test fun theEndIsToldAgainWhenNobodyHeardIt() {
