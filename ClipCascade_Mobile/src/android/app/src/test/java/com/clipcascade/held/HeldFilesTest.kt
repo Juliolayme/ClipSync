@@ -46,6 +46,7 @@ class HeldFilesTest {
         @Volatile var isBusy = false
         @Volatile var saves: (() -> Storage)? = null
         override var taken: String = remembers?.taken.orEmpty()
+        override val linkVault: HeldLinks.Vault = TestVault()
         val held = HeldFiles(this, key, { server.requests(login) }, limits)
 
         init { phones.add(this) }

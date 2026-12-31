@@ -161,6 +161,7 @@ internal enum class Outcome(val code: String, val cancel: String? = null) {
     HELD_MONTH("heldMonth"),
     HELD_NO_SPACE("heldNoSpace"),
     HELD_NOT_SAVED("heldNotSaved"),
+    LINK_NOT_KEPT("linkNotKept"),
 }
 
 /** Ends the transfer with an outcome of its own instead of LOST. */

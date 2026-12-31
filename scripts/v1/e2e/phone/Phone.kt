@@ -1,6 +1,7 @@
 package com.clipcascade.files
 
 import com.clipcascade.held.HeldFiles
+import com.clipcascade.held.HeldLinks
 import com.clipcascade.held.HeldRequest
 import com.clipcascade.held.HeldRequests
 import java.io.File
@@ -74,9 +75,15 @@ private class Picked(private val file: File, override val name: String) : Source
 }
 
 /** What stays on the phone when the app ends. */
-private class Kept {
+private class Kept : HeldLinks.Vault {
     @Volatile var taken = ""
     @Volatile var mayReceive = true
+    private var links: String? = null
+
+    override val server = ""
+    override val user = ""
+    override fun read() = links
+    override fun write(text: String) { links = text }
 }
 
 private class Phone(private val options: JsonObject, private val kept: Kept) : FileEngine.Host {
@@ -104,6 +111,7 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         override fun storage() = this@Phone.storage()
         override fun deviceName() = options.text("name")!!
         override var taken: String by kept::taken
+        override val linkVault = kept
         override fun changed() = Unit
         override fun busy(on: Boolean) = Unit
     }
