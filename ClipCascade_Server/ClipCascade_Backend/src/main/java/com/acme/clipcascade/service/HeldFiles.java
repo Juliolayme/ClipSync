@@ -9,6 +9,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.StandardOpenOption;
+import java.sql.Connection;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -82,6 +83,8 @@ public class HeldFiles {
     private final SignedInDevices signedInDevices;
     private final FileShareWebSocketHandler connections;
     private final Clock clock;
+    /** H2 writes to the disk up to a second later. When the power goes out before that, what a device was told would not be so. */
+    private final boolean isWrittenLater;
 
     private final List<Device> running = new ArrayList<>(); // One for each request with records.
     private final Set<String> written = new HashSet<>(); // Parcels to which something is just being added.
@@ -106,6 +109,8 @@ public class HeldFiles {
         this.signedInDevices = signedInDevices;
         this.connections = connections;
         this.clock = clock;
+        isWrittenLater = database.execute(
+                (Connection connection) -> "H2".equals(connection.getMetaData().getDatabaseProductName()));
         if (this.accountBytes == 0) {
             database.update("DELETE FROM held_parcels");
         }
@@ -471,6 +476,9 @@ public class HeldFiles {
     private void change(HeldParcel parcel, String state) {
         database.update("UPDATE held_parcels SET state = ?, ends_at = ? WHERE id = ?", state,
                 clock.millis() + KEPT.toMillis(), parcel.id());
+        if (isWrittenLater) {
+            database.execute("CHECKPOINT SYNC");
+        }
     }
 
     private void remove(HeldParcel parcel) {
