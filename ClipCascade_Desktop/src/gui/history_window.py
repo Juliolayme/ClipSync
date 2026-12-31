@@ -609,8 +609,8 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
 
     def _pin(self, item):
         def pinned(answer):
-            if answer == "stays_here":
-                self._flash(t("history_pin_stays_here"), self.theme.warn)
+            if answer is not None:
+                self._flash(t("history_pin_too_many" if answer == "too_many" else "history_pin_too_large"), self.theme.warn)
 
         self._request("pin", pinned, id=item["id"], pinned=not item["pinned"])
 

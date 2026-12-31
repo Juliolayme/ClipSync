@@ -169,8 +169,8 @@ class HistoryService:
         if store is not None:
             store.set_pinned(item_id, pinned)
             self._changed()
-            if pinned and self.config.data.get("sync_pins", True) and store.stays_here(item_id):
-                return "stays_here"
+            if pinned and self.config.data.get("sync_pins", True):
+                return store.stays_here(item_id)
         return None
 
     def pins_changed(self):

@@ -5,7 +5,8 @@
 //
 // A table is {id: entry}, entry = {n, p, row, gone, size}: `n` goes up with each
 // change by a person, `p` is 1 for pinned, `row` is the id of the item in the
-// history here or null, `gone` means pinned elsewhere but cleared here.
+// history here or null, `gone` means pinned elsewhere but cleared here. `new` is
+// only there for a pin made here that no other device has been told about yet.
 
 const MAX_TEXT = 1000000; // bytes
 const MAX_IMAGE = 10 * 1024 * 1024;
@@ -59,8 +60,8 @@ function pin(table, id, row, size) {
     entry.row = row;
     return true;
   }
-  if (!entry?.p && pinnedCount(table) >= MAX_PINNED) return false;
-  put(table, id, {n: entry ? Math.min(entry.n + 1, MAX_NUMBER) : 1, p: 1, row, gone: false, size});
+  if ((!entry?.p && pinnedCount(table) >= MAX_PINNED) || entry?.n >= MAX_NUMBER) return false;
+  put(table, id, {n: entry ? entry.n + 1 : 1, p: 1, row, gone: false, size, new: true});
   return true;
 }
 
@@ -83,16 +84,28 @@ function clear(table) {
 
 /* What another device says */
 
-const isNewer = (n, p, entry) => !entry || n > entry.n || (n === entry.n && p > entry.p);
+// With the same number the pin counts, but at the very last one the unpin:
+// otherwise nobody could undo that pin.
+const isNewer = (n, p, entry) => !entry || n > entry.n
+  || (n === entry.n && (n < MAX_NUMBER ? p > entry.p : p < entry.p));
 
-// Believes the other device if its entry is the newer one. Answers whether anything changed.
-function take(table, id, n, p, size) {
+// Believes the other device if its entry is the newer one. Answers whether it was believed.
+// `apart`: the two have not compared their tables yet. Then the other one cannot have known
+// of a new pin here when it unpinned, so the pin stays and gets the larger number.
+function take(table, id, n, p, size, apart = false) {
   const entry = table[id];
+  if (apart && entry?.p && entry.new && !p && n >= entry.n && n < MAX_NUMBER) {
+    entry.n = n + 1;
+    return false;
+  }
   if (!isNewer(n, p, entry) || (p && !entry?.p && pinnedCount(table) >= MAX_PINNED)) return false;
   put(table, id, {n, p, row: entry?.row ?? null, gone: false, size});
   if (!p) forgetOldest(table);
   return true;
 }
+
+// All that are connected know everything from here now.
+const compared = table => Object.values(table).forEach(entry => { delete entry.new; });
 
 // Pinned, and the content is not here yet.
 const isWanted = entry => entry.p === 1 && entry.row === null && !entry.gone;
@@ -108,15 +121,16 @@ const hasRoom = (table, id) => isText(id) || imagesSize(table) + table[id].size 
 const asState = (table, give = () => true) => Object.entries(table).map(([id, entry]) =>
   [id, entry.n, (entry.p ? PINNED : 0) | (entry.p && entry.row !== null && give(id) ? HAVE : 0), entry.size]);
 
-// The messages for a table: at least one, and only the last one asks.
-function pages(state, ask = false) {
+// The messages for these entries, at least one. For a whole table the last one says so by
+// having `ask`: true to get the other one's, false if this is the answer.
+function pages(state, ask) {
   const result = [];
   let at = 0;
   do {
     result.push({op: 'pins', state: state.slice(at, at + PAGE)});
     at += PAGE;
   } while (at < state.length);
-  if (ask) result[result.length - 1].ask = true;
+  if (ask !== undefined) result[result.length - 1].ask = ask;
   return result;
 }
 
@@ -138,7 +152,8 @@ const isPart = ({part, at, size, sum, age, data}) => isId(part) && whole(size, 1
 // Entries of a table that make none are left out.
 function read(body) {
   if (Array.isArray(body.state)) {
-    return {kind: 'state', entries: body.state.slice(0, 2 * PAGE).filter(isEntry), ask: body.ask === true};
+    const ask = typeof body.ask === 'boolean' ? body.ask : null;
+    return {kind: 'state', entries: body.state.slice(0, 2 * PAGE).filter(isEntry), ask};
   }
   if ('get' in body) {
     const {get, at} = body;
@@ -170,5 +185,5 @@ const parseTables = json => {
 
 module.exports = {
   MAX_TEXT, MAX_IMAGE, MAX_IMAGES, MAX_PINNED, MAX_UNPINNED, PAGE, PART, PARTS, PINNED, HAVE,
-  typeOf, letters, nameOf, pinnedCount, pin, unpin, clear, take, isWanted, hasRoom, asState, pages, read, parts, parseTables,
+  typeOf, letters, nameOf, pinnedCount, pin, unpin, clear, take, compared, isWanted, hasRoom, asState, pages, read, parts, parseTables,
 };

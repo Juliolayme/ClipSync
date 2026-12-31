@@ -2,6 +2,7 @@
 
 A table is {id: Entry as a dict}: "n" goes up with each change by a person, "p" is 1 for pinned, "row" is the item of
 the history here or None, "gone" means pinned elsewhere but cleared here, "size" is that of the content in bytes.
+"new" is only there for a pin made here that no other device has been told about yet.
 Plain functions on plain values, the same as in PinRules.js; docs/v1/pins_vectors.json holds both to it.
 """
 import base64
@@ -58,9 +59,9 @@ def pin(table, pin_id, row, size):
     if entry is not None and entry["p"] and not entry["gone"]:
         entry["row"] = row
         return True
-    if (entry is None or not entry["p"]) and pinned_count(table) >= MAX_PINNED:
+    if (entry is None or not entry["p"]) and pinned_count(table) >= MAX_PINNED or entry and entry["n"] >= MAX_NUMBER:
         return False
-    _put(table, pin_id, n=min(entry["n"] + 1, MAX_NUMBER) if entry else 1, p=1, row=row, gone=False, size=size)
+    _put(table, pin_id, n=entry["n"] + 1 if entry else 1, p=1, row=row, gone=False, size=size, new=True)
     return True
 
 
@@ -88,18 +89,32 @@ def _forget_oldest(table):
 # What another device says -----------------------------------------------------------
 
 def is_newer(n, p, entry):
-    return entry is None or (n, p) > (entry["n"], entry["p"])
+    """With the same number the pin counts, but at the very last one the unpin: otherwise nobody could undo that pin."""
+    return entry is None or n > entry["n"] or n == entry["n"] and (p > entry["p"] if n < MAX_NUMBER else p < entry["p"])
 
 
-def take(table, pin_id, n, p, size):
-    """Believe the other device if its entry is the newer one. Returns whether anything changed."""
+def take(table, pin_id, n, p, size, apart=False):
+    """Believe the other device if its entry is the newer one. Returns whether it was believed.
+
+    `apart`: the two have not compared their tables yet. Then the other one cannot have known of a new pin here when it
+    unpinned, so the pin stays and gets the larger number.
+    """
     entry = table.get(pin_id)
+    if apart and entry and entry["p"] and entry.get("new") and not p and entry["n"] <= n < MAX_NUMBER:
+        entry["n"] = n + 1
+        return False
     if not is_newer(n, p, entry) or p and not (entry and entry["p"]) and pinned_count(table) >= MAX_PINNED:
         return False
     _put(table, pin_id, n=n, p=p, row=entry["row"] if entry else None, gone=False, size=size)
     if not p:
         _forget_oldest(table)
     return True
+
+
+def compared(table):
+    """All that are connected know everything from here now."""
+    for entry in table.values():
+        entry.pop("new", None)
 
 
 def is_wanted(entry):
@@ -125,11 +140,12 @@ def as_state(table, give=lambda pin_id: True):
              entry["size"]] for pin_id, entry in table.items()]
 
 
-def pages(state, ask=False):
-    """The messages for a table: at least one, and only the last one asks."""
+def pages(state, ask=None):
+    """The messages for these entries, at least one. For a whole table the last one says so by having `ask`: True to get
+    the other one's, False if this is the answer."""
     starts = range(0, max(1, len(state)), PAGE)
-    return [{"op": "pins", "state": state[start:start + PAGE], **({"ask": True} if ask and start == starts[-1] else {})}
-            for start in starts]
+    return [{"op": "pins", "state": state[start:start + PAGE],
+             **({"ask": ask} if ask is not None and start == starts[-1] else {})} for start in starts]
 
 
 def _whole(value, least, most):
@@ -153,7 +169,7 @@ def read(body):
     ("none", id). None for one that makes no sense; entries that make none are left out."""
     if isinstance(body.get("state"), list):
         entries = [entry for entry in map(_read_entry, body["state"][:2 * PAGE]) if entry is not None]
-        return "state", entries, body.get("ask") is True
+        return "state", entries, body["ask"] if isinstance(body.get("ask"), bool) else None
     if "get" in body:
         at = body.get("at")
         return ("get", body["get"], at) if is_id(body["get"]) and _whole(at, 0, MAX_IMAGE) and at % PART == 0 else None

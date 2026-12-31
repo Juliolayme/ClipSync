@@ -22,11 +22,11 @@ test('names and limits are those of the other apps', () => {
 });
 
 test('which entry counts', () => {
-  for (const {what, mine, theirs, after} of vectors.take) {
+  for (const {what, mine, theirs: [n, p, apart], after, believed} of vectors.take) {
     const mineNow = table(mine);
-    const changed = rules.take(mineNow, 'x', ...theirs, 5);
+    const changed = rules.take(mineNow, 'x', n, p, 5, !!apart);
     assert.deepEqual(mineNow.x, after, what);
-    assert.equal(changed, JSON.stringify(mine) !== JSON.stringify(after), what);
+    assert.equal(changed, believed, what);
   }
 });
 
@@ -45,6 +45,7 @@ test('messages', () => {
   vectors.goodMessages.forEach(body => assert.notEqual(rules.read(body), null, JSON.stringify(body)));
   vectors.badMessages.forEach(body => assert.equal(rules.read(body), null, JSON.stringify(body)));
   assert.deepEqual(rules.read({state: vectors.entries.in}).entries, vectors.entries.kept);
+  assert.deepEqual([true, false, undefined, 1].map(ask => rules.read({state: [], ask}).ask), [true, false, null, null]);
 });
 
 test('limits and pages', () => {
@@ -59,6 +60,7 @@ test('limits and pages', () => {
   const pages = rules.pages(Array(1100).fill(['t', 1, 1, 1]), true);
   assert.deepEqual(pages.map(({state, ask}) => [state.length, ask]), [[500, undefined], [500, undefined], [100, true]]);
   assert.deepEqual(rules.pages([]), [{op: 'pins', state: []}]);
+  assert.deepEqual(rules.pages([], false), [{op: 'pins', state: [], ask: false}]);
 });
 
 test('parts make the content again', () => {

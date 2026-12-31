@@ -138,8 +138,8 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
     notify(t(sent ? 'history.copiedAndSent' : 'history.copiedNotice'), 'ok');
   }, [notify, resend, t]);
 
-  const pin = useCallback(entry => change(togglePinned(entry.id).then(shared => {
-    if (!shared && syncPins) notify(t('history.pinStaysHere'), 'warn');
+  const pin = useCallback(entry => change(togglePinned(entry.id).then(reason => {
+    if (reason && syncPins) notify(t(reason === 'tooMany' ? 'history.pinTooMany' : 'history.pinTooLarge'), 'warn');
   })), [change, notify, syncPins, t]);
   const open = useCallback(id => setOpenId(current => (current === id ? '' : id)), []);
 

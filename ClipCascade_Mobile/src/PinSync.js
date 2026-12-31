@@ -4,7 +4,6 @@
 // something may have changed.
 import * as history from './ClipboardHistory';
 import * as rules from './PinRules';
-import {getDataFromAsyncStorage} from './AsyncStorageManagement';
 import {isClipboardSyncEnabled, isTypeSharingEnabled, onPreferenceSaved} from './DevicePreferences';
 import {connectedDevices, onDevicesChanged, onPinMessage, sendPinMessage} from './FileSharing';
 import {isPaused, onPauseChanged} from './Pause';
@@ -15,7 +14,8 @@ let started = false;
 let queue = Promise.resolve();
 let isLookWaiting = false;
 
-let greeted = null; // the own id on the connection on which the others were asked
+let greeted = null; // the connection, and the switches, with which the others were told and asked
+const heard = new Set(); // devices whose whole table was heard since then
 let told = new Map(); // id → what the others know, as [n, flags], with HAVE only if they know it from here
 const have = new Map(); // device → the ids whose content it can give
 const failed = new Set(); // 'device id' that did not work on this connection
@@ -53,8 +53,13 @@ export const startPinSync = () => {
 
 /* What may happen now */
 
-const self = async () => (!isPaused() && (await isClipboardSyncEnabled('sync_pins')) && (await history.isHistoryEnabled())
-  ? connectedDevices().self : null);
+// Null when nothing may. When it changes, everything is compared again.
+const terms = async () => {
+  if (isPaused() || !(await isClipboardSyncEnabled('sync_pins')) || !(await history.isHistoryEnabled())) return null;
+  const [give, take] = [await mayGive(), await mayTake()];
+  const {self} = connectedDevices();
+  return self ? `${self} ${give} ${take}` : null;
+};
 const mayGive = () => isClipboardSyncEnabled('send_clipboard');
 const mayTake = () => isClipboardSyncEnabled('receive_clipboard');
 const mayShare = id => isTypeSharingEnabled(rules.typeOf(id));
@@ -67,7 +72,7 @@ const readState = async () => {
 /* Saying what is here */
 
 async function compare() {
-  const now = await self();
+  const now = await terms();
   if (!now) {
     greeted = null;
     stopFetching();
@@ -81,18 +86,20 @@ async function compare() {
 // Connected, or taking part again: tells the others everything and asks them for the same.
 async function begin(now) {
   stopFetching();
+  greeted = null; // If this fails, the next look begins again.
   told = new Map();
+  heard.clear();
   have.clear();
   failed.clear();
-  await history.beginPins(await getDataFromAsyncStorage('username'));
-  greeted = now;
+  await history.beginPins();
   const state = await readState();
   const ask = await mayTake();
   for (const device of connectedDevices().devices) await sendTable(device, state, ask);
   noteTold(state);
+  greeted = now;
 }
 
-const sendTable = async (device, state, ask = false) => {
+const sendTable = async (device, state, ask) => {
   for (const body of rules.pages((await mayGive()) ? state : [], ask)) await sendPinMessage(device, body);
 };
 
@@ -110,12 +117,19 @@ async function tellChanges() {
     for (const device of connectedDevices().devices) await sendTable(device, changes);
   }
   noteTold(state);
+  await noteCompared();
+}
+
+// From now on an unpin from one of the others means that somebody saw the pin.
+async function noteCompared() {
+  const {devices} = connectedDevices();
+  if (devices.length && devices.every(device => heard.has(device)) && (await mayGive())) await history.pinsCompared();
 }
 
 /* What the others say */
 
 async function hear(device, body) {
-  const now = await self();
+  const now = await terms();
   if (!now || now !== greeted) return; // They are asked again when this phone takes part.
   const message = rules.read(body);
   if (message?.kind === 'state') {
@@ -143,9 +157,12 @@ async function hearState(device, {entries, ask}) {
       }
     }
     // The others have heard of these from the same device, or are asked by it.
-    for (const [id, n, flags] of await history.takePins(entries)) told.set(id, [n, flags & rules.PINNED]);
+    const news = await history.takePins(entries, !heard.has(device));
+    for (const [id, n, flags] of news) told.set(id, [n, flags & rules.PINNED]);
+    if (ask !== null) heard.add(device);
   }
-  if (ask) await sendTable(device, await readState());
+  if (ask) await sendTable(device, await readState(), false);
+  await tellChanges();
   await fetchNext();
 }
 

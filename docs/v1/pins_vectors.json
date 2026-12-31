@@ -40,7 +40,8 @@
     "row": null,
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": true
   },
   {
    "what": "nothing known, unpinned there",
@@ -55,7 +56,8 @@
     "row": null,
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": true
   },
   {
    "what": "larger number wins, unpinned",
@@ -76,7 +78,8 @@
     "row": "a",
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": true
   },
   {
    "what": "larger number wins, pinned",
@@ -97,7 +100,8 @@
     "row": "a",
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": true
   },
   {
    "what": "smaller number loses",
@@ -118,7 +122,8 @@
     "row": null,
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": false
   },
   {
    "what": "both changed at once: pinned wins",
@@ -139,7 +144,8 @@
     "row": "a",
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": true
   },
   {
    "what": "both changed at once, seen from the other side",
@@ -160,7 +166,8 @@
     "row": "a",
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": false
   },
   {
    "what": "the same again changes nothing",
@@ -181,7 +188,8 @@
     "row": "a",
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": false
   },
   {
    "what": "cleared here and nothing new there",
@@ -202,7 +210,8 @@
     "row": null,
     "gone": true,
     "size": 5
-   }
+   },
+   "believed": false
   },
   {
    "what": "cleared here, then pinned anew there",
@@ -223,7 +232,8 @@
     "row": null,
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": true
   },
   {
    "what": "cleared here, unpinned there",
@@ -244,7 +254,221 @@
     "row": null,
     "gone": false,
     "size": 5
-   }
+   },
+   "believed": true
+  },
+  {
+   "what": "the last number, unpinned there",
+   "mine": {
+    "n": 2147483648,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2147483648,
+    0
+   ],
+   "after": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "the last number, pinned there",
+   "mine": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2147483648,
+    1
+   ],
+   "after": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": false
+  },
+  {
+   "what": "a new pin that the other one has heard of",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    2,
+    0
+   ],
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "a new pin, unpinned there long ago",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    2,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 3,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "believed": false
+  },
+  {
+   "what": "a new pin, the same number there",
+   "mine": {
+    "n": 4,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    4,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 5,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "believed": false
+  },
+  {
+   "what": "a new pin with a larger number",
+   "mine": {
+    "n": 5,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    4,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 5,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "believed": false
+  },
+  {
+   "what": "a pin that is not new, unpinned while apart",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "a new pin, pinned there as well",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    3,
+    1,
+    "apart"
+   ],
+   "after": {
+    "n": 3,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "a new pin against the last number",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    2147483648,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
   }
  ],
  "person": [
@@ -257,7 +481,8 @@
     "p": 1,
     "row": "a",
     "gone": false,
-    "size": 5
+    "size": 5,
+    "new": true
    }
   },
   {
@@ -275,7 +500,8 @@
     "p": 1,
     "row": "a",
     "gone": false,
-    "size": 5
+    "size": 5,
+    "new": true
    }
   },
   {
@@ -293,7 +519,8 @@
     "p": 1,
     "row": "a",
     "gone": false,
-    "size": 5
+    "size": 5,
+    "new": true
    }
   },
   {
@@ -315,6 +542,24 @@
    }
   },
   {
+   "what": "pin at the last number",
+   "do": "pin",
+   "mine": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
    "what": "unpin",
    "do": "unpin",
    "mine": {
@@ -323,6 +568,25 @@
     "row": "a",
     "gone": false,
     "size": 5
+   },
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
+   "what": "unpin a new pin",
+   "do": "unpin",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
    },
    "after": {
     "n": 2,

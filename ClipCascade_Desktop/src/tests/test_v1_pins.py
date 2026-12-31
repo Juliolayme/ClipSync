@@ -45,9 +45,10 @@ class TestVectors(unittest.TestCase):
     def test_which_entry_counts(self):
         for case in self.vectors["take"]:
             table = {} if case["mine"] is None else {"x": copy.deepcopy(case["mine"])}
-            changed = rules.take(table, "x", *case["theirs"], 5)
+            number, pinned, *apart = case["theirs"]
+            changed = rules.take(table, "x", number, pinned, 5, apart=bool(apart))
             self.assertEqual(table["x"], case["after"], case["what"])
-            self.assertEqual(changed, case["mine"] != case["after"], case["what"])
+            self.assertEqual(changed, case["believed"], case["what"])
 
     def test_what_a_person_does(self):
         do = {"pin": lambda table: rules.pin(table, "x", "a", 5), "unpin": lambda table: rules.unpin(table, "x"),
@@ -62,7 +63,8 @@ class TestVectors(unittest.TestCase):
             self.assertIsNotNone(rules.read(body), body)
         for body in self.vectors["badMessages"]:
             self.assertIsNone(rules.read(body), body)
-        self.assertEqual(rules.read({"state": self.vectors["entries"]["in"]}), ("state", self.vectors["entries"]["kept"], False))
+        self.assertEqual(rules.read({"state": self.vectors["entries"]["in"]}), ("state", self.vectors["entries"]["kept"], None))
+        self.assertEqual([rules.read({"state": [], "ask": ask})[2] for ask in (True, False, 1, "x")], [True, False, None, None])
 
 
 class TestRules(unittest.TestCase):
@@ -88,9 +90,37 @@ class TestRules(unittest.TestCase):
             self.assertEqual(known[1], known[2])
 
     @staticmethod
-    def tell(one, other):
+    def tell(one, other, apart=False):
         for pin_id, number, flags, size in rules.as_state(one):
-            rules.take(other, pin_id, number, flags & rules.PINNED, size)
+            rules.take(other, pin_id, number, flags & rules.PINNED, size, apart)
+
+    def meet(self, one, other):
+        for apart in (True, False):
+            self.tell(one, other, apart)
+            self.tell(other, one, apart)
+        rules.compared(one)
+        rules.compared(other)
+
+    def test_devices_that_compare_as_they_do_end_alike_and_lose_no_new_pin(self):
+        for seed in range(300):
+            chance = random.Random(seed)
+            tables = [{} for _ in range(3)]
+            for _ in range(12):
+                table, pin_id = chance.choice(tables), chance.choice("ab")
+                (rules.unpin if pin_id in table and chance.random() < 0.5 else lambda *args: rules.pin(*args, "row", 1))(table, pin_id)
+                if chance.random() < 0.3:
+                    one, other = chance.sample(tables, 2)
+                    new = {pin_id for table in (one, other) for pin_id, entry in table.items() if entry.get("new")}
+                    self.meet(one, other)
+                    for pin_id in new:
+                        self.assertEqual((one[pin_id]["p"], other[pin_id]["p"]), (1, 1))
+                        self.assertEqual(one[pin_id]["n"], other[pin_id]["n"])
+            for _ in range(2):
+                for one, other in itertools.combinations(tables, 2):
+                    self.meet(one, other)
+            known = [{pin_id: (entry["n"], entry["p"]) for pin_id, entry in table.items()} for table in tables]
+            self.assertEqual(known[0], known[1])
+            self.assertEqual(known[1], known[2])
 
     def test_limits(self):
         table = {}
@@ -111,6 +141,7 @@ class TestRules(unittest.TestCase):
         self.assertEqual([page.get("ask") for page in pages], [None, None, True])
         self.assertLess(len(json.dumps(pages[0])), 45_000)
         self.assertEqual(rules.pages([]), [{"op": "pins", "state": []}])
+        self.assertEqual(rules.pages([], ask=False), [{"op": "pins", "state": [], "ask": False}])
 
     def test_parts_make_the_content_again(self):
         content = random.Random(1).randbytes(300_001)
@@ -186,8 +217,14 @@ class TestTable(StoreCase):
         for row in (here, large):
             store.set_pinned(row, True)
         self.assertEqual(store.pins(), {})
-        self.assertFalse(store.stays_here(here))  # That was somebody's choice.
-        self.assertTrue(store.stays_here(large))
+        self.assertIsNone(store.stays_here(here))  # That was somebody's choice.
+        self.assertEqual(store.stays_here(large), "too_large")
+        real, rules.MAX_PINNED = rules.MAX_PINNED, 0
+        self.addCleanup(setattr, rules, "MAX_PINNED", real)
+        store.set_pinned(small := store.add_text("nhỏ"), True)
+        self.assertEqual(store.stays_here(small), "too_many")
+        store.set_pinned(small, False)
+        rules.MAX_PINNED = real
         store.was_sent(here)
         self.assertEqual(len(store.pins()), 1)
 
@@ -201,6 +238,31 @@ class TestTable(StoreCase):
         self.assertEqual(len(store.pins()), 1)
         store.begin_pins("lan")
         self.assertEqual(list(store.pins()), [rules.name_of("text", "của Lan".encode())])
+
+    def test_unpinned_under_one_account_and_pinned_under_another(self):
+        store = self.begin()
+        row = store.add_text("một")
+        store.set_pinned(row, True)
+        store.set_pinned(row, False)
+        store.begin_pins("binh")
+        store.set_pinned(row, True)
+        store.begin_pins("lan")
+        self.assertEqual(list(self.known(store).values()), [(2, 0, True, False)])
+
+    def test_a_photo_of_a_phone_stays_the_file_that_it_is(self):
+        """As a PNG it would be several times as large: too large to be kept, or to be given to a third device."""
+        photo = encoded(Image.effect_noise((3000, 2400), 60).convert("RGB"), "JPEG")
+        store = self.begin()
+        first = store.add_image(photo)  # It came by the clipboard before, and is a PNG here.
+        self.assertGreater(len(store.get(first)[1]), rules.MAX_IMAGE)
+        name = rules.name_of("image", photo)
+        for _ in range(2):
+            store.take_pins([[name, 1, 3, len(photo)]])
+            self.assertTrue(store.pin_arrived(name, photo, 0))
+            self.assertEqual(store.pin_content(name)[0], photo)
+            self.assertEqual(store.pins()[name]["size"], len(photo))
+            self.assertEqual([(item["width"], item["height"], item["pinned"]) for item in store.list()], [(3000, 2400, True)])
+            store = self.begin(path=None)  # And now where it was not.
 
     def test_a_pin_arrives(self):
         store = self.begin()
@@ -387,6 +449,85 @@ class TestSync(PinsCase):
         pc.start()
         phone.start()
         wait(lambda: pc.pinned == phone.pinned == {"a", "c"}, "both alike")
+
+    def test_a_new_pin_meets_an_old_unpin(self):
+        """Neither saw the other: it stays pinned, also when it was pinned before the app was updated."""
+        for first, second in (("pc", "phone"), ("phone", "pc")):
+            with self.subTest(starts=first):
+                devices = {name: self.device(name) for name in (first, second)}
+                devices["phone"].stop()
+                row = devices["pc"].add("một")
+                devices["pc"].history.set_pinned(row, False)
+                devices["pc"].stop()
+                devices["phone"].add("một")
+                devices[first].start()
+                devices[second].start()
+                wait(lambda: all(device.pinned == {"một"} for device in devices.values()), "the pin on both")
+                devices["pc"].history.set_pinned(row, False)  # And now with everybody's knowledge.
+                wait(lambda: not devices["phone"].pinned, "the unpin")
+                self.settle()
+                self.assertEqual(devices["pc"].pinned, set())
+                for device in devices.values():
+                    device.stop()
+
+    def test_unpinning_a_pin_that_has_just_been_made(self):
+        pc, phone = self.two()
+        wait(lambda: phone.files.signals.devices and pc.files.signals.devices, "each other")
+        self.settle()
+        pc.add("một")
+        wait(lambda: phone.pinned, "the pin")
+        phone.history.set_pinned(phone.row("một"), False)
+        wait(lambda: not pc.pinned, "the unpin")
+        self.settle()
+        self.assertEqual((pc.pinned, phone.pinned), (set(), set()))
+
+    def test_a_switch_that_was_off_for_a_while(self):
+        pc, phone = self.two()
+        wait(lambda: phone.files.signals.devices and pc.files.signals.devices, "each other")
+        for number, (name, sender, other) in enumerate((("send_clipboard", phone, pc), ("receive_clipboard", pc, phone))):
+            phone.config.data[name] = False
+            phone.pins.look()
+            sender.add(f"mục {number}")
+            self.settle()
+            self.assertNotIn(f"mục {number}", other.pinned)
+            phone.config.data[name] = True
+            phone.pins.look()
+            wait(lambda: f"mục {number}" in other.pinned, f"what waited for {name}")
+
+    def test_a_failure_while_beginning(self):
+        pc, phone = self.device("pc"), self.device("phone")
+        phone.stop()
+        pc.add("một")
+        real, failures = phone.store.pins, []
+
+        def pins():
+            if not failures:
+                failures.append(True)
+                raise OSError("busy")
+            return real()
+
+        phone.store.pins = pins
+        phone.start()
+        wait(lambda: failures, "the failure")
+        self.settle()
+        phone.pins.look()
+        wait(lambda: phone.pinned == {"một"}, "a new beginning")
+
+    def test_a_photo_goes_through_a_computer_to_a_third_device(self):
+        pc, phone = self.two()
+        photo = encoded(Image.effect_noise((2600, 2200), 60).convert("RGB"), "JPEG")
+        name = rules.name_of("image", photo)
+        phone.store.take_pins([[name, 1, 1, len(photo)]])  # A phone keeps the file as it is.
+        phone.store.pin_arrived(name, photo, 0)
+        phone.pins.look()
+        wait(lambda: pc.pinned, "the photo", 20)
+        phone.stop()
+        tablet = self.device("tablet")
+        wait(lambda: tablet.pinned, "the photo from the computer", 20)
+        self.assertEqual(tablet.store.pin_content(name)[0], photo)
+        tablet.history.set_pinned(tablet.store.list()[0]["id"], False)
+        phone.start()
+        wait(lambda: not phone.pinned and not pc.pinned, "the unpin on all")
 
     def test_large_content_and_pictures(self):
         pc, phone = self.two()

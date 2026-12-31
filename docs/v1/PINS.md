@@ -15,7 +15,9 @@ Viết ngày 31/12/2026. Phần dưới viết bằng tiếng Anh vì dành cho 
 - Lúc tạm dừng đồng bộ thì mục ghim cũng dừng, hết tạm dừng thì các máy đối chiếu lại.
 - Tắt được riêng: khay trên máy tính, và mục Lịch sử trong Cài đặt trên điện thoại.
 
-**Giới hạn:** chữ tối đa khoảng 1 MB, ảnh tối đa 10 MB mỗi mục. Mục lớn hơn vẫn ghim được nhưng chỉ ở máy đó, app nói rõ lúc bạn ghim. Mỗi máy nhận tối đa 100 MB ảnh ghim và 1.000 mục.
+**Giới hạn:** chữ tối đa khoảng 1 MB, ảnh tối đa 10 MB mỗi mục. Mục lớn hơn vẫn ghim được nhưng chỉ ở máy đó, app nói rõ lúc bạn ghim. Mỗi máy nhận tối đa 100 MB ảnh ghim và 1.000 mục. Máy tính không nhận ảnh trên 64 megapixel.
+
+**Cần biết:** app nhận ra tài khoản bằng tên đăng nhập. Nếu bạn có hai máy chủ khác nhau mà dùng cùng một tên đăng nhập trên cùng một máy, mục ghim của tên đó đi sang cả hai.
 
 ---
 
@@ -39,12 +41,15 @@ n      1, 2, 3 …          one more with each change by a person
 p      1 pinned, 0 not
 row    the item of the history here, or none
 gone   pinned elsewhere, but cleared from this device
+new    pinned here, and no other device has been told yet
 size   bytes of the content
 ```
 
-The content of a text is its UTF-8, that of an image its file. An `id` is only a name: for an image that another system wrote anew the name stays the one from the first device. It never leaves the devices unsealed, and it is not on the disk in the clear, because the hash of a short text can be guessed.
+The content of a text is its UTF-8, that of an image its file. An `id` is only a name: for an image that a device wrote anew the name and the `size` stay those from the first one. A computer keeps the photo of a phone as the JPEG that it is; as a PNG it could be ten times as large, too large to be given to a third device. It never leaves the devices unsealed, and it is not on the disk in the clear, because the hash of a short text can be guessed.
 
-**(n, p) decides.** Of two entries the one with the larger `n` counts; with the same `n` the pinned one. That is a total order, so all devices end with the same entry whatever they hear first.
+**(n, p) decides.** Of two entries the one with the larger `n` counts; with the same `n` the pinned one. That is a total order, so all devices end with the same entry whatever they hear first. (At the last number, 2^31, the unpinned one counts, and nobody can pin it again. Otherwise one bad device could make a pin that nobody can undo.)
+
+**A `new` pin is not undone by an unpin from before.** The numbers alone would do that: pinned and unpinned on the computer is `n` 2, pinned for the first time on a phone that never heard of it is `n` 1. So as long as a device has not heard the whole table of another one on this connection, its `new` pin that meets an unpin with the same or a larger `n` stays, and gets that `n`+1. `new` goes when all connected devices have been told and their tables were heard; from then on an unpin means that somebody saw the pin. What remains: a third device that was away all the time, with an unpin that nobody else had heard of, still wins.
 
 | What happens here | Entry |
 |---|---|
@@ -54,9 +59,9 @@ The content of a text is its UTF-8, that of an image its file. An `id` is only a
 | A newer entry with `p` 0 | The item is unpinned, stays, and starts new 30 days |
 | A newer entry with `p` 1 | An item that is still here is pinned, otherwise the content is wanted. No longer `gone` |
 
-**At the start, and when somebody signs in,** the table is compared with the history, because an older version of the app may have worked with it: pinned here but not in the table → pin; pinned there but unpinned here → unpin; the item has disappeared → `gone`, **never** an unpin. So a history that was lost or could not be opened never unpins anything elsewhere.
+**At the start, and when somebody signs in,** also without a network, with encryption off or with the switch off, the table is compared with the history, because an older version of the app may have worked with it: pinned here but not in the table → pin; pinned there but unpinned here → unpin; the item has disappeared → `gone`, **never** an unpin. So a history that was lost or could not be opened never unpins anything elsewhere.
 
-**Not in the table:** items marked "here only" (D131), texts over 1,000,000 bytes, images over 10 MiB, and items beyond 1,000 pinned ones. They are pinned on this device only. An item pinned with one account does not go to another one: it is taken in only while no other account here has it as pinned.
+**Not in the table:** items marked "here only" (D131), texts over 1,000,000 bytes, images over 10 MiB, and items beyond 1,000 pinned ones. They are pinned on this device only. An item pinned with one account does not go to another one: it is taken in only while no other account here has it as pinned. An account is a username here, as in the notes of KEYS.md: the address of a server at home changes too often to be part of it, and leaving pins behind each time would be worse. Two servers with the same username on one device therefore share its pins.
 
 Unpinned entries are kept so that a device that was away hears of them, the last 1,000 that changed. A device that was away for longer than that brings such a pin back.
 
@@ -73,15 +78,15 @@ Two images with the same pixels but different files are one item on a computer. 
 {"op":"pins","none":"iW3s…"}
 ```
 
-- **`state`**: entries `[id, n, flags, size]`; flags 1 pinned, 2 the sender can give the content. At most 500 in one message, more in further ones. `ask` (in the last one) asks for the other's table in return; the answer never asks.
-- **Who begins:** a device sends its table with `ask` to every device with the word when it has connected, and again when it takes part again (after a pause, after the switch was off). Nobody else has to do anything when a device appears.
+- **`state`**: entries `[id, n, flags, size]`; flags 1 pinned, 2 the sender can give the content. At most 500 in one message, more in further ones. When it is the whole table, the last message has `ask`: true asks for the other's table in return, false is in the answer. Without `ask` it is a change.
+- **Who begins:** a device sends its table with `ask` to every device with the word when it has connected, and again when it takes part again (after a pause, after the switch was off, after sending or receiving was switched). Nobody else has to do anything when a device appears.
 - **A change** goes at once to all of them as a `state` with the entries that changed. So does the news that a wanted content has arrived, for others that want it too.
 - **`get`** asks for up to 8 parts from `at` on. The answer is that many `part`s, or `none`. A part has 30,000 bytes, the last one fewer. `at` is a multiple of 30,000. The next `get` goes out when these have arrived, so no more than 0.5 MB are ever on their way, far below the 8 MiB at which the server closes a slow connection.
 - `sum` is the hash of the whole as this sender has it. The receiver compares it at the end, for a text also with the `id`. `age` is how many seconds ago the item was last used there, so that the order is about the same.
 - One content at a time. 20 s without a part: leave it, take the next one, and try this one again when a device says that it has it.
 - What is not of this form is left out: `n` from 1 to 2^31, `size` up to the limits above. A word that is not known is ignored.
 
-**When nothing goes out or comes in:** paused, history off, the switch off, encryption off. `send_clipboard` off: no `state`, no `part`. `receive_clipboard` off: `state` is ignored, and no `ask`. Pictures off: images are neither given nor wanted. What a person changes meanwhile stays in the table and goes out afterwards.
+**When nothing goes out or comes in:** paused, history off, the switch off, encryption off. `send_clipboard` off: only an empty `state`, no `part`. `receive_clipboard` off: `state` is ignored, and `ask` is false. Pictures off: images are neither given nor wanted. What a person changes meanwhile stays in the table and goes out afterwards.
 
 A received pin goes into the history only. It never touches the clipboard, and makes no notification.
 

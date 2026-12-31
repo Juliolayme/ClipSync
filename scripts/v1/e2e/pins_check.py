@@ -45,7 +45,7 @@ def start(account, own_key):
         app.wait_ready(90)
     assert all(app.ask("account")["own_key"] == own_key for app in pair)
     for one, other in (pair, pair[::-1]):
-        wait(lambda: any(device["features"][-1:] == ["pins"] for device in one.ask("files", do="snapshot")["devices"]), "each other", 30)
+        wait(lambda: any(device["features"][-1:] == ["pins"] for device in one.ask("files", do="state")["devices"]), "each other", 30)
     return "two apps signed in"
 
 

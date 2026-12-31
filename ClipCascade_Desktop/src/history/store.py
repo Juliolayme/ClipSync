@@ -30,6 +30,7 @@ COUNTED_GAP_SEC = 24 * 60 * 60
 # One item may not crowd out the rest. Larger copies still sync as usual, but
 # are not kept: 2 MiB is about 700 pages of text, 20 MiB fits a 4K screenshot.
 MAX_TEXT_BYTES = 2 * 1024 * 1024
+PHOTOS = ("PNG", "JPEG", "MPO")  # As a phone makes them. As PNG they would be up to ten times as large.
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 64_000_000
 MAX_TOTAL_IMAGE_BYTES = 200 * 1024 * 1024  # Unpinned images together.
@@ -190,8 +191,11 @@ class SealedFile:
             self._db.close()
 
 
-def prepare_image(content):
-    """Return (png bytes, pixels for the digest, size, thumbnail), or None if it is too large."""
+def prepare_image(content, keep=("PNG",)):
+    """Return (the bytes of a file, pixels for the digest, size, thumbnail), or None if it is too large.
+
+    `keep`: the kinds of file that stay as they are. Everything else becomes a PNG.
+    """
     if isinstance(content, (bytes, bytearray)):
         source = bytes(content)
         image = Image.open(io.BytesIO(source))
@@ -200,7 +204,7 @@ def prepare_image(content):
     if image.width * image.height > MAX_IMAGE_PIXELS:
         return None
     image.load()
-    if source is not None and image.format == "PNG":
+    if source is not None and image.format in keep:
         png = source
     else:
         with io.BytesIO() as output:
@@ -465,7 +469,7 @@ class HistoryStore(SealedFile):
             return None
 
     def get(self, row_id):
-        """Return (kind, content), with text as str and an image as PNG bytes, or None."""
+        """Return (kind, content), with text as str and an image as the bytes of a PNG or JPEG file, or None."""
         found = self._read(row_id, "content")
         if found is None:
             return None
@@ -596,6 +600,10 @@ class HistoryStore(SealedFile):
                 self._take_in_pin(row_id)
         return table
 
+    def _is_pinned_by_another(self, row_id):
+        return any(entry["p"] and entry["row"] == row_id for account, table in self._pin_tables.items()
+                   if account != self._pin_account for entry in table.values())
+
     def begin_pins(self, account):
         """From now on pins are shared with the devices of this account. An older version of the app, which knows
         nothing of the table, may have changed the items since it was written."""
@@ -610,7 +618,7 @@ class HistoryStore(SealedFile):
                     entry["row"], entry["gone"] = None, bool(entry["p"])
                 elif entry["p"] and not rows[row_id]:
                     rules.unpin(table, pin_id)
-                elif not entry["p"] and rows[row_id]:
+                elif not entry["p"] and rows[row_id] and not self._is_pinned_by_another(row_id):
                     rules.pin(table, pin_id, row_id, entry["size"])
             self._compare_pins()
             self._save_pins()
@@ -622,7 +630,13 @@ class HistoryStore(SealedFile):
             self._save_pins()
             return {pin_id: dict(entry) for pin_id, entry in table.items()}
 
-    def take_pins(self, entries):
+    def pins_compared(self):
+        """The other devices know all of the table now."""
+        with self._lock, self._transaction():
+            rules.compared(self._pin_table())
+            self._save_pins()
+
+    def take_pins(self, entries, apart=False):
         """What another device knows, as in a message. Returns the entries that were news here."""
         taken = []
         with self._lock, self._transaction():
@@ -630,7 +644,7 @@ class HistoryStore(SealedFile):
             for entry in entries:
                 pin_id, number, flags, size = entry
                 pinned = flags & rules.PINNED
-                if not rules.take(table, pin_id, number, pinned, size):
+                if not rules.take(table, pin_id, number, pinned, size, apart):
                     continue
                 taken.append(entry)
                 row_id = table[pin_id]["row"]
@@ -641,9 +655,14 @@ class HistoryStore(SealedFile):
         return taken
 
     def stays_here(self, row_id):
-        """Whether an item is pinned on this device only although nobody chose that: it is too large, or one too many."""
+        """Why an item is pinned on this device only although nobody chose that: "too_large", "too_many" or None."""
         with self._lock:
-            return self._pin_account is not None and self._pin_of(row_id) is None and not self.is_here(row_id)
+            if self._pin_account is None or self._pin_of(row_id) is not None or self.is_here(row_id):
+                return None
+            found = self._read(row_id, "content")
+            if found is None:
+                return None
+            return "too_many" if rules.fits(found[0], len(found[1])) else "too_large"
 
     def pin_content(self, pin_id):
         """Return (content as bytes, seconds since it was used), or None."""
@@ -662,7 +681,7 @@ class HistoryStore(SealedFile):
                 text = content.decode("utf-8")
                 values = self._text_values(text, content) if text.strip() else None
             else:
-                prepared = prepare_image(content)
+                prepared = prepare_image(content, keep=PHOTOS)
                 values = None if prepared is None else self._image_values(prepared)
         except Exception as error:  # Whatever the decoder says about a file that is none.
             logging.warning("Clipboard history: a pinned item from another device could not be read (%s)",
@@ -681,8 +700,12 @@ class HistoryStore(SealedFile):
             row_id, is_new = self._insert(now, now - age, rules.kind_of(pin_id), REMOTE, (), pinned=True, **values)
             if not is_new:
                 self._db.execute("UPDATE items SET pinned = 1, keep_from = ? WHERE id = ?", (now, row_id))
+                if rules.kind_of(pin_id) == "image":
+                    # The one that is here may be too large to be given to others. This one is not.
+                    self._db.execute(
+                        "UPDATE items SET content = ? WHERE id = ? AND length(content) > ?",
+                        (self._sealer.seal(content, row_id, "image", "content"), row_id, len(content) + 64))
             other = self._pin_of(row_id)
-            entry["size"] = len(values["content"])
             if other is not None and table[other]["p"]:
                 # Two names for the same picture. Every device lets go of the same one.
                 kept, left = sorted((pin_id, other))

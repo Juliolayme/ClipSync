@@ -35,7 +35,8 @@ class PinSync:
         self._waiting = threading.Event()  # A look at everything is in the queue already.
         self._thread = threading.Thread(target=self._run, name="Pins", daemon=True)
         self._store = None  # The one that knows about the pins of this account.
-        self._greeted = None  # The own id on the connection on which the others were asked.
+        self._greeted = None  # The connection, and the switches, with which the others were told and asked.
+        self._compared = set()  # Ids of devices whose whole table was heard since then.
         self._told = {}  # Id: what the others know, as (n, flags), with HAVE only if they know it from here.
         self._have = {}  # Device id: the ids whose content it can give.
         self._failed = set()  # (device id, pin id) that did not work on this connection.
@@ -87,6 +88,10 @@ class PinSync:
     def _allows(self, name):
         return bool(self._config.data.get(name, True))
 
+    def _terms(self):
+        """When one of these changes, everything is compared again."""
+        return self._files.signals.own_id, self._allows("send_clipboard"), self._allows("receive_clipboard")
+
     def _allows_kind(self, pin_id):
         return pin_id[0] == "t" or self._allows("enable_image_sharing")
 
@@ -130,9 +135,8 @@ class PinSync:
         if store is None or not self._is_on():
             self._greeted = self._fetch = None
             return
-        own_id = self._files.signals.own_id
-        if own_id != self._greeted:
-            self._begin(own_id)
+        if self._terms() != self._greeted:
+            self._begin()
         else:
             self._tell_changes()
         self._fetch_next()
@@ -143,9 +147,11 @@ class PinSync:
     def _state(self):
         return rules.as_state(self._store.pins(), self._allows_kind)
 
-    def _begin(self, own_id):
+    def _begin(self):
         """Connected, or taking part again: tell the others everything and ask them for the same."""
-        self._greeted, self._fetch = own_id, None
+        self._greeted = self._fetch = None  # If this fails, the next look begins again.
+        terms = self._terms()
+        self._compared.clear()
         self._told.clear()
         self._have.clear()
         self._failed.clear()
@@ -153,8 +159,9 @@ class PinSync:
         for device_id in self._others():
             self._send_table(device_id, state, ask=self._allows("receive_clipboard"))
         self._note_told(state)
+        self._greeted = terms
 
-    def _send_table(self, device_id, state, ask=False):
+    def _send_table(self, device_id, state, ask=None):
         for body in rules.pages(state if self._allows("send_clipboard") else [], ask):
             self._send(device_id, body)
 
@@ -168,6 +175,13 @@ class PinSync:
             for device_id in self._others():
                 self._send_table(device_id, changes)
         self._note_told(state)
+        self._note_compared()
+
+    def _note_compared(self):
+        """From now on an unpin from one of the others means that somebody saw the pin."""
+        others = self._others()
+        if others and self._allows("send_clipboard") and self._compared.issuperset(others):
+            self._store.pins_compared()
 
     def _is_news(self, pin_id, number, flags):
         known, before = self._told.get(pin_id, (0, 0))
@@ -184,7 +198,7 @@ class PinSync:
     # What the others say ------------------------------------------------------------
 
     def _on_message(self, device_id, body):
-        if self._greeted is None or self._greeted != self._files.signals.own_id or not self._is_on() or self._open() is None:
+        if self._greeted is None or self._greeted != self._terms() or not self._is_on() or self._open() is None:
             return  # They are asked again when this device takes part.
         message = rules.read(body)
         if message is None:
@@ -208,13 +222,16 @@ class PinSync:
                     self._failed.discard((device_id, pin_id))
                 else:
                     have.discard(pin_id)
-            taken = self._store.take_pins(entries)
+            taken = self._store.take_pins(entries, apart=device_id not in self._compared)
             # The others have heard of these from the same device, or are asked by it.
             self._told.update({pin_id: (number, flags & rules.PINNED) for pin_id, number, flags, _ in taken})
             if taken:
                 self._history.pins_changed()
+            if ask is not None:
+                self._compared.add(device_id)
         if ask:
-            self._send_table(device_id, self._state())
+            self._send_table(device_id, self._state(), ask=False)
+        self._tell_changes()
         self._fetch_next()
 
     def _on_question(self, device_id, pin_id, at):

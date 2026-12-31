@@ -36,6 +36,7 @@ class Device {
         if (changed) hub.line = hub.line.then(() => { if (target.id === to) target.emit('PINS', {from: id, body: JSON.stringify(changed)}); });
         return true;
       };
+      this.native = NativeModules.ClipboardHistory;
       this.history = require('../ClipboardHistory');
       this.preferences = require('../DevicePreferences');
       require('../PinSync').startPinSync();
@@ -125,8 +126,8 @@ test('long texts and pictures arrive whole', async () => {
 test('one that is too large stays here and says so', async () => {
   const one = new Device('one').connect();
   await settled();
-  expect(await one.add('ă'.repeat(600000))).toBe(false); // Two bytes each.
-  expect(await one.add('kích thước vừa')).toBe(true);
+  expect(await one.add('ă'.repeat(600000))).toBe('tooLarge'); // Two bytes each.
+  expect(await one.add('kích thước vừa')).toBe(null);
   expect(Object.keys(JSON.parse(one.phone.history.index).pins.lan)).toHaveLength(1);
 });
 
@@ -203,6 +204,87 @@ test('sending or receiving switched off', async () => {
   await until(() => quiet.pinned.length === 2, 'what the other one says');
   await settled();
   expect(deaf.pinned).toEqual(['từ máy chỉ gửi']);
+});
+
+test('a new pin meets an old unpin: neither saw the other, so it stays', async () => {
+  const [one, other] = [new Device('one'), new Device('two')];
+  await one.add('một');
+  await one.history.togglePinned(one.row('một'));
+  await other.add('một');
+  one.connect();
+  other.connect();
+  await until(() => one.pinned.length && other.pinned.length, 'the pin on both');
+  await settled();
+  expect([one.pinned, other.pinned]).toEqual([['một'], ['một']]);
+  await one.history.togglePinned(one.row('một')); // And now with everybody's knowledge.
+  await until(() => !other.pinned.length, 'the unpin');
+  await settled();
+  expect(one.pinned).toEqual([]);
+});
+
+test('unpinning a pin that has just been made', async () => {
+  const [one, other] = two();
+  await settled();
+  await one.add('một');
+  await until(() => other.pinned.length, 'the pin');
+  await other.history.togglePinned(other.row('một'));
+  await until(() => !one.pinned.length, 'the unpin');
+  await settled();
+  expect([one.pinned, other.pinned]).toEqual([[], []]);
+});
+
+test('sending or receiving switched on again catches up', async () => {
+  const [one, other] = two();
+  await settled();
+  for (const [name, from, to] of [['send_clipboard', other, one], ['receive_clipboard', one, other]]) {
+    await other.preferences.saveDevicePreference(name, 'false');
+    await from.add(name);
+    await settled();
+    expect(to.pinned).not.toContain(name);
+    await other.preferences.saveDevicePreference(name, 'true');
+    await until(() => to.pinned.includes(name), name);
+  }
+});
+
+test('what is deleted before the first connection is unpinned elsewhere', async () => {
+  const [one, other] = two();
+  await one.add('một');
+  await until(() => other.pinned.length, 'the pin');
+  one.leave();
+  const again = new Device('one', {}); // The app was closed and opened, without a network.
+  again.phone.history.index = one.phone.history.index;
+  await again.history.deleteFromHistory(again.row('một'));
+  again.connect();
+  await until(() => !other.pinned.length, 'the unpin');
+  expect(other.all).toEqual(['một']);
+});
+
+test('a pin belongs to the account under which it was made, also with this switched off', async () => {
+  const one = new Device('one', {sync_pins: 'false'});
+  await one.add('của Lan');
+  one.phone.write('username', 'binh');
+  await one.preferences.saveDevicePreference('sync_pins', 'true');
+  const binh = new Device('binh', {username: 'binh'}).connect();
+  one.connect();
+  await one.add('của Bình');
+  await until(() => binh.pinned.length, 'the pin of the second account');
+  await settled();
+  expect(binh.all).toEqual(['của Bình']);
+});
+
+test('one that could not be read once is shared after the next connection', async () => {
+  const [one, other] = two();
+  await settled();
+  const store = one.native;
+  const real = store.readPiece;
+  store.readPiece = async () => { throw new Error('busy'); };
+  expect(await one.add('một')).toBe(null);
+  store.readPiece = real;
+  await settled();
+  expect(other.pinned).toEqual([]);
+  one.leave();
+  one.connect();
+  await until(() => other.pinned.length, 'the pin');
 });
 
 test('clearing here leaves the other alone, and nothing comes back by itself', async () => {
