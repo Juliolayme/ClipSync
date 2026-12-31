@@ -24,7 +24,7 @@ from history.store import HERE, HistoryStore  # noqa: E402
 from pins import rules, service  # noqa: E402
 from pins.service import PinSync  # noqa: E402
 from test_v1_files import KEY, RawDevice, wait  # noqa: E402
-from test_v1_history import StoreCase, encoded, picture  # noqa: E402
+from test_v1_history import StoreCase, encoded, lying_photo, picture  # noqa: E402
 from v1_support import MemoryConfig  # noqa: E402
 
 VECTORS = os.path.join(v1_support.SRC_DIR, "..", "..", "docs", "v1", "pins_vectors.json")
@@ -263,6 +263,14 @@ class TestTable(StoreCase):
             self.assertEqual(store.pins()[name]["size"], len(photo))
             self.assertEqual([(item["width"], item["height"], item["pinned"]) for item in store.list()], [(3000, 2400, True)])
             store = self.begin(path=None)  # And now where it was not.
+
+    def test_a_photo_that_lies_on_its_side_is_shown_upright(self):
+        photo, store = lying_photo(), self.begin()
+        store.add_image(photo)
+        name = rules.name_of("image", photo)
+        store.take_pins([[name, 1, 3, len(photo)]])
+        self.assertTrue(store.pin_arrived(name, photo, 0))
+        self.assertEqual([(item["width"], item["height"], item["pinned"]) for item in store.list()], [(60, 20, True)])
 
     def test_a_pin_arrives(self):
         store = self.begin()

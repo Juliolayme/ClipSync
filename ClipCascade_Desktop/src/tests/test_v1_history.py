@@ -37,6 +37,17 @@ def picture(color=(200, 30, 30), size=(64, 48), mode="RGB"):
     return Image.new(mode, size, color)
 
 
+def lying_photo():
+    """60 by 20 as it is seen, but saved as a phone held upright does: on its side, with a note about that."""
+    image = Image.new("RGB", (60, 20), "blue")
+    image.paste("white", (0, 0, 15, 20))
+    note = Image.Exif()
+    note[0x0112] = 6
+    with io.BytesIO() as output:
+        image.transpose(Image.Transpose.ROTATE_90).save(output, format="JPEG", exif=note)
+        return output.getvalue()
+
+
 def encoded(image, format_="PNG"):
     with io.BytesIO() as output:
         image.save(output, format=format_)
@@ -806,6 +817,27 @@ class TestClipboardManager(ServiceCase):
         self.assertEqual([(item["kind"], item["source"]) for item in items],
                          [("image", "remote"), ("text", "remote")])
         self.assertEqual(self.sent, [])
+
+    def test_a_photo_from_a_phone_stands_upright(self):
+        self.connect()
+        self.manager.content_to_clipboard(lying_photo(), "image")
+        self.settle(0)
+        item = self.history.list()[0]
+        self.assertEqual((self.written, item["width"], item["height"]), ([("image", (60, 20))], 60, 20))
+        with Image.open(io.BytesIO(self.history.thumbnail(item["id"]))) as thumbnail:
+            self.assertEqual(thumbnail.size, (60, 20))
+        # The file itself, as Windows hands over a copied photo, and a pinned one that is still that file.
+        self.manager.copy_from_history("image", lying_photo())
+        self.assertEqual(self.written[1:], [("image", (60, 20))])
+        path = os.path.join(self.folder, "photo.jpg")
+        with open(path, "wb") as output:
+            output.write(lying_photo())
+        sent = []
+        self.manager.prepare_clipboard(lambda content, *_, **__: sent.append(content), [path], "image")
+        with Image.open(io.BytesIO(sent[0])) as image:
+            self.assertEqual((image.format, image.size), ("JPEG", (60, 20)))
+        self.settle(1)
+        self.assertEqual(len([item for item in self.history.list() if item["width"] == 20]), 0)
 
     def test_a_received_text_that_is_noticed_late_is_not_sent_back(self):
         """Several arrive quickly; the monitor reports one just after the next was written."""

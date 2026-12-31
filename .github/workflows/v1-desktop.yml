@@ -9,6 +9,7 @@ on:
       - "docs/v1/keys_vectors.json"
       - "docs/v1/pins_vectors.json"
       - "docs/v1/common_passwords.txt"
+      - "docs/v1/trial/*.md"
       - ".github/workflows/v1-desktop.yml"
 
 permissions:
@@ -119,6 +120,10 @@ jobs:
           if (Test-Path $defender) { & $defender -Scan -ScanType 3 -File $app.FullName -DisableRemediation }
           "Defender ended with code $LASTEXITCODE"
           exit 0
+      - name: The licences that go into the kit beside it
+        run: |
+          python packaging/reading_licences.py "$RUNNER_TEMP/licences"
+          (cd "$RUNNER_TEMP/licences" && find . -type f | sort)
       - name: Start it and look at it
         env:
           PYTHONUTF8: "1"

@@ -155,4 +155,4 @@ Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằn
 - Ảnh "Chỉ trên máy này" thì chữ chép ra từ ảnh đó cũng chỉ ở trên máy này.
 - Chưa có trên Linux và macOS: hai bản đó không kèm Tesseract nên không hiện mục này.
 
-**Còn lại:** trang ghi giấy phép các thư viện trong app (bản Windows đã kèm các tệp giấy phép của Tesseract và thư viện đi cùng bên trong), và phần Android.
+**Còn lại:** trang ghi giấy phép các thư viện trong app (gói dùng thử đã có các tệp giấy phép của Tesseract, tesserocr, dữ liệu tiếng Việt và thư viện đi cùng, trong thư mục `Giay phep`), và phần Android.
