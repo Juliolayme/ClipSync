@@ -5,7 +5,7 @@ name: V1 end to end
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/hold]
+    branches: [feat/v1-app, feat/next3, feat/hold, feat/links-android]
     paths:
       - "ClipCascade_Desktop/**"
       - "ClipCascade_Server/**"
@@ -15,6 +15,7 @@ on:
       - "ClipCascade_Mobile/src/android/app/src/main/java/com/clipcascade/files/**"
       - "ClipCascade_Mobile/src/android/app/src/main/java/com/clipcascade/held/**"
       - "ClipCascade_Mobile/src/android/app/src/main/java/com/clipcascade/keys/**"
+      - "ClipCascade_Mobile/src/android/app/src/main/java/com/clipcascade/share/**"
       - "ClipCascade_Mobile/src/Server*.js"
       - "scripts/v1/android_core_tests.sh"
       - "scripts/v1/e2e/**"

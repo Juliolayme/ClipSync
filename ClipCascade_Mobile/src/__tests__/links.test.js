@@ -143,6 +143,11 @@ test('without being asked: a day, and as many downloads as anybody wants', async
   await press(en['links.make']);
   await press(en['links.makeNow']);
   expect(native.linkFiles.mock.calls[0].slice(1)).toEqual([DAY, 0]);
+  // The next files begin with the button again.
+  pick.mockResolvedValueOnce([{uri: 'content://docs/a.pdf'}]);
+  await press(en['share.pick']);
+  await shows('a.pdf');
+  expect(texts()).not.toContain(en['links.anybody']);
 });
 
 test('a server that could read it does not get a copied link', async () => {
@@ -238,7 +243,10 @@ const request = () => ({id: `r-${count}`, from: 'Chị Hoa', name: 'Hợp đồn
 
 test('what a stranger has sent waits for a yes or a no', async () => {
   const waits = withLinks({inboxes: [{...INBOX, waiting: 1}], requests: [request()]});
+  await report(READY);
+  expect(button(en['links.title'])).toBeUndefined();
   await report(waits);
+  await shows(say('links.waiting', {count: 1})); // On the home screen already.
   await press(en['share.title']);
   await shows(say('links.waiting', {count: 1}));
   await press(en['links.title']);

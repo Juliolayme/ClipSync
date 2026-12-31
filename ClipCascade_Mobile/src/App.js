@@ -54,6 +54,7 @@ import {fileErrorKey} from './FileErrors';
 import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
 import {forgetReceiveLinks, showLinks, takeWantedLinks} from './Links';
 import {recentTransfers} from './FileSharingRules';
+import {linksOf} from './LinkRules';
 import {forgetArrivals, pauseSync, resumeSync, usePause} from './Pause';
 import {describeTransfer} from './ShareRules';
 import {canShareByCode, checkSharing, closeSharing, isSharing, sendToSomeone, takeNews, useShare} from './ShareSession';
@@ -1822,7 +1823,13 @@ export default function App() {
           status: fileDownloadStatus,
           onSave: downloadFiles,
         }}
-        sharing={{available: canSendFiles, transfers: recentTransfers(sharing.transfers), onOpen: () => setSendOpen(true)}}
+        sharing={{
+          available: canSendFiles,
+          transfers: recentTransfers(sharing.transfers),
+          onOpen: () => setSendOpen(true),
+          // Somebody has sent something, and a notification can be missed.
+          waiting: linksOf(sharing).requests.length > 0 && myLinks,
+        }}
         account={account}
         update={{...update, current: APP_VERSION, onOpen: openDownloads, onLater: remindLater, onSkip: skipUpdate}}
       />

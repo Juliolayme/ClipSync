@@ -673,6 +673,7 @@ internal class HeldFiles(
             remember(id, result)
             try {
                 client.taken(id, result)
+                if (isAsked) look() // The list of links says how many still wait.
             } catch (_: Refused) {
                 lookIn(limits.again)
             } catch (_: IOException) {

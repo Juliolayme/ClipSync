@@ -36,6 +36,10 @@ export function NewLink({sharing, running, chosen, onMake}) {
   const [downloads, setDownloads] = useState(0);
   const problem = linkProblem(sharing, running);
   const possible = chosen && !problem;
+  const make = () => {
+    setOpen(false);
+    onMake(seconds, downloads);
+  };
   return (
     <View>
       <Button
@@ -60,7 +64,7 @@ export function NewLink({sharing, running, chosen, onMake}) {
           </View>
           <Body style={styles.choice}>{t('links.anybody')}</Body>
           {linksOf(sharing).local && <Small style={styles.help}>{t('links.local')}</Small>}
-          <Button label={t('links.makeNow')} onPress={() => onMake(seconds, downloads)} />
+          <Button label={t('links.makeNow')} onPress={make} />
         </View>
       )}
     </View>
