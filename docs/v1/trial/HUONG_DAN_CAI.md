@@ -9,8 +9,8 @@ Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 
 Bản này thay cả máy chủ, app Windows và app Android. Lịch sử, mẫu câu, cài đặt và lần đăng nhập vẫn còn. Các bản cũ hơn cũng làm như vậy.
 
 1. Đóng cửa sổ máy chủ. Đổi tên thư mục `May chu` cũ thành `May chu cu` và giữ lại. Đây là bản sao lưu của bạn.
-2. Giải nén gói mới. Chép thư mục `database` từ `May chu cu` vào thư mục `May chu` mới.
-3. Bấm đúp **start-server.bat** trong thư mục `May chu` mới.
+2. Giải nén gói mới. Chép thư mục `database` từ `May chu cu` vào thư mục `May chu` mới. Nếu bạn từng chạy thẳng tệp `.jar`, `database` có thể nằm ở thư mục khác. Hãy lấy thư mục có ngày sửa mới nhất.
+3. Bấm đúp **start-server.bat** trong thư mục `May chu` mới. Tường lửa có thể hỏi lại, bạn chọn mạng **Private** rồi **Allow access**.
 4. Ở máy tính, bấm chuột phải vào biểu tượng ClipCascade cạnh đồng hồ, chọn **Thoát**. Đổi tên `ClipCascade.exe` cũ thành `ClipCascade cu.exe`, chép tệp mới vào đúng thư mục đó rồi mở lên.
 5. Mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật.
 
