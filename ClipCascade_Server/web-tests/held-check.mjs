@@ -372,8 +372,11 @@ print(json.dumps({one.filename: hashlib.sha256(archive.read(one)).hexdigest() fo
       await step('without HTTPS both pages say what is missing', async () => {
         const address = Object.values(networkInterfaces()).flat().find(({family, internal}) => family === 'IPv4' && !internal)?.address;
         if (!address) throw new Error('This machine has no other address');
+        const server = base.replace('localhost', address);
+        await hoa.goto('/get', server);
+        await hoa.look(phone); // Kept for each address.
         for (const [name, at] of [['get', '/get'], ['give', inbox.address]]) {
-          await hoa.goto(at, base.replace('localhost', address));
+          await hoa.goto(at, server);
           await hoa.waitFor(shows('message', 'Địa chỉ này là http://'));
           await look(hoa, `${name}-insecure`);
         }
