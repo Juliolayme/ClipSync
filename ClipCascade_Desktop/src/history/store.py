@@ -20,6 +20,7 @@ import unicodedata
 from PIL import Image
 
 from pins import rules
+from utils.upright import upright
 
 MAX_ITEMS = 1000  # Unpinned items.
 MAX_AGE_SEC = 30 * 24 * 60 * 60
@@ -205,6 +206,7 @@ def prepare_image(content, keep=("PNG",)):
     if image.width * image.height > MAX_IMAGE_PIXELS:
         return None
     image.load()
+    image = upright(image)
     if source is not None and image.format in keep:
         png = source
     else:

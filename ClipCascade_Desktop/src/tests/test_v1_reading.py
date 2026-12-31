@@ -1,4 +1,5 @@
 """Getting the text from an image: the picture, the order of the text, the other process and the history."""
+import io
 import multiprocessing
 import os
 import threading
@@ -16,7 +17,7 @@ from history.panel import HistoryPanel  # noqa: E402
 from history.present import item_title  # noqa: E402
 from history.store import HERE, PREVIEW_CHARS, HistoryStore  # noqa: E402
 from ocr import layout, picture, reading, service  # noqa: E402
-from test_v1_history import KEY, ServiceCase, encoded  # noqa: E402
+from test_v1_history import KEY, ServiceCase, encoded, lying_photo  # noqa: E402
 
 TEXT = ("Hóa đơn tiền điện tháng 12", "Người nhận: Nguyễn Thị Hồng Phượng", "Số tiền: 1.250.000 đồng")
 
@@ -82,6 +83,12 @@ class TestPicture(unittest.TestCase):
             scale = picture.scale_for(*size)
             self.assertLessEqual(max(size) * scale, 32_767)
             self.assertLessEqual(size[0] * size[1] * scale * scale, picture.MAX_PIXELS * 1.001)
+
+    def test_a_photo_that_lies_on_its_side_is_turned(self):
+        with Image.open(io.BytesIO(lying_photo())) as photo:
+            self.assertEqual(photo.size, (20, 60))
+            ready = picture.prepare(photo, one_surface=True)
+        self.assertGreater(ready.width, 1.5 * ready.height)
 
     def test_slant_is_undone(self):
         image = Image.new("L", (900, 500), 255)
