@@ -4216,6 +4216,8 @@ class Walk:
             open_tab("settings")
             tap_node(reveal(t("settings.advanced")))
             tap_node(reveal(t("settings.boot")))
+            # Without this Android lets no app start by itself then, whatever kind of login it has.
+            print(shell("dumpsys", "deviceidle", "whitelist", f"+{APP}").strip())
             time.sleep(2)
             self.starts_with_the_phone = True
         shell("cmd", "appops", "write-settings")
