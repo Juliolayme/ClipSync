@@ -498,3 +498,13 @@ The server's part was then read by somebody who had not written it. Changed afte
 - `CC_SERVER_LOGGING_LEVEL=TRACE` wrote everything that goes to the database into the log, also `verifier` and `wrapped_key`. Not any more.
 - `reset-admin-password` and `end-all-logins` take options after them, as the server does. Before, they were ignored, and the command worked on the default database.
 - `khoi-phuc.sh` finishes when its window is closed half way. Before, the restored logins could stay.
+
+While the desktop app was built, these readings were chosen. None changes a definition:
+
+- An entry in `accountNotes` also has `"keyId"` and `"at"`, the address without its scheme. Without them a replaced key could not be told after signing out (section 6).
+- Section 6, step 1: a redirect of an `https://` address to `http://` of the same host with the path `/login` also counts as an older server's own. That is what 3.12.0 answers behind a proxy that does not say `https`. Only the `https://` address is ever asked. A redirect to any other host is "moved" with today's text, and nothing is sent there.
+- After signing in the desktop app has no window with settings. So T1 and T18 stand in the tray menu, and T17 in the window that T1 opens.
+- T18 is shown for v 1 accounts with encryption off, as section 9 says. It is the one thing besides T1 that changes for them.
+- T15 at the start of the app keeps it in the tray, and it tries again by itself. K stays, because an update of the server makes all well. With T9 and when the device was signed out, K is also taken out of what is saved, and the reason stays for the sign-in window.
+- When nobody knows whether the account has moved (section 8, step 4), a sentence without a number says so: "Máy chủ chưa trả lời…". An empty first field has one too.
+- Clipboard in direct mode goes on over open channels while the server cannot be reached, as today. It ends when the server can be asked and says that the login has ended.
