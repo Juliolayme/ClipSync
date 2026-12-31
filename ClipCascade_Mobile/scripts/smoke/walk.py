@@ -1110,7 +1110,7 @@ class Walk:
         tap_dialog(t("settings.historyOffKeep"))
         self.peer.send("Not to be kept")
         time.sleep(4)
-        tap(t("tab.history"))
+        open_tab("history")
         wait_for(t("history.offTitle"))
         if find(read_nodes(), "Not to be kept"):
             problem("An item was kept although history is off")
