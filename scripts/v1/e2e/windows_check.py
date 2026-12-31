@@ -208,7 +208,7 @@ def paused():
     pc.quit()
     pc.start()
     pc.wait_ready(60)
-    assert pc.ask("pause") == {"active": True, "left": None, "arrived": 1, "lost": 0}
+    assert pc.ask("pause") == {"active": True, "left": None, "until": None, "arrived": 1, "lost": 0}
     copy("text", "chép khi tạm dừng, sau khi mở lại")
     time.sleep(2)
     pc.ask("click", key="resume")

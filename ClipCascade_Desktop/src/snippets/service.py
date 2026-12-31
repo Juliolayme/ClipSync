@@ -8,7 +8,7 @@ import os
 import sqlite3
 import threading
 
-from history.key import _create_key, _decode_key, _move_aside, _read_key
+from history.key import _create_key, _decode_key, _move_aside, _read_key, delete_files, saved_files
 from history.store import UnsupportedVersion, WrongKey
 from snippets.store import Refused, SnippetStore
 
@@ -105,17 +105,25 @@ class SnippetService:
     # What the window asks for ---------------------------------------------------
 
     def snapshot(self, query="", again=False):
-        """{state, items, total}. `again` tries once more after something went wrong."""
+        """{state, items, total, saved}. `again` tries once more after something went wrong.
+
+        `saved` says whether clear() has something to delete, also what cannot be opened now.
+        """
         with self._lock:
             if self._state in (None, READY) or again:
                 self._open()
-            if self._store is None:
-                return {"state": self._state, "items": [], "total": 0}
-            try:
-                return {"state": READY, "items": self._store.list(query), "total": self._store.count()}
-            except sqlite3.Error as error:
-                self._failed(error)
-                return {"state": self._state, "items": [], "total": 0}
+            items, total = [], 0
+            if self._store is not None:
+                try:
+                    items, total = self._store.list(query), self._store.count()
+                except sqlite3.Error as error:
+                    self._failed(error)
+            return {"state": self._state, "items": items, "total": total,
+                    "saved": bool(total or self._other_files())}
+
+    def _other_files(self):
+        """What is on disk besides the open file."""
+        return saved_files(self.path, in_use=self._store is not None)
 
     def _failed(self, error):
         logging.warning("The snippets could not be read or saved (%s)", type(error).__name__)
@@ -141,6 +149,23 @@ class SnippetService:
 
     def move(self, snippet_id, step):
         return self._change(lambda store: store.move(snippet_id, step))
+
+    def clear(self):
+        """Delete all of them, also in files that cannot be opened now. Returns False if one is left."""
+        with self._lock:
+            store = self._open()
+            try:
+                if store is not None:
+                    store.clear()
+            except sqlite3.Error as error:
+                self._failed(error)
+                deleted = False
+            else:
+                deleted = delete_files(self._other_files())
+                if self._store is None and not self._closed:
+                    self._state = None  # Look anew: with the files gone, there is nothing left to go wrong.
+        self._changed()
+        return deleted
 
     def _change(self, action, create=False):
         with self._lock:

@@ -16,7 +16,7 @@ Ngày chốt: 30/12/2026. Thứ tự do bạn chốt sau khi đối chiếu bả
 - Desktop tray and history window; Android home screen, notification and quick settings are fine as they are (sending by a tap stays possible). Choices 5, 15, 30 minutes, until turned on. The state and the time left are always visible where sync is shown; one tap ends it. The tray icon looks different while paused.
 - Kept over a restart of the app and of the device, as the moment it ends (wall clock) with the longest allowed length as a guard against a clock that was changed. Each device has its own.
 - While paused: nothing is read by itself, so nothing goes to the history and nothing is sent. What somebody does by hand (Send, share menu, tile, sending files, Share, copying from the history) works as always.
-- The connection stays. What arrives goes to the history with the mark "Đến lúc tạm dừng" and not to the clipboard; one line says how many came. With the history off, or for content it does not keep, only the number is shown. Never both lost and unsaid.
+- The connection stays. What arrives goes to the history with the mark "Nhận khi tạm dừng" and not to the clipboard; one line says how many came. With the history off, or for content it does not keep, only the number is shown. Never both lost and unsaid.
 - When it ends: what is in the clipboard then counts as seen and is not sent.
 
 ## 2. Keep on this device only (desktop)

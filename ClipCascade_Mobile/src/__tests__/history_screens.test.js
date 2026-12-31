@@ -201,6 +201,17 @@ test('write, copy, move, change and delete snippets', async () => {
   await answer(en['history.clear']);
   await shows(en['history.emptyTitle']);
   expect(saved()).toEqual([['', 'Cảm ơn bạn']]);
+
+  await recordHistory({type: 'text', source: 'remote', content: 'kept'});
+  await press(en['history.partSnippets']);
+  await press(en['snippets.clear']);
+  expect(Alert.alert.mock.calls.at(-1)[0]).toBe(en['snippets.clearTitle']);
+  expect(saved()).toHaveLength(1);
+  await answer(en['snippets.clear']);
+  await shows(en['snippets.emptyTitle']);
+  expect(buttons(en['snippets.clear'])).toHaveLength(0);
+  expect(phone.snippets ? saved() : []).toEqual([]);
+  expect(history()).toEqual(['kept']);
 });
 
 test('what has to be filled in is asked for and shown before it is copied', async () => {
@@ -305,6 +316,22 @@ test('pause, see what came, resume', async () => {
   await shows(en['pause.waitsOpen']);
   await press(en['pause.resume']);
   await gone(en['pause.waitsOpen']);
+});
+
+test('a phone that is paused and signed out says first that it is signed out', async () => {
+  phone.pause.end = Date.now() + 60000;
+  await shows(en['pause.on']);
+  phone.write('wsConnected', 'lost');
+  phone.write('wsStatusMessage', '❌ JSON Parse error: Unexpected character: <; retrying…');
+  await shows(en['sync.signedOut']);
+  for (const key of ['pause.on', 'pause.text', 'pause.resume', 'pause.action']) expect(texts()).not.toContain(en[key]);
+  expect(texts()).toContain('When you start sync, it stays paused until 14:35.');
+  // Signing in does not start sync by itself, so the words name the button.
+  expect(en['sync.detail.signInExpired']).toContain(`“${en['sync.start']}”`);
+  expect(en['login.error.signedOut']).toContain(`“${en['sync.start']}”`);
+  expect(STRINGS.vi['sync.detail.signInExpired']).toContain(`“${STRINGS.vi['sync.start']}”`);
+  expect(STRINGS.vi['login.error.signedOut']).toContain(`“${STRINGS.vi['sync.start']}”`);
+  expect(en['pause.waitsOpen']).toContain(`“${en['pause.resume']}”`);
 });
 
 test('a pause that cannot be saved says how long it holds', async () => {

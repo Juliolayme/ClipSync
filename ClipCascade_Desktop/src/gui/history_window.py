@@ -89,6 +89,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         footer.pack(side="bottom", fill="x")
         self.clear_button = ttk.Button(
             footer, text=t("history_clear_all"), style="DangerLink.TButton", command=self._ask_clear, takefocus=False)
+        self.clear_button.pack(side="right", padx=(px(12), 0))
         self.status_label = ttk.Label(footer, style="Muted.TLabel", justify="left")
         self.status_label.pack(side="left", fill="x", expand=True)
         self.status_label.bind("<Configure>", lambda event: self.status_label.configure(wraplength=event.width))
@@ -136,7 +137,9 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
             f"<{command}-Key-2>": lambda: self._show_tab("snippets"),
             f"<{command}-n>": self._new_snippet,
             f"<{command}-e>": lambda: self._on_current_list(self._edit_selected),
-            f"<{command}-p>": self._show_pause_menu,
+            f"<{command}-p>": self._pause_or_resume,
+            "<F6>": self._next_button,
+            "<Shift-F6>": lambda: self._next_button(backwards=True),
             "<Shift-F10>": self._menu_for_selected,
             "<Alt-Up>": lambda: self._on_current_list(lambda: self._move_selected(-1)),
             "<Alt-Down>": lambda: self._on_current_list(lambda: self._move_selected(1)),
@@ -179,7 +182,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
     def _on_return(self):
         focused = self.root.focus_get()
         if self.prompt is None:
-            if isinstance(focused, ttk.Button):
+            if isinstance(focused, (ttk.Button, ttk.Checkbutton)):
                 focused.invoke()
             else:
                 self._on_current_list(lambda: self._with_selected(self._copy))
@@ -236,6 +239,16 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         self.search_entry.focus_set()
         self.search_entry.selection_range(0, "end")
 
+    def _next_button(self, backwards=False):
+        """F6 goes round everything outside the list; Tab changes over between the history and the snippets."""
+        stops = [widget for widget in (
+            self.search_entry, self.enabled_box, self.new_button, self.pause_button, self.resume_button,
+            self.again_button, self.start_again_button, self.clear_button)
+            if widget.winfo_viewable() and widget.instate(["!disabled"])]
+        focused = self.root.focus_get()
+        place = stops.index(focused) if focused in stops else 0
+        stops[(place + (-1 if backwards else 1)) % len(stops)].focus_set()
+
     # Tabs -------------------------------------------------------------------
 
     def _show_tab(self, tab):
@@ -262,10 +275,6 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         of_history = self.tab == "history"
         for widget, wanted in ((self.enabled_box, of_history), (self.new_button, not of_history)):
             widget.pack(side="right", padx=(px(12), 0), before=self.search_entry) if wanted else widget.pack_forget()
-        if of_history:
-            self.clear_button.pack(side="right", padx=(px(12), 0), before=self.status_label)
-        else:
-            self.clear_button.pack_forget()
         self.state_buttons.place_forget()
 
     # What the app wants to be seen first ----------------------------------------
@@ -300,6 +309,8 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
             self.pause_bar.pack(side="top", fill="x", before=self._body)
         else:
             self.pause_bar.pack_forget()
+        if self.root.focus_get() is (self.pause_button if paused else self.resume_button):
+            self.search_entry.focus_set()  # That button is gone.
 
     def _write_pause(self):
         pause = dict(self.pause)
@@ -308,6 +319,12 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         text = pause_text(pause)
         if self.pause_label.cget("text") != text:
             self.pause_label.configure(text=text)
+
+    def _pause_or_resume(self):
+        if self.pause and self.pause["active"]:
+            self._request("resume")
+        else:
+            self._show_pause_menu()
 
     def _show_pause_menu(self):
         if self.pause is None or self.pause["active"]:
@@ -412,6 +429,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
             message = (t("snippets_empty_title"), t("snippets_empty_text"))
         self._total = value["total"]
         self.new_button.state(["!disabled" if state == "ready" else "disabled"])
+        self.clear_button.state(["!disabled" if value["saved"] else "disabled"])
         self.list.show(value["items"], message, from_start=query != self._shown_query)
         self._shown_query = query
         self._show_state_buttons(state)
@@ -633,16 +651,20 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         self._request("enable", saved, enabled=enabled)
 
     def _ask_clear(self):
-        self._ask(
-            t("history_clear_title"), t("history_clear_text"),
-            keep=t("cancel"), confirm=t("history_clear_all"), action=self._clear)
+        title, text, action = (
+            (t("history_clear_title"), t("history_clear_text"), self._clear) if self.tab == "history" else
+            (t("snippets_clear_title"), t("snippets_clear_text"), self._clear_snippets))
+        self._ask(title, text, keep=t("cancel"), confirm=t("history_clear_all"), action=action)
 
     def _clear(self):
-        def cleared(done):
-            if not done:
-                self._flash(t("history_clear_failed"), self.theme.danger)
+        self._request("clear", self._cleared)
 
-        self._request("clear", cleared)
+    def _clear_snippets(self):
+        self._request("snippets_clear", self._cleared)
+
+    def _cleared(self, done):
+        if not done:
+            self._flash(t("history_clear_failed"), self.theme.danger)
 
     def _ask(self, title, text, keep, confirm, action):
         """Ask inside the window; the safe answer has the focus."""
