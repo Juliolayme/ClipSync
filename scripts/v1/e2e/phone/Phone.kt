@@ -160,9 +160,10 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
             try {
                 val answer = client.send(request("/file-sharing").timeout(Duration.ofSeconds(20)).build(), BodyHandlers.ofString())
                 if (answer.statusCode() == 302) { // The sign-in page.
+                    System.err.println("The server asks the phone to sign in")
                     engine.signedOut()
                     held.signedOut()
-                    return
+                    return ended() // The app asks again too, only later.
                 }
                 offer = parseObject(answer.body())
             } catch (_: Exception) {
