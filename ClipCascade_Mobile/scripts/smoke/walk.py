@@ -679,7 +679,8 @@ def swipe_preview_away():
     for _ in range(10):
         if "ClipboardOverlay" not in shell("dumpsys", "window", "windows"):
             return
-        shell("input", "swipe", "500", "2080", "10", "2080", "120")
+        # Over the tabs and out of the one where it starts. Over the history it would count as a tap on an item.
+        shell("input", "swipe", "500", "2150", "10", "2150", "120")
         time.sleep(0.8)
 
 
