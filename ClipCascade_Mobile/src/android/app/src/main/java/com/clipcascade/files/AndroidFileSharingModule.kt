@@ -10,6 +10,9 @@ import android.os.Environment
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
+import com.clipcascade.AsyncStorageBridge
+import com.clipcascade.held.AndroidLinkVault
+import com.clipcascade.held.HeldLinks
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -174,6 +177,72 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
     @ReactMethod
     fun hold(deviceId: String, chosen: ReadableArray, promise: Promise) = withSharing(promise) { it.hold(deviceId, sources(chosen)) }
 
+    /* Links for people without an account, docs/v1/HELD.md, section 6 */
+
+    /** Answers the id of the link, which is there once the transfer with this id is done. */
+    @ReactMethod
+    fun linkFiles(chosen: ReadableArray, seconds: Double, downloads: Int, promise: Promise) = withSharing(promise) {
+        it.links.makeLink(sources(chosen), null, seconds.toLong(), downloads)
+    }
+
+    @ReactMethod
+    fun linkFolder(uri: String, seconds: Double, downloads: Int, promise: Promise) = withSharing(promise) { sharing ->
+        val tree = Uri.parse(uri)
+        val content = folders.take(tree)
+        sharing.links.makeLink(files.sources(tree, content), content.name, seconds.toLong(), downloads)
+    }
+
+    /** Answers the id of the link. The code of an error is a word of the server, "offline" or NOT_RUNNING. */
+    @ReactMethod
+    @Synchronized
+    fun makeReceiveLink(seconds: Double, mostBytes: Double, promise: Promise) {
+        val running = sharing
+        if (running == null) promise.reject("NOT_RUNNING", "Sync is stopped")
+        else running.links.makeInbox(seconds.toLong(), mostBytes.toLong()) { id, reason ->
+            if (id != null) promise.resolve(id) else promise.reject(reason, "No link was made")
+        }
+    }
+
+    /** What other people get. The part behind # opens the files, so only a screen that shows the link asks for it. */
+    @ReactMethod
+    fun linkAddress(id: String, promise: Promise) = withSharing(promise) { it.links.linkAddress(id) }
+
+    @ReactMethod
+    @Synchronized
+    fun removeLink(id: String) {
+        sharing?.links?.removeLink(id)
+    }
+
+    @ReactMethod
+    @Synchronized
+    fun removeAllLinks() {
+        sharing?.links?.removeAllLinks()
+    }
+
+    @ReactMethod
+    @Synchronized
+    fun linksSeen() {
+        sharing?.links?.linksSeen()
+    }
+
+    /** The answer to what somebody has sent through a receive link. */
+    @ReactMethod
+    @Synchronized
+    fun answerRequest(id: String, isWanted: Boolean) {
+        sharing?.links?.run { if (isWanted) accept(id) else decline(id) }
+    }
+
+    /** With the end of the sign-in, which ends them on the server. */
+    @ReactMethod
+    fun forgetReceiveLinks(promise: Promise) = files.background.execute {
+        try {
+            HeldLinks(AndroidLinkVault(context, AsyncStorageBridge(context))).forgetInboxes()
+            promise.resolve(null)
+        } catch (error: Exception) {
+            promise.reject("LINKS", "The links are unavailable", error)
+        }
+    }
+
     private fun sources(chosen: ReadableArray): List<Source> = (0 until chosen.size()).map { index ->
         val file = requireNotNull(chosen.getMap(index))
         val details = OfferedFile(FileNames.outgoing(file.getString("name").orEmpty()), file.getDouble("size").toLong())
@@ -181,15 +250,14 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
     }
 
     @Synchronized
-    private fun withSharing(promise: Promise, action: (AndroidFileSharing) -> Unit) {
+    private fun withSharing(promise: Promise, action: (AndroidFileSharing) -> Any?) {
         val running = sharing
         if (running == null) {
             promise.reject("NOT_RUNNING", "Sync is stopped")
             return
         }
         try {
-            action(running)
-            promise.resolve(null)
+            promise.resolve(action(running) as? String)
         } catch (error: Exception) {
             promise.reject("SEND_ERROR", "Could not send", error)
         }

@@ -52,6 +52,7 @@ import {
 import {clearHistory} from './ClipboardHistory';
 import {fileErrorKey} from './FileErrors';
 import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
+import {forgetReceiveLinks, showLinks, takeWantedLinks} from './Links';
 import {recentTransfers} from './FileSharingRules';
 import {forgetArrivals, pauseSync, resumeSync, usePause} from './Pause';
 import {describeTransfer} from './ShareRules';
@@ -60,9 +61,11 @@ import {refreshLanguage, useT} from './I18n';
 import {RADIUS, useTheme} from './theme';
 import Icon from './components/Icon';
 import {hasCamera} from './components/CodeScanner';
+import {MyLinks} from './components/links';
 import {Body, Heading} from './components/ui';
 import SignInScreen from './screens/SignInScreen';
 import LinkScreen from './screens/LinkScreen';
+import LinksScreen from './screens/LinksScreen';
 import ScanScreen from './screens/ScanScreen';
 import HomeScreen from './screens/HomeScreen';
 import NewPasswordScreen from './screens/NewPasswordScreen';
@@ -115,6 +118,8 @@ const isCancel = error =>
  * (file) InboundFiles.js
  * (file) LinkCleaner.js
  * (file) LinkCode.js
+ * (file) LinkRules.js
+ * (file) Links.js
  * (file) LinkSession.js
  * (file) LoginErrors.js
  * (file) LoginSession.js
@@ -178,6 +183,7 @@ const isCancel = error =>
  *
  * (folder) android/app/src/main/java/com/clipcascade/files/
  * (folder) android/app/src/main/java/com/clipcascade/find/
+ * (folder) android/app/src/main/java/com/clipcascade/held/
  * (folder) android/app/src/main/java/com/clipcascade/keys/
  * (folder) android/app/src/main/java/com/clipcascade/link/
  * (folder) android/app/src/main/java/com/clipcascade/pause/
@@ -395,6 +401,7 @@ export default function App() {
   const newPasswordRef = useRef(null);
   const shareBack = useRef(null);
   const historyBack = useRef(null);
+  const linksBack = useRef(null);
 
   const [data, setData] = useState(DEFAULTS);
   const [historyEnabled, setHistoryEnabled] = useState(true);
@@ -419,6 +426,10 @@ export default function App() {
         return true;
       }
       if (phase !== 'main') return false;
+      if (linksBack.current) {
+        linksBack.current();
+        return true;
+      }
       if (tab === 'share' && shareBack.current) {
         shareBack.current();
         return true;
@@ -647,14 +658,33 @@ export default function App() {
   // Files shared from another app wait there for a device to be chosen.
   useEffect(() => {
     if (!sharing.shared) return;
+    setLinks(null);
     setTab('home');
     setSendOpen(true);
   }, [sharing.shared]);
+
+  // The links for people without an account, over the tab that they were opened on: {id}, or null.
+  const [links, setLinks] = useState(null);
+  useEffect(() => {
+    const show = () => {
+      const wanted = takeWantedLinks();
+      if (!wanted) return;
+      setTab(current => (current === 'share' ? current : 'home'));
+      setLinks(wanted);
+    };
+    const subscription = DeviceEventEmitter.addListener('LINKS_WANTED', show);
+    show();
+    return () => subscription.remove();
+  }, []);
 
   /* Sharing with somebody else by a code, docs/v1/SHARE.md */
   const share = useShare();
   const canShare = share.support === 'yes' || !!share.session;
   const sharePhase = share.session?.phase;
+  const openShare = () => {
+    setLinks(null);
+    setTab('share');
+  };
   const checkShare = useCallback(() => checkSharing(data.server_url), [data.server_url]);
 
   useEffect(() => {
@@ -664,12 +694,12 @@ export default function App() {
       if (state !== 'active') return;
       checkSharing(data.server_url);
       // The notification about it leads here.
-      if (takeNews()) setTab('share');
+      if (takeNews()) openShare();
     });
     return () => subscription.remove();
   }, [phase, data.server_url]);
   // Somebody waits for a yes or a no.
-  useEffect(() => { if (sharePhase === 'asking') setTab('share'); }, [sharePhase]);
+  useEffect(() => { if (sharePhase === 'asking') openShare(); }, [sharePhase]);
   // The person looks at something else in the app. What came stays in the list.
   const latestItem = share.items[0];
   const latestSeen = useRef(null);
@@ -701,7 +731,7 @@ export default function App() {
   const sendByCode = content => {
     sendToSomeone(content);
     setSendOpen(false);
-    setTab('share');
+    openShare();
   };
 
   // Up to Android 9, saving to Downloads needs a permission. The first files
@@ -1232,6 +1262,7 @@ export default function App() {
       await setDataInAsyncStorage('csrf_token', '');
       await setDataInAsyncStorage('hashed_password', '');
       await NativeModules.AccountKey.forgetKey();
+      await forgetReceiveLinks();
       await setDataInAsyncStorage('accountKeyId', '');
       await setDataInAsyncStorage('wsStatusMessage', '');
       await forgetSession();
@@ -1244,6 +1275,7 @@ export default function App() {
       setGuideOpen(false);
       setDevicesOpen(false);
       setSendOpen(false);
+      setLinks(null);
       closeSharing();
       setAdvancedOpen(false);
       setPhase('signIn');
@@ -1615,6 +1647,25 @@ export default function App() {
   const scanShown = scanning && !linkShown && phase === 'signIn';
   scanShownRef.current = scanShown;
 
+  const myLinks = <MyLinks sharing={sharing} onOpen={() => showLinks()} />;
+  const linksOver = (behind = null) => (
+    <>
+      {behind && <View style={links ? styles.behind : styles.content}>{behind}</View>}
+      {links && (
+        <LinksScreen
+          sharing={sharing}
+          running={running === 'true'}
+          show={links}
+          // As for pinned items: the server must not read what opens the files.
+          resend={pinsPossible ? resendFromHistory : undefined}
+          back={linksBack}
+          onBack={() => setLinks(null)}
+          notify={notify}
+        />
+      )}
+    </>
+  );
+
   let content;
   if (newPassword) {
     content = (
@@ -1707,27 +1758,35 @@ export default function App() {
         onAdvanced={setAdvancedOpen}
       />
     );
+  } else if (tab === 'share' && links) {
+    content = linksOver();
   } else if (tab === 'share' && !canShare) {
-    content = <ShareOffScreen support={share.support} silent={share.silent} onCheck={checkShare} />;
+    content = <ShareOffScreen support={share.support} silent={share.silent} links={myLinks} onCheck={checkShare} />;
   } else if (tab === 'share') {
     content = (
       <ShareScreen
         canScan={canScan}
         plain={data.server_url.startsWith('http://')}
+        links={myLinks}
         notify={notify}
         back={shareBack}
       />
     );
   } else if (sendOpen && (canSendFiles || share.support === 'yes')) {
-    content = (
+    // It stays where it is behind the links, with the files that are chosen.
+    content = linksOver(
       <SendFilesScreen
         sharing={sharing}
         toDevices={canSendFiles}
+        running={running === 'true'}
         onByCode={share.support === 'yes' ? sendByCode : undefined}
+        onLinks={() => showLinks()}
         onBack={() => setSendOpen(false)}
         notify={notify}
       />
     );
+  } else if (links) {
+    content = linksOver();
   } else {
     content = (
       <HomeScreen
@@ -1781,7 +1840,8 @@ export default function App() {
           tab={tab}
           tabs={TABS}
           onChange={name => {
-            if (name === tab) setSendOpen(false);
+            if (name === tab && !links) setSendOpen(false);
+            setLinks(null);
             setTab(name);
           }}
         />
@@ -1793,6 +1853,7 @@ export default function App() {
 const styles = StyleSheet.create({
   app: {flex: 1},
   content: {flex: 1},
+  behind: {display: 'none'},
   loading: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24},
   loadingText: {marginTop: 8, marginBottom: 24, textAlign: 'center'},
   notice: {

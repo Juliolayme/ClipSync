@@ -5,7 +5,7 @@
 import * as history from './ClipboardHistory';
 import * as rules from './PinRules';
 import {isClipboardSyncEnabled, isTypeSharingEnabled, onPreferenceSaved} from './DevicePreferences';
-import {connectedDevices, onDevicesChanged, onPinMessage, sendPinMessage} from './FileSharing';
+import {connectedDevices, onSharingChanged, onPinMessage, sendPinMessage} from './FileSharing';
 import {isPaused, onPauseChanged} from './Pause';
 
 export const ANSWER_MS = 20000; // Without a part for so long, the next content is asked for.
@@ -42,7 +42,7 @@ const look = () => {
 export const startPinSync = () => {
   if (!started) {
     started = true;
-    onDevicesChanged(look);
+    onSharingChanged(look);
     onPauseChanged(look);
     onPreferenceSaved(look);
     history.onHistoryChanged(look);
