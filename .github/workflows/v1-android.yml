@@ -139,7 +139,9 @@ jobs:
         # A branch for one part tries only what it needs, to save time.
         include: >-
           ${{ fromJSON('[
-          {"android": "Android 14, links", "api": 34, "part": "links"}
+          {"android": "Android 14, links", "api": 34, "part": "links"},
+          {"android": "Android 9, links", "api": 28, "part": "links"},
+          {"android": "Android 14, the real computer", "api": 34, "part": "computer"}
           ]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
