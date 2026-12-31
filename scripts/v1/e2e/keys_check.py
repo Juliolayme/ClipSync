@@ -162,6 +162,7 @@ def comes_in(*devices):
         else:
             assert device.said == {"signed_in": True}, f"{device.name}: {device.said}"
         note_secrets(device)
+    time.sleep(1)  # Until the others have heard of it. What is copied before that does not reach it, as always.
 
 
 def asks(device, kind):
