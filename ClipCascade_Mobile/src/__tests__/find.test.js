@@ -49,6 +49,7 @@ let at; // where a server answers
 const answer = (status, body) => ({ok: status < 400, status, text: async () => body, json: async () => JSON.parse(body)});
 const ANSWERS = {
   '/server-mode': '{"mode":"P2S"}', '/max-size': '{"maxsize":1000000}', '/csrf-token': '{"token":"abc"}', '/validate-session': 'OK',
+  '/sign-in-parameters': '{"v":1}',
   '/login': '<html><body><form><input name="_csrf" value="abc"/></form></body></html>',
 };
 
@@ -59,6 +60,7 @@ beforeEach(() => {
   phone.runId = null;
   phone.home = {state: 'free', networks: '192.168.1.7/24', found: null, nearby: []};
   phone.language = {override: 'system', language: 'en'};
+  phone.write('accountNotes', '{"an":{"v":1},"lan":{"v":1}}'); // Signed in here before, so nothing is asked.
   jest.clearAllMocks();
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -71,7 +73,7 @@ beforeEach(() => {
     const base = /^https?:\/\/[^/]+/.exec(url)[0];
     if (!base.includes('githubusercontent')) requests.push(`${init.method || 'GET'} ${url}`);
     if (!at.has(base)) throw new TypeError('Network request failed');
-    const body = ANSWERS[url.slice(base.length)];
+    const body = ANSWERS[url.slice(base.length).split('?')[0]];
     return answer(body ? 200 : 404, body ?? '');
   });
 });

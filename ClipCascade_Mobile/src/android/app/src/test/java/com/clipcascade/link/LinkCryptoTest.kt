@@ -2,12 +2,22 @@ package com.clipcascade.link
 
 import com.clipcascade.files.parseObject
 import com.clipcascade.files.text
+import com.clipcascade.share.ShareCrypto
 import java.io.File
+import java.math.BigInteger
+import java.security.AlgorithmParameters
+import java.security.KeyFactory
 import java.security.MessageDigest
+import java.security.interfaces.ECPrivateKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPrivateKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -16,7 +26,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** The keys and the box of docs/v1/LINK.md, against docs/v1/link_vectors.json. */
+/** The keys and the boxes of docs/v1/LINK.md, against docs/v1/link_vectors.json and keys_vectors.json. */
 class LinkCryptoTest {
     private val vectors = parseObject(File(System.getProperty("clipcascade.root")!!, "docs/v1/link_vectors.json").readText())
     private val secret = vectors.text("secret")!!
@@ -46,11 +56,13 @@ class LinkCryptoTest {
     }
 
     @Test fun askingUsesTheClaimKeyAndANewTicketEachTime() {
-        val first = LinkCrypto.start(secret)
+        val first = LinkCrypto.start(secret).toJson()
         assertEquals(vectors.text("claimKey"), first.text("claimKey"))
         assertEquals(43, first.text("ticket")!!.length)
         assertEquals(32, decode(first.text("ticket")).size)
-        assertNotEquals(first.text("ticket"), LinkCrypto.start(secret).text("ticket"))
+        assertNotEquals(first.text("ticket"), LinkCrypto.start(secret).ticket)
+        assertEquals(87, first.text("publicKey")!!.length)
+        assertNotEquals(first.text("publicKey"), LinkCrypto.start(secret).toJson().text("publicKey"))
         for (bad in listOf("", "AAEC", secret + "AAAA", secret.dropLast(1) + "+")) {
             assertThrows(bad, Exception::class.java) { LinkCrypto.start(bad) }
         }
@@ -95,6 +107,47 @@ class LinkCryptoTest {
         }
         rejects(seal("[]"))
         rejects(seal("lan"))
+    }
+
+    /* Content v 2 */
+
+    private val moved = parseObject(File(System.getProperty("clipcascade.root")!!, "docs/v1/keys_vectors.json").readText())
+    private val link = moved["link"] as JsonObject
+    private val phone = (link["phone"] as JsonObject).let { phone ->
+        val curve = AlgorithmParameters.getInstance("EC").run {
+            init(ECGenParameterSpec("secp256r1"))
+            getParameterSpec(ECParameterSpec::class.java)
+        }
+        val point = decode(phone.text("publicKey"))
+        val secret = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, decode(phone.text("d"))), curve))
+        ShareCrypto.KeyPair(secret as ECPrivateKey, ECPoint(BigInteger(1, point.copyOfRange(1, 33)), BigInteger(1, point.copyOfRange(33, 65))))
+    }
+
+    @Test fun theBoxMadeAtTheYesMatchesTheVectors() {
+        val secret = link.text("secret")!!
+        assertEquals(link.text("claimKey"), LinkCrypto.start(secret).claimKey)
+        for (one in (link["good"] as JsonArray).map { it as JsonObject }) {
+            val computer = one["computer"] as JsonObject
+            val shared = phone.agree(decode(computer.text("publicKey")))
+            assertArrayEquals(one.text("name"), decode(one.text("shared")), shared)
+            assertArrayEquals(one.text("name"), decode(one.text("boxKey")), LinkCrypto.boxKey(shared, decode(secret)))
+            val account = LinkCrypto.openBox(secret, phone, computer.text("publicKey")!!, one.text("box")!!)
+            assertEquals(parseObject(one.text("plain")!!).text("username"), account.username)
+            assertEquals(moved.text("keyId"), account.keyId)
+            assertArrayEquals(decode(moved.text("accountKey")), account.key)
+        }
+    }
+
+    @Test fun theBoxesThatMustNotOpen() {
+        for (one in (link["bad"] as JsonArray).map { it as JsonObject }) {
+            assertThrows(one.text("name"), Exception::class.java) {
+                LinkCrypto.openBox(link.text("secret")!!, phone, one.text("publicKey")!!, one.text("box")!!)
+            }
+        }
+        val first = (link["good"] as JsonArray)[0] as JsonObject
+        val key = (first["computer"] as JsonObject).text("publicKey")!!
+        assertThrows(Exception::class.java) { LinkCrypto.openBox(link.text("secret")!!, ShareCrypto.newKeyPair(), key, first.text("box")!!) }
+        assertThrows(Exception::class.java) { LinkCrypto.openBox(secret.reversed(), phone, key, first.text("box")!!) }
     }
 
     @Test fun aCodeIsTakenOnce() {

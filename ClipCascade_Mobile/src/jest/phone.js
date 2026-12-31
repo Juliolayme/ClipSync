@@ -2,6 +2,7 @@
 // screens and the real sync service. Tests change and read this object.
 const crypto = require('crypto');
 const {DeviceEventEmitter, NativeModules} = require('react-native');
+const {accountKey, packets} = require('./account-key');
 
 // What AsyncStorage and the native modules share: one table of JSON texts.
 const storage = new Map();
@@ -50,7 +51,7 @@ NativeModules.NativeBridgeModule = {
     phone.secrets[key] = value;
   }),
   resetProtectedValues: jest.fn(async () => {
-    phone.secrets = {password: '', hashed_password: '', csrf_token: ''};
+    phone.secrets = {password: '', hashed_password: '', csrf_token: '', accountKeyId: ''};
     phone.keyLost = false;
   }),
   getFlagsSync: keys => JSON.stringify(Object.fromEntries(keys.map(key => [key, read(key)]))),
@@ -99,6 +100,17 @@ NativeModules.NativeBridgeModule = {
   },
   closeClipboardBytes: async id => { open.delete(id); },
 };
+
+// keys/AndroidAccountKeyModule.kt. What fetch() answers here is what it gets, without following a redirect.
+NativeModules.AccountKey = accountKey(() => phone.secrets, async (method, url, headers, body) => {
+  const answer = await global.fetch(url, {method, headers, body: body ?? undefined, redirect: 'manual'});
+  return {status: answer.status, location: answer.headers?.get?.('location') ?? null, body: answer.text ? await answer.text() : JSON.stringify(await answer.json())};
+});
+NativeModules.AccountKey.hasKey = jest.fn(async () => { unreadable(); return !!phone.secrets.accountKey; });
+Object.assign(NativeModules.NativeBridgeModule, packets(NativeModules.AccountKey.lines, bytes => {
+  open.set(String(++streams), bytes);
+  return String(streams);
+}));
 
 NativeModules.AppTools = {
   getLanguageSync: () => JSON.stringify(phone.language),
@@ -166,7 +178,18 @@ NativeModules.DeviceLink = {
   start: jest.fn(async secret => JSON.stringify({
     claimKey: hkdf(secret, 'clipcascade link claim v1').toString('base64url'),
     ticket: crypto.randomBytes(32).toString('base64url'),
+    publicKey: (phone.linkPair = crypto.createECDH('prime256v1')).generateKeys('base64url'),
   })),
+  openAccountBox: jest.fn(async (secret, ticket, publicKey, box) => {
+    const [theirs, bytes] = [publicKey, box].map(text => Buffer.from(text, 'base64url'));
+    const shared = phone.linkPair.computeSecret(theirs);
+    const key = Buffer.from(crypto.hkdfSync('sha256', Buffer.concat([shared, Buffer.from(secret, 'base64url')]), Buffer.alloc(32), 'clipcascade link box v2', 32));
+    const cipher = crypto.createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
+    cipher.setAAD(Buffer.concat([Buffer.from('clipcascade link v2'), phone.linkPair.getPublicKey(), theirs])).setAuthTag(bytes.subarray(-16));
+    const account = JSON.parse(Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString());
+    if (account.v !== 2) throw new Error('newer');
+    return JSON.stringify({username: account.username, keyId: account.keyId, id: NativeModules.AccountKey.scanned(Buffer.from(account.key, 'base64url'))});
+  }),
   openBox: jest.fn(async (secret, box) => {
     const bytes = Buffer.from(box, 'base64url');
     const cipher = crypto.createDecipheriv('aes-256-gcm', hkdf(secret, 'clipcascade link box v1'), bytes.subarray(0, 12));

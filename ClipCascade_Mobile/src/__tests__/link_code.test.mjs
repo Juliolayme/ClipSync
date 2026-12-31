@@ -74,6 +74,7 @@ test('every way it can end has its own sentence in both languages', () => {
     ...[...session.matchAll(/new Ended\(([^;]+)\);/g)].flatMap(match => [...match[1].matchAll(/'(\w+)'/g)].map(found => found[1])),
     ...[...session.matchAll(/\? '(unreach\w+)' : '(unreach\w+)'/g)].flatMap(match => match.slice(1)),
     'offline', 'tlsUntrusted', 'tlsHostname', 'tlsExpired', 'tlsOther', 'unverified', 'unknown', 'incomplete',
+    ...['olderCode', 'replacedKey'].filter(reason => app.includes(`return {reason: '${reason}'}`)),
   ].filter(reason => !['cancelled', 'silent'].includes(reason));
   assert.match(app, /reason: 'incomplete'/);
   for (const reason of ENDS) assert.ok(used.includes(reason), `${reason} is never used`);

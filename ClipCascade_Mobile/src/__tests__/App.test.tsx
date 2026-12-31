@@ -20,6 +20,7 @@ let servers: Set<string>;
 let signedIn: boolean;
 let devices: any[];
 let refused: boolean;
+let parameters: string;
 
 const answer = (status: number, body: string) => ({
   ok: status < 400, status, text: async () => body, json: async () => JSON.parse(body),
@@ -39,6 +40,7 @@ beforeEach(() => {
   signedIn = false;
   devices = [];
   refused = false;
+  parameters = '{"v":1}';
   (global as any).fetch = jest.fn(async (url: string, init: any = {}) => {
     const base = /^https?:\/\/[^/]+/.exec(url)![0];
     if (!servers.has(base)) {
@@ -59,6 +61,7 @@ beforeEach(() => {
       devices = devices.filter(device => device.current || (path !== '/my-devices' && path !== `/my-devices/${device.id}`));
       return answer(204, '');
     }
+    if (path.startsWith('/sign-in-parameters?username=')) return answer(200, parameters);
     if (path === '/csrf-token') return answer(200, '{"token":"abc"}');
     if (path === '/server-mode') return answer(200, '{"mode":"P2S"}');
     if (path === '/max-size') return answer(200, '{"maxsize":1000000}');
@@ -101,6 +104,8 @@ const press = async (label: string) => {
   await act(async () => buttons.find((button: any) => button.text === label).onPress());
 };
 const PLAIN_YES = STRINGS.en['login.plainAction'];
+// On http:// the app asks once whether an account that uses the older way may sign in (docs/v1/KEYS.md, T12).
+const OLDER_YES = STRINGS.en['login.anyway'];
 
 test('a new phone shows the sign-in screen', async () => {
   await start();
@@ -149,15 +154,23 @@ test('a sign-in that can no longer be decrypted leads to the sign-in screen, not
   phone.keyLost = true;
   await start();
   await shows(STRINGS.en['login.error.signInLost']);
-  expect(phone.secrets).toEqual({password: '', hashed_password: '', csrf_token: ''});
+  expect(phone.secrets).toEqual({password: '', hashed_password: '', csrf_token: '', accountKeyId: '', accountKey: ''});
   expect(app.root.findAllByType(TextInput)[1].props.value).toBe('an');
 });
 
-test('a server at home is used without questions', async () => {
+test('a server at home is used after one question, and the next time without', async () => {
   servers.add('http://192.168.1.10:8080');
   await signInTo('192.168.1.10:8080');
+  await until(() => asked() === 1, 'the question');
+  expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe(STRINGS.en['login.unprotectedText']);
+  expect(requests).toEqual(['GET http://192.168.1.10:8080/sign-in-parameters?username=an']);
+  await press(OLDER_YES);
   await shows(STRINGS.en['sync.start']);
-  expect(asked()).toBe(0);
+  await act(async () => app.unmount());
+  signedIn = false;
+  await signInTo('192.168.1.10:8080');
+  await shows(STRINGS.en['sync.start']);
+  expect(asked()).toBe(1);
   expect(requests.every(request => request.includes(' http://192.168.1.10:8080/'))).toBe(true);
 });
 
@@ -166,7 +179,7 @@ test('a public address with a port is tried over https first, and http waits for
   phone.probes['https://clip.example.com:8080'] = 'tlsNotSupported';
   await signInTo('clip.example.com:8080');
   await until(() => asked() === 1, 'the question');
-  expect(requests).toEqual(['GET https://clip.example.com:8080/login']);
+  expect(requests).toEqual(['GET https://clip.example.com:8080/sign-in-parameters?username=an']);
   await press(STRINGS.en['common.cancel']);
   await shows(STRINGS.en['login.error.notSecure']);
   expect(requests).toHaveLength(1);
@@ -175,6 +188,8 @@ test('a public address with a port is tried over https first, and http waits for
   await act(async () => { app.root.findAllByType(TextInput)[2].props.onSubmitEditing(); });
   await until(() => asked() === 2, 'the question again');
   await press(PLAIN_YES);
+  await until(() => asked() === 3, 'the question about the older way');
+  await press(OLDER_YES);
   await shows(STRINGS.en['sync.start']);
   expect(phone.read('server_url')).toBe('http://clip.example.com:8080');
 });
@@ -194,6 +209,8 @@ test('http:// typed for a public server is questioned once, before anything is s
   await until(() => asked() === 1, 'the question');
   expect(requests).toEqual([]);
   await press(PLAIN_YES);
+  await until(() => asked() === 2, 'the question about the older way');
+  await press(OLDER_YES);
   await shows(STRINGS.en['sync.start']);
 
   // The session has ended; the same address is used again.
@@ -201,7 +218,7 @@ test('http:// typed for a public server is questioned once, before anything is s
   signedIn = false;
   await signInTo('http://203.0.113.5:8080');
   await shows(STRINGS.en['sync.start']);
-  expect(asked()).toBe(1);
+  expect(asked()).toBe(2);
 });
 
 /* The devices that are signed in */

@@ -11,6 +11,7 @@ import android.util.Log
 import com.clipcascade.AsyncStorageBridge
 import com.clipcascade.ProtectedStorage
 import com.clipcascade.ServerRequests
+import com.clipcascade.keys.AndroidAccountLogin
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -40,7 +41,8 @@ internal class AndroidFileSharing(private val context: Context, private val repo
         // A connection that broke without a word is noticed after two of these.
         ServerRequests.client().readTimeout(20, TimeUnit.SECONDS).pingInterval(40, TimeUnit.SECONDS).followRedirects(false).build()
     }
-    private val engine = FileEngine(this, sharedKey())
+    private val account = AndroidAccountLogin.login(saved)
+    private val engine = FileEngine(this, if (account == null) sharedKey() else null, accountKey = account?.key)
     @Volatile private var connection: Connection? = null
     @Volatile private var question: Call? = null
     private var retry: ScheduledFuture<*>? = null
@@ -98,6 +100,7 @@ internal class AndroidFileSharing(private val context: Context, private val repo
         retry?.cancel(false)
         if (connection != null) return
         try {
+            if (account != null) checkAccount(account.keyId)
             val limit = askServer()
             // It could do it a moment ago, so this is an error page on the way, or the end of the sign-in.
             if (limit == null && support == "yes") throw IOException("No answer")
@@ -130,6 +133,15 @@ internal class AndroidFileSharing(private val context: Context, private val repo
     private fun newQuestion() = client.newCall(ServerRequests.to("$server/file-sharing").build()).also { question = it }
 
     private class SignedOut : IOException()
+
+    /** Before each connection: nothing goes to a server that has another key for the account, or none. */
+    private fun checkAccount(keyId: String) = client.newCall(ServerRequests.to("$server/account-protection").build())
+        .also { question = it }.execute().use { response ->
+            if (support == "yes" && response.isRedirect && response.header("Location").orEmpty().substringBefore('?').endsWith("/login")) throw SignedOut()
+            if (!response.isSuccessful) throw IOException("Status ${response.code}")
+            val answer = try { parseObject(response.peekBody(MAX_ANSWER).string()) } catch (_: IllegalArgumentException) { throw IOException("No answer") }
+            if (answer.number("v") != 2L || answer.text("keyId") != keyId) throw SignedOut()
+        }
 
     /** How much the server passes on, or null for a server that does not know about files. */
     private fun askServer(): Long? = newQuestion().execute().use { response ->
@@ -238,6 +250,16 @@ internal class AndroidFileSharing(private val context: Context, private val repo
 
     override fun mayReceive() = saved.getValue("receive_files") != "false"
     override fun storage() = files.open()
+    override fun dropped(why: String) { Log.i(TAG, "A message was left out ($why)") }
+
+    override fun renew() = onLine {
+        connection?.let {
+            it.forget()
+            it.close()
+        }
+        connect()
+    }
+
     override fun changed(state: JsonObject) = report(JsonObject(state + ("support" to JsonPrimitive(support))))
 
     private val processor = context.getSystemService(PowerManager::class.java)

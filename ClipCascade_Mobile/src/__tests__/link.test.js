@@ -74,6 +74,7 @@ beforeEach(() => {
   phone.openedLink = null;
   phone.runId = null;
   phone.language = {override: 'system', language: 'en'};
+  phone.write('accountNotes', '{"an":{"v":1},"lan":{"v":1}}'); // Signed in here before, so nothing is asked.
   jest.clearAllMocks();
   NativeModules.NativeBridgeModule.clearCookies.mockImplementation(async () => { signedIn = false; });
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -112,7 +113,8 @@ const respond = (path, init) => {
     const body = JSON.parse(init.body);
     if (link[2] === 'claim') {
       server.claims.push(body);
-      expect(body).toEqual({claimKey: code.claimKey, ticket: expect.stringMatching(/^[\w-]{43}$/), name: expect.any(String), kind: 'android'});
+      expect(body).toEqual({claimKey: code.claimKey, ticket: expect.stringMatching(/^[\w-]{43}$/), name: expect.any(String), kind: 'android',
+        publicKey: expect.stringMatching(/^B[\w-]{86}$/)});
       if (server.lose-- > 0) return null;
       return server.onClaim?.() ?? answer(200, {number: '0421', expiresInSeconds: 60});
     }
@@ -122,6 +124,7 @@ const respond = (path, init) => {
     if (server.finish) return server.finish();
     return answer(202, {state: 'waiting'});
   }
+  if (path.startsWith('/sign-in-parameters?')) return answer(200, {v: 1});
   if (path === '/ping') return answer(200, server.ping ?? 'pong');
   if (path === '/login' && init.method === 'POST') { signedIn = true; return answer(200, ''); }
   if (path === '/login') return answer(200, '<html><body><form><input name="_csrf" value="abc"/></form></body></html>');
@@ -247,6 +250,7 @@ test('signs in after the yes on the computer and syncs, and leaves what a normal
   await pass(2);
   phone.runId = null;
   phone.storage.clear();
+  phone.storage.set('accountNotes', saved.accountNotes);
   phone.secrets = {};
   signedIn = false;
 
@@ -269,6 +273,78 @@ test('signs in after the yes on the computer and syncs, and leaves what a normal
   expect(shown(t('link.numberTitle'))).toBe(false);
 });
 
+// Content v 2 of docs/v1/LINK.md: the computer makes the box at the yes, for the key in the phone's claim.
+const approveMoved = (values = {}, answerWith = {}) => {
+  const accountKey = values.accountKey ?? crypto.randomBytes(32);
+  const keyId = crypto.hkdfSync('sha256', accountKey, Buffer.alloc(0), 'clipcascade v2 key id', 32).slice(0, 8);
+  server.finish = () => {
+    const computer = crypto.createECDH('prime256v1');
+    const own = computer.generateKeys();
+    const theirs = Buffer.from(server.claims[0].publicKey, 'base64url');
+    const key = Buffer.from(crypto.hkdfSync('sha256', Buffer.concat([computer.computeSecret(theirs), Buffer.from(server.code.secret, 'base64url')]),
+      Buffer.alloc(0), 'clipcascade link box v2', 32));
+    const nonce = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce).setAAD(Buffer.concat([Buffer.from('clipcascade link v2'), theirs, own]));
+    const plain = JSON.stringify({v: 2, username: 'lan', key: b64u(accountKey), keyId: b64u(Buffer.from(keyId))});
+    const box = b64u(Buffer.concat([nonce, cipher.update(plain), cipher.final(), cipher.getAuthTag()]));
+    signedIn = true;
+    server.finish = () => answer(410, '');
+    return answer(200, {username: 'lan', publicKey: b64u(own), box, ...answerWith});
+  };
+  return {accountKey: b64u(accountKey), keyId: b64u(Buffer.from(keyId))};
+};
+
+test('a code of an account with its own key signs in with that key', async () => {
+  phone.write('cipher_enabled', 'false'); // Of an account before. It stays as it is.
+  await agree();
+  await shows('link.numberTitle');
+  const {accountKey, keyId} = approveMoved();
+  await shows('sync.stop');
+  expect(phone.secrets).toEqual({csrf_token: 'abc', hashed_password: '', password: '', accountKey, accountKeyId: keyId});
+  expect(phone.read('cipher_enabled')).toBe('false');
+  expect(JSON.parse(phone.read('accountNotes')).lan).toEqual({v: 2, replaced: [], keys: {[HOME]: keyId}});
+  expect(shown(t('account.notEncrypted'))).toBe(false);
+  expect(NativeModules.AccountKey.all.size).toBe(0);
+});
+
+test.each([
+  ['a box for somebody else', {box: 'A'.repeat(200)}],
+  ['a key that is none', {publicKey: 'BAAA'}],
+  ['no word about the key', {publicKey: null}],
+  ['another name', {username: 'an'}],
+])('content v 2 with %s cannot be read, and the session is given back', async (name, answerWith) => {
+  await agree();
+  await shows('link.numberTitle');
+  approveMoved({}, answerWith);
+  await shows('link.error.unreadable');
+  await until(() => requests.some(request => request.includes('/logout')), 'the sign-out');
+  expect(phone.secrets.accountKey).toBeFalsy();
+  expect(NativeModules.AccountKey.all.size).toBe(0);
+});
+
+test('a code of the older kind is refused for a name that has moved', async () => {
+  phone.write('accountNotes', '{"lan":{"v":2,"replaced":[],"keys":{}}}');
+  await agree();
+  await shows('link.numberTitle');
+  approve();
+  await shows('link.error.olderCode');
+  await until(() => requests.some(request => request.includes('/logout')), 'the sign-out');
+  expect(phone.secrets.hashed_password).toBeFalsy();
+});
+
+test('a key that was replaced leaves the new password to a device with a keyboard', async () => {
+  const accountKey = Buffer.alloc(32, 7);
+  const keyId = b64u(Buffer.from(crypto.hkdfSync('sha256', accountKey, Buffer.alloc(0), 'clipcascade v2 key id', 32)).subarray(0, 8));
+  phone.write('accountNotes', JSON.stringify({lan: {v: 2, replaced: [keyId], keys: {}}}));
+  await agree();
+  await shows('link.numberTitle');
+  approveMoved({accountKey});
+  await shows('link.error.replacedKey');
+  await until(() => requests.some(request => request.includes('/logout')), 'the sign-out');
+  expect(phone.secrets.accountKey).toBeFalsy();
+  expect(NativeModules.AccountKey.all.size).toBe(0);
+});
+
 test('takes over the settings of the computer, and forgets those of the server before', async () => {
   phone.write('server_url', 'http://192.168.1.99:8080');
   phone.write('websocket_url', 'ws://192.168.1.99:8080/clipsocket');
@@ -281,7 +357,7 @@ test('takes over the settings of the computer, and forgets those of the server b
   await shows('sync.stop');
   expect(['server_url', 'username', 'cipher_enabled', 'salt', 'hash_rounds', 'websocket_url', 'save_password'].map(phone.read))
     .toEqual([HOME, 'lan', 'false', 'muối', '1000', 'ws://192.168.1.10:8080/clipsocket', 'true']);
-  expect(phone.secrets).toEqual({csrf_token: 'abc', hashed_password: '', password: ''});
+  expect(phone.secrets).toEqual({csrf_token: 'abc', hashed_password: '', password: '', accountKey: '', accountKeyId: ''});
   expect(server.claims[0].name).toBe('Máy của Lan');
   // Switched off for the account before; the yes on both devices is newer.
   expect(phone.runId).not.toBeNull();

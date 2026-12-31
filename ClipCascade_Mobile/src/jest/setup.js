@@ -26,6 +26,7 @@ jest.mock('@notifee/react-native', () => ({
     getChannel: jest.fn(async () => ({blocked: false})),
   },
   AndroidImportance: {LOW: 2, DEFAULT: 3, HIGH: 4},
+  AndroidStyle: {BIGPICTURE: 0, BIGTEXT: 1},
   EventType: {PRESS: 1, ACTION_PRESS: 2},
 }));
 

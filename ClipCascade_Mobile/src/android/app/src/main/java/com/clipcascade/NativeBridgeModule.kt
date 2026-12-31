@@ -1,6 +1,10 @@
 // android\app\src\main\java\com\clipcascade\NativeBridgeModule.kt
 package com.clipcascade
 
+import com.clipcascade.keys.AndroidSealedLines
+import com.clipcascade.keys.Dropped
+import com.clipcascade.keys.Kind
+import com.clipcascade.keys.SealedLine
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
@@ -382,7 +386,8 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
 
     private data class ClipboardCipherJob(
         val generation: Long, val cipher: javax.crypto.Cipher, val file: File,
-        val output: FileOutputStream, val decrypt: Boolean, val tag: ByteArray
+        val output: FileOutputStream, val decrypt: Boolean, val tag: ByteArray,
+        val packet: Boolean = false, val opened: () -> Unit = {},
     )
     private val clipboardCiphers = mutableMapOf<String, ClipboardCipherJob>()
 
@@ -422,6 +427,60 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
         }
     }
 
+    private fun addCipherJob(generation: Long, cipher: javax.crypto.Cipher, decrypt: Boolean, tag: ByteArray, opened: () -> Unit = {}): String {
+        val file = createCipherFile(reactApplicationContext.cacheDir)
+        val output = try { FileOutputStream(file) } catch (error: Exception) { deleteCipherFile(file); throw error }
+        return (++nextAttachmentStream).toString().also {
+            clipboardCiphers[it] = ClipboardCipherJob(generation, cipher, file, output, decrypt, tag, true, opened)
+        }
+    }
+
+    /** "SEALED_old" and the like, with the words of docs/v1/KEYS.md, section 5. */
+    private fun packetError(error: Exception) = when (error) {
+        is java.io.InterruptedIOException -> "CLIPBOARD_SUPERSEDED"
+        is Dropped -> "SEALED_${error.why}"
+        is java.security.GeneralSecurityException -> "SEALED_changed"
+        else -> "CIPHER_ERROR"
+    }
+
+    /**
+     * A sealed packet of docs/v1/KEYS.md. This takes its number, so the caller lets no other one begin before it has
+     * handed this one to the connection. Answers with {id, head}: what append and finish are for, and what stands
+     * before the content. The tag from finish stands behind it.
+     */
+    @ReactMethod
+    fun beginSealedPacket(line: String, kind: String, receivers: ReadableArray, promise: Promise) {
+        val generation = clipboardReadGeneration.get()
+        clipboardReads.execute {
+            try {
+                if (generation != clipboardReadGeneration.get()) throw java.io.InterruptedIOException()
+                val names = (0 until receivers.size()).map { requireNotNull(SealedLine.name(receivers.getString(it))) { "Bad name" } }
+                val sealing = AndroidSealedLines.get(line).startSealing(requireNotNull(Kind.of(kind)) { "Bad kind" }, names)
+                val result = com.facebook.react.bridge.Arguments.createMap()
+                result.putString("id", addCipherJob(generation, sealing.cipher, false, ByteArray(0)))
+                result.putString("head", Base64.encodeToString(sealing.front + sealing.nonce, Base64.NO_WRAP))
+                promise.resolve(result)
+            } catch (error: Exception) { promise.reject(packetError(error), "Cannot begin a sealed packet", error) }
+        }
+    }
+
+    /** [head]: the beginning of a packet of [length] bytes, [tag] its last 16. Answers with {id, start}: where the content begins. */
+    @ReactMethod
+    fun beginOpeningPacket(line: String, kind: String, head: String, length: Double, tag: String, promise: Promise) {
+        val generation = clipboardReadGeneration.get()
+        clipboardReads.execute {
+            try {
+                if (generation != clipboardReadGeneration.get()) throw java.io.InterruptedIOException()
+                val sealed = AndroidSealedLines.get(line)
+                val opening = sealed.startOpening(Base64.decode(head, Base64.NO_WRAP), length.toInt(), Kind.of(kind))
+                val result = com.facebook.react.bridge.Arguments.createMap()
+                result.putString("id", addCipherJob(generation, opening.cipher, true, Base64.decode(tag, Base64.NO_WRAP)) { sealed.accept(opening) })
+                result.putInt("start", opening.start)
+                promise.resolve(result)
+            } catch (error: Exception) { promise.reject(packetError(error), "Cannot open a sealed packet", error) }
+        }
+    }
+
     @ReactMethod
     fun appendClipboardCipher(id: String, encoded: String, promise: Promise) {
         clipboardReads.execute {
@@ -458,6 +517,7 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
                     result.putString("tag", Base64.encodeToString(tagBytes, Base64.NO_WRAP))
                 }
                 if (job.generation != clipboardReadGeneration.get()) throw java.io.InterruptedIOException()
+                job.opened()
                 val stream = object : java.io.FileInputStream(job.file) {
                     override fun close() { try { super.close() } finally { deleteCipherFile(job.file) } }
                 }
@@ -467,7 +527,8 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
             } catch (error: Exception) {
                 runCatching { job?.output?.close() }
                 job?.file?.let { deleteCipherFile(it) }
-                promise.reject(if (error is java.io.InterruptedIOException) "CLIPBOARD_SUPERSEDED" else "CIPHER_ERROR", "Clipboard authentication or cipher failed", error)
+                val code = if (job?.packet == true) packetError(error) else if (error is java.io.InterruptedIOException) "CLIPBOARD_SUPERSEDED" else "CIPHER_ERROR"
+                promise.reject(code, "Clipboard authentication or cipher failed", error)
             }
         }
     }

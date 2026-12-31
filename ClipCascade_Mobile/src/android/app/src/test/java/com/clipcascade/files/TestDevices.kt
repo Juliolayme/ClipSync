@@ -57,6 +57,7 @@ abstract class TestDevices {
             val id: String = UUID.randomUUID().toString()
             var name = ""
             var features = ""
+            var session: String? = null
             @Volatile var open = true
             private val line = Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } }
 
@@ -73,6 +74,7 @@ abstract class TestDevices {
                     "HELLO" -> {
                         name = frame.text("name")!!
                         features = frame.text("features").orEmpty()
+                        session = frame.text("session")
                         deliver("""{"type":"WELCOME","id":"$id"}""")
                         clients.add(this)
                         announce()
@@ -118,7 +120,7 @@ abstract class TestDevices {
             val all = buildJsonObject {
                 put("type", "DEVICES")
                 put("devices", buildJsonArray {
-                    clients.forEach { add(buildJsonObject { put("id", it.id); put("name", it.name); put("kind", "android"); if (words) put("features", it.features) }) }
+                    clients.forEach { add(buildJsonObject { put("id", it.id); put("name", it.name); put("kind", "android"); if (words) put("features", it.features); it.session?.let { name -> put("session", name) } }) }
                 })
             }.toString()
             clients.forEach { it.deliver(all) }
@@ -136,7 +138,7 @@ abstract class TestDevices {
 
     internal inner class Phone(
         private val name: String, key: ByteArray?, limits: Limits = quick, direct: Boolean = true, connects: Boolean = direct,
-        val receives: Boolean = true, val free: Long? = null,
+        val receives: Boolean = true, val free: Long? = null, accountKey: ByteArray? = null,
     ) : FileEngine.Host {
         val saved = Collections.synchronizedMap(LinkedHashMap<String, ByteArray>())
         val parts = Collections.synchronizedSet(HashSet<Any>())
@@ -149,7 +151,7 @@ abstract class TestDevices {
         @Volatile var direct = direct
         @Volatile var connects = connects
         val network = Network({ if (this.direct) listOf("127.0.0.1") else emptyList() }, { this.connects })
-        val engine = FileEngine(this, key, limits, network)
+        val engine = FileEngine(this, key, limits, network, accountKey)
         var client = hub.Client(engine)
         @Volatile var problem: Failure? = null
 
@@ -167,6 +169,8 @@ abstract class TestDevices {
         override fun mayReceive() = receives
         override fun changed(state: JsonObject) { this.state = state }
         override fun busy(on: Boolean) { busy = on }
+        val dropped = CopyOnWriteArrayList<String>()
+        override fun dropped(why: String) { dropped.add(why) }
         /** The network is gone, and the phone notices at once. */
         fun loseNetwork() {
             client.leave()

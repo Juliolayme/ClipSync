@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'; // persistent storage
 import {NativeModules} from 'react-native';
 
-const protectedKeys = new Set(['password', 'hashed_password', 'csrf_token']);
+// The account's key itself is not among them: it stays in the native code, see AndroidAccountKeyModule.kt.
+const protectedKeys = new Set(['password', 'hashed_password', 'csrf_token', 'accountKeyId']);
 
 // These values are encrypted with a key that never leaves the phone. After a
 // move to a new phone, or a restored copy, that key is gone and they can never
@@ -10,6 +11,7 @@ export const forgetUnreadableData = async () => {
   for (let attempt = 1; ; attempt++) {
     try {
       for (const key of protectedKeys) await getDataFromAsyncStorage(key);
+      await NativeModules.AccountKey.hasKey();
       return false;
     } catch {
       // The key store of a phone that has just started may need a moment.

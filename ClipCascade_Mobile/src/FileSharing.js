@@ -11,7 +11,7 @@ import {isMoving, isOver, isWaiting, percent, transferStatus, transferTitle, wai
 import {currentLanguage, t} from './I18n';
 
 const native = NativeModules.FileSharing;
-const NOTHING = {support: 'unknown', connected: false, words: false, devices: [], transfers: []};
+const NOTHING = {support: 'unknown', connected: false, words: false, otherKey: false, devices: [], transfers: []};
 const SETTLE_MS = 2000;
 
 const parse = json => {

@@ -15,7 +15,7 @@ const updateResult = ({result, newer, version}, t) => {
 };
 
 export default function SettingsScreen({
-  settings, account, history, sharing, tile, restart, update, links, notify, onSignOut, onOpenDevices, onOpenGuide, advancedOpen, onAdvanced,
+  settings, account, history, sharing, tile, restart, update, links, notify, onSignOut, onMove, onOpenDevices, onOpenGuide, advancedOpen, onAdvanced,
 }) {
   const t = useT();
   const {override} = useLanguage();
@@ -63,6 +63,8 @@ export default function SettingsScreen({
 
       <Card title={t('settings.account')}>
         <Body>{t('sync.account', account)}</Body>
+        {onMove && <Small>{t('account.older')}</Small>}
+        {onMove && <TextButton label={t('account.line')} icon="chevron" onPress={onMove} />}
         <TextButton label={t('devices.open')} icon="chevron" onPress={onOpenDevices} />
         <TextButton label={t('signOut.action')} danger onPress={onSignOut} />
       </Card>

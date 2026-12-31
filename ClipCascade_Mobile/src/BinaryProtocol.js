@@ -6,6 +6,7 @@
   'use strict';
   const FORMAT = 'ccb1';
   const CONTENT_TYPE = 'application/octet-stream';
+  const MOST_HEADER = 65536; // The list of files in a sealed packet can be longer, so callers may give another limit.
   const bytes = value => value instanceof Uint8Array ? value :
     ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : new Uint8Array(value);
   const utf8 = value => new TextEncoder().encode(value);
@@ -31,9 +32,9 @@
     for (let i = 0; i < value.length; i += 8192) result += String.fromCharCode(...value.subarray(i, i + 8192));
     return btoa(result);
   }
-  function pack(header, payload) {
+  function pack(header, payload, mostHeader = MOST_HEADER) {
     const encoded = utf8(JSON.stringify(header));
-    if (encoded.length > 65536) throw new Error('Binary header too large');
+    if (encoded.length > mostHeader) throw new Error('Binary header too large');
     const prefix = new Uint8Array(8);
     prefix.set([67, 67, 66, 49]);
     new DataView(prefix.buffer).setUint32(4, encoded.length);
@@ -171,11 +172,11 @@
     }
     return candidate;
   }
-  function unpack(value) {
+  function unpack(value, mostHeader = MOST_HEADER) {
     const data = bytes(value);
     if (data.length < 8 || data[0] !== 67 || data[1] !== 67 || data[2] !== 66 || data[3] !== 49) throw new Error('Invalid binary frame');
     const length = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(4);
-    if (length > 65536 || length > data.length - 8) throw new Error('Invalid binary header length');
+    if (length > mostHeader || length > data.length - 8) throw new Error('Invalid binary header length');
     const header = safeJsonParse(text(data.subarray(8, 8 + length)));
     if (!header || typeof header !== 'object' || Array.isArray(header)) throw new Error('Invalid binary header');
     return [header, data.subarray(8 + length)];
@@ -220,9 +221,9 @@
     if (kind === 'image') return [{type: kind, files: null}, [payload]];
     return [{type: kind, files: Object.entries(payload).map(([name, value]) => [name, value.length])}, Object.values(payload)];
   }
-  async function encodeContent(payload, kind, encrypt = null, onRawSize = () => {}, checkCurrent = () => {}, onSkipped = null) {
+  async function encodeContent(payload, kind, encrypt = null, onRawSize = () => {}, checkCurrent = () => {}, onSkipped = null, mostHeader = MOST_HEADER) {
     const [header, parts] = contentParts(payload, kind, onSkipped);
-    const prefix = pack(header, new Uint8Array(0));
+    const prefix = pack(header, new Uint8Array(0), mostHeader);
     const raw = new Uint8Array(prefix.length + parts.reduce((sum, part) => sum + part.length, 0));
     raw.set(prefix);
     let position = prefix.length;
@@ -239,10 +240,10 @@
     onRawSize(raw.length);
     return encrypt ? bytes(await encrypt(raw)) : raw;
   }
-  async function decodeContent(raw, kind, decrypt = null, limit = null, original = false, onSkipped = null) {
-    if (Number.isSafeInteger(limit) && limit >= 0 && raw.length > limit + 65536 + 64) throw new Error('Binary content exceeds receive limit');
+  async function decodeContent(raw, kind, decrypt = null, limit = null, original = false, onSkipped = null, mostHeader = MOST_HEADER) {
+    if (Number.isSafeInteger(limit) && limit >= 0 && raw.length > limit + mostHeader + 64) throw new Error('Binary content exceeds receive limit');
     if (decrypt) raw = await decrypt(bytes(raw));
-    const [header, content] = unpack(raw);
+    const [header, content] = unpack(raw, mostHeader);
     if (header.type !== kind) throw new Error('Content type mismatch');
     if (Number.isSafeInteger(limit) && limit >= 0 && content.length > limit) throw new Error('Binary content exceeds receive limit');
     if (kind === 'text') {
@@ -304,11 +305,14 @@
     for (let i = 0; i < data.length; i += size) result.push(data.subarray(i, i + size));
     return result.length ? result : [new Uint8Array(0)];
   }
+  // What a device calls itself in sealed packets: 16 bytes in base64url.
+  const isSession = value => typeof value === 'string' && /^[A-Za-z0-9_-]{21}[AQgw]$/.test(value);
   function recipients(plan) {
     if (plan?.format !== FORMAT || !Array.isArray(plan.recipients) || plan.recipients.length > 256) return null;
     if (!plan.recipients.every(peer => typeof peer.id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(peer.id) && typeof peer.binary === 'boolean')) return null;
     if (new Set(plan.recipients.map(peer => peer.id)).size !== plan.recipients.length) return null;
-    return {binary: plan.recipients.filter(p => p.binary).map(p => p.id), legacy: plan.recipients.filter(p => !p.binary).map(p => p.id)};
+    return {binary: plan.recipients.filter(p => p.binary).map(p => p.id), legacy: plan.recipients.filter(p => !p.binary).map(p => p.id),
+      named: plan.recipients.filter(p => p.binary && isSession(p.session)).map(p => ({id: p.id, session: p.session}))};
   }
-  return {FORMAT, CONTENT_TYPE, bytes, concat, fromBase64, toBase64, pack, unpack, encodeContent, decodeContent, encodeFrame, decodeFrame, fragments, recipients, originalContent, legacyContent, contentParts, isDangerousFilename, isSafeFilename, sanitizeOsFilename};
+  return {FORMAT, CONTENT_TYPE, bytes, concat, fromBase64, toBase64, pack, unpack, encodeContent, decodeContent, encodeFrame, decodeFrame, fragments, recipients, originalContent, legacyContent, contentParts, isSession, isDangerousFilename, isSafeFilename, sanitizeOsFilename};
 });

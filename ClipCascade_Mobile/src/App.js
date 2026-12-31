@@ -27,6 +27,8 @@ import StartForegroundService from './StartForegroundService';
 import {stopServiceRun} from './ServiceLifecycle';
 import {serviceStatus} from './ServiceStatus';
 import {discoverServer} from './ServerDiscovery';
+import {accountServer, checkLogin, noteLogin, noteOlderLogin, readNote} from './Account';
+import {Move, Secrets, checkFields, signInToAccount} from './AccountSignIn';
 import {serversToOffer} from './ServerFinder';
 import {mayBePlain, parseServerAddress} from './ServerAddress';
 import {authenticateSession} from './LoginSession';
@@ -63,6 +65,7 @@ import SignInScreen from './screens/SignInScreen';
 import LinkScreen from './screens/LinkScreen';
 import ScanScreen from './screens/ScanScreen';
 import HomeScreen from './screens/HomeScreen';
+import NewPasswordScreen from './screens/NewPasswordScreen';
 import SendFilesScreen from './screens/SendFilesScreen';
 import HistoryScreen from './screens/HistoryScreen';
 import SettingsScreen from './screens/SettingsScreen';
@@ -87,6 +90,10 @@ const isCancel = error =>
  * (folder) screens/
  * (folder) share/
  * (folder) assets/
+ * (file) Account.js
+ * (file) AccountNotes.js
+ * (file) AccountServer.js
+ * (file) AccountSignIn.js
  * (file) App.js
  * (file) AppVersion.js
  * (file) AsyncStorageManagement.js
@@ -112,6 +119,7 @@ const isCancel = error =>
  * (file) LoginSession.js
  * (file) Pause.js
  * (file) RelayRecipients.js
+ * (file) SealedLine.js
  * (file) ServerAddress.js
  * (file) ServerDiscovery.js
  * (file) ServiceLifecycle.js
@@ -168,6 +176,8 @@ const isCancel = error =>
  * (file) android/app/src/main/java/com/clipcascade/SnippetsModule.kt
  *
  * (folder) android/app/src/main/java/com/clipcascade/files/
+ * (folder) android/app/src/main/java/com/clipcascade/find/
+ * (folder) android/app/src/main/java/com/clipcascade/keys/
  * (folder) android/app/src/main/java/com/clipcascade/link/
  * (folder) android/app/src/main/java/com/clipcascade/pause/
  * (folder) android/app/src/main/java/com/clipcascade/scan/
@@ -179,6 +189,7 @@ const isCancel = error =>
  *
  * Android resources and build configuration
  * (file) android/app/src/main/AndroidManifest.xml
+ * (folder) android/app/src/main/assets/
  * (folder) android/app/src/main/res/
  * (file) android/app/build.gradle
  * (file) android/build.gradle
@@ -206,6 +217,7 @@ const DEFAULTS = {
   websocket_url: '',
   username: '',
   hashed_password: '',
+  accountKeyId: '', // the name of the account's own key, see Account.js
   csrf_token: '',
   maxsize: '',
   hash_rounds: '664937',
@@ -265,6 +277,9 @@ const limitDraft = (bytes, display) => {
   const draft = formatClipboardLimit(bytes, display);
   return draft.amount === '' ? {amount: '', unit: NO_LOCAL_LIMIT} : draft;
 };
+
+// What an account that has not moved sends when it signs in.
+const fastForm = password => sha3_512(password).toLowerCase();
 
 const isNetworkError = error =>
   error?.name === 'AbortError' || /Network request/.test(error?.message || '');
@@ -375,6 +390,8 @@ export default function App() {
   const [canScan] = useState(hasCamera);
   const [scanning, setScanning] = useState(false);
   const scanShownRef = useRef(false);
+  // Closes the form for a new password.
+  const newPasswordRef = useRef(null);
   const shareBack = useRef(null);
   const historyBack = useRef(null);
 
@@ -387,6 +404,10 @@ export default function App() {
   /* Going back */
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (newPasswordRef.current) {
+        newPasswordRef.current();
+        return true;
+      }
       if (linkShownRef.current) {
         closeLink();
         return true;
@@ -485,6 +506,7 @@ export default function App() {
   /* Sync service */
   const [running, setRunning] = useState('false');
   const [connection, setConnection] = useState('false');
+  const [otherKey, setOtherKey] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
   const [directMessage, setDirectMessage] = useState('');
   const [isChangingSync, setIsChangingSync] = useState(false);
@@ -523,6 +545,7 @@ export default function App() {
       'downloadFiles',
       'server_url',
       'server_moved',
+      'otherKey',
     ];
 
     while (isMountedRef.current) {
@@ -543,6 +566,7 @@ export default function App() {
         const status = serviceStatus(latest);
         setRunning(status.running);
         setConnection(latest.wsConnected || 'false');
+        setOtherKey(latest.otherKey === 'true' && status.running === 'true');
         if (!previous || status.running !== previous.running || status.message !== previous.message) {
           setSyncMessage(current =>
             status.running === 'false' && current.startsWith('❌') &&
@@ -778,16 +802,27 @@ export default function App() {
   };
 
   // The end of every sign-in: keeps the account and opens the first screen.
-  const finishSignIn = async (values, passwordHash) => {
+  // `key`: {id, keyId} for an account with its own key.
+  const finishSignIn = async (values, passwordHash, key = null) => {
     refusals.current = {account: '', count: 0};
     if (values.enable_periodic_checks === 'false') {
       await NativeBridgeModule.stopWorkManager();
     }
-    const remember = values.save_password === 'true' && values.cipher_enabled !== 'true';
+    const remember = !key && values.save_password === 'true' && values.cipher_enabled !== 'true';
     await setDataInAsyncStorage('password', remember ? passwordHash : '');
     setPassword('');
     setRemembered(null);
+    values = {...values, accountKeyId: '', ...(key && {hashed_password: ''})};
     await saveData(values);
+    // The key comes last and in one step. Without it the next connection asks for a new sign-in.
+    if (key) {
+      await NativeModules.AccountKey.keep(key.id);
+      values.accountKeyId = key.keyId;
+    } else {
+      await NativeModules.AccountKey.forgetKey();
+    }
+    await noteLogin(values.username, values.server_url, key?.keyId);
+    setAccountCheck(null);
     setData(values);
     setSyncMessage('');
     setDirectMessage('');
@@ -795,23 +830,39 @@ export default function App() {
     setPhase('main');
   };
 
-  // One attempt. Returns the new settings, or why it did not work.
-  const attemptSignIn = async (values, passwordHash, plainPassword) => {
+  // One attempt. Returns the new settings, or why it did not work. `asked` has what belongs to
+  // this sign-in as a whole: the secrets of the password and what the person said to questions.
+  const attemptSignIn = async (values, passwordHash, plainPassword, {secrets, answers}) => {
+    let key = null;
     try {
-      const authentication = await authenticateSession({
-        fetchRequest: fetchTimeout,
-        serverUrl: values.server_url,
+      const result = await signInToAccount({
+        server: accountServer(values.server_url),
         username: values.username,
-        password: passwordHash,
-        parseCsrfToken,
+        password: plainPassword,
+        rememberedForm: passwordHash,
+        note: await readNote(values.username),
+        answers,
+        secrets,
+        native: NativeModules.AccountKey,
+        fastForm,
+        questions: accountQuestions(secrets),
+        signIn: form => authenticateSession({
+          fetchRequest: fetchTimeout,
+          serverUrl: values.server_url,
+          username: values.username,
+          password: form,
+          parseCsrfToken,
+        }),
       });
-      if (!authentication.ok) return {failure: authentication};
+      if (!result.v) return result;
+      if (result.v === 2) key = {id: result.id, keyId: result.keyId};
       values = await readServer(values);
     } catch (error) {
       if (isNetworkError(error)) return {failure: {reason: 'network'}};
       if (error?.status) return {failure: {reason: 'page', status: error.status}};
       return {failure: {reason: 'notClipCascade', message: String(error?.message || error)}};
     }
+    if (key) return {values, key};
     if (values.cipher_enabled !== 'true') return {values: {...values, hashed_password: ''}};
     try {
       return {values: {...values, hashed_password: await deriveKey(values, plainPassword)}};
@@ -855,14 +906,50 @@ export default function App() {
     ], {cancelable: true, onDismiss: () => resolve(false)});
   });
 
+  const ask = (title, text, action) => new Promise(resolve => {
+    Alert.alert(t(title), t(text), [
+      {text: t('common.cancel'), style: 'cancel', onPress: () => resolve(false)},
+      {text: t(action), onPress: () => resolve(true)},
+    ], {cancelable: true, onDismiss: () => resolve(false)});
+  });
+
+  // {submit, close, replaced}: the form for a new password, over everything else.
+  const [newPassword, setNewPassword] = useState(null);
+  const [makingKey, setMakingKey] = useState(false);
+  const newSecrets = () => new Secrets(NativeModules.AccountKey, setMakingKey);
+
+  // What only a person can decide during a sign-in, docs/v1/KEYS.md, section 6.
+  const accountQuestions = secrets => ({
+    older: () => ask('login.olderWayTitle', 'login.olderWayText', 'login.anyway'),
+    unprotected: () => ask('login.olderWayTitle', 'login.unprotectedText', 'login.anyway'),
+    newKey: () => ask('login.boxTitle', 'login.boxText', 'login.boxAction'),
+    newPassword: (typed, replacement) => new Promise(resolve => {
+      const end = result => {
+        setNewPassword(null);
+        resolve(result);
+      };
+      setNewPassword({
+        replaced: true,
+        close: () => end(null),
+        submit: async fields => {
+          const wrong = await checkFields({next: fields.next, repeated: fields.repeated}, NativeModules.AccountKey, typed);
+          if (wrong) return wrong;
+          const result = await replacement.submit(fields.next, secrets);
+          if (result.done) end(result.otherPassword ? typed : fields.next);
+          return result;
+        },
+      });
+    }),
+  });
+
   // Tries again only while the server may still answer.
-  const signInAt = async (values, passwordHash, plain = '') => {
+  const signInAt = async (values, passwordHash, underWay, plain = '') => {
     await NativeModules.ServerTlsModule.configure(values.server_url, values.ssl_ca_bundle);
     let result;
     let probe;
     for (let attempt = 1; attempt <= MAX_LOGIN_ATTEMPTS; attempt++) {
       probe = undefined;
-      result = await attemptSignIn(values, passwordHash, password);
+      result = await attemptSignIn(values, passwordHash, password, underWay);
       if (!result.failure || !isWorthRetrying(result.failure)) break;
       probe = await NativeModules.ServerTlsModule.probe(values.server_url);
       if (!['ok', 'timeout'].includes(probe) || (plain && mayBePlain(plain, probe))) break;
@@ -912,7 +999,7 @@ export default function App() {
       setLoginFailure({reason: 'limit'});
       return;
     }
-    if (source.cipher_enabled === 'true' && !(Number(source.hash_rounds) > 0)) {
+    if (!hasOwnKey && source.cipher_enabled === 'true' && !(Number(source.hash_rounds) > 0)) {
       setLoginFailure({reason: 'encryptionKey'});
       return;
     }
@@ -920,6 +1007,7 @@ export default function App() {
     loginInProgressRef.current = true;
     setIsLoggingIn(true);
     setLoginFailure(null);
+    const underWay = {secrets: newSecrets(), answers: {}};
     try {
       await waitForPreferenceWrites();
       let serverUrl = address.url;
@@ -944,11 +1032,11 @@ export default function App() {
       } else {
         await forgetSession();
       }
-      const passwordHash = password ? sha3_512(password).toLowerCase() : rememberedHash;
+      const passwordHash = password ? fastForm(password) : rememberedHash;
       const values = {...source, server_url: serverUrl, username};
       setData(previous => ({...previous, username, ...(guessed ? {} : {server_url: serverUrl})}));
 
-      let result = await signInAt(values, passwordHash, guessed ? address.plain : '');
+      let result = await signInAt(values, passwordHash, underWay, guessed ? address.plain : '');
       if (guessed && result.failure && mayBePlain(address.plain, result.probe)
         && (await NativeModules.ServerTlsModule.probe(address.plain)) === 'ok') {
         if (!(await agreesToPlain(address.plain))) {
@@ -956,21 +1044,32 @@ export default function App() {
           return;
         }
         serverUrl = address.plain;
-        result = await signInAt({...values, server_url: serverUrl}, passwordHash);
+        result = await signInAt({...values, server_url: serverUrl}, passwordHash, underWay);
       }
+      if (result.address) { // The same place, with https:// in place of http://
+        serverUrl = result.address;
+        result = await signInAt({...values, server_url: serverUrl}, passwordHash, underWay);
+      }
+
+      // The server let this phone in, but nobody will use that sign-in.
+      if (result.signedIn) await dropSession(serverUrl);
+      if (result.cancelled) return;
 
       if (result.failure) {
         if (result.failure.reason === 'credentials') {
           setPassword('');
           if (!password) setRemembered(null); // It has changed since.
         }
+        if (result.failure.reason === 'accountChanged') setRemembered(null);
         failSignIn(result.failure, `${username}@${serverUrl}`, result.probe);
         return;
       }
-      await finishSignIn(result.values, passwordHash);
+      if (!result.values) throw new Error('No sign-in');
+      await finishSignIn(result.values, passwordHash, result.key);
     } catch (error) {
       setLoginFailure({reason: 'unknown', technical: String(error?.message || error)});
     } finally {
+      underWay.secrets.forget();
       loginInProgressRef.current = false;
       setIsLoggingIn(false);
     }
@@ -984,6 +1083,12 @@ export default function App() {
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
       body: form.toString(),
     });
+  };
+
+  const dropSession = async address => {
+    const csrfToken = await fetchCsrfToken(address);
+    if (csrfToken) await tellSignOut(address, csrfToken).catch(() => {});
+    await NativeBridgeModule.clearCookies().catch(() => {});
   };
 
   /* Signing in with a code from the computer, docs/v1/LINK.md */
@@ -1024,16 +1129,23 @@ export default function App() {
   const readLinkedAccount = async ({address, account: linked}) => {
     const session = await checkSession({server_url: address});
     if (session !== 'valid') return {reason: session === 'invalid' ? 'unverified' : 'interrupted'};
+    const note = await readNote(linked.username);
+    // There is no password here to change, so that is left to a device with a keyboard.
+    if (linked.id && note?.replaced.includes(linked.keyId)) return {reason: 'replacedKey'};
+    if (!linked.id && note?.v === 2) return {reason: 'olderCode'};
     try {
       return {
+        key: linked.id ? {id: linked.id, keyId: linked.keyId} : null,
         values: await readServer({
           ...data,
           server_url: address,
           username: linked.username,
-          cipher_enabled: String(linked.encryption),
-          hashed_password: linked.key,
-          salt: linked.salt,
-          hash_rounds: String(linked.hashRounds),
+          ...(!linked.id && {
+            cipher_enabled: String(linked.encryption),
+            hashed_password: linked.key,
+            salt: linked.salt,
+            hash_rounds: String(linked.hashRounds),
+          }),
           websocket_url: '', // of the server before; never a guess for this one
         }),
       };
@@ -1065,6 +1177,7 @@ export default function App() {
         tls: NativeModules.ServerTlsModule,
         certificate: data.ssl_ca_bundle,
         clearCookies: forgetSession,
+        forgetKey: NativeModules.AccountKey.forget,
         agreesToPlain,
         onNumber: number => show({step: 'number', code, number}),
       });
@@ -1074,7 +1187,7 @@ export default function App() {
         reason = cancel.signal.aborted ? 'cancelled' : read.reason;
         result.mayBeSignedIn = true;
         if (!reason) {
-          await finishSignIn(read.values, '');
+          await finishSignIn(read.values, '', read.key);
           done = true;
         }
       }
@@ -1084,11 +1197,9 @@ export default function App() {
     } finally {
       if (linkUnderWay.current === cancel) linkUnderWay.current = null;
       if (!done && result?.mayBeSignedIn) {
-        // The server let this phone in, but nobody will use that sign-in.
-        const csrfToken = await fetchCsrfToken(result.address);
-        if (csrfToken) await tellSignOut(result.address, csrfToken).catch(() => {});
-        await NativeBridgeModule.clearCookies().catch(() => {});
+        await dropSession(result.address);
       }
+      if (result?.account?.id) NativeModules.AccountKey.forget(result.account.id); // Also when it is kept by now.
       loginInProgressRef.current = false;
       setIsLoggingIn(false);
     }
@@ -1119,9 +1230,12 @@ export default function App() {
       }
       await setDataInAsyncStorage('csrf_token', '');
       await setDataInAsyncStorage('hashed_password', '');
+      await NativeModules.AccountKey.forgetKey();
+      await setDataInAsyncStorage('accountKeyId', '');
       await setDataInAsyncStorage('wsStatusMessage', '');
       await forgetSession();
-      setData(previous => ({...previous, server_url: saved.server_url, csrf_token: '', hashed_password: ''}));
+      setAccountCheck(null);
+      setData(previous => ({...previous, server_url: saved.server_url, csrf_token: '', hashed_password: '', accountKeyId: ''}));
       setSyncMessage('');
       setLoginFailure(null);
       setNeedsRestart(false);
@@ -1145,6 +1259,107 @@ export default function App() {
     {text: t('common.cancel'), style: 'cancel'},
     {text: t('signOut.action'), style: 'destructive', onPress: () => signOut()},
   ], {cancelable: true});
+
+  /* The protection of the account, docs/v1/KEYS.md */
+
+  // {says, canMove}, see Account.js. While sync is on, its service finds out about changes itself.
+  const [accountCheck, setAccountCheck] = useState(null);
+  const answers = connection === 'true';
+  useEffect(() => {
+    if (phase !== 'main' || !data.server_url) return undefined;
+    let current = true;
+    const look = async () => {
+      const found = await checkLogin(data.server_url).catch(() => null);
+      // Without an answer it stays as it was.
+      if (current && found && found.says !== 'unknown') setAccountCheck(found);
+    };
+    look();
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') look(); });
+    return () => {
+      current = false;
+      subscription.remove();
+    };
+  }, [phase, data.server_url, data.accountKeyId, answers]);
+
+  const [hasOwnKey, setHasOwnKey] = useState(false);
+  useEffect(() => {
+    let current = true;
+    const address = parseServerAddress(data.server_url);
+    readNote(data.username.trim()).then(note => {
+      if (current) setHasOwnKey(note?.v === 2 && [address?.url, address?.plain].some(url => note.keys.has(url)));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [phase, data.server_url, data.username]);
+
+  // Changing the account to a key of its own.
+  const openMove = () => {
+    const secrets = newSecrets();
+    const {server_url, username} = data;
+    const move = new Move({
+      server: accountServer(server_url),
+      username,
+      native: NativeModules.AccountKey,
+      secrets,
+      fastForm,
+      // The answer was lost, but the account has moved with the password that was typed here.
+      finish: async next => signInToAccount({
+        server: accountServer(server_url),
+        username,
+        password: next,
+        note: await readNote(username),
+        answers: {},
+        secrets,
+        native: NativeModules.AccountKey,
+        fastForm,
+        questions: accountQuestions(secrets),
+        signIn: async form => {
+          await NativeBridgeModule.clearCookies();
+          return authenticateSession({fetchRequest: fetchTimeout, serverUrl: server_url, username, password: form, parseCsrfToken});
+        },
+      }),
+    });
+    const close = () => {
+      setNewPassword(null);
+      secrets.forget();
+    };
+    const submit = async fields => {
+      const wrong = await checkFields(fields, NativeModules.AccountKey);
+      if (wrong) return wrong;
+      let result;
+      try {
+        result = await move.submit(fields.current, fields.next);
+      } catch (error) {
+        if (!isNetworkError(error)) throw error;
+        result = {failure: {reason: 'network'}};
+      }
+      if (result.id) await finishMove(result);
+      if (result.id || result.other) close();
+      if (result.other) {
+        await signOut({again: true});
+        setLoginFailure({reason: 'movedElsewhere'});
+      }
+      return result;
+    };
+    setNewPassword({close, submit});
+  };
+
+  const finishMove = async ({id, keyId}) => {
+    const wasRunning = (await getDataFromAsyncStorage('wsIsRunning')) === 'true';
+    // This also closes all direct connections. What the person wanted stays: sync goes on afterwards.
+    await stopServiceRun(NativeBridgeModule, undefined, false);
+    const csrfToken = await fetchCsrfToken(data.server_url);
+    if (csrfToken) await setDataInAsyncStorage('csrf_token', csrfToken);
+    await NativeModules.AccountKey.keep(id);
+    await noteLogin(data.username, data.server_url, keyId);
+    setAccountCheck(null);
+    setData(previous => ({...previous, hashed_password: '', accountKeyId: keyId, csrf_token: csrfToken || previous.csrf_token}));
+    setSyncMessage('');
+    if (wasRunning) changeSync(true);
+    notify(t('newKey.done'), 'ok');
+  };
+
+  // Why the server refused a form with a new password.
+  const failureText = failure => t(`login.error.${loginFailureReason(failure)}`, {minutes: failure.minutes});
 
   /* Start */
   useEffect(() => {
@@ -1175,6 +1390,7 @@ export default function App() {
         pollServiceFlags();
 
         const signInLost = await forgetUnreadableData();
+        await noteOlderLogin();
         const saved = await readSavedData();
         setData(saved);
         setHistoryEnabled((await getDataFromAsyncStorage('history_enabled')) !== 'false');
@@ -1196,15 +1412,19 @@ export default function App() {
           await setDataInAsyncStorage('p2pStatusMessage', '');
           setLoadingText('start.checkingSignIn');
           // A cookie alone is not enough: the encryption key is gone as well.
-          const session = signInLost ? 'invalid' : await checkSession(saved);
+          // The key goes with a sign-in that has ended, and only a new one brings it back.
+          const keyGone = !!saved.accountKeyId && !(await NativeModules.AccountKey.hasKey());
+          const session = signInLost || keyGone ? 'invalid' : await checkSession(saved);
           // Without a network nobody can tell; the saved sign-in may be fine.
           if (session === 'valid' || (session === 'unknown' && saved.csrf_token)) {
             setPhase('main');
             if (syncRequested) changeSync(true);
           } else {
             await setDataInAsyncStorage('wsStatusMessage', '');
+            await NativeModules.AccountKey.forgetKey();
             setPhase('signIn');
             if (signInLost) setLoginFailure({reason: 'signInLost'});
+            else if (keyGone) setLoginFailure({reason: 'accountChanged'});
             else if (saved.csrf_token) setLoginFailure({reason: 'signedOut'});
             setRemembered(await keptPassword(saved));
           }
@@ -1353,6 +1573,7 @@ export default function App() {
     data,
     set: changeSetting,
     disabled: isLoggingIn,
+    hasOwnKey,
     limit: {draft: clipboardLimitDraft, error: clipboardLimitError, onChange: changeClipboardLimit},
     folder: {
       uri: downloadDirectory,
@@ -1377,7 +1598,18 @@ export default function App() {
   scanShownRef.current = scanShown;
 
   let content;
-  if (linkShown) {
+  if (newPassword) {
+    content = (
+      <NewPasswordScreen
+        replaced={newPassword.replaced}
+        making={makingKey}
+        onSubmit={newPassword.submit}
+        onClose={newPassword.close}
+        failureText={failureText}
+        back={newPasswordRef}
+      />
+    );
+  } else if (linkShown) {
     content = (
       <LinkScreen
         link={link}
@@ -1409,6 +1641,7 @@ export default function App() {
         onPassword={value => { if (!loginInProgressRef.current) setPassword(value); }}
         busy={isLoggingIn}
         failure={loginFailure}
+        making={makingKey}
         onSubmit={() => signIn()}
         onScan={canScan ? () => setScanning(true) : undefined}
         settings={settings}
@@ -1448,6 +1681,7 @@ export default function App() {
         links={{help: HELP_URL, source: GITHUB_URL, server: data.server_url, donate: donateUrl}}
         notify={notify}
         onSignOut={confirmSignOut}
+        onMove={accountCheck?.canMove ? openMove : undefined}
         onOpenDevices={() => setDevicesOpen(true)}
         onOpenGuide={() => setGuideOpen(true)}
         advancedOpen={advancedOpen}
@@ -1490,6 +1724,12 @@ export default function App() {
           onSeen: forgetArrivals,
         }}
         onSignIn={() => signOut({again: true})}
+        protection={{
+          onMove: accountCheck?.canMove ? openMove : undefined,
+          problem: running !== 'true' && ['changed', 'olderServer'].includes(accountCheck?.says) ? accountCheck.says : '',
+          readable: !data.accountKeyId && data.cipher_enabled !== 'true',
+          otherKey: otherKey || !!sharing.otherKey,
+        }}
         sending={isSending}
         onSend={() => sendClipboard()}
         files={{
@@ -1515,7 +1755,7 @@ export default function App() {
         {content}
         <Notice notice={notice} onClose={() => setNotice(null)} />
       </View>
-      {phase === 'main' && !linkShown && (
+      {phase === 'main' && !linkShown && !newPassword && (
         <TabBar
           tab={tab}
           tabs={TABS.filter(([name]) => name !== 'share' || canShare)}

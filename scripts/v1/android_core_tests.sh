@@ -34,13 +34,13 @@ LIBRARIES=$(jars 'kotlin-stdlib-[0-9]*.jar' 'kotlinx-serialization-core-jvm-*.ja
   'junit-4*.jar' 'hamcrest-core-*.jar')
 if [ -n "$PHONE" ]; then
   mkdir -p "$PHONE"
-  mapfile -t SOURCES < <(ls "$APP"/main/java/com/clipcascade/files/*.kt | grep -v '/Android[^/]*$')
+  mapfile -t SOURCES < <(ls "$APP"/main/java/com/clipcascade/{files,keys}/*.kt | grep -v '/Android[^/]*$')
   java -cp "$COMPILER" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -nowarn \
     -no-stdlib -no-reflect -jvm-target 17 -cp "$LIBRARIES" -d "$PHONE" "${SOURCES[@]}" "$ROOT/scripts/v1/e2e/phone/Phone.kt"
   printf '%s:%s' "$PHONE" "$LIBRARIES" >"$PHONE/classpath"
   exit
 fi
-PARTS=files,link,pause,share,find,scan
+PARTS=files,keys,link,pause,share,find,scan
 ZXING=$(ls "${GRADLE_USER_HOME:-$HOME/.gradle}"/caches/modules-2/files-2.1/com.google.zxing/core/*/*/core-*[0-9].jar 2>/dev/null | tail -1 || true)
 if [ -n "$ZXING" ]; then
   echo "Using $ZXING"
@@ -50,7 +50,7 @@ elif [ -n "${CI:-}" ]; then
   exit 1
 else
   echo "Without the tests for scanning: build the app once to get ZXing."
-  PARTS=files,link,pause,share,find
+  PARTS=files,keys,link,pause,share,find
 fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
