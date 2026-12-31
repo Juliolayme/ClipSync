@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 from finding import identity
 from utils import login_errors
 from utils.login_errors import LoginFailure
+from utils.relay_recipients import named_recipients, split_recipients
 from utils.ssl_helper import requests_verify_arg
 
 LOGIN_TIMEOUT = (10, 30)  # Seconds to connect, then to wait for an answer.
@@ -146,23 +147,21 @@ class RequestManager:
 
     def binary_recipients(self):
         """An authenticated, per-transfer snapshot; old servers fall back to v1."""
+        return self._recipients(split_recipients)
+
+    def named_recipients(self):
+        """The same for accounts with a key of their own: {name of a connection: its id}."""
+        return self._recipients(named_recipients)
+
+    def _recipients(self, read):
         try:
             response = requests.get(identity.require(self.config) + "/clipbinary/recipients",
                                     headers={"Cookie": self.format_cookie(self.config.data["cookie"])},
                                     verify=self._verify(), timeout=3)
             if response.status_code != 200:
                 return None
-            plan = response.json()
-            peers = plan.get("recipients")
-            import re
-            if plan.get("format") != "ccb1" or not isinstance(peers, list) or len(peers) > 256:
-                return None
-            if not all(isinstance(peer, dict) and isinstance(peer.get("id"), str)
-                       and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", peer["id"])
-                       and type(peer.get("binary")) is bool for peer in peers):
-                return None
-            return {flag: [peer["id"] for peer in peers if peer["binary"] == flag] for flag in (False, True)}
-        except (requests.RequestException, ConnectionError, ValueError, TypeError):
+            return read(response.json())
+        except (requests.RequestException, ConnectionError, ValueError, TypeError, AttributeError):
             return None
 
     def maxsize(self) -> int:

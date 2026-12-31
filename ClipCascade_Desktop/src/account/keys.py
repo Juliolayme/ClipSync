@@ -29,12 +29,12 @@ def b64u(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def unb64u(text, length):
-    """Exactly this many bytes, written in the one right way. Raises ValueError."""
+def unb64u(text, length=None):
+    """Exactly this many bytes, or any number, written in the one right way. Raises ValueError."""
     if not isinstance(text, str) or not re.fullmatch("[A-Za-z0-9_-]+", text):
         raise ValueError("Not base64url")
     data = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-    if len(data) != length or b64u(data) != text:
+    if length not in (None, len(data)) or b64u(data) != text:
         raise ValueError("Another length, or bits left over")
     return data
 

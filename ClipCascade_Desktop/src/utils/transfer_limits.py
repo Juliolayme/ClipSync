@@ -21,9 +21,11 @@ def receive_limit_header(config):
     return "unlimited" if value is None else str(value)
 
 
-def capability_message(config):
+def capability_message(config, session=None):
+    """`session` is what this device calls itself there, for accounts with a key of their own."""
     return json.dumps({"_cc_keepalive": True,
-                       "capabilities": {"version": 1, "transferFormats": ["ccb1"], "receiveLimitBytes": receive_limit(config)}})
+                       "capabilities": {"version": 1, "transferFormats": ["ccb1"], "receiveLimitBytes": receive_limit(config)},
+                       **({} if session is None else {"session": session})})
 
 
 def read_capability(message, limits, peer):

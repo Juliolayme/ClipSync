@@ -72,6 +72,10 @@ class TestEndedSession(unittest.TestCase):
         self.notify = notifier.start().return_value.notify
         self.addCleanup(notifier.stop)
         self.p2p = mock.Mock()
+        # What the server says about the kind of the account has tests of its own.
+        protected = mock.patch.object(transport_manager.protection, "check", return_value=False)
+        protected.start()
+        self.addCleanup(protected.stop)
         self.manager = transport_manager.TransportManager(config, self.server, self.stomp, self.p2p)
 
     def status(self):

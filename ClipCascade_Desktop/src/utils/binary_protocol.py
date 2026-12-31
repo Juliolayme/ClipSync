@@ -199,18 +199,18 @@ def sanitize_os_filename(name, used_names=None, for_send=False):
     return candidate
 
 
-def pack(header, payload):
+def pack(header, payload, max_header=MAX_HEADER):
     encoded = json.dumps(header, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    if len(encoded) > MAX_HEADER:
+    if len(encoded) > max_header:
         raise ValueError("Binary header too large")
     return MAGIC + struct.pack(">I", len(encoded)) + encoded + payload
 
 
-def unpack(data):
+def unpack(data, max_header=MAX_HEADER):
     if not isinstance(data, bytes) or len(data) < 8 or data[:4] != MAGIC:
         raise ValueError("Invalid binary frame")
     size = struct.unpack(">I", data[4:8])[0]
-    if size > MAX_HEADER or size > len(data) - 8:
+    if size > max_header or size > len(data) - 8:
         raise ValueError("Invalid binary header length")
     header_text = data[8:8 + size].decode("utf-8", errors="strict")
     header = _safe_json_loads(header_text)
@@ -279,9 +279,9 @@ def content_parts(payload, kind, on_skipped=None):
     return {"type": kind, "files": [[name, len(value)] for name, value in payload.items()]}, list(payload.values())
 
 
-def encode_content(payload, kind, cipher=None, on_raw_size=lambda size: None, on_skipped=None):
+def encode_content(payload, kind, cipher=None, on_raw_size=lambda size: None, on_skipped=None, max_header=MAX_HEADER):
     header, parts = content_parts(payload, kind, on_skipped=on_skipped)
-    prefix = pack(header, b"")
+    prefix = pack(header, b"", max_header)
     raw = b"".join([prefix, *parts])
     on_raw_size(len(raw))
     if cipher is not None:
@@ -290,15 +290,15 @@ def encode_content(payload, kind, cipher=None, on_raw_size=lambda size: None, on
     return raw
 
 
-def decode_content(raw, kind, cipher=None, limit=None, on_skipped=None):
-    if limit is not None and limit >= 0 and len(raw) > limit + MAX_HEADER + 64:
+def decode_content(raw, kind, cipher=None, limit=None, on_skipped=None, max_header=MAX_HEADER):
+    if limit is not None and limit >= 0 and len(raw) > limit + max_header + 64:
         raise ValueError("Binary content exceeds receive limit")
     if cipher is not None:
         if not raw or not 8 <= raw[0] <= 32 or len(raw) < 1 + raw[0] + 16:
             raise ValueError("Invalid encrypted binary payload")
         n = raw[0]
         raw = cipher.decrypt_bytes(raw[1:1+n], raw[1+n+16:], raw[1+n:1+n+16])
-    header, raw = unpack(raw)
+    header, raw = unpack(raw, max_header)
     if header.get("type") != kind:
         raise ValueError("Content type mismatch")
     if limit is not None and limit >= 0 and len(raw) > limit:
@@ -342,8 +342,10 @@ def decode_content(raw, kind, cipher=None, limit=None, on_skipped=None):
     return result
 
 
-def encode_frame(payload, kind, metadata, encrypted=False):
-    return pack({"type": kind, "metadata": metadata, "encrypted": encrypted}, payload)
+def encode_frame(payload, kind, metadata, encrypted=False, sealed=None):
+    """`sealed` is the version of the packet, of an account with a key of its own (docs/v1/KEYS.md)."""
+    return pack({"type": kind, "metadata": metadata, "encrypted": encrypted,
+                 **({} if sealed is None else {"sealed": sealed})}, payload)
 
 
 def decode_frame(data):

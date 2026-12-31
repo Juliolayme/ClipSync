@@ -7,6 +7,7 @@
     service.stop()
 """
 import base64
+import json
 import logging
 import os
 import platform
@@ -19,6 +20,8 @@ from dataclasses import dataclass, field
 
 from Crypto.Random import get_random_bytes
 
+from account.keys import b64u, unb64u
+from account.packets import SIGNAL, Dropped, OtherKey
 from core.constants import MACOS, PLATFORM, WINDOWS
 from files import crypto, folders, saving
 from files.devices import alike, find_again, is_only_one
@@ -60,8 +63,10 @@ class _Farewell:
 
 
 class FileService:
-    def __init__(self, config, on_end=lambda transfer: None):
+    def __init__(self, config, on_end=lambda transfer: None, on_other_key=lambda error: None):
         self._config = config
+        self._on_other_key = on_other_key  # Another device uses another key. Once for each connection.
+        self._told_line = None  # The connection on which that was said.
         self._on_end = on_end  # on_end(snapshot) after each transfer that ran, on a thread of its own.
         self.signals = SignalConnection(
             config, self._describe, self._on_signal, self._on_frame, self._on_connection)
@@ -107,6 +112,12 @@ class FileService:
         if self._sender.is_alive():
             self._sender.join(max(0, deadline - time.monotonic()))
         self.signals.stop(max(0.5, deadline - time.monotonic()))
+
+    def end_all(self, reason):
+        """The login that these transfers belong to has ended. Then connect with what is in the settings now."""
+        for transfer in self._running(lambda transfer: True):
+            transfer.end(reason, tell=False)
+        self.signals.reconnect()
 
     # For the window and the tray --------------------------------------------
 
@@ -342,13 +353,24 @@ class FileService:
         # With encryption on, its message could be opened, so it is one of the user's own.
         return next(iter(self._running(
             lambda transfer: transfer.id == transfer_id and (transfer.resumes or not transfer.needs_server)
-            and (self._config.data["cipher_enabled"] or device is not None and alike(device, transfer.device)))), None)
+            and (self._encrypts or device is not None and alike(device, transfer.device)))), None)
 
     # What the other devices say ---------------------------------------------
 
+    @property
+    def _encrypts(self):
+        return bool(self._config.data.get("accountKey") or self._config.data["cipher_enabled"])
+
     def send_body(self, device_id, body):
         """Raises ConnectionError when the server cannot be reached."""
-        own_id = self.signals.own_id
+        own_id, line = self.signals.own_id, self.signals.line
+        if self._config.data.get("accountKey") or line is not None:
+            name = self.signals.name_of(device_id)
+            if line is None or name is None:
+                raise ConnectionError("Not connected, or the other device can open nothing")
+            line.send(SIGNAL, [name], crypto.compact_json(body).encode(), lambda packet: self.signals.send(
+                {"type": "MESSAGE", "to": device_id, "body": {"sealed2": b64u(packet)}}, line))
+            return
         if self._config.data["cipher_enabled"]:
             if own_id is None:
                 raise ConnectionError("Not connected to the server")
@@ -406,7 +428,37 @@ class FileService:
         if transfer is not None:
             transfer.on_frame(sealed)
 
+    def _open_sealed(self, line, body):
+        """The message, or None for everything that is dropped. Nobody gets an answer to that."""
+        try:
+            if not isinstance(body, dict) or body.keys() != {"sealed2"}:
+                raise Dropped("form")
+            try:
+                packet = unb64u(body["sealed2"])
+            except ValueError:
+                raise Dropped("form") from None
+            content = line.open(packet, SIGNAL)
+        except Dropped as error:
+            line.count_dropped(error)
+            if isinstance(error, OtherKey) and self._told_line is not line:
+                self._told_line = line
+                self._on_other_key(error)
+            return None
+        if line.is_full:
+            self.signals.reconnect()  # Begins another table of senders.
+        try:
+            message = json.loads(content)
+        except (ValueError, RecursionError):
+            message = None
+        return message if isinstance(message, dict) else None
+
     def _on_body(self, device_id, body):
+        line = self.signals.line
+        if line is not None:
+            message = self._open_sealed(line, body)
+            if message is not None:
+                self._on_message(device_id, message)
+            return
         if body == _CANNOT_READ:
             for transfer in self._running(
                     lambda transfer: transfer.device["id"] == device_id and transfer.phase == ASKING):
@@ -421,6 +473,9 @@ class FileService:
         except (ValueError, RecursionError):
             self._say_unreadable(device_id)
             return
+        self._on_message(device_id, body)
+
+    def _on_message(self, device_id, body):
         if body.get("op") == "offer":
             self._on_offer(device_id, body)
         elif body.get("op") == "resume":
