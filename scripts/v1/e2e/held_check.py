@@ -126,11 +126,11 @@ def problem(device):
     return (state["held"] or {}).get("problem") if device is phone else state["off"]["refusal"]
 
 
-def turn_off(device, seen_by):
+def turn_off(device, seen_by, seconds=30):
     are_off.add(device)
     device.ask("off") if device is phone else device.quit()
     wait(lambda: any(found["name"] == NAMES[device] and found["held"] for found in that_are_off(seen_by)),
-         f"{seen_by.name} to see that {device.name} is off", 30)
+         f"{seen_by.name} to see that {device.name} is off", seconds)
 
 
 # Parcels --------------------------------------------------------------------------------
@@ -460,7 +460,12 @@ def nobody_tells_the_server(sender, receiver):
         networks[device].leave()
         return f"after {goes_on(device, parcel, 100):.0f} s"
 
-    return up_and_down(sender, receiver, disturb)
+    said = up_and_down(sender, receiver, disturb)
+    started = time.monotonic()
+    turn_off(receiver, sender, 200)  # The server still has a connection of it, and asks there whether somebody answers.
+    seconds = time.monotonic() - started
+    turn_on(receiver)
+    return f"{said}; it counts as off {seconds:.0f} s after it has ended"
 
 
 def cancelled(sender, receiver):
