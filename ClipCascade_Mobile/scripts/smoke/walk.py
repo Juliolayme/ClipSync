@@ -853,13 +853,18 @@ class Walk:
         self.port, self.password = port, password
         self.peer = Peer(f"http://localhost:{port}", "admin", password)
 
+    @staticmethod
+    def may_save():
+        """The app asks for it on the first connection."""
+        for permission in ("WRITE", "READ"):
+            shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+
     def sign_in_and_start_sync(self):
         sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
         screen("home-stopped-vi", "light")
         self.peer.connect()
-        if SDK < 29:  # here the app asks for it on the first connection
-            for permission in ("WRITE", "READ"):
-                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+        if SDK < 29:
+            self.may_save()
         tap(t("sync.start"))
         asked = wait_for("Allow", t("sync.connected"), timeout=40)
         if asked.text == "Allow":
@@ -1882,8 +1887,7 @@ class Walk:
         from file_peer import Computer
 
         if SDK < 29:  # The app would ask for it now, and only once.
-            for permission in ("WRITE", "READ"):
-                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+            self.may_save()
         port = int(self.port) + 2
         self.computer = Computer(port, int(self.port), self.peer.shared_key())
         try:
@@ -2651,6 +2655,8 @@ class Walk:
     def signed_in_at_localhost(self):
         adb("reverse", f"tcp:{self.port}", f"tcp:{self.port}", check=True)
         sign_in(f"localhost:{self.port}", self.password, t("sync.start"), timeout=90)
+        if SDK < 29:
+            self.may_save()
         tap(t("sync.start"))
         asked = wait_for("Allow", t("sync.connected"), timeout=60)
         if asked.text == "Allow":
@@ -4462,8 +4468,7 @@ class Walk:
         self.peer = Peer(f"http://localhost:{self.port}", self.name, self.passwords["before"])
         self.peer.connect()
         if SDK < 29:
-            for permission in ("WRITE", "READ"):
-                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+            self.may_save()
         send_sign_in(self.at(), self.passwords["before"], t("login.olderWayTitle"), name=self.name)
         screen("keys-older-way-question", layout=False)
         tap_dialog(t("common.cancel"))

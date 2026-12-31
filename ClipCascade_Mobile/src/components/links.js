@@ -28,17 +28,38 @@ export function MyLinks({sharing, onOpen}) {
   );
 }
 
+function Choice({sharing, onMake}) {
+  const t = useT();
+  const [seconds, setSeconds] = useState(DAY);
+  const [downloads, setDownloads] = useState(0);
+  return (
+    <View>
+      <LinkTimes value={seconds} onChange={setSeconds} />
+      <View style={styles.choice}>
+        <Body>{t('links.downloads')}</Body>
+        <Choices
+          label={t('links.downloads')}
+          options={DOWNLOADS.map(count => ({value: count, label: count ? String(count) : t('links.noLimit')}))}
+          value={downloads}
+          onChange={setDownloads}
+        />
+      </View>
+      <Body style={styles.choice}>{t('links.anybody')}</Body>
+      {linksOf(sharing).local && <Small style={styles.help}>{t('links.local')}</Small>}
+      <Button label={t('links.makeNow')} onPress={() => onMake(seconds, downloads)} />
+    </View>
+  );
+}
+
 // `chosen`: whether there is something to make a link for. onMake(seconds, downloads)
 export function NewLink({sharing, running, chosen, onMake}) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const [seconds, setSeconds] = useState(DAY);
-  const [downloads, setDownloads] = useState(0);
   const problem = linkProblem(sharing, running);
   const possible = chosen && !problem;
-  const make = () => {
+  const make = (...choice) => {
     setOpen(false);
-    onMake(seconds, downloads);
+    onMake(...choice);
   };
   return (
     <View>
@@ -50,23 +71,7 @@ export function NewLink({sharing, running, chosen, onMake}) {
       />
       {(!problem || problem === 'wait') && <Small style={styles.help}>{t('links.makeHelp')}</Small>}
       {!!problem && problem !== 'wait' && <Body style={styles.help}>{t(`links.problem.${problem}`)}</Body>}
-      {open && possible && (
-        <View>
-          <LinkTimes value={seconds} onChange={setSeconds} />
-          <View style={styles.choice}>
-            <Body>{t('links.downloads')}</Body>
-            <Choices
-              label={t('links.downloads')}
-              options={DOWNLOADS.map(count => ({value: count, label: count ? String(count) : t('links.noLimit')}))}
-              value={downloads}
-              onChange={setDownloads}
-            />
-          </View>
-          <Body style={styles.choice}>{t('links.anybody')}</Body>
-          {linksOf(sharing).local && <Small style={styles.help}>{t('links.local')}</Small>}
-          <Button label={t('links.makeNow')} onPress={make} />
-        </View>
-      )}
+      {open && possible && <Choice sharing={sharing} onMake={make} />}
     </View>
   );
 }
