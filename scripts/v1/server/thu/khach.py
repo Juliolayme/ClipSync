@@ -87,7 +87,6 @@ def first_look(client, args):
     need(cookies and all(c.secure for c in cookies), "the session cookie is only sent over HTTPS")
     need(client.get("/max-size").json()["maxsize"] == 10 << 20, "one copy may be 10 MiB")
     need(client.get("/file-sharing").json()["relayLimitBytes"] == 200 << 20, "a file through the server may be 200 MiB")
-    keeps(client, args)
     usage = client.get("/admin/relay-usage").json()
     need(usage["limitBytes"] == 1000 << 30, "all files through the server together may be 1000 GiB a month")
     fresh = requests.get(client.url + "/signup", verify=client.ca, timeout=20, allow_redirects=False)
@@ -100,9 +99,11 @@ def first_look(client, args):
     else:
         print("INFO: this server build has no Share tab yet, so its settings are not tested.")
     client.save("admin")
+    keeps(client, args)
 
 
 def keeps(client, args):
+    client.load("admin")
     need(client.get("/file-sharing").json()["held"]["accountBytes"] == 1 << 30,
          "the server can write where it keeps files, up to 1 GiB for an account")
 

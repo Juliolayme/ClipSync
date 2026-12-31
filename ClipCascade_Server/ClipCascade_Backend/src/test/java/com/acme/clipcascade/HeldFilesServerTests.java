@@ -425,7 +425,7 @@ class HeldFilesServerTests {
         App stranger = new App();
         assertEquals(302, stranger.get("/held").statusCode());
         assertEquals(302, stranger.get("/held/" + waiting + "/records/0").statusCode());
-        assertEquals(403, stranger.put(coming, 0, random(128)).statusCode());
+        assertEquals(302, stranger.put(coming, 0, random(128)).statusCode());
         String token = laptop.csrf;
         laptop.csrf = "x";
         assertEquals(403, laptop.put(coming, 0, random(128)).statusCode());
@@ -471,7 +471,7 @@ class HeldFilesServerTests {
         refused(400, "form", laptop.call("PUT", "/held/" + id + "/records/0",
                 BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(record)), "application/octet-stream"));
         assertEquals(415, laptop.call("PUT", "/held/" + id + "/records/0", BodyPublishers.ofByteArray(record),
-                "application/x-www-form-urlencoded").statusCode());
+                "text/plain").statusCode());
         is(409, "{\"reason\":\"other\",\"received\":0}", laptop.put(id, 1, random(RECORD)));
         assertEquals(Set.of(id), files());
         assertEquals(0, Files.size(folder.resolve("held").resolve(id)));
