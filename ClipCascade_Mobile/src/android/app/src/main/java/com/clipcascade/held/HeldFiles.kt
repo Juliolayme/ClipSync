@@ -396,15 +396,23 @@ internal class HeldFiles(
     }
 
     private fun begin(): Coming? {
-        val (entry, own) = synchronized(lock) {
-            val taken = taken()
-            (forMe.firstOrNull { it.id !in taken && it.id !in left } ?: return null) to (devices.find { it.isThis }?.id ?: return null)
+        while (true) {
+            val (entry, own) = synchronized(lock) {
+                val taken = taken()
+                (forMe.firstOrNull { it.id !in taken && it.id !in left } ?: return null) to (devices.find { it.isThis }?.id ?: return null)
+            }
+            if (!mayReceive()) return null
+            begin(entry, own)?.let { return it }
         }
-        if (!mayReceive()) return null
+    }
+
+    /** Null when it cannot come. Then it is one of those that are [left]. */
+    private fun begin(entry: HeldEntry, own: String): Coming? {
         val note = DeviceNote(accountKey!!, entry.id, own).open(entry.note)
         if (note == null) {
+            synchronized(lock) { left.add(entry.id) }
             tell(entry.id, "unreadable")
-            return begin()
+            return null
         }
         val transfer = HeldTransfer(entry.id, false, note.from, note.name, note.count, note.folders, note.bytes)
         var problem: Outcome? = null
@@ -428,7 +436,7 @@ internal class HeldFiles(
                 if (transfers[entry.id]?.outcome != problem) add(transfer)
             }
             host.changed()
-            return begin()
+            return null
         }
         transfer.folder = storage.folder
         synchronized(lock) { add(transfer) }
@@ -498,7 +506,10 @@ internal class HeldFiles(
 
     /** Noted down first: whatever happens now, it is not taken twice. */
     private fun tell(id: String, result: String) {
-        host.taken = (taken().filterKeys { it != id }.map { "${it.key} ${it.value}" } + "$id $result").takeLast(MOST_TAKEN).joinToString("\n")
+        val others = taken().filterKeys { it != id }.map { "${it.key} ${it.value}" }
+        val last = listOf("$id $result")
+        // What did not open is forgotten first. Anybody can make up such notes, and then give out again what was taken before.
+        host.taken = (if (result == "unreadable") last + others else others + last).takeLast(MOST_TAKEN).joinToString("\n")
         try {
             receiving.taken(id, result)
         } catch (_: Refused) {
