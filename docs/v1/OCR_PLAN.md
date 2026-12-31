@@ -1,6 +1,8 @@
 # Lấy chữ từ ảnh: chọn cách nào
 
-Ngày viết: 30/12/2026. Chưa có dòng mã nào của app. Phần này dành cho bạn, chi tiết ở dưới.
+Ngày viết: 30/12/2026. Phần này dành cho bạn, chi tiết ở dưới.
+
+**Cập nhật 31/12/2026:** bạn đã đồng ý thêm Tesseract. Đọc thử 40 ảnh đạt, phần Windows đã làm trên nhánh `feat/ocr-windows`. Kết quả ở mục 8. Android chưa làm.
 
 ## Tóm tắt cho bạn
 
@@ -120,3 +122,33 @@ Thử trên máy ảo Windows Server 2022 và 2025 của GitHub, không cài gì
 3. Windows, đo dung lượng và quét thử bằng Defender trên máy của GitHub.
 4. Android.
 5. Trang ghi giấy phép các thư viện trong app, vì hiện chưa có.
+
+### 8. Kết quả đọc thử và phần Windows (31/12/2026)
+
+**Cách đo.** 40 ảnh tự vẽ, chữ tự viết, không có ảnh hay thông tin của ai: [ocr_trial/texts.py](ocr_trial/texts.py), [ocr_trial/pictures.py](ocr_trial/pictures.py). Con số là phần trăm chữ phải sửa tay, tính cả dấu và chữ hoa, không tính xuống dòng. Cách làm rõ ảnh được chọn trên một bộ chữ tập riêng, rồi mới đọc 40 ảnh. Chạy lại: `python docs/v1/ocr_trial/read_trial.py thư-mục`.
+
+| Nhóm | Số ảnh | Lần đọc đầu | Sau khi sửa | Mức phải đạt |
+|---|---|---|---|---|
+| Ảnh chụp màn hình và tin nhắn | 22 | 0,42% | 0,45% | 3% |
+| Trang quét | 7 | 0,19% | 0,16% | 5% |
+| Hóa đơn | 6 | 8,8% | 2,5% | |
+| Ảnh chụp nghiêng, ánh sáng lệch | 5 | 43% | 4,0% | |
+| Tất cả | 40 | 4,6% | 0,9% | |
+
+Cột "sau khi sửa" đo trên cùng 40 ảnh đã thấy lỗi, nên không còn khách quan như cột đầu. Với ảnh nghiêng, bộ chữ khác cho số xấu hơn: khoảng 12% trên 20 ảnh nghiêng 3 đến 13 độ và mờ dần.
+
+**Đọc kém ở đâu.**
+
+- Ảnh chụp nghiêng quá 10 độ và mờ: có tấm sai quá nửa. Nghiêng quá 15 độ, chữ viết tay và ảnh lật ngược thì chưa hỗ trợ.
+- Số 0 có chấm hoặc gạch bên trong, như phông của phiếu in kim và phông lập trình, dễ thành 9. App luôn nhắc kiểm tra số tiền.
+- Chữ cực nhỏ và ảnh chỉ có vệt nhiễu: đọc lâu hơn, có thể ra vài ký tự lạ.
+
+**Khác với kế hoạch ở trên.**
+
+- Chỉ kèm dữ liệu tiếng Việt (1,7 MB). Nó đọc tiếng Anh đúng như bộ tiếng Anh, còn thêm bộ tiếng Anh thì chữ Việt hay mất dấu hơn.
+- Thứ tự đọc do app tự xếp ([ocr/layout.py](../../ClipCascade_Desktop/src/ocr/layout.py)): Tesseract hay đọc ngang qua danh sách bên trái và trang bên phải. Giá tiền vẫn nằm cùng dòng với món hàng.
+- Chữ đã đọc được cất cùng ảnh, nên lần sau mở ra ngay, không đọc lại.
+- Ảnh "Chỉ trên máy này" thì chữ chép ra từ ảnh đó cũng chỉ ở trên máy này.
+- Chưa có trên Linux và macOS: hai bản đó không kèm Tesseract nên không hiện mục này.
+
+**Còn lại:** trang ghi giấy phép các thư viện trong app (bản Windows đã kèm các tệp giấy phép của Tesseract và thư viện đi cùng bên trong), và phần Android.

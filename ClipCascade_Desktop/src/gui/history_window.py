@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from gui import child_window
+from gui.image_text_page import ImageTextPage
 from gui.item_list import ItemList
 from gui.snippet_pages import SnippetPages
 from history.present import item_details, item_title, pause_text
@@ -19,7 +20,7 @@ TABS = ("history", "snippets")
 CLOSE_DELAY_MS = 550  # Long enough to read "Copied".
 
 
-class HistoryWindow(SnippetPages, child_window.ChildWindow):
+class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
     def __init__(self, connection, root=None):
         super().__init__(connection, t("history_title"), root)
         self._latest_list = None
@@ -30,6 +31,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         self._total = None
         self._can_clear = False
         self.enabled = self.persistent = True
+        self.reads_images = False
         self.tab = "history"
         self.pause = None  # What the app said about it, and when it is over by the clock of this process.
         self._pause_ends = None
@@ -371,6 +373,7 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
             return
         self._show_pause(value.get("pause"))
         self.enabled, self.persistent = value["enabled"], value["persistent"]
+        self.reads_images = value.get("reads_images", False)
         self.enabled_var.set(self.enabled)
         items = value["items"]
         if query.strip():
@@ -508,8 +511,8 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         else:
             self._request("copy", self._copied, id=item["id"])
 
-    def _copy_text(self, text):
-        self._request("copy_text", self._copied, text=text)
+    def _copy_text(self, text, item_id=None):
+        self._request("copy_text", self._copied, text=text, id=item_id)
 
     # The menu of an item ------------------------------------------------------------
 
@@ -534,6 +537,8 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
             if is_web_address(item["text"]):
                 yield t("item_clean_link"), "", self._clean_item
             yield t("item_to_snippet"), "", self._item_to_snippet
+        elif self.reads_images:
+            yield t("item_read_image"), "", self._read_image
         yield "", "", None
         yield t("history_unpin" if item["pinned"] else "history_pin"), "", self._pin
         yield t("history_delete"), "Delete", self._delete

@@ -774,6 +774,16 @@ STRINGS = {
         "link_nothing": "No tracking part that ClipCascade knows is in this link, so it stays as it is.",
         "link_none": "The last copy is not a single web address. Copy just the link, then try again.",
 
+        # Text from an image
+        "read_title": "Text in the image",
+        "read_working": "Reading the image on this computer…",
+        "read_stop": "Stop",
+        "read_check": "Text read from an image can be wrong. Check amounts, phone numbers and names.",
+        "read_nothing": "No text was found in this image.",
+        "read_slow": "This image took longer than 30 seconds, so reading was stopped.",
+        "read_failed": "This image could not be read.",
+        "read_gone": "This image is no longer in the history.",
+
         # Snippets
         "tab_history": "History",
         "tab_snippets": "Snippets",
@@ -836,6 +846,7 @@ STRINGS = {
         "item_send": "Send to my other devices",
         "item_clean_link": "Clean link…",
         "item_to_snippet": "Save as snippet…",
+        "item_read_image": "Get text from image…",
         "item_sent": "Sent to your other devices.",
         "item_not_sent": "Not sent. Check that sync is connected and sending is turned on.",
         "history_here": "Only on this device",
@@ -1608,6 +1619,16 @@ STRINGS = {
         "link_nothing": "Link này không có phần theo dõi nào mà app biết, nên app giữ nguyên.",
         "link_none": "Nội dung vừa chép không phải là một link. Bạn chép riêng link rồi thử lại.",
 
+        # Lấy chữ từ ảnh
+        "read_title": "Chữ trong ảnh",
+        "read_working": "Đang đọc chữ trong ảnh, ngay trên máy này…",
+        "read_stop": "Dừng",
+        "read_check": "Chữ đọc từ ảnh có thể sai. Bạn kiểm tra lại số tiền, số điện thoại và tên nhé.",
+        "read_nothing": "Không thấy chữ nào trong ảnh này.",
+        "read_slow": "Đọc ảnh này mất hơn 30 giây nên app đã dừng.",
+        "read_failed": "Chưa đọc được ảnh này.",
+        "read_gone": "Ảnh này không còn trong lịch sử.",
+
         # Mẫu câu
         "tab_history": "Lịch sử",
         "tab_snippets": "Mẫu câu",
@@ -1670,6 +1691,7 @@ STRINGS = {
         "item_send": "Gửi đi",
         "item_clean_link": "Làm sạch link…",
         "item_to_snippet": "Lưu thành mẫu câu…",
+        "item_read_image": "Lấy chữ từ ảnh…",
         "item_sent": "Đã gửi sang các máy khác của bạn.",
         "item_not_sent": "Chưa gửi được. Bạn kiểm tra xem đã kết nối và đã bật gửi chưa.",
         "history_here": "Chỉ trên máy này",

@@ -147,6 +147,19 @@ class HistoryService:
         store = self.store()
         return None if store is None else store.get(item_id)
 
+    def found_text(self, item_id):
+        """What was read from this image before, or None if it was never read."""
+        store = self.store()
+        return None if store is None else store.found_text(item_id)
+
+    def keep_found_text(self, item_id, text):
+        """Returns False if the image is no longer there."""
+        store = self.store()
+        if store is None or not store.keep_found_text(item_id, text):
+            return False
+        self._changed()
+        return True
+
     def is_here(self, item_id):
         """Whether it was kept on this device only."""
         store = self.store()

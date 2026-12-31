@@ -67,9 +67,12 @@ def check_first_window(executable, screenshots):
 
 
 def check_itself(executable, what):
-    with tempfile.TemporaryDirectory() as folder:
+    # The packaged app unpacks itself below TEMP, which has the user's name in it. Many names have marks.
+    with tempfile.TemporaryDirectory(prefix="Nguyễn Thị Hồng ") as folder:
         report_path = os.path.join(folder, "report.json")
-        code = subprocess.run([executable, f"--self-test-{what}", report_path], timeout=180).returncode
+        code = subprocess.run(
+            [executable, f"--self-test-{what}", report_path], timeout=180,
+            env={**os.environ, "TEMP": folder, "TMP": folder}).returncode
         with open(report_path, encoding="utf-8") as source:
             report = json.load(source)
     print(f"{what} self-test:", report)
@@ -83,4 +86,5 @@ if __name__ == "__main__":
     check_itself(path, "files")
     check_itself(path, "link")
     check_itself(path, "updates")
+    check_itself(path, "reading")
     print("The packaged app works")

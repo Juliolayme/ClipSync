@@ -14,7 +14,7 @@ import v1_support
 v1_support.ensure_crypto()
 
 import i18n  # noqa: E402
-from PIL import ImageGrab  # noqa: E402
+from PIL import Image, ImageDraw, ImageGrab  # noqa: E402
 
 from core.config import Config  # noqa: E402
 from history import key as history_key  # noqa: E402
@@ -238,6 +238,121 @@ class TestLooks(HistoryWindowCase):
             window._show_pause_menu()
             self.photograph_menu(window, f"menu-pause-{name}")
             window._menu.unpost()
+            window.close()
+
+
+class FakeReader:
+    """Stands in for ocr/service.py. It answers when told to."""
+
+    def __init__(self, state="done", text="HÓA ĐƠN TIỀN ĐIỆN\n\nTiền điện chưa thuế 612.480\nThuế GTGT 8% 48.998"):
+        self.answer = state, text
+        self.go_on, self.stops = threading.Event(), 0
+
+    def read(self, content):
+        self.go_on.wait(20)
+        return self.answer
+
+    def stop(self):
+        self.stops += 1
+
+
+class TestTextFromAnImage(HistoryWindowCase):
+    def open_with(self, reader, marks=()):
+        image = Image.new("RGB", (900, 600), "white")
+        ImageDraw.Draw(image).rectangle((80, 80, 700, 140), fill=(60, 60, 60))
+        window = self.open(HISTORY[1:2], prepare=lambda: self.service.store().add_image(image, marks=marks))
+        self.panel.reader = reader
+        self.addCleanup(reader.go_on.set)
+        window.refresh()
+        pump(window.root, lambda: window.reads_images)
+        return window
+
+    def begin(self, window):
+        window._read_image(next(item for item in window.list.items if item["kind"] == "image"))
+        self.assertEqual(window.read_state.cget("text"), i18n.t("read_working"))
+
+    def test_looks(self):
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            window = self.open_with(FakeReader())
+            self.begin(window)
+            self.inspect(window.root, f"read-working-{name}", window.theme)
+            self.panel.reader.go_on.set()
+            pump(window.root, lambda: window._reading is None)
+            self.inspect(window.root, f"read-done-{name}", window.theme)
+            window.root.geometry(f"{window.theme.px(400)}x{window.theme.px(360)}")
+            self.inspect(window.root, f"read-done-small-{name}", window.theme)
+            self.assertGreater(window.read_field.winfo_height(), 2 * window.theme.body.metrics("linespace"))
+            window._close_prompt()
+            self.inspect(window.root, f"read-list-{name}", window.theme)
+            window.close()
+            window = self.open_with(FakeReader("slow", ""))
+            self.begin(window)
+            self.panel.reader.go_on.set()
+            pump(window.root, lambda: window._reading is None)
+            self.inspect(window.root, f"read-slow-{name}", window.theme)
+            window.close()
+
+    def test_only_offered_for_images_and_where_it_works(self):
+        window = self.open_with(FakeReader())
+        label = i18n.t("item_read_image")
+        image, text = window.list.items
+        self.assertIn(label, [entry[0] for entry in window._history_menu(image)])
+        self.assertNotIn(label, [entry[0] for entry in window._history_menu(text)])
+        window.reads_images = False
+        self.assertNotIn(label, [entry[0] for entry in window._history_menu(image)])
+
+    def test_read_correct_and_copy_with_the_keyboard(self):
+        window = self.open_with(FakeReader(), marks=(HERE,))
+        window._menu_for_selected()
+        self.choose(self.menus[-1], i18n.t("item_read_image"))
+        self.assertEqual(self.copied, [])
+        self.panel.reader.go_on.set()
+        pump(window.root, lambda: window._reading is None)
+        self.assertEqual(window.read_field.get("1.0", "end-1c"), self.panel.reader.answer[1])
+        self.assertEqual(self.copied, [], "nothing is copied before the user says so")
+        window.read_field.delete("1.0", "end")
+        self.key(window, "<Control-Return>", window.read_field)
+        self.assertIsNotNone(window.prompt, "there is nothing to copy")
+        window.read_field.insert("1.0", "đã sửa\ndòng hai")
+        self.key(window, "<Control-Return>", window.read_field)
+        pump(window.root, lambda: self.copied)
+        self.assertEqual(self.copied, [("đã sửa\ndòng hai", True)], "the image stays here, and so does its text")
+
+    def test_found_by_its_text_afterwards(self):
+        window = self.open_with(FakeReader())
+        self.panel.reader.go_on.set()
+        self.begin(window)
+        pump(window.root, lambda: window._reading is None)
+        window._close_prompt()
+        window.search_var.set("hoa don tien")
+        pump(window.root, lambda: [item["kind"] for item in window.list.items] == ["image"])
+        window._read_image(window.list.items[0])  # Not read a second time.
+        self.panel.reader = FakeReader("failed", "")
+        pump(window.root, lambda: window._reading is None)
+        self.assertTrue(window.read_field.get("1.0", "end").startswith("HÓA ĐƠN"))
+
+    def test_stopping(self):
+        window = self.open_with(FakeReader())
+        reader = self.panel.reader
+        self.begin(window)
+        self.key(window, "<Escape>")
+        self.assertIsNone(window.prompt)
+        pump(window.root, lambda: reader.stops == 1)
+        reader.go_on.set()  # An answer that comes all the same must not open anything.
+        pump(window.root)
+        self.assertIsNone(window.prompt)
+
+    def test_what_it_says_when_there_is_no_text(self):
+        for state, expected in (("done", "read_nothing"), ("slow", "read_slow"), ("failed", "read_failed"),
+                                ("gone", "read_gone"), ("stopped", "read_failed")):
+            window = self.open_with(FakeReader(state, ""))
+            self.panel.reader.go_on.set()
+            self.begin(window)
+            pump(window.root, lambda: window._reading is None)
+            self.assertEqual(window.read_state.cget("text"), i18n.t(expected))
+            self.key(window, "<Return>")  # The button has the focus and closes the page.
+            self.assertIsNone(window.prompt)
             window.close()
 
 
