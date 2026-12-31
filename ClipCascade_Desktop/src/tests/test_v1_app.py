@@ -278,7 +278,7 @@ class TestApplication(unittest.TestCase):
 
         def use(tray):
             wait(lambda: app.file_service.signals.state == "ready", "the server")
-            app._copy = lambda kind, content: copied.append((kind, content))
+            app._copy = lambda kind, content, here: copied.append((kind, content, here))
             answer = app.files_panel._answer
             app.files_panel._answer = lambda request: (
                 asked.set() if request["op"] == "links" else None, answer(request))[1]
@@ -289,7 +289,11 @@ class TestApplication(unittest.TestCase):
             wait(lambda: len(app.held.links.snapshot()["rows"]) == 2, "both")
             for link in (made, inbox):
                 self.assertTrue(answer({"op": "link_copy", "id": link["id"]}))
-            (_, download), (_, receive) = copied
+            for encrypts, stays_here in ((True, False), (False, True)):
+                app.config.data["cipher_enabled"] = encrypts
+                self.assertTrue(answer({"op": "link_copy", "id": made["id"]}))
+                self.assertIs(copied.pop()[2], stays_here, "or the server could read what opens the files")
+            (_, download, _), (_, receive, _) = copied
             self.assertEqual(Visitor(server).download(download), {"Ảnh.jpg": b"x" * 1000})
             Visitor(server).send(receive, {"cv.pdf": b"abc"}, "Hoa")
             wait(lambda: notices, "the notification")

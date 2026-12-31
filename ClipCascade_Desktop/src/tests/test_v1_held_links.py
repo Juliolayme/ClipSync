@@ -12,6 +12,7 @@ import v1_support
 
 v1_support.ensure_crypto()
 
+import held_reference  # noqa: E402
 import i18n  # noqa: E402
 from account.keys import unb64u  # noqa: E402
 from fake_held_server import Refused  # noqa: E402
@@ -24,7 +25,7 @@ from held.service import HeldService  # noqa: E402
 from held_visitor import Visitor  # noqa: E402
 from test_v1_files import MIB, wait  # noqa: E402
 from test_v1_held import VECTORS, Folder, HeldCase  # noqa: E402
-from utils import secret_storage  # noqa: E402
+from utils import notification_manager, secret_storage  # noqa: E402
 from utils.share_page import server_address  # noqa: E402
 from v1_support import FakeCredentialStore  # noqa: E402
 
@@ -535,6 +536,15 @@ class TestReceiveLinks(LinkCase):
         request, = self.asked_for(desk)
         self.assertEqual((request["name"], request["from"]), (".._a_gpj.exe", "Hoa" + "x" * 61))
 
+    def test_a_name_that_no_window_can_draw(self):
+        """One such request would keep the window from showing any other."""
+        desk = self.device()
+        link = self.make_inbox(desk)
+        with mock.patch.object(held_reference, "compact", lambda value: json.dumps(value).encode()):  # Written out as six letters.
+            for name in ("Hoa\ud800", "\u200b\u061c\udfff"):
+                Visitor(self.server).send(link, {"a.txt": b"abc"}, name)
+        self.assertEqual([one["from"] for one in self.asked_for(desk, 2)], ["Hoa", ""])
+
     def test_the_password_store_is_locked(self):
         self.keys.error = RuntimeError("locked")
         desk = self.device()
@@ -683,6 +693,16 @@ class TestWords(unittest.TestCase):
     def test_what_is_left(self):
         for seconds, text in ((0, "1 giờ"), (3601, "2 giờ"), (47 * 3600, "47 giờ"), (2 * DAY, "2 ngày"), (6.1 * DAY, "7 ngày")):
             self.assertEqual(present.lasts_text(seconds), text)
+
+    def test_a_name_puts_no_link_into_a_notice(self):
+        request = {"name": "a&b.txt", "count": 1, "folders": 0, "from": '<a href="https://x.example">Hoa</a>'}
+        for platform, said in (
+                (notification_manager.LINUX, '&lt;a href="https://x.example"&gt;Hoa&lt;/a&gt;: a&amp;b.txt.'),
+                (notification_manager.WINDOWS, '<a href="https://x.example">Hoa</a>: a&b.txt.')):
+            with mock.patch.multiple(notification_manager, create=True, PLATFORM=platform, LINUX_USE_CLI_UI=False), \
+                    mock.patch.object(notification_manager, "notification", create=True) as system:
+                notification_manager.NotificationManager(None).notify(*present.request_notification(request), preference=None)
+            self.assertTrue(system.notify.call_args.kwargs["message"].startswith(said), platform)
 
     def test_rows(self):
         link = {"id": "a", "kind": "link", "own": True, "state": "ready", "name": "Ảnh Đà Lạt", "count": 12, "folders": 1,

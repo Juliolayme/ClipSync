@@ -283,8 +283,7 @@ class Application:
         self.file_service = FileService(
             self.config, on_end=self._tell_file_transfer_ended,
             on_other_key=UnreadableNotice(NotificationManager(self.config)).tell)
-        self.files_panel = FilesPanel(
-            self.file_service, open_location, copy=lambda link: self._copy("text", link))
+        self.files_panel = FilesPanel(self.file_service, open_location, copy=self._copy_link)
         self.pins = PinSync(self.config, self.history_service, self.file_service, self.pause)
         self.link_book = LinkBook(os.path.join(get_user_data_directory(), LINKS_FILE_NAME))
         self.held = HeldService(
@@ -292,6 +291,10 @@ class Application:
         self.file_service.start()
         self.pins.start()
         self.held.start()
+
+    def _copy_link(self, link):
+        """It goes to the other devices of the person, but not past a server that could read what opens the files."""
+        self._copy("text", link, here=not self.file_service.encrypts)
 
     def _tell_file_transfer_ended(self, transfer):
         receiving = transfer["direction"] == "receive"
