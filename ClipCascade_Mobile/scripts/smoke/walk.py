@@ -3973,6 +3973,11 @@ class Walk:
         wait_for(t("send.result.sent"))
         expect_peer(device, back, "from the phone")
 
+    def saved_key_name(self):
+        """The name of the key is kept encrypted, but the notes have it too."""
+        note = json.loads(self.saved("accountNotes")).get(self.name) if self.saved("accountKeyId") else None
+        return note and list(note["keys"].values())[-1]
+
     def one_look(self, name, again):
         """Older versions have no dark mode to switch on, and the tools here cannot measure there."""
         if SDK >= 30:
@@ -4110,7 +4115,7 @@ class Walk:
         if self.peer.account_answers():
             problem("The other device is still signed in after the change")
         self.peer = self.key_device("moved")
-        if keys_name(self.peer) != self.saved("accountKeyId"):
+        if keys_name(self.peer) != self.saved_key_name():
             problem("The phone and the second device have different keys")
 
     def both_ways_with_a_second_device_of_the_new_kind(self):
@@ -4187,20 +4192,12 @@ class Walk:
             self.sync_goes_on_after_an_update()
             self.both_ways(self.peer, "Sau khi cập nhật", "After the update")
             return
-        open_tab("settings")
-        tap_node(reveal(t("settings.advanced")))
-        tap_node(reveal(t("settings.boot")))
-        time.sleep(2)
-        adb("reboot")
-        time.sleep(15)
-        adb("wait-for-device", timeout=180)
-        end = time.time() + 240
-        while shell("getprop", "sys.boot_completed").strip() != "1":
-            if time.time() > end:
-                fail("The phone did not start again")
-            time.sleep(3)
-        # The app is not opened. The phone signs on with its key by itself.
-        print("a connection with a name after the start:", len(self.peer.wait_receivers(120)))
+        self.start_the_phone_again()
+        try:
+            print("a connection with a name after the start:", len(self.peer.wait_receivers(180)))
+        except RuntimeError:
+            self.what_the_app_did()
+            raise
         self.peer.send("Sau khi khởi động lại")
         for key in ("224", "82"):  # wake up, unlock
             shell("input", "keyevent", key)
@@ -4210,6 +4207,48 @@ class Walk:
         launch()
         self.is_connected()
         self.both_ways(self.peer, "Đã mở app sau khi khởi động", "After the start of the phone")
+
+    starts_with_the_phone = False
+
+    def start_the_phone_again(self):
+        """Nobody opens the app afterwards."""
+        if not self.starts_with_the_phone:
+            open_tab("settings")
+            tap_node(reveal(t("settings.advanced")))
+            tap_node(reveal(t("settings.boot")))
+            time.sleep(2)
+            self.starts_with_the_phone = True
+        shell("cmd", "appops", "write-settings")
+        adb("reboot")
+        time.sleep(15)
+        adb("wait-for-device", timeout=180)
+        end = time.time() + 240
+        while shell("getprop", "sys.boot_completed").strip() != "1":
+            if time.time() > end:
+                fail("The phone did not start again")
+            time.sleep(3)
+
+    def what_the_app_did(self):
+        services()
+        print("processes:", shell("pidof", APP).strip())
+        lines = adb("logcat", "-d").decode(errors="replace").splitlines()
+        print("\n".join([line[:250] for line in lines if re.search(r"clipcascade|ReactNative|BootReceiver|AndroidRuntime|AccountKey|FileSharing|HomeServer|HeadlessJs", line)][-120:]))
+
+    def the_older_login_after_a_new_start(self):
+        self.start_the_phone_again()
+        started = time.time()
+        while time.time() - started < 180:
+            found = self.peer.session_get("/clipbinary/recipients").json()["recipients"]
+            if len(found) > 1:
+                print(f"the older login is back {time.time() - started:.0f} s after the start")
+                break
+            time.sleep(2)
+        else:
+            self.what_the_app_did()
+            problem("The older login does not come back")
+        launch()
+        self.is_connected()
+        as_root()
 
     @staticmethod
     def waits_on_the_clipboard(value, timeout=20):
@@ -4248,7 +4287,7 @@ class Walk:
         # Letters with accents, so this also compares how Android and the reference work out the key.
         self.sign_in_as(self.name, self.passwords["elsewhere"])
         self.peer = self.key_device("elsewhere")
-        if self.peer.key == first_key or keys_name(self.peer) != self.saved("accountKeyId"):
+        if self.peer.key == first_key or keys_name(self.peer) != self.saved_key_name():
             problem("The new password did not bring a new key for both")
         self.peer.connect()
         self.both_ways(self.peer, "Mật khẩu mới, khóa mới", "New password, new key")
@@ -4257,9 +4296,12 @@ class Walk:
         self.sign_out()
         code = self.peer.new_code(f"http://{self.at()}")
         self.not_to_be_found.add(code.rsplit(",", 1)[1])
-        shell("pm", "grant", APP, "android.permission.CAMERA")
-        show_to_camera(code_png(self.peer.code))
-        tap_node(reveal(t("scan.action")))
+        if SDK >= 30:
+            shell("pm", "grant", APP, "android.permission.CAMERA")
+            show_to_camera(code_png(self.peer.code))
+            tap_node(reveal(t("scan.action")))
+        else:  # The camera of the emulator ends the whole phone there.
+            self.open_link(code)
         wait_for(t("link.title"), timeout=60)
         time.sleep(1)
         tap(t("login.submit"))
@@ -4268,7 +4310,7 @@ class Walk:
         self.peer.approve(view)
         self.is_connected()
         screen("keys-signed-in-with-a-code", "light")
-        if keys_name(self.peer) != self.saved("accountKeyId") or self.saved("hashed_password"):
+        if keys_name(self.peer) != self.saved_key_name() or self.saved("hashed_password"):
             problem("The code did not bring the key")
         self.both_ways(self.peer, "Đi cùng mã QR", "With the key from the code")
 
@@ -4537,6 +4579,8 @@ class Walk:
         directly_with_the_new_key,
         no_key_and_no_password_on_disk_or_in_a_log,
     ]
+    PARTS["keys-boot"] = [an_account_from_before_syncs_as_before, the_older_login_after_a_new_start, the_account_changes_to_the_new_key,
+                          both_ways_with_a_second_device_of_the_new_kind, the_login_survives_an_update_or_a_new_start_of_the_phone]
     PARTS["pause"] = [
         sign_in_and_start_sync,
         paused_nothing_is_read_or_sent,
