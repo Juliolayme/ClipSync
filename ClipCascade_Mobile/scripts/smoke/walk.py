@@ -2528,19 +2528,19 @@ class Walk:
     # Files that the server keeps for a while (docs/v1/HELD.md). The computer is still signed in, and off from here on.
 
     def files_wait_for_a_computer_that_is_off(self):
-        from held_peer import HeldComputer, HeldServer
+        from held_peer import HeldComputer, SlowLine
 
         self.sign_out()
-        self.keeping = HeldServer(int(self.port) + 2, int(self.port))
-        self.away = HeldComputer(self.keeping.port, self.real.config)
-        sign_in(f"10.0.2.2:{self.keeping.port}", self.password, t("sync.start"), timeout=90)
+        line = SlowLine(int(self.port) + 2, int(self.port))
+        self.away = HeldComputer(self.port, self.real.config, self.real.config.data["hashed_password"], self.real.name)
+        sign_in(f"10.0.2.2:{line.port}", self.password, t("sync.start"), timeout=90)
         tap(t("sync.start"))
         wait_for(t("sync.connected"), timeout=60)
-        self.the_phone_is_there()
         self.open_saved("phim về.bin")
         button = t("share.sendTo", device=f"{self.real.name} (Linux)")
+        wait_for(t("share.offTitle"), timeout=60)
         # Without old logins of something that is on, or was used later.
-        there, off = ({(device["name"], device["kind"]) for device in self.away.devices() if device["held"] and device["connected"] == is_on}
+        there, off = ({(device["name"], device["kind"]) for device in self.away.devices() if device.get("held") and device["connected"] == is_on}
                       for is_on in (True, False))
         off -= there
         for words in (t("share.offTitle"), t("share.offText", device=self.real.name if len(off) == 1 else t("share.offThat")), button):
@@ -2549,24 +2549,23 @@ class Walk:
         dark(True)
         screen("send-to-a-computer-that-is-off-vi-dark", "dark")
         dark(False)
-        self.keeping.pace = 0.5
+        line.pace = 0.05
         tap_node(reveal(button))
         wait_for(t("share.heldSending"))
         time.sleep(3)
         airplane_mode(True)
         wait_for(t("share.phase.paused"), timeout=30)
-        self.keeping.pace = 0
+        line.pace = 0
         airplane_mode(False)
         waits = t("share.phase.held", device=self.real.name, hours=24)
-        wait_for(waits, timeout=120)
+        wait_for(waits, timeout=180)  # For the server the first request can go on for a minute, and it takes one at a time.
         screen("waiting-on-the-server-vi-light", "light")
-        if len(self.keeping.parcels) != 1:
-            problem(f"There are {len(self.keeping.parcels)} parcels on the server")
+        if len(self.away.waiting()) != 1:
+            problem(f"There are {len(self.away.waiting())} parcels on the server")
 
         # The app ends, and knows afterwards what waits.
         shell("am", "force-stop", APP)
         self.sync_after_a_start()
-        self.the_phone_is_there()
         wait_for(waits, timeout=60)
         taken = self.away.take()
         if [files for _, files in taken] != [{"phim về.bin": self.film}]:
@@ -2581,16 +2580,8 @@ class Walk:
         wait_for(waits, timeout=60)
         tap(f"{t('share.heldCancel')}: {t('share.titleTo', device=self.real.name)}")
         wait_for(t("share.end.cancelled"))
-        if self.keeping.parcels:
+        if self.away.waiting() or any((Path(SERVER).parent / "held-files").iterdir()):
             problem("Something stayed on the server")
-
-    def the_phone_is_there(self):
-        """Files have a connection of their own, which comes a moment later."""
-        end = time.time() + 30
-        while not self.keeping.phones:
-            if time.time() > end:
-                fail("The phone is not connected for files")
-            time.sleep(1)
 
     def sync_after_a_start(self):
         launch()
@@ -2600,7 +2591,7 @@ class Walk:
         wait_for(t("sync.connected"), timeout=90)
 
     def files_from_the_time_when_the_phone_was_off(self):
-        phone = next(device for device in self.away.devices() if device["kind"] == "android" and device["connected"])
+        phone = self.away.phone()
         shell("am", "force-stop", APP)
         end = time.time() + 180
         while any(device["id"] == phone["id"] and device["connected"] for device in self.away.devices()):
@@ -2612,7 +2603,7 @@ class Walk:
         folder = self.away.send(files, phone["id"], "Ảnh tối qua", 1)
         single = self.away.send({"ghi chú tối qua.txt": "Nhớ mua gạo".encode()}, phone["id"], "ghi chú tối qua.txt")
         self.sync_after_a_start()
-        wait_until(lambda nodes: "saved" == self.keeping.parcels[single]["state"], "both to arrive", 120)
+        wait_until(lambda nodes: self.away.state(single) == "saved", "both to arrive", 120)
         reveal(t("files.saved.one", folder=t("share.downloads")))
         reveal(t("files.saved.other", count=len(files), folder=f"{t('share.downloads')}/Ảnh tối qua"))
         reveal(t("share.heldWhileOff"))
@@ -2625,12 +2616,11 @@ class Walk:
             problem("The small file is not what was sent")
         if t("share.heldWhileOff") not in self.notification():
             problem("The notification does not say that it was sent while the phone was off")
-        states = [self.keeping.parcels[parcel]["state"] for parcel in (folder, single)]
+        states = [self.away.state(parcel) for parcel in (folder, single)]
         if states != ["saved", "saved"]:
             problem(f"The server heard {states}")
 
         # Now the phone is there, and the server tells it at once.
-        self.the_phone_is_there()
         self.away.send({"đến ngay.txt": b"now"}, phone["id"], "đến ngay.txt")
         wait_until(lambda nodes: "đến ngay.txt" in self.all_downloads(), "a file that comes at once", 20)
 
@@ -3466,6 +3456,9 @@ class Walk:
         enter(t("login.username"), "admin")
         enter(t("login.password"), self.password)
         shell("input", "keyevent", "66")
+        # The first sign-in at an http:// address, see sign_in().
+        if wait_for(t("login.olderWayTitle"), t("sync.start"), timeout=90).text == t("login.olderWayTitle"):
+            tap_dialog(t("login.anyway"))
         wait_for(t("sync.start"), timeout=90)
         self.peer.connect()
         tap(t("sync.start"))
@@ -4418,6 +4411,27 @@ class Walk:
         self.sign_out()
         self.sign_in_as(self.name, self.passwords["moved"])
 
+    def files_that_the_server_keeps(self):
+        """For this phone, and for a computer that is off (docs/v1/HELD.md)."""
+        from held_peer import HeldComputer
+
+        login = self.key_device("moved")
+        away = HeldComputer(self.port, login.config, login.key, "Máy tính đang tắt")
+        parcel = away.send({"từ máy chủ.txt": b"kept"}, away.phone()["id"], "từ máy chủ.txt")
+        wait_until(lambda nodes: away.state(parcel) == "saved", "the file to arrive", 60)
+        if adb("exec-out", f"cat '{self.downloads}/từ máy chủ.txt'") != b"kept":
+            problem("The file is not what was sent")
+        self.open_saved("từ máy chủ.txt")
+        wait_for(t("share.offTitle"), timeout=60)
+        tap_node(reveal(t("share.sendTo", device=f"{away.name} (Linux)")))
+        wait_for(t("share.phase.held", device=away.name, hours=24), timeout=60)
+        taken = away.take()
+        # Before Android 10 the address this walk shares a file by says nothing about its name.
+        if [files for _, files in taken] != [{"từ máy chủ.txt" if SDK >= 29 else taken[0][0]["name"]: b"kept"}]:
+            fail(f"The computer got something else: {taken}")
+        wait_for(t("share.heldTaken", device=away.name))
+        open_tab("home")
+
     def the_login_survives_the_end_of_the_app(self):
         shell("input", "keyevent", "3")
         shell("am", "force-stop", APP)
@@ -4806,6 +4820,7 @@ class Walk:
         both_ways_with_a_second_device_of_the_new_kind,
         what_nobody_should_take_is_dropped,
         files_with_sealed_messages,
+        files_that_the_server_keeps,
         the_login_survives_the_end_of_the_app,
         the_login_survives_an_update_or_a_new_start_of_the_phone,
         the_key_is_another_one_all_of_a_sudden,

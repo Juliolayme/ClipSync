@@ -206,11 +206,25 @@ class HeldFilesServerTests {
             return SignedInDevices.idOf(session());
         }
 
+        Socket connect(String path) {
+            Socket socket = new Socket();
+            socket.line = client.newWebSocketBuilder().buildAsync(URI.create(url(path).replace("http", "ws")), socket).join();
+            return socket;
+        }
+
+        boolean isOn(App device) throws Exception {
+            for (JsonNode row : json("/my-devices").get("devices")) {
+                if (row.get("id").asText().equals(device.id())) {
+                    return row.get("connected").asBoolean();
+                }
+            }
+            return fail("not signed in");
+        }
+
         /** Connects for files, and says what it can do. */
         Socket files(String features) throws Exception {
-            Socket socket = new Socket();
-            client.newWebSocketBuilder().buildAsync(URI.create(url("/filesharing").replace("http", "ws")), socket).join()
-                    .sendText("{\"type\":\"HELLO\",\"version\":1,\"name\":\"a\",\"kind\":\"android\",\"features\":\"" + features
+            Socket socket = connect("/filesharing");
+            socket.line.sendText("{\"type\":\"HELLO\",\"version\":1,\"name\":\"a\",\"kind\":\"android\",\"features\":\"" + features
                             + "\"}", true).join();
             socket.next("WELCOME");
             return socket;
@@ -253,6 +267,7 @@ class HeldFilesServerTests {
     }
 
     private static class Socket implements WebSocket.Listener {
+        private WebSocket line;
         private final BlockingQueue<String> texts = new LinkedBlockingQueue<>();
         private final StringBuilder text = new StringBuilder();
 
@@ -382,6 +397,25 @@ class HeldFilesServerTests {
         start(false); // Logins are only in memory now, so all of them have ended.
         assertEquals(0, rows());
         assertEquals(Set.of(), files());
+    }
+
+    @Test
+    void aDeviceIsOffWithoutItsConnectionForFiles() throws Exception {
+        start(true);
+        App laptop = new App().signIn("lan");
+        App phone = new App().signIn("lan");
+        phone.connect("/clipsocket");
+        assertTrue(laptop.isOn(phone), "an app that takes no files which are kept");
+        Socket files = phone.files("resume held");
+        for (int i = 0; i < 50 && !laptop.json("/my-devices").toString().contains("held"); i++) {
+            Thread.sleep(100);
+        }
+        assertTrue(laptop.isOn(phone));
+        files.line.sendClose(WebSocket.NORMAL_CLOSURE, "").join();
+        for (int i = 0; i < 50 && laptop.isOn(phone); i++) {
+            Thread.sleep(100);
+        }
+        assertFalse(laptop.isOn(phone), "the one for the clipboard may only look open");
     }
 
     /** A connection of its own for one request, so that it can break in the middle. */

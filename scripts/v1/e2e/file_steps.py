@@ -3,6 +3,7 @@ import hashlib
 import os
 import shutil
 import time
+import unicodedata
 
 from harness import WINDOWS, WORK, Device, wait
 
@@ -104,6 +105,25 @@ def empty(app):
 def nothing_left(app):
     """Not even a hidden part file. Windows may need a moment to let go of it."""
     wait(lambda: not saved(app), f"{app.name} to clean up; it still has {saved(app)}", 5)
+
+
+def tree(top):
+    """{path: content} of everything in a folder."""
+    return {path.relative_to(top).as_posix(): path.read_bytes() for path in top.rglob("*") if path.is_file()}
+
+
+def vietnamese_folder(count):
+    """Names in both Unicode forms, hidden ones, some that differ only in a letter that means the same to some systems."""
+    top = source / "Ảnh Đà Lạt"
+    shutil.rmtree(top, ignore_errors=True)
+    contents = {".gitignore": b"1", ".git/config": b"2", "Straße.txt": b"3", "Strasse.txt": b"4", "trống": b"", "phim.bin": os.urandom(5 * MIB),
+                "/".join(["sâu"] * 20) + "/đáy.txt": b"5"}
+    contents |= {f"Ngày {number % 9}/Huế {number}.txt": b"%d " % number * (number % 200) for number in range(count)}
+    for name, content in contents.items():
+        path = top / unicodedata.normalize("NFD" if name.startswith("Ngày") else "NFC", name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    return top, contents
 
 
 def arrives_whole(app, target, *paths, way, seconds=60):
