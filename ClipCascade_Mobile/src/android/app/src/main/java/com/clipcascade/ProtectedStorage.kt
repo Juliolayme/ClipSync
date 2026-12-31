@@ -15,7 +15,14 @@ internal object ProtectedStorage {
     private const val PREFIX = "keystore:v1:"
     private const val IV_LENGTH = 12
     private const val TAG_BITS = 128
-    private val keys = setOf("password", "hashed_password", "csrf_token")
+
+    /**
+     * The login of an account with its own key, docs/v1/KEYS.md, section 6. The older fields are empty then. The name of
+     * the key stays when the login has ended and the key is gone, and says that somebody has to sign in again.
+     */
+    const val ACCOUNT_KEY = "accountKey"
+    const val ACCOUNT_KEY_ID = "accountKeyId"
+    private val keys = setOf("password", "hashed_password", "csrf_token", ACCOUNT_KEY, ACCOUNT_KEY_ID)
 
     @Synchronized
     fun read(storage: AsyncStorageBridge, name: String): String? {
@@ -37,9 +44,17 @@ internal object ProtectedStorage {
     }
 
     @Synchronized
-    fun write(storage: AsyncStorageBridge, name: String, value: String) {
+    fun write(storage: AsyncStorageBridge, name: String, value: String) =
+        check(storage.setValue(name, protect(name, value))) { "Could not save protected data" }
+
+    /** All of them or none. */
+    @Synchronized
+    fun write(storage: AsyncStorageBridge, values: Map<String, String>) =
+        check(storage.setValues(values.mapValues { (name, value) -> protect(name, value) })) { "Could not save protected data" }
+
+    private fun protect(name: String, value: String): String {
         require(name in keys)
-        val stored = if (value.isEmpty()) value else {
+        return if (value.isEmpty()) value else {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
             cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
@@ -47,7 +62,6 @@ internal object ProtectedStorage {
             check(cipher.iv.size == IV_LENGTH)
             PREFIX + Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
         }
-        check(storage.setValue(name, stored)) { "Could not save protected data" }
     }
 
     /** For values that can no longer be decrypted. The next write makes a new key. */

@@ -1,5 +1,9 @@
 package com.clipcascade.files
 
+import com.clipcascade.keys.Dropped
+import com.clipcascade.keys.Kind
+import com.clipcascade.keys.Letters
+import com.clipcascade.keys.SealedLine
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
@@ -25,15 +29,19 @@ internal interface Signal {
     fun waiting(): Long
 }
 
-/** [features] are the words for what its app can do, see [Feature]. */
-internal data class Device(val id: String, val name: String, val kind: String, val features: Set<String> = emptySet())
+/** [features] are the words for what its app can do, see [Feature]. [session]: what it calls itself in sealed packets. */
+internal data class Device(
+    val id: String, val name: String, val kind: String, val features: Set<String> = emptySet(), val session: String? = null,
+)
 
 /**
  * Sends and receives files. One transfer runs in each direction, further ones
  * wait. [sharedKey] is the key of the end-to-end encryption, null when it is off.
+ * An account with its own key ([accountKey]) has neither: its messages are sealed packets of docs/v1/KEYS.md.
  */
 internal class FileEngine(
     val host: Host, sharedKey: ByteArray?, val limits: Limits = Limits(), val network: Network = Network(),
+    private val accountKey: ByteArray? = null,
 ) {
     interface Host {
         fun mayReceive(): Boolean
@@ -46,6 +54,12 @@ internal class FileEngine(
 
         /** True while something is being transferred. */
         fun busy(on: Boolean)
+
+        /** A message was left out. [why] is a word of docs/v1/KEYS.md, section 5. */
+        fun dropped(why: String) = Unit
+
+        /** The connection to the server has seen too many devices and has to be made anew. */
+        fun renew() = Unit
     }
 
     val workers: ExecutorService = Executors.newCachedThreadPool { Thread(it, "FileTransfer").apply { isDaemon = true } }
@@ -55,6 +69,10 @@ internal class FileEngine(
 
     private var signal: Signal? = null
     private var ownId: String? = null
+
+    /** Begins and ends with the connection to the server. */
+    private var line: SealedLine? = null
+    private var otherKey = false
     private var devices: List<Device>? = null
     @Volatile var relayLimit = 0L
         private set
@@ -79,12 +97,15 @@ internal class FileEngine(
         if (closed) return
         this.signal = signal
         this.relayLimit = relayLimit
+        line = accountKey?.let { SealedLine(it) }
+        otherKey = false
         signal.send(buildJsonObject {
             put("type", "HELLO")
             put("version", 1)
             put("name", name)
             put("kind", "android")
             put("features", Feature.ALL)
+            line?.let { put("session", it.name) }
         }.toString())
     }
 
@@ -92,6 +113,7 @@ internal class FileEngine(
     @Synchronized fun disconnected(signal: Signal) {
         if (this.signal !== signal) return
         this.signal = null
+        line = null
         ownId = null
         devices = null
         transfers.forEach { (it as? Outgoing)?.awaySince = null }
@@ -113,6 +135,7 @@ internal class FileEngine(
                         Device(
                             id, device.text("name").orEmpty(), device.text("kind").orEmpty(),
                             device.text("features").orEmpty().split(' ').filterTo(HashSet()) { it.isNotEmpty() },
+                            device.text("session")?.takeIf { SealedLine.name(it) != null },
                         )
                     }
                     devices = list
@@ -187,6 +210,10 @@ internal class FileEngine(
     /* Messages of other devices */
 
     private fun message(from: String, body: JsonObject) {
+        if (accountKey != null) {
+            openSealed(body)?.let { understood(from, it) }
+            return
+        }
         if (body.text("op") == "decline" && body.text("reason") == "encryption") {
             outgoing?.takeIf { it.peer.id == from && it.phase == Phase.ASKING }?.end(Outcome.ENCRYPTION)
             return
@@ -201,6 +228,30 @@ internal class FileEngine(
             post(from, encryptionDiffers)
             return
         }
+        understood(from, plain)
+    }
+
+    /** Null for what is left out. Nobody is told why: that answer would not be sealed. */
+    private fun openSealed(body: JsonObject): JsonObject? {
+        val line = line ?: return null
+        try {
+            val packet = body.text("sealed2")?.let { runCatching { Letters.read(it) }.getOrNull() } ?: throw Dropped("form")
+            val plain = line.open(Kind.SIGNAL, packet)
+            if (line.isFull) host.renew()
+            return parseObject(plain.toString(Charsets.UTF_8))
+        } catch (error: Dropped) {
+            host.dropped(error.why)
+            if (error.why == "otherKey" && !otherKey) {
+                otherKey = true
+                changed()
+            }
+        } catch (_: IllegalArgumentException) {
+            host.dropped("form")
+        }
+        return null
+    }
+
+    private fun understood(from: String, plain: JsonObject) {
         val message = try {
             Body.parse(plain)
         } catch (_: IllegalArgumentException) {
@@ -241,7 +292,7 @@ internal class FileEngine(
      * Whoever could seal the message has the key; without encryption the list has to know the device.
      */
     private fun Transfer.isAboutAgain(from: String, message: Body) = id == message.transfer && !needsServer &&
-        (key != null || others().any { it.id == from && it.isLike(peer) })
+        (key != null || accountKey != null || others().any { it.id == from && it.isLike(peer) })
 
     private fun Device.isLike(other: Device) = name.isNotEmpty() && name == other.name && kind == other.kind
 
@@ -360,20 +411,32 @@ internal class FileEngine(
         relays.remove(transfer.session)?.second?.close()
     }
 
-    /** False when there is no connection to the server. */
+    /** False when there is no connection to the server, or when the device cannot read what this one sends. */
     fun tell(device: Device, body: Body): Boolean = post(device.id) { from ->
-        key?.let { FileCrypto.seal(it, from, device.id, body.toJson()) } ?: body.toJson()
+        when {
+            accountKey != null -> seal(device, body)
+            key != null -> FileCrypto.seal(key, from, device.id, body.toJson())
+            else -> body.toJson()
+        }
+    }
+
+    private fun seal(device: Device, body: Body): JsonObject? {
+        val receiver = SealedLine.name(device.session) ?: return null
+        val packet = line?.seal(Kind.SIGNAL, listOf(receiver), body.toJson().toString().toByteArray()) ?: return null
+        return buildJsonObject { put("sealed2", Letters.of(packet)) }
     }
 
     private fun post(to: String, body: JsonObject) = post(to) { body }
 
-    @Synchronized private fun post(to: String, body: (from: String) -> JsonObject): Boolean {
+    /** Under one lock, so that the numbers of sealed packets leave in their order. */
+    @Synchronized private fun post(to: String, body: (from: String) -> JsonObject?): Boolean {
         val signal = signal ?: return false
         val from = ownId ?: return false
+        val content = body(from) ?: return false
         return signal.send(buildJsonObject {
             put("type", "MESSAGE")
             put("to", to)
-            put("body", body(from))
+            put("body", content)
         }.toString())
     }
 
@@ -519,6 +582,8 @@ internal class FileEngine(
 
     @Synchronized fun state(): JsonObject = buildJsonObject {
         put("connected", devices != null)
+        // Some device of the account seals with another key.
+        put("otherKey", otherKey)
         // An older server does not pass on what the apps can do, not even to the app itself.
         put("words", devices?.find { it.id == ownId }?.features?.isNotEmpty() ?: false)
         put("devices", buildJsonArray {
@@ -568,6 +633,7 @@ internal class FileEngine(
             closed = true
             transfers.filter { it.outcome == null }.forEach { it.end(Outcome.STOPPED) }
             signal = null
+            line = null
             devices = null
         }
         workers.shutdown()

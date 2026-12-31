@@ -18,12 +18,14 @@ import javax.crypto.spec.SecretKeySpec
 internal object Letters {
     fun of(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
-    /** Throws an IllegalArgumentException unless this is exactly [length] bytes in the one right form. */
-    fun read(text: String?, length: Int): ByteArray {
+    /** Throws an IllegalArgumentException unless this is written in the one right form. */
+    fun read(text: String?): ByteArray {
         val bytes = Base64.getUrlDecoder().decode(requireNotNull(text) { "Missing" })
-        require(bytes.size == length && of(bytes) == text) { "Another length, or bits left over" }
+        require(of(bytes) == text) { "Bits left over" }
         return bytes
     }
+
+    fun read(text: String?, length: Int): ByteArray = read(text).also { require(it.size == length) { "Another length" } }
 }
 
 internal const val KEY_LENGTH = 32
