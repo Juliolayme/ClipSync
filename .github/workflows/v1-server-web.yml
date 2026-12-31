@@ -2,7 +2,7 @@ name: V1 server and web
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/hold]
+    branches: [feat/v1-app, feat/next3, feat/hold, feat/hold-guard]
     paths:
       - "ClipCascade_Server/**"
       - "ClipCascade_Mobile/src/BinaryProtocol.js"
@@ -27,7 +27,7 @@ jobs:
   server:
     name: Server tests and jar
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
