@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.apache.catalina.connector.ClientAbortException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -82,10 +83,18 @@ public class HeldFilesController {
 
     @PutMapping(path = "/{id}/records/{number}", consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
     public ResponseEntity<Map<String, Object>> append(@AuthenticationPrincipal UserPrincipal user, HttpSession login,
-            @PathVariable String id, @PathVariable String number, HttpServletRequest request) throws IOException {
-        int received = held.append(device(user, login), id(id), number(number), request.getContentLengthLong(),
-                request.getInputStream());
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("received", received));
+            @PathVariable String id, @PathVariable String number, HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        try {
+            int received = held.append(device(user, login), id(id), number(number), request.getContentLengthLong(),
+                    request.getInputStream());
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("received", received));
+        } catch (ClientAbortException e) {
+            // Once an answer has begun, Tomcat cuts the connection. Before that it would still wait for the rest.
+            response.setStatus(HttpStatus.REQUEST_TIMEOUT.value());
+            response.flushBuffer();
+            throw e;
+        }
     }
 
     @PostMapping("/{id}/ready")

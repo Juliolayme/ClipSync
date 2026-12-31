@@ -116,8 +116,7 @@ class HeldFolder {
     /**
      * Writes so many bytes of the body at this place, or nothing. {@code goesOn} is asked all the time.
      *
-     * @throws ClientAbortException when the body breaks off or takes too long. Tomcat then ends the connection
-     *                              without reading the rest.
+     * @throws ClientAbortException when the body breaks off or takes too long
      * @throws IOException          when the disk is the reason
      */
     void append(String id, long at, long length, InputStream body, BooleanSupplier goesOn) throws IOException {

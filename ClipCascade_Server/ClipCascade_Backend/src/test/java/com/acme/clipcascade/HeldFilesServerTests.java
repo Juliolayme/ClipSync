@@ -442,7 +442,7 @@ class HeldFilesServerTests {
                 long before = System.nanoTime();
                 String answer = new String(crawling.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
                 assertTrue(System.nanoTime() - before < 10_000_000_000L, "the rest is not waited for");
-                assertTrue(answer.isEmpty() || answer.startsWith("HTTP/1.1 500"), answer);
+                assertTrue(answer.isEmpty() || answer.startsWith("HTTP/1.1 408"), answer);
                 assertEquals(0, Files.size(file.resolveSibling(slow)));
             }
 
