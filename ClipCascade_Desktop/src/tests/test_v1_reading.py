@@ -171,6 +171,14 @@ class TestSecondLook(unittest.TestCase):
         self.assertEqual([one.text for one in reading._worth_adding(more, found)], ["12", "8", "thêm chữ"])
 
 
+    def test_marks_are_not_a_line_of_their_own(self):
+        lines = [layout.Piece(0, 0, 90, height, text) for text, height in (
+            ("Cho rau vào sau cùng", 40), ("z ` ` 4 4", 9), ("tắt bếp", 38), ("12", 25))]
+        self.assertEqual([piece.text for piece in reading._without_specks(lines)],
+                         ["Cho rau vào sau cùng", "tắt bếp", "12"])
+        self.assertEqual(reading._without_specks([]), [])
+
+
 class TestTesseract(unittest.TestCase):
     """The real thing, on pictures drawn here. docs/v1/ocr_trial measures it on many more."""
 

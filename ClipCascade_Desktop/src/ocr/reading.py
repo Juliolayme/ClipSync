@@ -13,6 +13,7 @@ MAX_CHARS = 100_000  # More than can be read on a picture of the size allowed.
 SURE = 75  # Tesseract's own confidence, 0 to 100. Text it reads correctly nearly always has more than 90.
 WELL_READ = 88  # Below this for the whole picture, it is prepared in another way and read once more.
 SURE_OF_NUMBER = 30
+SPECK = 0.45  # Of the height of a line. A digit has about 0.6, an accent 0.2.
 VERY_SURE = 85  # For what is found only when the rest is looked at once more.
 LEFT_OVER = 0.01  # Of all that is dark. Less than this can only be specks.
 NOT_GRAIN = 60  # Grass or grain, read as if it were scattered words, gives 20 to 40.
@@ -34,7 +35,7 @@ def read_picture(image, folder=None, language=LANGUAGE):
             again = _read(api, tesserocr.RIL, prepare(image, one_surface=True))
             if again.weight > best.weight or best.picture is None:
                 best = again
-        found = best.found
+        found = _without_specks(best.found)
         # To Tesseract a few short words are not a page, and a narrow column of numbers may be a drawing.
         rest = best.what_is_left()
         if rest is not None:
@@ -50,6 +51,14 @@ def read_picture(image, folder=None, language=LANGUAGE):
     return as_text(found + numbers)[:MAX_CHARS]
 
 
+def _without_specks(found):
+    """Leave out short pieces much smaller than the rest: marks of letters, taken for letters of their own."""
+    if not found:
+        return found
+    line = median(piece.height for piece in found)
+    return [piece for piece in found if len(piece.text.replace(" ", "")) > 2 * FEW or piece.height > SPECK * line]
+
+
 def _worth_adding(more, found):
     """What of a second look is text.
 
@@ -60,7 +69,7 @@ def _worth_adding(more, found):
 
     def is_text(piece):
         chars = piece.text.replace(" ", "")
-        return (piece.height > 0.45 * line and (len(chars) > 1 or chars.isdigit())
+        return (piece.height > SPECK * line and (len(chars) > 1 or chars.isdigit())
                 and sum(char.isalnum() for char in chars) > len(chars) / 2)
 
     return [piece for piece in more if is_text(piece)]
