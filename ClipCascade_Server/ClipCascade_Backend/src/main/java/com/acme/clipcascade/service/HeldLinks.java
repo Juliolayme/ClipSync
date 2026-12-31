@@ -208,7 +208,9 @@ public class HeldLinks {
     /** Takes one of the downloads. Answers with the ticket for it. */
     public String download(String id) {
         refuseWhenOff();
-        return newTicket(held.takeDownload(wellFormed(id)).id(), TICKETS_OF_A_LINK);
+        synchronized (this) { // Or somebody who is done in this moment ends the link before the ticket is there.
+            return newTicket(held.takeDownload(wellFormed(id)).id(), TICKETS_OF_A_LINK);
+        }
     }
 
     /** So many records, or as many as there are. They have to be closed. */
@@ -219,29 +221,36 @@ public class HeldLinks {
             throw Refused.gone();
         }
         long length = parcel.offset(from + count) - parcel.offset(from);
+        Ticket own;
         synchronized (this) {
-            Ticket own = ticket(id, ticket);
+            own = ticket(id, ticket);
             if (own == null || own.bytes + length > MOST_TIMES * parcel.heldBytes()) {
                 throw Refused.gone();
             }
             own.bytes += length;
         }
-        return held.read(new Device(parcel.username(), id, true), id, from, count);
+        try {
+            return held.read(new Device(parcel.username(), id, true), id, from, count);
+        } catch (Refused refused) {
+            synchronized (this) {
+                own.bytes -= length; // Whoever has to wait for their turn has got nothing yet.
+            }
+            throw refused;
+        }
     }
 
     /** Whoever has the ticket needs nothing more. The content of a link goes with the last one. */
     public void done(String id, String ticket) {
         refuseWhenOff();
-        admit(id, ticket);
         synchronized (this) {
-            List<Ticket> own = tickets.getOrDefault(id, List.of());
+            admit(id, ticket);
+            List<Ticket> own = tickets.get(id);
             own.remove(ticket(id, ticket));
-            if (!own.isEmpty()) {
-                return;
+            if (own.isEmpty()) {
+                tickets.remove(id);
+                held.isDownloaded(id);
             }
-            tickets.remove(id);
         }
-        held.isDownloaded(id);
     }
 
     /* ---- Links to send files with ---- */

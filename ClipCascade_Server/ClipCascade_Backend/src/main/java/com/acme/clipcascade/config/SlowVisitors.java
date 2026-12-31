@@ -63,12 +63,18 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
 
     @Override
     public void customize(TomcatServletWebServerFactory factory) {
-        factory.addConnectorCustomizers(connector -> connector.addLifecycleListener(event -> {
-            if (Lifecycle.AFTER_INIT_EVENT.equals(event.getType())) {
-                ProtocolHandler protocol = connector.getProtocolHandler();
-                protocol.setAdapter(new Door(protocol.getAdapter()));
-            }
-        }));
+        factory.addConnectorCustomizers(connector -> {
+            connector.addLifecycleListener(event -> {
+                if (Lifecycle.AFTER_INIT_EVENT.equals(event.getType())) {
+                    ProtocolHandler protocol = connector.getProtocolHandler();
+                    protocol.setAdapter(new Door(protocol.getAdapter()));
+                }
+            });
+            // Words around the pieces of a body. Nobody needs them, and Tomcat reads all of them, 8 KiB, before a Visit
+            // sees how long it took. 1 is the least for those at the end, because 0 is no limit there.
+            connector.setProperty("maxExtensionSize", "0");
+            connector.setProperty("maxTrailerSize", "1");
+        });
     }
 
     /**
@@ -114,7 +120,7 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
         private boolean takesPlace() {
             if (place == null) {
                 request.action(ActionCode.REQ_HOST_ADDR_ATTRIBUTE, request);
-                String address = ipAddressResolver.limitKey(request.remoteAddr().toString(),
+                String address = ipAddressResolver.placeKey(request.remoteAddr().toString(),
                         Collections.list(request.getMimeHeaders().values(IpAddressResolver.HEADER)));
                 place = enter(address) ? address : null;
             }

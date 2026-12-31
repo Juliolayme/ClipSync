@@ -740,9 +740,10 @@ public class HeldFiles {
     /** The sender still hears of it. */
     private void end(HeldParcel parcel, String state) {
         change(parcel, state);
+        // Those of visitors apart, or anybody with a link could push out what the devices still have to hear.
         database.update("DELETE FROM held_parcels WHERE id IN (SELECT id FROM held_parcels WHERE username = ? "
-                + "AND state NOT IN ('coming', 'ready') ORDER BY ends_at DESC, id OFFSET " + MOST_PARCELS + " ROWS)",
-                parcel.username());
+                + "AND state NOT IN ('coming', 'ready') AND kind " + (parcel.isFromVisitor() ? "=" : "<>") + " 'inbox' "
+                + "ORDER BY ends_at DESC, id OFFSET " + MOST_PARCELS + " ROWS)", parcel.username());
         dropContent(parcel);
         logger.info("Parcel {}: {}", parcel.id(), state);
         connections.tellHeld(parcel.username(), parcel.sender());

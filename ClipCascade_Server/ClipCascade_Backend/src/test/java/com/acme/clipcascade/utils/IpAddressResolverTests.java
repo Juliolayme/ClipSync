@@ -133,6 +133,14 @@ class IpAddressResolverTests {
     }
 
     @Test
+    void forPlacesAllNetworksOfOneLineCountAsOne() {
+        IpAddressResolver resolver = new IpAddressResolver("", "none");
+        assertEquals("2001:db8:1::/48", resolver.placeKey("2001:db8:1:2::1", List.of()));
+        assertEquals("2001:db8:1::/48", resolver.placeKey("127.0.0.1", List.of("2001:db8:9::9, 2001:db8:1:ff::1")));
+        assertEquals("203.0.113.7", resolver.placeKey("203.0.113.7", List.of("192.0.2.1")));
+    }
+
+    @Test
     void theKeyCanBeRead() {
         IpAddressResolver resolver = new IpAddressResolver("", "none");
         assertEquals("2001:db8:0:2::/64", resolver.limitKey(request("2001:db8:0:2::1")));

@@ -15,6 +15,7 @@ Viết ngày 31/12/2026. Người quyết: Claude, theo vai trò PM. Phần dư�
 **Cần biết:**
 
 - Ai có link là mở được. Gửi link cũng như gửi chính tệp đó.
+- Trang mở link do máy chủ gửi tới trình duyệt. Chỉ dùng link trên máy chủ mà bạn tin.
 - Link chỉ mở được khi máy chủ có HTTPS, vì trình duyệt chỉ cho mã hóa trên trang HTTPS. Trên chính máy đang chạy máy chủ thì `http://localhost` cũng được.
 - Tài khoản đang tắt mã hóa thì không gửi được khi máy kia tắt.
 - Đăng xuất một máy, hoặc đổi mật khẩu, thì tệp đang chờ máy đó bị xóa. Đăng xuất một máy từ máy khác thì tệp máy đó đã gửi mà chưa ai nhận cũng bị xóa.
@@ -62,6 +63,8 @@ What the receiver needs first, sealed for it alone. At most 2,900 bytes sealed.
 `A` is the account's key: `K` for a v 2 account, `hashed_password` for a v 1 account with encryption on. With encryption off there is no `device` parcel. `id` is the parcel's id as 16 raw bytes, `to` the id of the device as ASCII. `S` = 32 random bytes that stand only in the link. `P` is the public key in the receive link, `E` a fresh one of the visitor, both P-256, 65 bytes, checked to lie on the curve; `x` the ECDH x-coordinate.
 
 **What this does not give.** A dishonest server decides which device has which id, so it can give a parcel to another device of the same account (KEYS.md, section 11, has the same). It can hold parcels back, and give one out again: so a device remembers the last 1,000 `device` and `inbox` ids that it has taken and leaves them aside, and nothing else that the server says can push them out. After a new password old notes do not open any more.
+
+The pages for links come from the server, their scripts too. So `S`, and what a visitor sends, are safe from whoever reads the disk, the log or the traffic of an honest server, but not from one that hands out other scripts. A page cannot prove that it is the right one. The apps have their own code.
 
 The sender of a `device` parcel can open its note too, and so can show what is waiting after a restart without keeping anything. For a `link` the creating device keeps `S`, the name and the address, sealed like its history; other devices see the link without its name and can only delete it.
 
@@ -112,7 +115,7 @@ GET /held → {"forMe":[{"id","kind":"device"|"inbox","note","plainBytes","secon
 
 `usedUp` is there while the traffic that is left is not enough for one more record.
 
-`mine` has for `device` those that this login sent, for `link` those of the account. `state`: `coming`, `ready`, then `saved`, `unreadable`, `damaged`, `declined`, `expired`, `signedOut` (the receiver's login has ended), `usedUp` (a link whose last download is over). Ended ones lose their content at once and stay in the list for 24 h, or until `DELETE`, at most 100 for an account. `secondsLeft` is then the time until they leave the list. `forMe` has the oldest first. `usedBytes` is the sum of `heldBytes`, counted from `POST /held` on.
+`mine` has for `device` those that this login sent, for `link` those of the account. `state`: `coming`, `ready`, then `saved`, `unreadable`, `damaged`, `declined`, `expired`, `signedOut` (the receiver's login has ended), `usedUp` (a link whose last download is over). Ended ones lose their content at once and stay in the list for 24 h, or until `DELETE`, at most 100 for an account, and apart from them 100 that came from visitors. `secondsLeft` is then the time until they leave the list. `forMe` has the oldest first. `usedBytes` is the sum of `heldBytes`, counted from `POST /held` on.
 
 Refusals of `POST /held`: 400 `form`, 404 `noDevice` (not signed in any more), 409 `cannotTake` (its app is too old), 409 `exists` (the id is in use), 413 `tooLarge` (more than the account may ever have), 429 `full` (the account's room, with `usedBytes`), 507 `serverFull`, 429 `usedUp` with `"until":"day"|"month"` (traffic), 429 `tooMany` (100 parcels of an account that have not ended), 403 `off`. `to` is another device than the one that sends, or it is `form`.
 
@@ -193,7 +196,7 @@ No session is used or made, no cookie read, no CSRF token needed. `Origin`, wher
 
 Bodies are `application/json` or `application/octet-stream`, exactly, else 415. A refusal that comes before the body was read cuts the connection after the answer, so a client that is still sending may see only a broken connection: it asks with the `GET` above.
 
-Tickets are in memory only, compared in constant time, at most 500 for a link, then the one used least lately goes. After a restart of the server a page asks for a new one; for a link that costs another download.
+Tickets are in memory only, compared in constant time, at most 500 for a link, then the one used least lately goes. What was refused, for example with `busy`, does not count. After a restart of the server a page asks for a new one; for a link that costs another download.
 
 **The last download.** Once it is taken the link is `gone` for everybody else, its content stays for 6 h at most, until everybody with a ticket has said that they are done, and then its state is `usedUp`. In `GET /held` it is `ready` with `"downloadsLeft":0` until then. `downloadsLeft` is only there when `downloads` is not 0.
 
@@ -210,6 +213,7 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 **On the desktop** (`held/links.py`, `held/link_book.py`, `gui/link_pages.py`) all of it is in the window for files:
 
 - **Tạo link tải…** stands below the devices. How long and how often are asked on a page over the window, and when the link is ready it opens by itself, with the QR code, unless the person is doing something else there. The row in the list has **Xem link**.
+- **Sao chép** as on Android: with encryption off the link stays on this computer, since the server would read `S`.
 - **Link của tôi** is a page of the same window, opened from its foot and from the tray. What came with a receive link waits at the top of the window, three at first, once with L7 for all of them.
 - Only the first of these reasons is said: too old (LD4), switched off (H4), links off (L3), address (L2).
 - **Nhận** counts also while sync or receiving files is paused, since the person asks for it. It is not remembered over an end of the app: then it is asked again, without another notice.

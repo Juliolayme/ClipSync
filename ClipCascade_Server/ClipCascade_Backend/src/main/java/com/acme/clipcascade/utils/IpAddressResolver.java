@@ -93,20 +93,25 @@ public class IpAddressResolver {
 
     /** One connection to the Internet gets a whole /64 of IPv6 addresses, so all of these count as one. */
     public String limitKey(HttpServletRequest request) {
-        return limitKey(visitor(request));
+        return key(visitor(request), 4);
     }
 
-    /** For a request of which nothing but its head is known yet: who called, and the lines of X-Forwarded-For. */
-    public String limitKey(String caller, List<String> lines) {
-        return limitKey(visitor(caller, lines));
+    /**
+     * For a request of which nothing but its head is known yet: who called, and the lines of X-Forwarded-For. This is
+     * about places that only a few can have at a time. A line at home often gets hundreds of /64 and a rented server
+     * thousands, so a whole /48 counts as one.
+     */
+    public String placeKey(String caller, List<String> lines) {
+        return key(visitor(caller, lines), 3);
     }
 
-    private static String limitKey(InetAddress visitor) {
+    /** Of an IPv6 address so many groups of 16 bits. */
+    private static String key(InetAddress visitor, int groups) {
         if (visitor == null || visitor.getAddress().length == 4) {
             return text(visitor);
         }
-        String[] groups = text(visitor).split(":");
-        return String.join(":", List.of(groups).subList(0, 4)) + "::/64";
+        String[] all = text(visitor).split(":");
+        return String.join(":", List.of(all).subList(0, groups)) + "::/" + 16 * groups;
     }
 
     private static HttpServletRequest currentRequest() {
