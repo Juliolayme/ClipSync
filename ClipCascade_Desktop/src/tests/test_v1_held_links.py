@@ -580,7 +580,8 @@ class TestReceiveLinks(LinkCase):
         self.assertEqual(len(self.server.inboxes), 1, "the same one was asked for again")
         self.server.fault = lambda method, path: "before" if path == "/inboxes" else None
         self.assertEqual(desk.held.links.create_inbox(DAY, 1 << 20)["reason"], "link_no_answer")
-        wait(lambda: len(desk.book.entries()) == 1, "the server has never heard of that one")
+        # The clock of Windows goes in steps, and a list as new as the link does not count yet.
+        wait(lambda: desk.look() or len(desk.book.entries()) == 1, "the server has never heard of that one")
         self.assertEqual(len(self.rows(desk)), 1)
 
     def test_signing_out(self):
