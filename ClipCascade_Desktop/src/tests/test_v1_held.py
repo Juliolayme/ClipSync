@@ -552,6 +552,7 @@ class TestWaiting(HeldCase):
         self.send(desk, self.write("a.bin", b"abc"))
         self.wait_held(desk)
         self.server.parcels.clear()
+        time.sleep(0.05)  # The clock of Windows goes in steps, and what is as new as the question does not count yet.
         desk.look()
         self.assertEqual(self.wait_end(desk), "held_lost")
         self.assertIn("If Điện thoại has not received them", present.notification(self.last(desk))[1])
@@ -928,20 +929,20 @@ class TestWhatIsPossible(HeldCase):
         """The last used one of a name and kind is most likely the one that comes back."""
         for number in range(3):
             self.server.sign_in(f"lan.phone{number}", "Điện thoại", "android")
-        self.server.sign_in("lan.desk", "Máy bàn", "linux")
-        self.server.sign_in("lan.mac", "Máy bàn", "mac")
+        self.server.sign_in("lan.desk", "Máy bàn", files_service.KIND)
+        self.server.sign_in("lan.tablet", "Máy bàn", "android")
         desk = self.desk()
 
         def listed():
             return [(one["name"], one["kind"], one["old"]) for one in desk.snapshot()["off"]["devices"]]
 
         self.assertEqual(listed(), [
-            ("Điện thoại", "android", False), ("Máy bàn", "mac", False), ("Máy bàn", "linux", True),
+            ("Điện thoại", "android", False), ("Máy bàn", "android", False), ("Máy bàn", files_service.KIND, True),
             ("Điện thoại", "android", True), ("Điện thoại", "android", True), ("Điện thoại", "android", True)])
         self.patch(files_service, "KIND", "android")
         self.device("Điện thoại", "lan.phone")
         wait(lambda: len(listed()) == 5, "it has come on")
-        self.assertEqual([one for one in listed() if not one[2]], [("Máy bàn", "mac", False)])
+        self.assertEqual([one for one in listed() if not one[2]], [("Máy bàn", "android", False)])
 
     def test_the_word_for_the_others(self):
         for encrypted in (True, False):
