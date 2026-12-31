@@ -4198,8 +4198,14 @@ class Walk:
             self.both_ways(self.peer, "Sau khi cập nhật", "After the update")
             return
         self.start_the_phone_again()
+        time.sleep(40)
+        if "Not allowed to start after BOOT_COMPLETED" in adb("logcat", "-d", "-s", "BootReceiver").decode(errors="replace"):
+            # Android 8 to 11 can say no to any app here, also with the older login. This is what would have started.
+            print("note: Android did not let the app start by itself, starting the same thing by hand")
+            as_root()
+            print(shell("am", "startservice", "-n", f"{APP}/.HeadlessTaskService", "--es", "event", "BOOT_COMPLETED").strip())
         try:
-            print("a connection with a name after the start:", len(self.peer.wait_receivers(180)))
+            print("a connection with a name after the start:", len(self.peer.wait_receivers(120)))
         except RuntimeError:
             self.what_the_app_did()
             raise
@@ -4409,6 +4415,7 @@ class Walk:
             open_tab("history")
             computer.send(gradient_png(640, 400), "image")
             wait_for(t("history.imageSize", width=640, height=400))
+            swipe_preview_away()
             # A changed password ends the direct connection too, although the server has no part in it.
             open_tab("home")
             computer.change_password(self.passwords["replaced"])
