@@ -141,7 +141,7 @@ class Phone {
     return new Move({
       server: this.at(), username, native: this.native, secrets, fastForm,
       finish: password => signInToAccount({
-        server: this.at(), username, password, note: noteOf(this.notes, username), answers: {}, secrets, native: this.native,
+        server: this.at(), username, password, hasMoved: true, note: noteOf(this.notes, username), answers: {}, secrets, native: this.native,
         signIn: form => this.signInWith(username, form), fastForm, questions: {},
       }),
     });
@@ -183,7 +183,7 @@ test('what the fields say about a new password', async () => {
 });
 
 test('addresses where somebody on the way can answer for the server', () => {
-  for (const one of ['http://192.168.1.10:8080', 'http://clip.lan', 'http://localhost.example.com', 'HTTP://10.0.0.1']) assert.ok(isReadableByOthers(one), one);
+  for (const one of ['http://192.168.1.10:8080', 'http://clip.lan', 'http://localhost.example.com', 'http://127.0.0.1.example.com', 'HTTP://10.0.0.1']) assert.ok(isReadableByOthers(one), one);
   for (const one of ['https://clip.example.com', 'http://localhost:8080', 'http://localhost', 'http://127.0.0.1:80', 'http://[::1]:8080']) assert.ok(!isReadableByOthers(one), one);
 });
 
@@ -224,6 +224,15 @@ test('what counts as an answer of this server', async () => {
   assert.deepEqual(await at(`${base}/clip`, {status: 303, location: `${base}/clip/login`}, form).parameters('lan'), {v: 1});
   assert.deepEqual(await at('http://clip.example.com', {status: 301, location: 'https://clip.example.com/sign-in-parameters?username=lan'}).parameters('lan'), {address: 'https://clip.example.com'});
   assert.deepEqual(await at('http://clip.example.com:81/a', {status: 301, location: 'https://CLIP.example.com:81/a/sign-in-parameters'}).parameters('lan'), {address: 'https://clip.example.com:81/a'});
+  // An older server behind a proxy with https:// that it does not know of. Nothing is asked without https://.
+  const behind = {status: 302, location: 'http://clip.example.com/login'};
+  assert.deepEqual(await at('https://clip.example.com', behind, form).parameters('lan'), {v: 1});
+  assert.equal(await at('https://clip.example.com', behind, {body: '{"mode":"P2S"}'}).protection(), 'older');
+  assert.equal(await at('https://clip.example.com', behind, behind).protection(), 'signedOut');
+  assert.equal(await at('https://clip.example.com', {...behind, location: 'http://hotel.example/login'}).protection(), 'unknown');
+  const withoutPort = {status: 302, location: 'http://192.168.1.10/login'}; // nginx with "Host $host"
+  assert.equal(await at(base, withoutPort, {body: '{"mode":"P2S"}'}).protection(), 'older');
+  assert.equal(await at(base, withoutPort, withoutPort).protection(), 'signedOut');
   await refuses('askedTooOften', {status: 429, body: '{"reason":"wait","minutes":1}'});
   await refuses('network');
   await refuses('page', {status: 502, body: '<html>'});
@@ -434,6 +443,25 @@ test('moving: the answer is lost', {skip}, async () => {
   assert.equal(done.keyId, (await server.run(account('lan'))).keyId);
   await phone.native.keep(done.id);
   assert.equal(await phone.verdict(), 'go');
+});
+
+test('moving: a server that denies it afterwards does not get the new password in the form that is easy to guess', {skip}, async () => {
+  const server = await startServer();
+  await server.add('lan', OLD, 1);
+  const phone = new Phone(server);
+  await phone.signIn('lan', OLD);
+  await server.run('server.loses.add("/account-key/move")');
+  const move = phone.move('lan');
+  // "Yes, it has moved" the first time, "no" the second time.
+  const {finish} = move;
+  move.finish = async password => {
+    const {request} = phone;
+    phone.request = async (method, url, ...rest) => (url.includes('/sign-in-parameters') ? {status: 200, location: null, body: '{"v":1}'}
+      : request.call(phone, method, url, ...rest));
+    return finish(password);
+  };
+  assert.equal((await move.submit(OLD, NEW)).failure.reason, 'network');
+  assert.deepEqual(await server.run('server.passwords_seen'), [fastForm(OLD)]);
 });
 
 test('moving: nobody knows, then it turns out that it worked, or that it did not', {skip}, async () => {

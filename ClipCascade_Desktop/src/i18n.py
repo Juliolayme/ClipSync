@@ -893,6 +893,9 @@ STRINGS = {
         ),
         "account_move_now": "Change now",
         "account_moved": "Your account uses the new key. Please sign in again on your other devices.",
+        "account_moved_earlier": (
+            "Your earlier try had worked, so the right password is the one you set then, not the one you typed just now. "
+            "Use it to sign in on your other devices."),
         "account_moved_elsewhere": (
             "Another device has just changed your account. Sign in with the password that was set there."
         ),
@@ -1825,6 +1828,9 @@ STRINGS = {
         "account_password_made": "Hãy ghi mật khẩu này lại. Trên điện thoại, bạn quét mã QR thì không phải gõ.",
         "account_move_now": "Chuyển ngay",
         "account_moved": "Tài khoản đã dùng khóa mới. Bạn đăng nhập lại trên các máy khác nhé.",
+        "account_moved_earlier": (
+            "Lần chuyển trước đã thành công, nên mật khẩu đúng là mật khẩu bạn đặt lần đó, không phải mật khẩu vừa gõ. "
+            "Hãy dùng mật khẩu đó để đăng nhập trên các máy khác."),
         "account_moved_elsewhere": (
             "Một máy khác vừa chuyển tài khoản. Đăng nhập bằng mật khẩu đã đặt trên máy đó."
         ),

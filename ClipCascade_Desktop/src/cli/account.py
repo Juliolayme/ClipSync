@@ -87,7 +87,7 @@ def move(mover):
                     return
                 result = _patiently(mover.ask_again)
             if result["state"] == DONE:
-                CustomDialog(t("account_moved"), msg_type="success").mainloop()
+                CustomDialog(t("account_moved_earlier" if result.get("earlier") else "account_moved"), msg_type="success").mainloop()
                 return
             if result["state"] == ELSEWHERE:
                 CustomDialog(t("account_moved_elsewhere"), msg_type="warning").mainloop()

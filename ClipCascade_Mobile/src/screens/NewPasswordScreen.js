@@ -70,6 +70,8 @@ export default function NewPasswordScreen({replaced, making, onSubmit, onClose, 
     setProblem(result?.field || result?.failure || result?.unknown ? result : null);
   };
 
+  // What was sent may count already. Until that is known, another password must not take its place.
+  const locked = busy || !!problem?.unknown;
   const field = (name, label, more) => (
     <PasswordField
       label={t(label)}
@@ -77,7 +79,7 @@ export default function NewPasswordScreen({replaced, making, onSubmit, onClose, 
       onChangeText={value => change(name, value)}
       visible={visible}
       onVisible={setVisible}
-      editable={!busy}
+      editable={!locked}
       error={problem?.field === name ? t(`newKey.error.${problem.error}`) : ''}
       returnKeyType="next"
       submitBehavior="submit"
@@ -94,7 +96,7 @@ export default function NewPasswordScreen({replaced, making, onSubmit, onClose, 
       {field('next', 'newKey.next', {inputRef: nextRef, onEndEditing: look, onSubmitEditing: () => repeatedRef.current?.focus()})}
       {warned && !made && <Small color={theme.warn} accessibilityLiveRegion="polite" style={styles.warning}>{t('newKey.warning')}</Small>}
       {field('repeated', 'newKey.repeated', {inputRef: repeatedRef, returnKeyType: 'go', submitBehavior: 'blurAndSubmit', onSubmitEditing: submit})}
-      <TextButton label={t('newKey.make')} disabled={busy} onPress={generate} />
+      <TextButton label={t('newKey.make')} disabled={locked} onPress={generate} />
       {!!made && <Body accessibilityLiveRegion="polite">{t('newKey.made')}</Body>}
       {!!text && <Banner tone="danger">{text}</Banner>}
       {busy && making && (

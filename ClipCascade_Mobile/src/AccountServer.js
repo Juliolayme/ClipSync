@@ -71,7 +71,9 @@ class AccountServer {
     const target = place(location.startsWith('/') && !location.startsWith('//') ? this.base.replace(/^(https?:\/\/[^/]+).*$/i, '$1') + location : location);
     if (!here || !target || target.host !== here.host) return null;
     const root = here.path === '/' ? '' : here.path;
-    if (target.secure === here.secure && target.port === here.port) return target.path === `${root}/login` ? 'form' : null;
+    // A server can be wrong about the https:// or the port in front of it. Before a password is sent only https:// may
+    // be missing. Nothing is ever asked at the address that it says.
+    if (!asked || (here.secure && !target.secure) || (target.secure === here.secure && target.port === here.port)) return target.path === `${root}/login` ? 'form' : null;
     const samePort = target.port === here.port || (target.port === 443 && here.port === 80);
     if (here.secure || !target.secure || !samePort || target.path !== root + asked) return null;
     return `https://${here.host}${target.port === 443 ? '' : `:${target.port}`}${root}`;

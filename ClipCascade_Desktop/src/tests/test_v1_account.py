@@ -8,6 +8,7 @@ import threading
 import unittest
 from unittest import mock
 
+import requests
 import v1_support
 
 try:
@@ -408,6 +409,18 @@ class TestProtection(AccountCase):
         self.server.sessions.clear()
         with self.assertRaises(LoginEnded):
             AccountClient(lan).protection()
+
+    def test_the_sign_in_page_of_a_hotel_ends_nothing(self):
+        config = self.device(cookie={"JSESSIONID": "x"})
+        for location, ended in (("http://hotel.example/login?from=x", False), ("/login", True), (f"{self.server.url}/login", True)):
+            def request(method, url, **options):
+                answer = requests.Response()
+                answer.status_code, answer.url, answer.headers["Location"] = 302, url, location
+                return answer
+
+            with mock.patch("account.client.requests.request", request), \
+                    self.assertRaises(LoginEnded if ended else NoAnswer, msg=location):
+                AccountClient(config).protection()
 
     def test_a_token_that_is_too_old_is_no_wrong_password(self):
         self.server.add("lan", PASSWORD, v=2)

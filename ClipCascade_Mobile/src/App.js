@@ -1307,6 +1307,7 @@ export default function App() {
         server: accountServer(server_url),
         username,
         password: next,
+        hasMoved: true,
         note: await readNote(username),
         answers: {},
         secrets,
@@ -1416,7 +1417,10 @@ export default function App() {
           // A cookie alone is not enough: the encryption key is gone as well.
           // The key goes with a sign-in that has ended, and only a new one brings it back.
           const keyGone = !!saved.accountKeyId && !(await NativeModules.AccountKey.hasKey());
-          const session = signInLost || keyGone ? 'invalid' : await checkSession(saved);
+          let session = signInLost || keyGone ? 'invalid' : await checkSession(saved);
+          // The page of a hotel or a router in place of the server must not cost the key.
+          if (session === 'invalid' && saved.accountKeyId && !signInLost && !keyGone
+            && (await checkLogin(saved.server_url)).says === 'unknown') session = 'unknown';
           // Without a network nobody can tell; the saved sign-in may be fine.
           if (session === 'valid' || (session === 'unknown' && saved.csrf_token)) {
             setPhase('main');

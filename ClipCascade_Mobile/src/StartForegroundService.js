@@ -106,7 +106,15 @@ module.exports = async (inputData = null) => {
   const run = serviceRun(bridge, runId);
   const setDataInAsyncStorage = run.setData;
   // Signing in, out and moving stop this service first, so this cannot change while it runs.
-  const keyId = await savedKeyId().catch(() => '');
+  let keyId;
+  try {
+    keyId = await savedKeyId();
+  } catch (error) {
+    // Not known which kind of account it is. As one of the older way it could send what others can read.
+    bridge.requestServiceRunStopSync(runId, false);
+    bridge.releaseServiceRunSync(runId);
+    return [false, error];
+  }
   const hasOwnKey = keyId !== '';
   await noteOlderLogin().catch(() => {});
   let runnerStarted = false;

@@ -198,6 +198,8 @@ test('moving: another device was first, or nobody knows', async () => {
   server.broken['/sign-in-parameters?username=lan'] = () => answer(502);
   await tap('newKey.action');
   await shows('newKey.unknown');
+  // Another password must not take the place of one that may count already.
+  expect(boxes().map(box => box.props.editable)).toEqual([false, false, false]);
   server.broken = {'/account-key/move': () => refuse(409, 'moved')};
   server.account = {password: 'v2.another', salt: 'AAECAwQFBgcICQoLDA0ODw', rounds: 1000000, keyId: 'Nwix7FSfz74', wrapped: ''};
   await tap('newKey.action');
@@ -325,4 +327,14 @@ test('a phone whose key went with its sign-in asks for the password at the start
   Object.assign(phone.secrets, {hashed_password: '', accountKey: '', accountKeyId: 'Nwix7FSfz74'});
   await start();
   await shows('login.error.accountChanged');
+});
+
+test('the page of a hotel in place of the server does not cost the key', async () => {
+  signedInTheOlderWay();
+  Object.assign(phone.secrets, {hashed_password: '', accountKey: 'x', accountKeyId: 'Nwix7FSfz74'});
+  server.account = {salt: 'AAECAwQFBgcICQoLDA0ODw', rounds: 1000000, keyId: 'Nwix7FSfz74'};
+  for (const path of ['/validate-session', '/account-protection']) server.broken[path] = () => answer(200, '<html>Hotel</html>');
+  await start();
+  await shows('sync.start');
+  expect(phone.secrets.accountKey).toBe('x');
 });
