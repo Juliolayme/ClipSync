@@ -29,13 +29,14 @@ ADMIN_PASSWORD = os.environ["CC_ADMIN_INITIAL_PASSWORD"]
 
 
 def wait(condition, what, seconds=20, step=0.02):
+    """`what` may be a function, for what can be said only when it has failed."""
     deadline = time.monotonic() + seconds
     while True:
         value = condition()
         if value:
             return value
         if time.monotonic() >= deadline:
-            raise AssertionError(f"timed out after {seconds:.0f} s: {what}")
+            raise AssertionError(f"timed out after {seconds:.0f} s: {what() if callable(what) else what}")
         time.sleep(step)
 
 

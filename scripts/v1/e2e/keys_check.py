@@ -11,9 +11,8 @@ import sys
 import threading
 import time
 
-import harness
 from file_steps import MIB, NAMES, arrives_whole, files, random_file, saved, see_each_other
-from harness import DESKTOP_SRC, WINDOWS, WORK, App, Device, KeyDevice, Report, Server, code_of, print_logs, sha3
+from harness import DESKTOP_SRC, WINDOWS, WORK, App, Device, KeyDevice, Report, Server, code_of, print_logs, sha3, wait
 from middle import CLIPBOARD, FILES, Middle, page
 
 sys.path.append(str(DESKTOP_SRC))
@@ -62,14 +61,6 @@ old = None  # The computer with version 3.12.0.
 
 
 # People and their computers ---------------------------------------------------------
-
-def wait(condition, what, seconds=20, step=0.02):
-    """`what` may be a function, for what can be said only when it has failed."""
-    try:
-        return harness.wait(condition, "", seconds, step)
-    except AssertionError as error:
-        raise AssertionError(f"{error}{what() if callable(what) else what}") from None
-
 
 def has_window(device):
     return not isinstance(device, Device)

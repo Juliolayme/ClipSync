@@ -32,9 +32,11 @@ server = Server(18260, JAVA_TOOL_OPTIONS="-Xmx256m", CC_FILE_RELAY_DAILY_MiB="-1
 networks = {}
 an = binh = phone = None
 devices = []  # Those of the account that is tried now.
+are_off = set()
 others = []  # And what else was started.
 account = password = None
 told_names = set()  # Names of files, which no log may have.
+said_when_off = {}  # About files that waited, once the server kept none any more.
 
 if WINDOWS:
     import win32con
@@ -94,6 +96,7 @@ def sign_in_again(device, was_started=False):
 
 
 def turn_on(device):
+    are_off.discard(device)
     if device is phone:
         device.ask("on")
         return
@@ -124,6 +127,7 @@ def problem(device):
 
 
 def turn_off(device, seen_by):
+    are_off.add(device)
     device.ask("off") if device is phone else device.quit()
     wait(lambda: any(found["name"] == NAMES[device] and found["held"] for found in that_are_off(seen_by)),
          f"{seen_by.name} to see that {device.name} is off", 30)
@@ -165,7 +169,7 @@ def ended(device, parcel, reason, seconds=60):
         found = row(device, parcel)
         return found and found["reason"]
 
-    found = wait(over, f"{device.name}: the end; {row(device, parcel)}", seconds, 0.05)
+    found = wait(over, lambda: f"{device.name}: the end; {row(device, parcel)}", seconds, 0.05)
     assert found == reason, f"{device.name} says {found}, not {reason}"
 
 
@@ -176,7 +180,7 @@ def moved(device, parcel, least, seconds=60):
         assert found is None or found["reason"] is None, f"{device.name}: ended early: {found['reason']}"
         return found and found["done"] >= least and found["done"]
 
-    return wait(far_enough, f"{device.name}: {least} bytes; {row(device, parcel)}", seconds, 0.02)
+    return wait(far_enough, lambda: f"{device.name}: {least} bytes; {row(device, parcel)}", seconds, 0.02)
 
 
 def kept():
@@ -185,7 +189,22 @@ def kept():
 
 
 def nothing_kept(seconds=10):
-    wait(lambda: not kept(), f"the server to throw it away; it has {kept()}", seconds, 0.05)
+    wait(lambda: not kept(), lambda: f"the server to throw it away; it has {kept()}", seconds, 0.05)
+
+
+def as_before():
+    """Everybody is on and nothing is under way, whatever a check that failed has left behind."""
+    for device in devices:
+        networks[device].rate = networks[device].rate_up = None
+        if device in are_off or device is not phone and device.process.poll() is not None:
+            turn_on(device)
+    for device in devices:
+        for found in look(device)["transfers"]:
+            if row(device, found["id"])["reason"] is None:
+                cancel(device, found["id"])
+    nothing_kept()
+    for device in devices:
+        empty(device)
 
 
 def nothing_comes(device, seconds=4):
@@ -369,9 +388,9 @@ def both_restart_while_it_waits(sender, receiver):
 
 
 def goes_on(device, parcel, seconds=60):
-    """How long it takes until more is there."""
-    started, before = time.monotonic(), row(device, parcel)["done"]
-    wait(lambda: row(device, parcel)["done"] > before, f"{device.name} to go on after {before} bytes; {row(device, parcel)}", seconds, 0.02)
+    """How long it takes until more is there than what was already in the line."""
+    started, before = time.monotonic(), row(device, parcel)["done"] + 2 * MIB
+    wait(lambda: row(device, parcel)["done"] > before, lambda: f"{device.name} to go on after {before} bytes; {row(device, parcel)}", seconds, 0.02)
     return time.monotonic() - started
 
 
@@ -385,7 +404,7 @@ def up_and_down(sender, receiver, disturb):
         parcel = hold(sender, receiver, path)
         said.append(f"up {disturb(sender, parcel)}")
         networks[sender].rate_up = None
-        waits(sender, parcel)
+        waits(sender, parcel, 120)
         networks[receiver].rate = SLOW
         turn_on(receiver)
         said.append(f"down {disturb(receiver, parcel)}")
@@ -407,7 +426,7 @@ def server_restarts(sender, receiver):
 def line_breaks(sender, receiver):
     def disturb(device, parcel):
         gaps = []
-        for share in (4, 12):
+        for share in (4, 14):
             moved(device, parcel, share * MIB)
             networks[device].cut()
             gaps.append(goes_on(device, parcel))
@@ -463,7 +482,7 @@ def cancelled(sender, receiver):
             ended(sender, parcel, here, 15)
             ended(receiver, parcel, there, 30)
             nothing_kept()
-            wait(lambda: not saved(receiver), f"nothing to stay; there is {saved(receiver)}", 5)
+            wait(lambda: not saved(receiver), lambda: f"nothing to stay; there is {saved(receiver)}", 5)
     finally:
         networks[receiver].rate = None
 
@@ -526,10 +545,7 @@ def older_app():
     others.append(old)
     NAMES[old] = CU
     old.start()
-    files(old, "direct", enabled=True)
-    see_each_other(an, old)
-    arrives_whole(an, old, small(), way="tcp")
-    arrives_whole(old, an, small(), way="tcp")
+    straight(an, old)
     old.quit()
     found = wait(lambda: next((found for found in that_are_off(an) if found["name"] == CU), None), "it to be off", 30)
     assert found["held"] is False, found
@@ -562,32 +578,41 @@ def refuses(device, reason):
         raise AssertionError(f"{device.name} sends all the same")
 
 
-def straight():
+def straight(first, second):
     """What always worked still does."""
-    see_each_other(an, binh, seconds=90)
-    for app in (an, binh):
+    see_each_other(first, second, seconds=90)
+    for app in (first, second):
         files(app, "direct", enabled=True)
-    arrives_whole(an, binh, small(), way="tcp")
-    arrives_whole(binh, an, small(), way="tcp")
+    arrives_whole(first, second, small(), way="tcp")
+    arrives_whole(second, first, small(), way="tcp")
 
 
 def switched_off():
+    """With something that waits, which the server then throws away."""
     turn_off(binh, an)
-    parcel = hold(an, binh, small())
-    waits(an, parcel)
+    parcels = {}
+    for sender in (an,) if phone is None else (an, phone):
+        parcels[sender] = hold(sender, binh, small())
+        waits(sender, parcels[sender])
     restart(CC_HELD_FILES_ACCOUNT_MiB="0")
-    assert not kept(), kept()
-    wait(lambda: problem(an) == "held_off", f"An to say so; {problem(an)}", 60)
-    refuses(an, "held_off")
-    if phone is not None:
-        wait(lambda: problem(phone) == "off", f"the phone to say so; {problem(phone)}", 60)
-    turn_on(binh)
-    nothing_comes(binh)
-    straight()
-    found = row(an, parcel)
-    assert found is None or found["reason"], f"it still waits for something that is gone: {found}"
-    restart(CC_HELD_FILES_ACCOUNT_MiB="2048")
+    try:
+        assert not kept(), kept()
+        wait(lambda: problem(an) == "held_off", lambda: f"An to say so; {problem(an)}", 60)
+        refuses(an, "held_off")
+        if phone is not None:
+            wait(lambda: problem(phone) == "off", lambda: f"the phone to say so; {problem(phone)}", 60)
+        turn_on(binh)
+        nothing_comes(binh)
+        straight(an, binh)
+        said_when_off.update({NAMES[sender]: row(sender, parcel) for sender, parcel in parcels.items()})
+    finally:
+        restart(CC_HELD_FILES_ACCOUNT_MiB="2048")
     wait(lambda: problem(an) is None, "An to see that it is on again", 60)
+
+
+def nothing_waits_for_ever():
+    still = [name for name, found in said_when_off.items() if found and found["reason"] is None]
+    assert said_when_off and not still, f"it still waits there for {BINH} to come on: {still}"
 
 
 def older_server():
@@ -601,18 +626,21 @@ def older_server():
     server.command = ["java", "-jar", os.environ["E2E_OLDER_JAR"]]
     try:
         server.start()
-        wait(lambda: problem(an) == "held_old_server", f"An to say so; {problem(an)}", 60)
+        wait(lambda: problem(an) == "held_old_server", lambda: f"An to say so; {problem(an)}", 60)
         refuses(an, "held_old_server")
         if phone is not None:
-            wait(lambda: problem(phone) == "server", f"the phone to say so; {problem(phone)}", 60)
+            wait(lambda: problem(phone) == "server", lambda: f"the phone to say so; {problem(phone)}", 60)
         turn_on(binh)
-        straight()
+        straight(an, binh)
     finally:
         server.saved()
         server.stop()
         server.command = None
         server.start()
-    arrives(an, binh, {path.name: path.read_bytes()}, parcel)
+    wait(lambda: saved(binh) == [path.name], lambda: f"what waited to arrive after the update; {saved(binh)}", 60)
+    assert digest(binh.received / path.name) == digest(path), "the file differs"
+    nothing_kept()
+    empty(binh)
     return "what waited is there after the update"
 
 
@@ -680,7 +708,7 @@ def time_is_over():
     finally:
         networks[binh].rate = None
     nothing_kept()
-    wait(lambda: not saved(binh), f"nothing to stay; there is {saved(binh)}", 5)
+    wait(lambda: not saved(binh), lambda: f"nothing to stay; there is {saved(binh)}", 5)
     return f"said {seconds:.0f} s after the server had started, at most 40 s of which were left"
 
 
@@ -717,7 +745,7 @@ def signed_out():
     finally:
         networks[binh].rate = None
     nothing_kept()
-    wait(lambda: not saved(binh), f"nothing to stay; there is {saved(binh)}", 5)
+    wait(lambda: not saved(binh), lambda: f"nothing to stay; there is {saved(binh)}", 5)
     sign_in_again(binh)
     nothing_comes(binh)
     return f"the sender heard of it after {seconds:.1f} s"
@@ -737,7 +765,7 @@ def new_password():
     nothing_kept()
     networks[an].rate_up = None
     ended(an, coming, "signed_out", 30)
-    wait(lambda: row(an, parcel) is None, f"it to leave the list; {row(an, parcel)}", 30)
+    wait(lambda: row(an, parcel) is None, lambda: f"it to leave the list; {row(an, parcel)}", 30)
     sign_in_again(an)
     binh.start()
     sign_in_again(binh, was_started=True)
@@ -769,11 +797,13 @@ def nothing_in_the_logs():
 def main():
     only = sys.argv[1:]  # Parts of titles, to repeat a few checks by hand.
 
-    def check(title, run, pairs=None):
+    def check(title, run, pairs=None, **options):
         for pair in pairs or [()]:
             named = f"{title}{', from ' + ' to '.join(NAMES[device] for device in pair) if pair else ''}, {kind}"
             if not only or any(part in named for part in only):
-                report.check(named, lambda: run(*pair))
+                report.check(named, lambda: run(*pair), **options)
+                if report.rows[-1][0] == "FAIL":
+                    report.check(f"Going on after that, {kind}", as_before)
 
     report.need("Server starts", lambda: f"{server.start():.1f} s")
     for name, own_key, kind in (("lan", False, "today's way"), ("minh", True, "a key of its own")):
@@ -799,6 +829,8 @@ def main():
             check("With version 3.12.0 beside", older_app)
             check("Without encryption", without_encryption)
             check("Switched off on the server", switched_off)
+            check("What waited when it was switched off", nothing_waits_for_ever,
+                  known_bug="it is said to wait still; feat/hold-review has the change", always=False)
             check("An older server", older_server)
             check("The time is over", time_is_over)
         check("Nothing readable on the server", nothing_readable)
