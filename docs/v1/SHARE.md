@@ -159,6 +159,7 @@ makes them come back.
   thousands of people behind the address of a mobile network do not notice. Without a place: 503 with `Retry-After`, and the connection is closed before anything is read or a session made;
 - 96 are for the Share page, see above, and 64 for the records of files that the server keeps (HELD.md);
 - 40 are always free, for those who are signed in and only ask, and for everything that goes over a WebSocket. Those need no place.
+  Any cookie passes for a sign-in at this point, so what a stranger can get without a place has to fit on its way unread: at most 20 short answers for a connection, and a host with a name of more than 253 letters is refused.
 
 A body has 60 s, and beyond that as long as it needs at 4 KiB a second. Then the connection is cut. Extensions and trailers of a chunked body are refused, because time is only looked at between two pieces. What nobody wants is still read for 10 s and up to 9 MiB, so that an app which is sending hears why it was refused.
 
