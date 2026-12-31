@@ -115,6 +115,11 @@ public class SessionService {
                 .map(SessionInformation::getSessionId).collect(Collectors.toSet());
     }
 
+    /** Links do not end with a login, so they go along to the new name. */
+    public void renameLinks(String oldUsername, String newUsername) {
+        heldFiles.renamed(oldUsername, newUsername);
+    }
+
     /**
      * Signs single devices of a user out, here and now: their sessions, the codes they were showing, every
      * connection, the places kept for them in Share, and the files that wait for them. Nothing they still have

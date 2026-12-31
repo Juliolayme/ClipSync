@@ -66,7 +66,9 @@ jobs:
           start relay 8080 CC_SIGNUP_ENABLED=true
           start direct 8081 CC_P2P_ENABLED=true CC_P2P_STUN_URL= CC_MAX_WS_CONNECTIONS_PER_USER=2
           start share 8082 CC_SHARE_ENABLED=true
+          start links 8083 CC_LINKS_ENABLED=true CC_HELD_FILES_ACCOUNT_MiB=4096 CC_FILE_RELAY_DAILY_MiB=-1
           result=0
+          LINKS=true BASE_URL=http://localhost:8083 node ClipCascade_Server/web-tests/browser-check.mjs "$out/screenshots-links" || result=1
           SHARE=true BASE_URL=http://localhost:8082 node ClipCascade_Server/web-tests/browser-check.mjs "$out/screenshots-share" || result=1
           BASE_URL=http://localhost:8080 node ClipCascade_Server/web-tests/browser-check.mjs "$out/screenshots" || result=1
           P2P=true BASE_URL=http://localhost:8081 node ClipCascade_Server/web-tests/browser-check.mjs "$out/screenshots-p2p" || result=1

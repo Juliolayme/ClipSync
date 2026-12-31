@@ -375,8 +375,18 @@ html[data-theme="dark"] .toast { background: #33415a; }
 .share-files progress { display: block; width: 100%; height: 8px; accent-color: var(--accent); }
 .share-files [data-tone="ok"] { color: var(--ok); }
 .share-files [data-tone="danger"] { color: var(--danger); }
-.share-buttons .btn { max-width: 100%; }
-.share-buttons .btn span { overflow: hidden; text-overflow: ellipsis; }
+.share-buttons .btn, .held-saved .btn { max-width: 100%; }
+.share-buttons .btn span, .held-saved .btn span { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- The pages of a link, with the parts of the Share page ---- */
+.held .share-main p + p { margin-top: 8px; }
+.held .share-main .card > .notice, .held .share-main .card > .btn-block, .held .share-main .card > .actions { margin: 16px 0 0; }
+.held-name { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
+.held-name .icon { color: var(--muted); }
+.held .share-drop .held-name { justify-content: center; }
+.held .share-drop #give-pick-folder, .held .share-drop #give-clear { margin-top: 8px; }
+.held-progress { display: block; width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent); }
+.held-saved { justify-content: center; }
 
 /* ---- Footer ---- */
 .footer { border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }

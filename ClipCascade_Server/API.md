@@ -322,6 +322,8 @@ except `claim` and `finish`, which require a header that web pages cannot send.
 | POST | `/device-links/{id}/claim`, `/device-links/{id}/finish`, `/device-links/{id}/leave` | For a phone without a session. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code). |
 | GET | `/share` | HTML page on which two devices pair with a code. The part of its address after `#` holds a secret that the server never receives. Without `CC_SHARE_ENABLED` it says that this server does not offer it. |
 | GET | `/share-info` | `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; `{"version":1,"enabled":false,"stunUrl":""}` when it is switched off. With `refuses` and `minutes` when this address cannot connect. Older servers redirect to `/login`. See [Sharing with someone without an account](#sharing-with-someone-without-an-account). |
+| GET | `/get`, `/give` | HTML pages on which somebody without an account downloads files with a link, or sends some. The part of their address after `#` holds keys that the server never receives. Without `CC_LINKS_ENABLED` they say that this server does not offer it. |
+| GET, POST, PUT, DELETE | `/open/links/**`, `/open/inboxes/**` | What these two pages ask. See [Links for people without an account](#links-for-people-without-an-account). |
 | GET | `/server-identity?n={nonce}` | Proof of which server this is, for apps in the same home network: `{"id":"…","publicKey":"…","signature":"…"}`. Needs the header `X-ClipCascade-Find: 1`. `404` unless `CC_DISCOVERY_ENABLED=true` and the request comes straight from a home address to the address in its `Host`. See [Finding a server at home](#finding-a-server-at-home). |
 | GET | `/help` | Redirects to the configured project help URL. |
 | GET | `/donate` | Redirects to the donation URL when enabled, otherwise `/`. |
@@ -345,11 +347,13 @@ All routes here require a logged-in user, including the configuration endpoints.
 | GET | `/max-message-size` | `{"maxmessagesize":1.0}`; configured message size in MiB (example value). |
 | GET | `/donation-status` | `{"enabled":true}` or `{"enabled":false}`. |
 | GET | `/server-version` | `{"version":"..."}` for the running server. |
-| GET | `/file-sharing` | `{"version":1,"relayLimitBytes":104857600,"held":{"accountBytes":2147483648,"hours":24,"links":false}}` in both modes. `relayLimitBytes` is `0` when the server passes on no files and `-1` when there is no limit. Older servers answer `404`. See [Sending files between two devices](#sending-files-between-two-devices). `held` is about [files for a device that is off](#files-for-a-device-that-is-off): `accountBytes` is `0` when this server keeps none, and older servers leave `held` out. |
+| GET | `/file-sharing` | `{"version":1,"relayLimitBytes":104857600,"held":{"accountBytes":2147483648,"hours":24,"links":false}}` in both modes. `relayLimitBytes` is `0` when the server passes on no files and `-1` when there is no limit. Older servers answer `404`. See [Sending files between two devices](#sending-files-between-two-devices). `held` is about [files for a device that is off](#files-for-a-device-that-is-off): `accountBytes` is `0` when this server keeps none, and older servers leave `held` out. `links` is `true` when [links](#links-for-people-without-an-account) can be made. |
 | GET, POST | `/held` | What waits for the calling device and what it has sent; announces a parcel. See [Files for a device that is off](#files-for-a-device-that-is-off) for this and the routes below it. |
 | PUT, GET | `/held/{id}/records/{n}` | Adds records to a parcel; reads them. |
 | POST | `/held/{id}/ready`, `/held/{id}/taken` | All records are there; what the receiver made of them. |
-| DELETE | `/held/{id}` | Takes back what the calling device has sent. |
+| DELETE | `/held/{id}` | Takes back what the calling device has sent, or a link of the account. |
+| POST | `/inboxes` | JSON `{"id":"…","seconds":86400,"mostBytes":104857600}`; `201`. Makes a link with which others can send files to the calling device. See [Links for people without an account](#links-for-people-without-an-account). |
+| DELETE | `/inboxes/{id}` | Ends it, with everything that waits in it. |
 | GET | `/device-links` | `{"version":1,"contents":[1,2]}`: the kinds of box this server knows, only `1` when `contents` is missing. Older servers answer `404`. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code) for this and the routes below it. |
 | POST | `/device-links` | JSON `{"verifier":"…","box":"…"}`; `201` with the id of a new link. |
 | GET, DELETE | `/device-links/{id}` | State of a link of the calling session; ends it. |
@@ -1039,6 +1043,26 @@ gets the answer for a parcel that is not there. A parcel is deleted 24 hours aft
 after its last record, and both when the login of the receiver ends. The rows are in the table `held_parcels`, the content in
 `CC_HELD_FILES_DIR`. The two belong together, and what has no partner is deleted when the server starts and every minute.
 
+## Links for people without an account
+
+With `CC_LINKS_ENABLED=true` the same kind of parcel can be downloaded by whoever has a link, or be sent by them.
+[HELD.md, section 6](../docs/v1/HELD.md#6-links) has all routes with their answers and refusals, and `held-core.js` is the
+implementation of the pages. In short:
+
+- **To download:** `POST /held` with `"kind":"link"`, `seconds` and `downloads` instead of `to`, then as above. The link is
+  `/get#1,{id},{secret}`. The page reads `GET /open/links/{id}`, takes one download with `POST /open/links/{id}/downloads`,
+  fetches `GET /open/links/{id}/records/{n}?count=8` with the ticket from there in `X-Ticket`, and says
+  `DELETE /open/links/{id}/downloads` when it has everything.
+- **To send:** `POST /inboxes`. The link is `/give#1,{id},{public key}`. The page reads `GET /open/inboxes/{id}` and says
+  `POST /open/inboxes/{id}/parcels`; with the ticket from there follow `PUT …/parcels/{parcel}/records/{n}` and
+  `POST …/parcels/{parcel}/ready`. The device that made the link finds the parcel in `forMe` of `GET /held` as `"kind":"inbox"`.
+
+None of the public routes makes or reads a session. `Origin`, when it is there, must be this server. An id that is unknown,
+wrong or over is always the same `404` `{"reason":"gone"}`. An address may begin 60 downloads and uploads in 10 minutes and
+have four requests with content at a time. What is fetched and sent counts as traffic of the account that made the link. An
+inbox ends with the login that made it; a link to download stays until its time or its downloads are over, or somebody
+deletes it, and goes with the account.
+
 ## Sharing with someone without an account
 
 `/sharing` is a public WebSocket, the same in both modes, that exists only with
@@ -1643,6 +1667,7 @@ Client-relevant server settings (defaults from this tree):
 | `CC_HELD_FILES_ACCOUNT_MiB` | `2048` | How much the server keeps for one account, [for devices that are off](#files-for-a-device-that-is-off); `0` off |
 | `CC_HELD_FILES_TOTAL_GiB` | `20` | The same for everybody together. 1 GiB or 5 % of the disk always stay free |
 | `CC_HELD_FILES_DIR` | `./held-files` | Where they lie. Not for backups, and not for two servers |
+| `CC_LINKS_ENABLED` | `false` | [Links](#links-for-people-without-an-account) to download files and to send some, for people without an account; browsers need HTTPS for them |
 | `CC_TIME_ZONE` | empty | Where these days and months begin, like `Asia/Ho_Chi_Minh`; empty is the time zone of the server |
 | `CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC` | `-1` | P2P token bucket; nonpositive disables |
 | `CC_SESSION_TIMEOUT` | `525960m` | HTTP session inactivity timeout |
@@ -1759,6 +1784,7 @@ When changing the protocol, update this guide alongside these sources:
 - [P2S capabilities, recipient snapshots, and delivery](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/P2SDeliveryService.java)
 - [File sharing handler](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/FileShareWebSocketHandler.java)
 - [Files for a device that is off](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/HeldFiles.java)
+- [Links for people without an account](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/HeldLinks.java)
 - [P2P signaling handler](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/P2PWebSocketHandler.java)
 - [Configuration and size calculations](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/ClipCascadeProperties.java)
 - [Official desktop HTTP client](../ClipCascade_Desktop/src/utils/request_manager.py)

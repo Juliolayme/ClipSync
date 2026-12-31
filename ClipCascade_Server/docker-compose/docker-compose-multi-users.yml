@@ -49,6 +49,7 @@ services:
       CC_RELAY_MONTHLY_GiB: 0
       CC_HELD_FILES_ACCOUNT_MiB: 2048
       CC_HELD_FILES_TOTAL_GiB: 20
+      CC_LINKS_ENABLED: false
 
   postgresdb:
     # This volume layout uses PostgreSQL 17. Keep the existing database major

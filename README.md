@@ -1218,6 +1218,20 @@ Defines the STOMP broker password for external message handling.
 
 <!-- 47 -->
 <tr>
+  <td>CC_LINKS_ENABLED</td>
+  <td>
+    Lets everybody with an account make links: one to download files with, and one with which others can send some. Whoever has the link needs no account. The files are encrypted, and the server cannot read them.
+    <br><br>
+    <strong>Note:</strong><br>
+    - Everybody who can reach the server can open these pages (<code>/get</code> and <code>/give</code>), but only somebody with a link can do anything there.<br>
+    - Browsers only allow it over HTTPS (or on <code>localhost</code>).<br>
+    - The files count for the limits above, for the account that made the link.
+  </td>
+  <td>false</td>
+</tr>
+
+<!-- 48 -->
+<tr>
   <td>CC_UPDATE_CHECK_ENABLED</td>
   <td>
     Asks this project's page on GitHub once a day whether a newer server is out, and shows it to the administrator. Nothing about you or your users is sent, and nothing is installed.
@@ -1225,7 +1239,7 @@ Defines the STOMP broker password for external message handling.
   <td>true</td>
 </tr>
 
-<!-- 48 -->
+<!-- 49 -->
 <tr>
   <td>CC_DISCOVERY_ENABLED</td>
   <td>
@@ -1234,7 +1248,7 @@ Defines the STOMP broker password for external message handling.
   <td>false</td>
 </tr>
 
-<!-- 49 -->
+<!-- 50 -->
 <tr>
   <td>CC_DISCOVERY_PORT</td>
   <td>
@@ -1243,7 +1257,7 @@ Defines the STOMP broker password for external message handling.
   <td>8765</td>
 </tr>
 
-<!-- 50 -->
+<!-- 51 -->
 <tr>
   <td>CC_SERVER_KEY_FILE</td>
   <td>

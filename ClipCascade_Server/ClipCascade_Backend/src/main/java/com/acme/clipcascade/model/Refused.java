@@ -101,6 +101,11 @@ public class Refused extends RuntimeException {
         return new Refused(HttpStatus.TOO_MANY_REQUESTS, "full", Map.of("usedBytes", usedBytes), 0);
     }
 
+    /** The same for somebody without an account, whom it does not concern how much there is. */
+    public static Refused full() {
+        return new Refused(HttpStatus.TOO_MANY_REQUESTS, "full");
+    }
+
     public static Refused tooMany() {
         return new Refused(HttpStatus.TOO_MANY_REQUESTS, "tooMany");
     }

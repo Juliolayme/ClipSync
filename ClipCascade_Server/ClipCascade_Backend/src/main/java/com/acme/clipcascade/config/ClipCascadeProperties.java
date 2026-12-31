@@ -394,6 +394,13 @@ public class ClipCascadeProperties {
     @Value("${CC_HELD_FILES_DIR:./held-files}")
     private String heldFilesFolder;
 
+    /*
+     * Links with which people without an account can download files that the server keeps, or send some
+     * (default: false, because everybody who can reach the server can open them). See HeldLinks.
+     */
+    @Value("${CC_LINKS_ENABLED:false}")
+    private boolean linksEnabled;
+
     // CAPTCHA difficulty: 0 (easiest) to 100 (hardest). Default: 100.
     @Value("${CC_CAPTCHA_DIFFICULTY_PERCENT:100}")
     private int captchaDifficultyPercent;
@@ -650,6 +657,10 @@ public class ClipCascadeProperties {
         return heldFilesFolder;
     }
 
+    public boolean isLinksEnabled() {
+        return linksEnabled;
+    }
+
     public String getAdminUsername() {
         return adminUsername;
     }
@@ -717,6 +728,7 @@ public class ClipCascadeProperties {
                 ",\n heldFilesAccountLimitInBytes='" + getHeldFilesAccountLimitInBytes() + "'" +
                 ",\n heldFilesTotalLimitInBytes='" + getHeldFilesTotalLimitInBytes() + "'" +
                 ",\n heldFilesFolder='" + getHeldFilesFolder() + "'" +
+                ",\n linksEnabled='" + isLinksEnabled() + "'" +
                 ",\n captchaDifficultyPercent='" + getCaptchaDifficultyPercent() + "'" +
                 "\n}";
     }
