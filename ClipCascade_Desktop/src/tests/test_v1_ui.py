@@ -1650,6 +1650,10 @@ class TestFilesWindow(WindowCase):
         first, second, *_ = window.request_list.winfo_children()
         self.assertIsNot(window.root.focus_get(), first.accept_button, "nothing is taken by pressing Enter in haste")
         first.accept_button.invoke()
+        self.assertEqual(self.app.asked("accept"), [], "a double click must not take the next one too")
+        pump(window.root)
+        pump(window.root)  # That is more than half a second.
+        first.accept_button.invoke()
         second.decline_button.invoke()
         self.assertEqual([self.app.asked(answer)[0]["id"] for answer in ("accept", "decline")], ["request-1", "request-2"])
         self.app.set(requests=[])

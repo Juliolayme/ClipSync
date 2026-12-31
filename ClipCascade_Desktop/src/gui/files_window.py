@@ -2,6 +2,7 @@
 import os
 import sys
 import threading
+import time
 import tkinter as tk
 import unicodedata
 from tkinter import filedialog, ttk
@@ -21,6 +22,7 @@ REFRESH_MS = 1000  # While something moves: speed and time left also change with
 LOOK_MS = 10_000  # Who is off, and what the server keeps for them.
 OFF_SHOWN_AT_FIRST = 5
 REQUESTS_SHOWN_AT_FIRST = 3
+SETTLE_SEC = 0.5  # So long after the requests have moved, a click may still be meant for the one that was there.
 COUNT_MS = 100
 MAX_NAME_LENGTH = 64
 
@@ -161,7 +163,7 @@ class FilesWindow(LinkPages, child_window.ChildWindow):
         self._known_by_name = False  # No other device looked like that one when it was chosen.
         self._shown_devices = None
         self._shows_all_off = self._shows_all_requests = False
-        self._shown_requests = []
+        self._shown_requests, self._requests_moved_at = [], 0
         self._awaited = set()  # Ids of links that were asked for here. The page with one opens once it is ready.
         self._is_picking = False
         self._refresh_timer = None
@@ -385,7 +387,7 @@ class FilesWindow(LinkPages, child_window.ChildWindow):
         ids = [request["id"] for request in shown]
         if ids == self._shown_requests:
             return
-        self._shown_requests = ids
+        self._shown_requests, self._requests_moved_at = ids, time.monotonic()
         for child in self.request_list.winfo_children():
             child.destroy()
         for request in shown:
@@ -397,7 +399,8 @@ class FilesWindow(LinkPages, child_window.ChildWindow):
         self._show_requests()
 
     def _answer_request(self, answer, request_id):
-        self._request(answer, lambda _: self.refresh(), id=request_id)
+        if time.monotonic() - self._requests_moved_at > SETTLE_SEC:
+            self._request(answer, lambda _: self.refresh(), id=request_id)
 
     @property
     def _can_link(self):
