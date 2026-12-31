@@ -12,8 +12,9 @@ export const allowsContentSize = (limit, size) => !validContentSize(limit) || !v
 // older receivers retain their existing behavior.
 export const metadataContentSize = metadata => validContentSize(metadata?.contentSizeBytes) ? metadata.contentSizeBytes : null;
 
-export function receiveCapabilityMessage(limit) {
-  return JSON.stringify({_cc_keepalive: true, capabilities: {version: 1, transferFormats: ['ccb1'], receiveLimitBytes: limit}});
+// `session`: what this device calls itself in sealed packets, for an account with its own key.
+export function receiveCapabilityMessage(limit, session) {
+  return JSON.stringify({_cc_keepalive: true, capabilities: {version: 1, transferFormats: ['ccb1'], receiveLimitBytes: limit}, session});
 }
 
 export function readReceiveCapability(message, limits, peer) {

@@ -85,6 +85,10 @@ class AndroidAccountKeyModule(private val context: ReactApplicationContext) : Re
     @ReactMethod
     fun forget(id: String) = work.forget(id)
 
+    /** Rejects when Android can no longer decrypt it, like after a move to a new phone. */
+    @ReactMethod
+    fun hasKey(promise: Promise) = answer(promise) { !ProtectedStorage.read(saved, ProtectedStorage.ACCOUNT_KEY).isNullOrEmpty() }
+
     /** The login has ended. Its name stays, see ProtectedStorage. */
     @ReactMethod
     fun forgetKey(promise: Promise) = answer(promise) {

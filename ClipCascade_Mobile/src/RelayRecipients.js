@@ -23,7 +23,7 @@ class RelayRecipients {
   }
   get() {
     if (!this.state?.plan || this.clock() - this.state.received >= 60000) return null;
-    return {binary: [...this.state.plan.binary], legacy: [...this.state.plan.legacy]};
+    return {binary: [...this.state.plan.binary], legacy: [...this.state.plan.legacy], named: [...this.state.plan.named]};
   }
 }
 

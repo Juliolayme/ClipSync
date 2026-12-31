@@ -9,6 +9,9 @@ const withoutMark = message => message.replace(/^(?:✅|❌|⚠️|⌛|🚀|📊
 const DETAILS = [
   [/^✅ Connected - ⏳ Loading files/u, 'loadingFiles'],
   [/^✅ Connected - ⏳ Loading image/u, 'loadingImage'],
+  // docs/v1/KEYS.md, section 6: the account has another key, or the server knows nothing of it.
+  [/The key of the account has changed/, 'accountChanged'],
+  [/The server does not know the key of the account/, 'olderServer'],
   [/Encryption must be enabled|Encryption settings differ|Failed to decrypt|authentication or cipher failed|Invalid encrypted/, 'encryption'],
   [/^⚠️ (?:Outbound clipboard ignored|Clipboard not sent: content exceeds)/u, 'tooLargeToSend'],
   [/^⚠️ (?:Inbound|Incoming) clipboard ignored/u, 'tooLargeToReceive'],
@@ -39,7 +42,7 @@ function syncState({running, connection, changing, message}) {
   if (running !== 'true') return 'stopped';
   if (connection === 'true') return 'connected';
   // It keeps trying, but only the person can change this.
-  if (syncDetail(message)?.kind === 'signInExpired') return 'signedOut';
+  if (['signInExpired', 'accountChanged'].includes(syncDetail(message)?.kind)) return 'signedOut';
   return connection === 'lost' ? 'reconnecting' : 'connecting';
 }
 

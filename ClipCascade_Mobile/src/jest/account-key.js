@@ -36,7 +36,8 @@ class Line {
     Object.assign(this, {key: hkdf(key, 'clipcascade v2 sealed'), keyId: keyIdOf(key), own: name, name: b64u(name), sent: 0, accepted: new Map()});
   }
 
-  seal(kind, receivers, plain, number = ++this.sent) {
+  // {head, finish(plain)}: what stands before the content, and the packet.
+  startSealing(kind, receivers, number = ++this.sent, nonce = crypto.randomBytes(12)) {
     const front = Buffer.alloc(36);
     front.set([2, KINDS[kind]]);
     front.set(this.keyId, 2);
@@ -44,7 +45,14 @@ class Line {
     front.writeBigUInt64BE(BigInt(number), 26);
     front.writeUInt16BE(receivers.length, 34);
     const head = Buffer.concat([front, ...receivers.map(bytesOf)]);
-    return Buffer.concat([head, seal(this.key, crypto.randomBytes(12), Buffer.concat([Buffer.from('clipcascade sealed v2'), head]), plain)]);
+    return {
+      head: Buffer.concat([head, nonce]),
+      finish: plain => Buffer.concat([head, seal(this.key, nonce, Buffer.concat([Buffer.from('clipcascade sealed v2'), head]), plain)]),
+    };
+  }
+
+  seal(kind, receivers, plain) {
+    return this.startSealing(kind, receivers).finish(plain);
   }
 
   open(kind, packet) {
@@ -124,6 +132,7 @@ function accountKey(saved, request) {
       all.delete(id);
     },
     forget: id => { all.delete(id); },
+    hasKey: async () => !!saved().accountKey,
     forgetKey: async () => {
       lines.clear();
       saved().accountKey = '';
@@ -146,4 +155,39 @@ function accountKey(saved, request) {
   return native;
 }
 
-module.exports = {Line, accountKey, b64u, keyIdOf};
+// The packets of NativeBridgeModule.kt. `keepStream(bytes)` answers with a number for readClipboardBytes().
+function packets(lines, keepStream) {
+  const jobs = new Map();
+  let last = 0;
+  const base64 = bytes => Buffer.from(bytes).toString('base64');
+  const add = finish => {
+    jobs.set(`packet ${++last}`, {parts: [], finish});
+    return `packet ${last}`;
+  };
+  return {
+    beginSealedPacket: async (name, kind, receivers) => {
+      const {head, finish} = lines.get(name).startSealing(kind, receivers);
+      return {head: base64(head), id: add(plain => {
+        const packet = finish(plain);
+        return {id: keepStream(packet.subarray(head.length, -16)), tag: base64(packet.subarray(-16))};
+      })};
+    },
+    beginOpeningPacket: async (name, kind, head, length, tag) => {
+      const start = 48 + 16 * Buffer.from(head, 'base64').readUInt16BE(34);
+      const opened = content => {
+        const front = Buffer.from(head, 'base64').subarray(0, start);
+        return {id: keepStream(lines.get(name).open(kind, Buffer.concat([front, content, Buffer.from(tag, 'base64')])))};
+      };
+      return {start, id: add(opened)};
+    },
+    appendClipboardCipher: async (id, part) => { jobs.get(id).parts.push(Buffer.from(part, 'base64')); },
+    finishClipboardCipher: async id => {
+      const {parts, finish} = jobs.get(id);
+      jobs.delete(id);
+      return finish(Buffer.concat(parts));
+    },
+    abortClipboardCipher: async id => { jobs.delete(id); },
+  };
+}
+
+module.exports = {Line, accountKey, b64u, keyIdOf, packets};

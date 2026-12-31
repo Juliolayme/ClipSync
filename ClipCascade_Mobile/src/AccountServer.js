@@ -145,7 +145,7 @@ class AccountServer {
 
   async open(proof) {
     const {keyId, wrapped} = await this.tell('POST', '/account-key/open', {proof});
-    if (keyId === null && wrapped === null) return {keyId: null};
+    if (keyId === null) return {keyId: null};
     if (!isKeyId(keyId) || typeof wrapped !== 'string') throw new AccountError('page', {status: 200});
     return {keyId, wrapped};
   }

@@ -1,6 +1,7 @@
 // Signs in with a code from the computer (docs/v1/LINK.md), after the person
 // has agreed to it. Everything it needs from the app comes in as an argument.
-// Answers with {address, account}, or with {reason, address, mayBeSignedIn}:
+// Answers with {address, account}, where account.id is the name of the key for the module AccountKey when the
+// account has its own (content v 2), or with {reason, address, mayBeSignedIn}:
 // `reason` is what LinkScreen.js turns into a sentence, and mayBeSignedIn says
 // that the server may have a session for this phone which nobody uses.
 import {parseServerAddress} from './ServerAddress';
@@ -24,7 +25,7 @@ class Ended extends Error {
 const isAtHome = ({url}) => parseServerAddress(url.replace(/^https/, 'http'))?.plain === '';
 
 export async function signInWithLink({
-  code, name, signal, crypto, tls, certificate, fetchRequest = fetch, clearCookies, agreesToPlain, onNumber,
+  code, name, signal, crypto, tls, certificate, fetchRequest = fetch, clearCookies, agreesToPlain, onNumber, forgetKey = () => {},
 }) {
   let address = '';
   let mayBeSignedIn = false;
@@ -117,7 +118,7 @@ export async function signInWithLink({
     let ill = false;
     for (let attempt = 1; attempt <= CLAIM_TRIES; attempt++) {
       // The same ticket again gets the same answer, so a lost one can be asked for again.
-      const answer = await tell('claim', {claimKey: keys.claimKey, ticket: keys.ticket, name, kind: 'android'});
+      const answer = await tell('claim', {claimKey: keys.claimKey, ticket: keys.ticket, name, kind: 'android', publicKey: keys.publicKey});
       ill = answer !== null && answer[0] >= 500;
       if (answer && !ill) {
         const [status, text] = answer;
@@ -181,11 +182,15 @@ export async function signInWithLink({
     const approved = await waitForYes(keys.ticket, claimed.waitMs);
     let account;
     try {
-      account = JSON.parse(await crypto.openBox(code.secret, approved.box));
+      account = JSON.parse(approved.publicKey === undefined ? await crypto.openBox(code.secret, approved.box)
+        : await crypto.openAccountBox(code.secret, keys.ticket, approved.publicKey, approved.box));
     } catch {
       throw new Ended('unreadable');
     }
-    if (account.username !== approved.username) throw new Ended('unreadable');
+    if (account.username !== approved.username) {
+      if (account.id) forgetKey(account.id);
+      throw new Ended('unreadable');
+    }
     stopIfCancelled();
     return {address, account};
   } catch (error) {

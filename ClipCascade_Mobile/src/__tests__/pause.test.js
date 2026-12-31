@@ -99,6 +99,8 @@ const frame = async (content, type = 'text', more = {}) =>
   binary.encodeFrame(await binary.encodeContent(content, type, null), type, {contentSizeBytes: content.length ?? 1, ...more}, false);
 const history = () => JSON.parse(phone.history.index ?? '{"entries":[]}').entries;
 const inHistory = text => until(() => history().find(entry => entry.text === text), `${text} in the history`);
+// Encryption is off in these tests, which is said there as well.
+const UNPROTECTED = `. ${en['account.notEncrypted']}`;
 const syncNotification = () => notifee.displayNotification.mock.calls.map(([notification]) => notification)
   .filter(({id}) => id === 'ClipCascade_Sync').at(-1);
 
@@ -186,7 +188,7 @@ describe.each(['P2S', 'P2P'])('%s', mode => {
     expect((await inHistory('before')).whilePaused).toBeUndefined();
     await until(() => phone.pause.kept === 2, 'both to be counted');
     expect(phone.clipboard).toEqual(['before']);
-    await until(() => syncNotification().body === `${en['notify.paused']}. 2 items came while paused`, 'the notification');
+    await until(() => syncNotification().body === `${en['notify.paused']}. 2 items came while paused${UNPROTECTED}`, 'the notification');
 
     await resumeSync();
     await settle(1100);
@@ -212,7 +214,7 @@ describe.each(['P2S', 'P2P'])('%s', mode => {
     phone.pause = {end: Date.now() + 60000, kept: 1, lost: 0};
     await connect();
     expect(notifee.displayNotification.mock.calls[0][0]).toMatchObject({
-      body: 'Paused until 14:35. 1 item came while paused', android: {asForegroundService: true, actions: [{title: en['pause.resume']}]},
+      body: `Paused until 14:35. 1 item came while paused${UNPROTECTED}`, android: {asForegroundService: true, actions: [{title: en['pause.resume']}]},
     });
     copied('copied after the start');
     await receive('from elsewhere');
@@ -257,7 +259,9 @@ describe.each(['P2S', 'P2P'])('%s', mode => {
       await connect();
       const close = jest.spyOn(mockChannel, 'close');
       // The server shows its sign-in page now.
-      global.fetch = jest.fn(async () => ({ok: true, status: 200, json: async () => JSON.parse('<!DOCTYPE html>')}));
+      global.fetch = jest.fn(async (url, {redirect} = {}) => (redirect === 'manual'
+        ? {status: 302, headers: {get: () => 'http://192.168.1.10:8080/login'}, text: async () => ''}
+        : {ok: true, status: 200, json: async () => JSON.parse('<!DOCTYPE html>')}));
       const wait = setTimeout;
       const soon = jest.spyOn(global, 'setTimeout').mockImplementation((run, time) => wait(run, Math.min(time, 50)));
       await socket.onclose({code: 1008, reason: 'Session revoked'});
@@ -291,9 +295,9 @@ test('the notification follows the pause and its button ends it', async () => {
   await start('P2S');
   await until(() => mockClient, 'the first connection attempt');
   await mockClient.open();
-  expect(notifee.displayNotification.mock.calls[0][0]).toMatchObject({body: en['notify.syncOn'], android: {actions: []}});
+  expect(notifee.displayNotification.mock.calls[0][0]).toMatchObject({body: en['notify.syncOn'] + UNPROTECTED, android: {actions: []}});
   await pauseSync(15);
-  await until(() => syncNotification().body === 'Paused until 14:35', 'the pause');
+  await until(() => syncNotification().body === `Paused until 14:35${UNPROTECTED}`, 'the pause');
   // Changed in place: another start of the service is not allowed from the background.
   expect(syncNotification().android.asForegroundService).toBeUndefined();
   const [action] = syncNotification().android.actions;
@@ -301,12 +305,12 @@ test('the notification follows the pause and its button ends it', async () => {
   expect(NativeModules.SyncPause.isPausedSync()).toBe(true);
   await handlePauseNotification({detail: action});
   expect(NativeModules.SyncPause.isPausedSync()).toBe(false);
-  await until(() => syncNotification().body === en['notify.syncOn'], 'the end of the pause');
+  await until(() => syncNotification().body === en['notify.syncOn'] + UNPROTECTED, 'the end of the pause');
   // One that runs out, with nobody there.
   await pauseSync(0);
-  await until(() => syncNotification().body === en['notify.paused'], 'the pause');
+  await until(() => syncNotification().body === en['notify.paused'] + UNPROTECTED, 'the pause');
   phone.pause.end = 0;
-  await until(() => syncNotification().body === en['notify.syncOn'], 'the end by itself');
+  await until(() => syncNotification().body === en['notify.syncOn'] + UNPROTECTED, 'the end by itself');
   await stop();
   notifee.displayNotification.mockClear();
   await pauseSync(5);
