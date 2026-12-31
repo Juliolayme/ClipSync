@@ -93,7 +93,8 @@ def digest(path):
 
 
 def main(server):
-    folder = Path(tempfile.mkdtemp()).resolve()  # In full, without RUNNER~1.
+    # Not in the folder for temporary files: Chrome lets no page save anywhere in AppData, and asks for another place.
+    folder = Path(tempfile.mkdtemp(prefix="clipcascade-", dir=Path.home()))
     sent, downloads, chosen = (folder / name for name in ("gui", "tai xuong", "cho da chon"))
     for one in (sent, downloads, chosen):
         one.mkdir()
