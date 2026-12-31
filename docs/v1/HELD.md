@@ -96,7 +96,7 @@ A device is named by its id of `/my-devices`. `HELLO` with the word `held` in `f
 | `PUT /held/{id}/records/{n}` | Body: 1 to 8 whole records from number `n` on, `application/octet-stream`, with `Content-Length`. `n` must be the number of records that are there → `200 {"received":n}`, else `409 {"reason":"other","received":n}`. All of the body counts, or nothing |
 | `POST /held/{id}/ready` | All records are there. From now on the receiver sees it, and the time begins → 204 |
 | `GET /held` | see below |
-| `GET /held/{id}/records/{n}` | 1 to 8 whole records from `n` on, only for the receiver. `application/octet-stream`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` |
+| `GET /held/{id}/records/{n}?count=4` | Up to `count` whole records from `n` on (1 to 8, without it 1), fewer at the end, only for the receiver. A client takes as many whole records as come. `application/octet-stream`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` |
 | `POST /held/{id}/taken` | `{"result":"saved"}` or `"unreadable"`, `"damaged"`, `"declined"`. By the receiver. The content is deleted at once → 204, also when it was so already |
 | `DELETE /held/{id}` | By the login that sent it, for a link by every device of the account. Content and note go at once → 204, also when it is not there |
 
