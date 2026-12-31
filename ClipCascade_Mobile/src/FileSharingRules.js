@@ -37,6 +37,9 @@ const recentTransfers = transfers => transfers.filter((transfer, index) => !isOv
 const percent = transfer =>
   transfer.total > 0 ? Math.min(100, Math.floor((transfer.moved / transfer.total) * 100)) : transfer.outcome === 'done' ? 100 : 0;
 
+// It lies on the server for a while, because the other device is, or was, off.
+const isHeld = transfer => transfer.way === 'held';
+
 const deviceName = (transfer, t) => transfer.device || t('share.unnamed');
 
 const transferTitle = (transfer, t) =>
@@ -44,12 +47,13 @@ const transferTitle = (transfer, t) =>
 
 // A folder goes by its name. How many files it has shows with the progress.
 const fileNames = (transfer, t) =>
-  transfer.files > 1 && !transfer.folders ? `${transfer.name} ${t('share.more', {count: transfer.files - 1})}` : transfer.name;
+  !transfer.name ? t('share.heldUnnamed') // sent before a restart, and the key is another one since
+    : transfer.files > 1 && !transfer.folders ? `${transfer.name} ${t('share.more', {count: transfer.files - 1})}` : transfer.name;
 
 // One line: what is going on, or how it ended and what to do.
 const transferStatus = (transfer, t, language, folderLabel) => {
   if (!isOver(transfer)) {
-    if (!isMoving(transfer)) return t(`share.phase.${transfer.phase}`);
+    if (!isMoving(transfer)) return t(`share.phase.${transfer.phase}`, {device: deviceName(transfer, t), hours: transfer.hoursLeft});
     const bytes = t('share.progress', {
       moved: formatBytes(transfer.moved, language), total: formatBytes(transfer.total, language),
     });
@@ -58,20 +62,29 @@ const transferStatus = (transfer, t, language, folderLabel) => {
     return transfer.speed > 0 ? `${progress} · ${formatBytes(transfer.speed, language)}/s` : progress;
   }
   if (transfer.outcome === 'done') {
+    if (transfer.outgoing && isHeld(transfer)) return t('share.heldTaken', {device: deviceName(transfer, t)});
     return transfer.outgoing
       ? t('share.sent', {count: transfer.files})
       : t('files.saved', {count: transfer.files, folder: folderLabel(transfer.folder)});
   }
-  const reason = t(`share.end.${transfer.outcome}`);
+  const reason = t(`share.end.${transfer.outcome}`, {
+    device: deviceName(transfer, t), used: formatBytes(transfer.used ?? 0, language), limit: formatBytes(transfer.limit ?? 0, language),
+  });
   // Finished files stay on the other device, or here.
   return transfer.finishedFiles > 0
     ? `${reason} ${t('share.partly', {count: transfer.finishedFiles, total: transfer.files})}` : reason;
 };
 
-// How long a transfer without a network still waits. Empty when it does not wait.
+// How it goes, or went, when that is not the usual way. Empty when there is nothing to say.
+const transferWay = (transfer, t) => {
+  if (isHeld(transfer)) return !transfer.outgoing ? t('share.heldWhileOff') : isMoving(transfer) ? t('share.heldSending') : '';
+  return isMoving(transfer) && transfer.way === 'relay' ? t('share.viaServer') : '';
+};
+
+// How long a transfer without a network still waits. Empty when it does not wait, or as long as it takes.
 const waitingTime = (transfer, t) => {
-  if (!isWaiting(transfer)) return '';
-  const seconds = transfer.secondsLeft ?? 0;
+  if (!isWaiting(transfer) || transfer.secondsLeft === undefined) return '';
+  const seconds = transfer.secondsLeft;
   return seconds >= 60 ? t('share.waitMinutes', {count: Math.ceil(seconds / 60)}) : t('share.waitSeconds', {count: seconds});
 };
 
@@ -80,13 +93,20 @@ const transferTone = transfer =>
     : transfer.outcome === 'done' ? 'ok'
       : ['cancelled', 'cancelledThere', 'stopped'].includes(transfer.outcome) ? 'muted' : 'danger';
 
-// 'sync': there is no connection yet. 'alone': nobody else is there.
-const devicesState = state => (!state.connected ? 'sync' : state.devices.length ? 'ready' : 'alone');
+// The devices that are off, and why the server cannot keep anything for them.
+const devicesOff = state => state.held ?? {problem: null, devices: []};
+const canWait = (state, device) => !devicesOff(state).problem && device.held;
+
+// 'sync': there is no connection yet. 'alone': nobody can get anything.
+const devicesState = state => {
+  if (!state.connected) return 'sync';
+  return state.devices.length || devicesOff(state).devices.some(device => canWait(state, device)) ? 'ready' : 'alone';
+};
 
 // Why a folder cannot go to this device: 'server', 'device' or null. The server
 // tells the phone about its own words too, unless it is too old to pass any on.
 const folderProblem = (state, device) => (!state.words ? 'server' : device.folders ? null : 'device');
 
 module.exports = {
-  folderProblem, waitingTime, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  folderProblem, waitingTime, transferWay, devicesOff, canWait, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
 };

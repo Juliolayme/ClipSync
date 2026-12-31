@@ -4,7 +4,7 @@ import {Alert, StyleSheet, View} from 'react-native';
 import {Body, Card, Small, TextButton} from './ui';
 import {cancelTransfer, dismissTransfer, folderLabel, openReceivedFolder} from '../FileSharing';
 import {
-  fileNames, isMoving, isOver, isWaiting, percent, splitTransfers, transferStatus, transferTitle, transferTone, waitingTime,
+  fileNames, isMoving, isOver, isWaiting, percent, splitTransfers, transferStatus, transferTitle, transferTone, transferWay, waitingTime,
 } from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
 import {useTheme} from '../theme';
@@ -31,6 +31,8 @@ function TransferItem({transfer}) {
   const {language} = useLanguage();
   const title = transferTitle(transfer, t);
   const over = isOver(transfer);
+  const way = transferWay(transfer, t);
+  const cancel = t(transfer.phase === 'held' ? 'share.heldCancel' : 'common.cancel');
 
   const openFolder = () => openReceivedFolder(transfer.folder)
     .catch(() => Alert.alert(t('files.openFailedTitle'), `${folderLabel(transfer.folder)}\n\n${t('files.openFailedText')}`));
@@ -48,13 +50,13 @@ function TransferItem({transfer}) {
       >
         {transferStatus(transfer, t, language, folderLabel)}
       </Body>
-      {isWaiting(transfer) && <Small>{waitingTime(transfer, t)}</Small>}
-      {isMoving(transfer) && transfer.way === 'relay' && <Small>{t('share.viaServer')}</Small>}
+      {!!waitingTime(transfer, t) && <Small>{waitingTime(transfer, t)}</Small>}
+      {!!way && <Small>{way}</Small>}
       <View style={styles.actions}>
-        {!over && (
+        {!over && transfer.phase !== 'cancelling' && (
           <TextButton
-            label={t('common.cancel')}
-            accessibilityLabel={`${t('common.cancel')}: ${title}`}
+            label={cancel}
+            accessibilityLabel={`${cancel}: ${title}`}
             danger
             onPress={() => cancelTransfer(transfer.id)}
           />
