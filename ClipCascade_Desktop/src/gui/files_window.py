@@ -306,9 +306,9 @@ class FilesWindow(child_window.ChildWindow):
         self.refresh()
 
     def _look(self):
+        self._after(LOOK_MS, self._look)
         self._request("look")
         self.refresh()  # The hours left.
-        self._after(LOOK_MS, self._look)
 
     def _show_name(self):
         width = self.name_label.winfo_width()
@@ -376,7 +376,7 @@ class FilesWindow(child_window.ChildWindow):
                 text = present.reason_text("held_cannot_take", device=device["name"])
             if text:
                 label = ttk.Label(self.off_list, text=text, style="Muted.TLabel", justify="left")
-                label.pack(fill="x", padx=(px(26), 0), pady=(0, px(4)))
+                label.pack(fill="x", padx=(px(28), 0), pady=(0, px(4)))
                 label.bind("<Configure>", lambda event: event.widget.configure(wraplength=event.width))
         if len(shown) < len(devices):
             self.off_more.configure(text=t("devices_show_all", count=len(devices)))

@@ -19,7 +19,7 @@ from held import notes
 from held.client import HeldClient, Refused
 from held.transfer import Download, Kept, Upload
 from i18n import t
-from link.client import LinkError
+from link import client as link
 from utils.signed_in import SignedInClient
 
 APPS = ("windows", "mac", "linux", "android", "computer")
@@ -173,7 +173,10 @@ class HeldService:
                 failures = 0
             except LoginEnded:
                 failures = 0  # The connection for files finds that out too, and says it.
-            except (NoAnswer, Refused, LinkError):
+            except link.LinkError as error:
+                # A server that is too old does not change by being asked again.
+                failures = failures + 1 if error.reason not in (link.SIGN_IN, link.NEEDS_UPDATE) else 0
+            except (NoAnswer, Refused):
                 failures += 1
             except Exception as error:
                 logging.error("Could not find out what the server keeps (%s)", type(error).__name__)
@@ -242,9 +245,9 @@ class HeldService:
                     self.files.drop([kept.id])
 
     def _follow(self, kept, parcel):
+        if kept.reason is not None or parcel["state"] == "coming":
+            return  # Said already, or asked before the last word of the upload.
         kept.still(parcel["secondsLeft"])
-        if kept.reason is not None:
-            return
         if parcel["state"] in ENDS:
             # Said once, also when this app is started again before the server forgets it.
             kept.become(ENDS[parcel["state"]], quietly=kept.id in self._over)

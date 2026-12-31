@@ -541,6 +541,7 @@ class TestWaiting(HeldCase):
             self.ended.clear()
             self.send(desk, self.write("a.bin", b"abc"))
             self.wait_held(desk)
+            wait(lambda: self.ended, "the notice that it waits")
             self.server._end(self.there()[0], state)
             self.assertEqual(self.wait_end(desk), reason)
             wait(lambda: len(self.ended) == 2, "the notice")
@@ -579,6 +580,7 @@ class TestWaiting(HeldCase):
             wait(lambda: self.last(desk)["name"] == name and self.last(desk)["phase"] == "held", name)
         self.quit(desk)
         self.assertEqual(len(self.there()), 2, "what is whole goes on without its sender")
+        wait(lambda: len(self.ended) == 2, "the notices that they wait")
         self.server._end(self.there()[0], "expired")
         self.ended.clear()
         desk = self.device(config=desk.config)
@@ -666,16 +668,18 @@ class TestReceiving(HeldCase):
 
     def test_no_space_leaves_it_there(self):
         self.waiting()
-        phone = None
+        wait(lambda: self.ended, "the notice that it waits")
         with mock.patch.object(saving.shutil, "disk_usage", return_value=mock.Mock(free=1)):
             phone = self.device("Điện thoại", "lan.phone")
             self.assertEqual(self.wait_end(phone), "space_here")
             self.assertIn("The server still has the files", present.status_text(self.last(phone)))
             self.assertEqual(len(self.there()), 1)
-            self.ended.clear()
+            wait(lambda: len(self.ended) == 2, "the notice")
+            before = phone.signals.own_id
             self.server.drop("Điện thoại")
-            time.sleep(1)
-            self.assertEqual(self.ended, [], "once is enough")
+            wait(lambda: phone.signals.own_id not in (None, before), "the next connection")
+            time.sleep(0.5)
+            self.assertEqual(len(self.ended), 2, "once is enough")
         self.server.drop("Điện thoại")
         wait(lambda: self.last(phone)["reason"] == "done", "the next connection")
         self.assertEqual(len(phone.transfers()), 1, "in the place of the first try")

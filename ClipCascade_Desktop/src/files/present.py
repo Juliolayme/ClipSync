@@ -169,7 +169,7 @@ def notification(transfer):
     if transfer["reason"] == "cancelled_here":
         return None
     receiving, done = transfer["direction"] == "receive", transfer["reason"] == "done"
-    if transfer["phase"] == "held":
+    if transfer["reason"] is None:  # The server has it, for a device that is off.
         return t("files_held_title"), status_text(transfer)
     if receiving:
         title = t("notify_download_done" if done else "notify_download_failed")
