@@ -31,12 +31,14 @@ import org.springframework.stereotype.Service;
 import com.acme.clipcascade.config.ClipCascadeProperties;
 import com.acme.clipcascade.config.FileShareWebSocketHandler;
 import com.acme.clipcascade.config.TrafficBudget;
+import com.acme.clipcascade.model.HeldInbox;
 import com.acme.clipcascade.model.HeldParcel;
 import com.acme.clipcascade.model.Refused;
 
 /**
- * Files that the server keeps for a while for a device that is switched off, see docs/v1/HELD.md, sections 3 and 4.
- * They are sealed. The rows of the database say what is there, and {@link HeldFolder} has the content.
+ * Files that the server keeps for a while, for a device that is switched off or for a link, see docs/v1/HELD.md,
+ * sections 3, 4 and 6. They are sealed. The rows of the database say what is there, and {@link HeldFolder} has the
+ * content. People without an account come through {@link HeldLinks}.
  *
  * All decisions are made one after the other, in the synchronized methods. Only the bytes themselves come and go
  * at the same time. A row is always changed before its file is deleted, so what a crash leaves behind is a file
@@ -50,11 +52,20 @@ public class HeldFiles {
 
     public static final int MOST_RECORDS_AT_ONCE = 8;
     private static final Duration KEPT = Duration.ofHours(HOURS);
+    private static final Duration KEPT_FROM_VISITORS = Duration.ofDays(7);
     private static final Duration UNFINISHED = Duration.ofHours(1);
+    /** The last download of a link goes on for so long. */
+    static final Duration LAST_DOWNLOAD = Duration.ofHours(6);
     private static final Duration LONGEST_REQUEST = Duration.ofSeconds(120);
     private static final int MOST_PARCELS = 100; // Of one account, and as many that have ended.
+    private static final int MOST_INBOXES = 10;
+    private static final int MOST_IN_AN_INBOX = 20;
+    private static final int MOST_COMING_TO_AN_INBOX = 4;
     private static final int REQUESTS_OF_A_DEVICE = 4;
     private static final int REQUESTS_OF_AN_ACCOUNT = 8;
+    /** Those of visitors count apart, so that they never take the places of the devices. */
+    private static final int REQUESTS_FOR_A_LINK = 8;
+    private static final int REQUESTS_FOR_ALL_LINKS_OF_AN_ACCOUNT = 16;
     private static final int REQUESTS = 64;
     /** So often the receiver may fetch everything, whatever the budget says. */
     private static final int PAID_FOR = 2;
@@ -63,11 +74,21 @@ public class HeldFiles {
     private static final RowMapper<HeldParcel> PARCEL = (row, number) -> new HeldParcel(row.getString("id"),
             row.getString("kind"), row.getString("username"), row.getString("sender"), row.getString("receiver"),
             row.getString("note"), row.getLong("plain_bytes"), row.getInt("received"), row.getString("state"),
+            row.getLong("ends_at"), row.getInt("seconds"), row.getInt("downloads"), row.getInt("taken"));
+    private static final RowMapper<HeldInbox> INBOX = (row, number) -> new HeldInbox(row.getString("id"),
+            row.getString("username"), row.getString("device"), row.getLong("most_bytes"), row.getLong("came_bytes"),
             row.getLong("ends_at"));
     private static final String KEPT_ONES = "SELECT * FROM held_parcels WHERE state IN ('coming', 'ready')";
 
-    /** A login that asks, by its id in /my-devices. */
-    public record Device(String username, String id) {
+    /**
+     * A login that asks, by its id in /my-devices. A visitor asks in the name of the account whose link it is, by the
+     * id of the link.
+     */
+    public record Device(String username, String id, boolean isVisitor) {
+
+        public Device(String username, String id) {
+            this(username, id, false);
+        }
     }
 
     /** isNew is false when the same was announced before. */
@@ -108,6 +129,7 @@ public class HeldFiles {
         this.clock = clock;
         if (this.accountBytes == 0) {
             database.update("DELETE FROM held_parcels");
+            database.update("DELETE FROM held_inboxes");
         }
         tidy();
     }
@@ -121,16 +143,11 @@ public class HeldFiles {
 
     public synchronized Announced announce(Device sender, String id, String receiver, String note, long plainBytes) {
         tidy(sender.username());
-        HeldParcel there = find(id);
-        if (there != null) {
-            if (!there.isKept() || !isFrom(sender, there) || !receiver.equals(there.receiver())
-                    || !note.equals(there.note()) || plainBytes != there.plainBytes()) {
-                throw Refused.exists();
-            }
-            return new Announced(false, there.received(), there.records());
-        }
-        if (written.contains(id)) { // Deleted, but a request for it is still running.
-            throw Refused.exists();
+        HeldParcel parcel = HeldParcel.announced(id, HeldParcel.DEVICE, sender.username(), sender.id(), receiver, note,
+                plainBytes, 0, 0, whenUnfinishedEnds());
+        Announced before = announcedBefore(parcel);
+        if (before != null) {
+            return before;
         }
         if (receiver.equals(sender.id())) {
             throw Refused.form();
@@ -141,38 +158,89 @@ public class HeldFiles {
         if (!signedInDevices.takesHeldFiles(sender.username(), receiver)) {
             throw Refused.cannotTake();
         }
-        HeldParcel parcel = new HeldParcel(id, HeldParcel.DEVICE, sender.username(), sender.id(), receiver, note,
-                plainBytes, 0, HeldParcel.COMING, clock.millis() + UNFINISHED.toMillis());
+        return add(parcel);
+    }
+
+    /** For whoever has the link, so often and for so long after it is ready. */
+    public synchronized Announced announceLink(Device sender, String id, String note, long plainBytes, int seconds,
+            int downloads) {
+        tidy(sender.username());
+        HeldParcel parcel = HeldParcel.announced(id, HeldParcel.LINK, sender.username(), sender.id(), null, note,
+                plainBytes, seconds, downloads, whenUnfinishedEnds());
+        Announced before = announcedBefore(parcel);
+        return before == null ? add(parcel) : before;
+    }
+
+    /** From somebody without an account, for the device that made this inbox. */
+    synchronized Announced announceFromVisitor(String inboxId, String id, String note, long plainBytes) {
+        HeldInbox inbox = openInbox(inboxId);
+        tidy(inbox.username());
+        inbox = openInbox(inboxId); // Its device may just have been signed out.
+        HeldParcel parcel = HeldParcel.announced(id, HeldParcel.INBOX, inbox.username(), inbox.id(), inbox.device(), note,
+                plainBytes, 0, 0, whenUnfinishedEnds());
+        Announced before = announcedBefore(parcel);
+        if (before != null) {
+            return before;
+        }
+        List<HeldParcel> there = findAll(inbox.username()).stream()
+                .filter(one -> one.isKept() && one.isFromVisitor() && one.sender().equals(inboxId)).toList();
+        if (there.size() >= MOST_IN_AN_INBOX || there.stream().filter(one -> one.state().equals(HeldParcel.COMING))
+                .count() >= MOST_COMING_TO_AN_INBOX) {
+            throw Refused.tooMany();
+        }
+        if (plainBytes > inbox.mostBytes() || usedBytes(inbox, there) + parcel.heldBytes() > inbox.mostBytes()) {
+            throw Refused.full();
+        }
+        return add(parcel);
+    }
+
+    private long whenUnfinishedEnds() {
+        return clock.millis() + UNFINISHED.toMillis();
+    }
+
+    /** Null when the id is free. */
+    private Announced announcedBefore(HeldParcel parcel) {
+        HeldParcel there = find(parcel.id());
+        // Without a row it was deleted, but a request for it is still running.
+        if (there == null ? written.contains(parcel.id()) : !there.isKept() || !there.isRepeatedBy(parcel)) {
+            throw Refused.exists();
+        }
+        return there == null ? null : new Announced(false, there.received(), there.records());
+    }
+
+    private Announced add(HeldParcel parcel) {
         refuseWithoutRoom(parcel);
         try {
-            folder.create(id);
+            folder.create(parcel.id());
         } catch (FileAlreadyExistsException e) {
             throw Refused.exists();
         } catch (IOException e) {
-            throw diskFailed(id, e);
+            throw diskFailed(parcel.id(), e);
         }
         database.update("INSERT INTO held_parcels (id, kind, username, sender, receiver, note, plain_bytes, received, state, "
-                + "ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", parcel.id(), parcel.kind(), parcel.username(),
-                parcel.sender(), parcel.receiver(), parcel.note(), parcel.plainBytes(), parcel.received(), parcel.state(),
-                parcel.endsAt());
+                + "ends_at, seconds, downloads, taken) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", parcel.id(),
+                parcel.kind(), parcel.username(), parcel.sender(), parcel.receiver(), parcel.note(), parcel.plainBytes(),
+                parcel.received(), parcel.state(), parcel.endsAt(), parcel.seconds(), parcel.downloads(), parcel.taken());
         return new Announced(true, 0, parcel.records());
     }
 
     /** All of a parcel has its room from now on, here and on the disk. */
     private void refuseWithoutRoom(HeldParcel parcel) {
+        boolean isFromVisitor = parcel.isFromVisitor();
         if (parcel.plainBytes() > accountBytes || parcel.heldBytes() > accountBytes) {
             throw Refused.tooLarge();
         }
         List<HeldParcel> kept = database.query(KEPT_ONES, PARCEL);
         List<HeldParcel> own = kept.stream().filter(one -> one.username().equals(parcel.username())).toList();
-        if (own.size() >= MOST_PARCELS) {
+        // What comes from visitors has its own limits, and never keeps the account from sending.
+        if (!isFromVisitor && own.stream().filter(one -> !one.isFromVisitor()).count() >= MOST_PARCELS) {
             throw Refused.tooMany();
         }
         if (usedBytes(own) + parcel.heldBytes() > accountBytes) {
-            throw Refused.full(usedBytes(own));
+            throw isFromVisitor ? Refused.full() : Refused.full(usedBytes(own));
         }
         refuseWhenUsedUp(budget.tooLittleFor(TrafficBudget.account(parcel.username()), parcel.heldBytes()));
-        long stillComing = kept.stream().mapToLong(one -> one.heldBytes() - one.offset(one.received())).sum();
+        long stillComing = kept.stream().mapToLong(HeldParcel::bytesToCome).sum();
         if (usedBytes(kept) + parcel.heldBytes() > totalBytes || stillComing + parcel.heldBytes() > folder.room()) {
             throw Refused.serverFull();
         }
@@ -207,7 +275,32 @@ public class HeldFiles {
         } catch (IOException e) {
             throw diskFailed(id, e);
         } finally {
-            stopWriting(sender, id);
+            stopWriting(sender, id, length);
+        }
+    }
+
+    /** Whether the next record would be taken now. Answers with how many there are. */
+    synchronized int received(Device sender, String id) {
+        tidy(sender.username());
+        HeldParcel parcel = find(id);
+        if (parcel == null || !isFrom(sender, parcel) || !parcel.isKept()) {
+            throw Refused.gone();
+        }
+        long length = parcel.offset(parcel.received() + 1) - parcel.offset(parcel.received());
+        refuseWithoutRoom(parcel, length);
+        refuseWhenUsedUp(budget.tooLittleFor(TrafficBudget.account(sender.username()), length));
+        return parcel.received();
+    }
+
+    private void refuseWithoutRoom(HeldParcel parcel, long length) {
+        if (length > folder.room()) {
+            throw Refused.serverFull();
+        }
+        if (parcel.isFromVisitor()) { // Whoever breaks off again and again only gets so far.
+            HeldInbox inbox = findInbox(parcel.sender());
+            if (inbox == null || inbox.cameBytes() + length > 2 * inbox.mostBytes()) {
+                throw Refused.full();
+            }
         }
     }
 
@@ -226,9 +319,7 @@ public class HeldFiles {
         if (written.contains(id) || isBusy(sender)) {
             throw Refused.busy();
         }
-        if (length > folder.room()) {
-            throw Refused.serverFull();
-        }
+        refuseWithoutRoom(parcel, length);
         refuseWhenUsedUp(budget.spend(TrafficBudget.account(sender.username()), length));
         written.add(id);
         running.add(sender);
@@ -248,15 +339,18 @@ public class HeldFiles {
     private synchronized int finishWriting(HeldParcel parcel, int received) {
         tidy(parcel.username());
         if (database.update("UPDATE held_parcels SET received = ?, ends_at = ? WHERE id = ? AND state = ?", received,
-                clock.millis() + UNFINISHED.toMillis(), parcel.id(), HeldParcel.COMING) == 0) {
+                whenUnfinishedEnds(), parcel.id(), HeldParcel.COMING) == 0) {
             throw Refused.gone();
         }
         return received;
     }
 
-    private synchronized void stopWriting(Device sender, String id) {
+    private synchronized void stopWriting(Device sender, String id, long length) {
         written.remove(id);
         running.remove(sender);
+        if (sender.isVisitor()) {
+            database.update("UPDATE held_inboxes SET came_bytes = came_bytes + ? WHERE id = ?", length, sender.id());
+        }
     }
 
     public synchronized void ready(Device sender, String id) {
@@ -272,16 +366,120 @@ public class HeldFiles {
             throw Refused.other(parcel.received());
         }
         change(parcel, HeldParcel.READY);
-        connections.tellHeld(parcel.username(), parcel.receiver());
+        if (!parcel.isLink()) {
+            connections.tellHeld(parcel.username(), parcel.receiver());
+        }
     }
 
-    /** Nothing happens when it is not there, or not from this device. */
+    /** Nothing happens when it is not there, or not from this device. A link belongs to all devices of the account. */
     public synchronized void delete(Device sender, String id) {
         tidy(sender.username());
         HeldParcel parcel = find(id);
-        if (parcel != null && isFrom(sender, parcel)) {
+        if (parcel != null && (isFrom(sender, parcel) || parcel.isLink() && sender.username().equals(parcel.username()))) {
             remove(parcel);
         }
+    }
+
+    /* ---- Links ---- */
+
+    /** Only looks, and does the same for every id, so that nobody learns why there is no such link. */
+    HeldParcel openLink(String id) {
+        HeldParcel parcel = find(id);
+        if (parcel == null || !parcel.isLink() || !isReadyNow(parcel) || !parcel.hasDownloadsLeft()) {
+            throw Refused.gone();
+        }
+        return parcel;
+    }
+
+    /** One download fewer. After the last one it is kept for as long as that may take. */
+    synchronized HeldParcel takeDownload(String id) {
+        HeldParcel parcel = openLink(id);
+        refuseWhenUsedUp(budget.tooLittleFor(TrafficBudget.account(parcel.username()), parcel.heldBytes()));
+        boolean isLast = parcel.taken() + 1 == parcel.downloads();
+        database.update("UPDATE held_parcels SET taken = taken + 1, ends_at = ? WHERE id = ?",
+                isLast ? Math.min(parcel.endsAt(), clock.millis() + LAST_DOWNLOAD.toMillis()) : parcel.endsAt(), id);
+        return parcel;
+    }
+
+    /** Nobody is downloading it any more. */
+    synchronized void isDownloaded(String id) {
+        HeldParcel parcel = find(id);
+        if (parcel != null && parcel.state().equals(HeldParcel.READY) && !parcel.hasDownloadsLeft()) {
+            end(parcel, HeldParcel.USED_UP);
+        }
+    }
+
+    /** False when the same was made before. */
+    public synchronized boolean makeInbox(Device device, String id, int seconds, long mostBytes) {
+        tidy(device.username());
+        HeldInbox there = findInbox(id);
+        if (there != null) {
+            if (!there.username().equals(device.username()) || !there.device().equals(device.id())
+                    || there.mostBytes() != mostBytes) {
+                throw Refused.exists();
+            }
+            return false;
+        }
+        if (mostBytes > accountBytes) {
+            throw Refused.tooLarge();
+        }
+        if (findInboxes(device.username()).size() >= MOST_INBOXES) {
+            throw Refused.tooMany();
+        }
+        database.update("INSERT INTO held_inboxes (id, username, device, most_bytes, came_bytes, ends_at) VALUES (?, ?, ?, ?, 0, ?)",
+                id, device.username(), device.id(), mostBytes, clock.millis() + 1000L * seconds);
+        return true;
+    }
+
+    /** With all that came through it and was not taken. Nothing happens when it is not one of this account. */
+    public synchronized void deleteInbox(Device device, String id) {
+        tidy(device.username());
+        HeldInbox inbox = findInbox(id);
+        if (inbox != null && inbox.username().equals(device.username())) {
+            remove(inbox);
+        }
+    }
+
+    /** All of an account. One whose time is over stays for as long as something waits in it. */
+    public synchronized List<HeldInbox> inboxes(String username) {
+        tidy(username);
+        return findInboxes(username);
+    }
+
+    /** Only looks, as openLink does. */
+    HeldInbox openInbox(String id) {
+        HeldInbox inbox = findInbox(id);
+        if (inbox == null || inbox.endsAt() <= clock.millis()) {
+            throw Refused.gone();
+        }
+        return inbox;
+    }
+
+    /** How much could still come through it now. */
+    synchronized long bytesLeft(HeldInbox inbox) {
+        List<HeldParcel> parcels = findAll(inbox.username());
+        return Math.max(0, Math.min(inbox.mostBytes() - usedBytes(inbox, parcels), accountBytes - usedBytes(parcels)));
+    }
+
+    /** What has come through it, and what is announced. parcels: at least all that are in it. */
+    public static long usedBytes(HeldInbox inbox, List<HeldParcel> parcels) {
+        return inbox.cameBytes() + parcels.stream().filter(parcel -> isIn(inbox, parcel)).mapToLong(HeldParcel::bytesToCome).sum();
+    }
+
+    /** Whether it lies in this inbox, or is on its way there. */
+    public static boolean isIn(HeldInbox inbox, HeldParcel parcel) {
+        return parcel.isKept() && parcel.isFromVisitor() && parcel.sender().equals(inbox.id());
+    }
+
+    /** "day" or "month" when so much can only come or go for this account after that, else null. */
+    public String usedUp(String username, long bytes) {
+        TrafficBudget.UsedUp usedUp = budget.tooLittleFor(TrafficBudget.account(username), bytes);
+        return usedUp == null ? null : usedUp.word();
+    }
+
+    /** The account has another name now. Only its links are still there, everything else has ended with its logins. */
+    void renamed(String oldUsername, String newUsername) {
+        database.update("UPDATE held_parcels SET username = ? WHERE username = ?", newUsername, oldUsername);
     }
 
     /* ---- Receiving ---- */
@@ -302,7 +500,7 @@ public class HeldFiles {
         long length = parcel.offset(from + count) - parcel.offset(from);
         long asked = fetched.getOrDefault(id, 0L) + length;
         String payer = TrafficBudget.account(receiver.username());
-        if (asked > PAID_FOR * parcel.heldBytes()) {
+        if (parcel.isLink() || asked > PAID_FOR * parcel.heldBytes()) {
             refuseWhenUsedUp(budget.tooLittleFor(payer, length));
         }
         FileChannel file;
@@ -364,7 +562,11 @@ public class HeldFiles {
 
     private boolean isStillReady(String id) {
         HeldParcel parcel = find(id);
-        return parcel != null && parcel.state().equals(HeldParcel.READY) && clock.millis() < parcel.endsAt();
+        return parcel != null && isReadyNow(parcel);
+    }
+
+    private boolean isReadyNow(HeldParcel parcel) {
+        return parcel.state().equals(HeldParcel.READY) && clock.millis() < parcel.endsAt();
     }
 
     /** What has become of it. The content is not needed any more. */
@@ -389,10 +591,18 @@ public class HeldFiles {
     }
 
     public long secondsLeft(HeldParcel parcel) {
-        return Math.max(0, Math.ceilDiv(parcel.endsAt() - clock.millis(), 1000L));
+        return secondsUntil(parcel.endsAt());
     }
 
-    private HeldParcel find(String id) {
+    public long secondsLeft(HeldInbox inbox) {
+        return secondsUntil(inbox.endsAt());
+    }
+
+    private long secondsUntil(long time) {
+        return Math.max(0, Math.ceilDiv(time - clock.millis(), 1000L));
+    }
+
+    HeldParcel find(String id) {
         return database.query("SELECT * FROM held_parcels WHERE id = ?", PARCEL, id).stream().findFirst().orElse(null);
     }
 
@@ -400,25 +610,39 @@ public class HeldFiles {
         return database.query("SELECT * FROM held_parcels WHERE username = ? ORDER BY ends_at, id", PARCEL, username);
     }
 
+    private HeldInbox findInbox(String id) {
+        return database.query("SELECT * FROM held_inboxes WHERE id = ?", INBOX, id).stream().findFirst().orElse(null);
+    }
+
+    private List<HeldInbox> findInboxes(String username) {
+        return database.query("SELECT * FROM held_inboxes WHERE username = ? ORDER BY ends_at, id", INBOX, username);
+    }
+
     private static boolean isFrom(Device sender, HeldParcel parcel) {
-        return sender.username().equals(parcel.username()) && sender.id().equals(parcel.sender());
+        return sender.username().equals(parcel.username()) && sender.id().equals(parcel.sender())
+                && sender.isVisitor() == parcel.isFromVisitor();
     }
 
     private static boolean isFor(Device receiver, HeldParcel parcel) {
-        return receiver.username().equals(parcel.username()) && receiver.id().equals(parcel.receiver());
+        return receiver.username().equals(parcel.username()) && receiver.isVisitor() == parcel.isLink()
+                && receiver.id().equals(parcel.isLink() ? parcel.id() : parcel.receiver());
     }
 
     private boolean isBusy(Device device) {
+        long ofAccount = running.stream().filter(one -> one.username().equals(device.username())
+                && one.isVisitor() == device.isVisitor()).count();
+        long ofDevice = running.stream().filter(device::equals).count();
         return running.size() >= REQUESTS
-                || running.stream().filter(one -> one.username().equals(device.username())).count() >= REQUESTS_OF_AN_ACCOUNT
-                || running.stream().filter(device::equals).count() >= REQUESTS_OF_A_DEVICE;
+                || ofAccount >= (device.isVisitor() ? REQUESTS_FOR_ALL_LINKS_OF_AN_ACCOUNT : REQUESTS_OF_AN_ACCOUNT)
+                || ofDevice >= (device.isVisitor() ? REQUESTS_FOR_A_LINK : REQUESTS_OF_A_DEVICE);
     }
 
     /* ---- Ending ---- */
 
     @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
     public synchronized void tidy() {
-        database.queryForList("SELECT DISTINCT username FROM held_parcels", String.class).forEach(this::tidy);
+        database.queryForList("SELECT username FROM held_parcels UNION SELECT username FROM held_inboxes", String.class)
+                .forEach(this::tidy);
         try {
             Map<String, Long> files = folder.sizes();
             for (HeldParcel parcel : database.query(KEPT_ONES, PARCEL)) {
@@ -439,22 +663,40 @@ public class HeldFiles {
      * the database also end without telling anybody.
      */
     public synchronized void tidy(String username) {
+        List<HeldInbox> inboxes = findInboxes(username);
         List<HeldParcel> parcels = findAll(username);
-        if (parcels.isEmpty()) {
+        if (inboxes.isEmpty() && parcels.isEmpty()) {
             return;
         }
         Set<String> signedIn = signedInDevices.ids(username);
-        for (HeldParcel parcel : parcels) {
+        for (HeldInbox inbox : inboxes) {
+            if (!signedIn.contains(inbox.device())
+                    || inbox.endsAt() <= clock.millis() && parcels.stream().noneMatch(parcel -> isIn(inbox, parcel))) {
+                remove(inbox);
+            }
+        }
+        if (parcels.stream().anyMatch(HeldParcel::isLink) && !isInUse(username)) {
+            parcels.stream().filter(HeldParcel::isLink).forEach(this::remove);
+        }
+        for (HeldParcel parcel : findAll(username)) {
             boolean isReady = parcel.state().equals(HeldParcel.READY);
             boolean isOver = parcel.endsAt() <= clock.millis();
-            String end = parcel.isKept() && !signedIn.contains(parcel.receiver()) ? HeldParcel.SIGNED_OUT
-                    : isReady && isOver ? HeldParcel.EXPIRED : null;
-            if (!signedIn.contains(parcel.sender()) && !(isReady && end == null) || isOver && !isReady) {
+            // An inbox takes its parcels along, and a link that is ready belongs to the account.
+            boolean hasSender = parcel.isFromVisitor() || signedIn.contains(parcel.sender())
+                    || parcel.isLink() && !parcel.state().equals(HeldParcel.COMING);
+            String end = parcel.isKept() && !parcel.isLink() && !signedIn.contains(parcel.receiver()) ? HeldParcel.SIGNED_OUT
+                    : isReady && isOver ? (parcel.hasDownloadsLeft() ? HeldParcel.EXPIRED : HeldParcel.USED_UP) : null;
+            if (!hasSender && !(isReady && end == null) || isOver && !isReady) {
                 remove(parcel); // Nobody is there to be told, or it was never whole, or it was told for long enough.
             } else if (end != null) {
                 end(parcel, end);
             }
         }
+    }
+
+    /** A link needs no login that would end when the account is deleted or locked. */
+    private boolean isInUse(String username) {
+        return database.queryForObject("SELECT COUNT(*) FROM users WHERE username = ? AND enabled", Integer.class, username) > 0;
     }
 
     /** The sender still hears of it. */
@@ -469,8 +711,17 @@ public class HeldFiles {
     }
 
     private void change(HeldParcel parcel, String state) {
+        Duration time = !state.equals(HeldParcel.READY) ? KEPT
+                : parcel.isLink() ? Duration.ofSeconds(parcel.seconds())
+                : parcel.isFromVisitor() ? KEPT_FROM_VISITORS : KEPT;
         database.update("UPDATE held_parcels SET state = ?, ends_at = ? WHERE id = ?", state,
-                clock.millis() + KEPT.toMillis(), parcel.id());
+                clock.millis() + time.toMillis(), parcel.id());
+    }
+
+    private void remove(HeldInbox inbox) {
+        findAll(inbox.username()).stream().filter(parcel -> parcel.isFromVisitor() && parcel.sender().equals(inbox.id()))
+                .forEach(this::remove);
+        database.update("DELETE FROM held_inboxes WHERE id = ?", inbox.id());
     }
 
     private void remove(HeldParcel parcel) {
