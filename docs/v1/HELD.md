@@ -96,7 +96,7 @@ A device is named by its id of `/my-devices`. `HELLO` with the word `held` in `f
 | `PUT /held/{id}/records/{n}` | Body: 1 to 8 whole records from number `n` on, `application/octet-stream`, with `Content-Length`. `n` must be the number of records that are there → `200 {"received":n}`, else `409 {"reason":"other","received":n}`. All of the body counts, or nothing |
 | `POST /held/{id}/ready` | All records are there. From now on the receiver sees it, and the time begins → 204 |
 | `GET /held` | see below |
-| `GET /held/{id}/records/{n}` | 1 to 8 whole records from `n` on, only for the receiver. `application/octet-stream`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` |
+| `GET /held/{id}/records/{n}?count=4` | `count` whole records from `n` on, 1 to 8, 1 when it is left out, fewer at the end of the parcel. `Content-Length` says how much comes. Only for the receiver. `application/octet-stream`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` |
 | `POST /held/{id}/taken` | `{"result":"saved"}` or `"unreadable"`, `"damaged"`, `"declined"`. By the receiver. The content is deleted at once → 204, also when it was so already |
 | `DELETE /held/{id}` | By the login that sent it, for a link by every device of the account. Content and note go at once → 204, also when it is not there |
 
@@ -126,6 +126,10 @@ Refusals of `POST /held`: 400 `form`, 404 `noDevice` (not signed in any more), 4
 - A note that does not open: `unreadable`, and nothing is shown here. A record that does not open is fetched once more, then `damaged`.
 - While sync is paused nothing is fetched, as for other content.
 - While a transfer is running on Android, the same service, processor and Wi-Fi lock as for other files.
+- **On Android:** `com/clipcascade/held`. `HeldContent.kt` (records), `HeldNotes.kt`, `HeldClient.kt` (requests) and `HeldMoves.kt` (upload and download) know nothing about devices that are off, `HeldFiles.kt` does. The list of devices is asked for with each `DEVICES`, each `HELD`, and every 10 seconds while the screen is open.
+  An end that the phone has shown is deleted from the server at once, so that it is news only once. The person who cancels something that waits sees "Đang hủy…" until the server has answered, because the other device may have it by then.
+  A parcel that is only partly here when sync is paused or receiving is switched off stays as it is and goes on afterwards. Only the first of these reasons is said: too old (H5), switched off (H4), encryption off (H6).
+  Texts of its own: "Máy chủ không còn giữ tệp này. Nếu {device} chưa nhận được thì bạn gửi lại nhé." when something that waited is not in the list any more, and "Đang chờ vì đồng bộ hoặc nhận tệp đang tạm dừng".
 
 ## 6. Links
 
@@ -191,6 +195,10 @@ When the traffic of the day or month is used up the pages say so and when to try
 | H17 | Hôm nay đã hết mức truyền qua máy chủ. Hãy thử lại ngày mai. (Month: Tháng này … tháng sau.) | Today's traffic through the server is used up. Try again tomorrow. (This month's … next month.) |
 | H18 | Gửi lúc máy này đang tắt | Sent while this device was off |
 | H19 button | Hủy gửi | Cancel sending |
+| H20 `tooMany` | Đang có quá nhiều lần gửi chờ ở máy chủ. Hủy bớt rồi thử lại. | Too much is waiting on the server already. Cancel some of it and try again. |
+| H21 after 10 minutes | Chưa gửi được tệp lên máy chủ. Bạn kiểm tra mạng của máy này rồi gửi lại. | The files did not get to the server. Check the network on this computer, then send them again. |
+| H22 ended while receiving | Máy chủ không còn giữ tệp này. Bạn gửi lại từ {device} nhé. | The server no longer has these files. Send them again from {device}. |
+| H23 no space here | Máy này không đủ chỗ trống. Bạn dọn bớt nhé. Máy chủ vẫn giữ tệp, lần kết nối sau tệp sẽ tự về. | This computer does not have enough free space. Make room. The server still has the files, and they come with the next connection. |
 | L1 | Ai có link này đều tải được. Chỉ gửi cho người bạn muốn. | Anybody with this link can download. Send it only to people you mean to have it. |
 | L2 | Người khác chưa mở được link từ máy chủ này, vì địa chỉ của nó là `http://`. Link cần máy chủ có HTTPS. | Others cannot open links from this server yet, because its address is `http://`. Links need a server with HTTPS. |
 | L3 | Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng `CC_LINKS_ENABLED=true`. | Links are switched off on this server. Whoever runs it can switch them on with `CC_LINKS_ENABLED=true`. |
