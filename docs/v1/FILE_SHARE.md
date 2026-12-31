@@ -25,7 +25,7 @@ each other by TCP. Everything else uses the server. No new library is needed.
 Available in both server modes, whatever `CC_P2P_ENABLED` says. All paths need a signed-in session.
 
 `GET /file-sharing` → `{"version":1,"relayLimitBytes":104857600}`. `relayLimitBytes` 0 means no relaying, -1 no limit.
-Setting: `CC_FILE_RELAY_LIMIT_MiB`, default 100. The budgets for each day and month in SHARE.md, "Traffic", count here too. An older server answers 404 or its sign-in page: clients then hide the
+Setting: `CC_FILE_RELAY_LIMIT_MiB`, default 100. The budgets for each day and month in SHARE.md, "Traffic", count here too. What the server keeps for devices that are off is in [HELD.md](HELD.md). An older server answers 404 or its sign-in page: clients then hide the
 feature and say, where the person looks for it, that the server needs an update.
 
 WebSocket `/filesharing` (same session cookie, origin rules and session revocation as the other sockets). It must **not** count

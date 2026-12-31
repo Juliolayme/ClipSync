@@ -111,6 +111,8 @@ Máy chủ dừng khoảng nửa phút trong lúc sao lưu rồi tự chạy l�
 
 Sau khi khôi phục, mọi thiết bị phải đăng nhập lại, bằng mật khẩu của lúc sao lưu. Mật khẩu đặt sau lúc đó không còn đúng. Nếu có máy bị mất hoặc đã bỏ sau lúc sao lưu, hãy đổi mật khẩu thêm một lần.
 
+Bản sao lưu không có tệp đang chờ máy tắt, vì sau khi khôi phục không máy nào nhận được nữa.
+
 Bản sao lưu nằm trên chính máy đó, nên mất máy là mất luôn. Thỉnh thoảng hãy tạo snapshot trên trang Lightsail. **Bản sao lưu chứa tài khoản và phiên đăng nhập của mọi người, đừng gửi cho ai.**
 
 ## 10. Cập nhật
@@ -145,13 +147,14 @@ Mở `sudo nano /opt/clipcascade/cau-hinh.env`. Mỗi mục có ghi chú tiếng
 | Mỗi lần gửi tệp qua máy chủ | 200 MB | Chỉ dùng khi hai máy không nối thẳng được. 200 MB tốn khoảng 400 MB của tháng |
 | Mỗi tài khoản trong một ngày qua máy chủ | 2 GB, tính cả vào lẫn ra | Khoảng 1 GB tệp. Một người không dùng hết phần của mọi người |
 | Cả máy chủ trong một tháng | 1.000 GB, tính cả vào lẫn ra | Hết mức thì tệp chỉ đi thẳng giữa hai máy cho đến tháng sau |
+| Tệp máy chủ giữ giúp cho máy đang tắt | 1 GB mỗi tài khoản, 10 GB cả máy chủ | Tệp đã mã hóa, giữ tối đa 24 giờ rồi xóa. Tính vào mức của ngày và tháng một lần lúc vào, một lần lúc ra |
 | Tệp của người không có tài khoản qua máy chủ | tắt | Người lạ không gửi tệp nhờ máy chủ của bạn được. Xem thêm phần "Người lạ và lượng truyền" ở dưới |
 | Ngày và tháng tính theo giờ | Việt Nam | Mức của ngày và tháng bắt đầu lại lúc 0 giờ ở đây |
 | Tự đăng ký | tắt | Chỉ bạn tạo tài khoản |
 
 **Xem đã dùng bao nhiêu:** đăng nhập bằng `admin`, vào **Máy chủ**, mục **Chuyển giúp giữa các máy**. Mức tháng là `CC_RELAY_MONTHLY_GiB` trong cấu hình. Hãy so mức đó với gói của bạn trên trang Lightsail rồi sửa cho hợp, vì vượt gói có thể bị tính thêm tiền. Mức này chỉ tính tệp và tin nhắn đi qua máy chủ, chưa tính chép và dán, nên thỉnh thoảng vẫn nên xem lượng truyền trên trang Lightsail.
 
-Bộ cài giữ nguyên cấu hình cũ khi cập nhật. Nếu tệp cấu hình của bạn chưa có `CC_RELAY_MONTHLY_GiB` thì chưa có mức tháng, hãy tự thêm dòng `CC_RELAY_MONTHLY_GiB=1000`. Chưa có `CC_TIME_ZONE` thì thêm `CC_TIME_ZONE=Asia/Ho_Chi_Minh`, không thì ngày mới bắt đầu lúc 7 giờ sáng.
+Bộ cài giữ nguyên cấu hình cũ khi cập nhật. Nếu tệp cấu hình của bạn chưa có `CC_RELAY_MONTHLY_GiB` thì chưa có mức tháng, hãy tự thêm dòng `CC_RELAY_MONTHLY_GiB=1000`. Chưa có `CC_TIME_ZONE` thì thêm `CC_TIME_ZONE=Asia/Ho_Chi_Minh`, không thì ngày mới bắt đầu lúc 7 giờ sáng. Chưa có `CC_HELD_FILES_ACCOUNT_MiB` và `CC_HELD_FILES_TOTAL_GiB` thì máy chủ giữ giúp tới 2 GB mỗi tài khoản và 20 GB tất cả. Muốn ít hơn thì thêm hai dòng đó, ví dụ `CC_HELD_FILES_ACCOUNT_MiB=1024` và `CC_HELD_FILES_TOTAL_GiB=10`.
 
 ### Người lạ và lượng truyền
 
@@ -195,5 +198,5 @@ Khi bật mã hóa đầu cuối trong app:
 - **Tắt mã hóa** thì ai điều khiển được máy chủ cũng đọc được nội dung đi qua.
 - Khóa mã hóa được tạo từ mật khẩu. Mật khẩu ngắn hoặc dễ đoán thì người lấy được dữ liệu máy chủ có thể dò ra.
 - Trang web do máy chủ gửi xuống. Ai chiếm được máy chủ có thể sửa trang để lấy mật khẩu bạn gõ vào đó.
-- Tệp đi qua máy chủ không được ghi xuống ổ đĩa.
+- Tệp gửi cho máy đang tắt nằm trên ổ đĩa của máy chủ, đã mã hóa, tối đa 24 giờ. Tệp khác chỉ đi qua, không được ghi xuống ổ đĩa.
 - Cơ sở dữ liệu dùng khóa có sẵn trong mã nguồn công khai, nên hãy coi như không mã hóa. An toàn dựa vào việc không ai khác vào được máy này.

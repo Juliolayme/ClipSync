@@ -26,6 +26,7 @@ a version number. Legacy JSON transfers remain supported.
 - [Signed-in devices](#signed-in-devices)
 - [Clipboard WebSocket protocols](#clipboard-websocket-protocols)
 - [Sending files between two devices](#sending-files-between-two-devices)
+- [Files for a device that is off](#files-for-a-device-that-is-off)
 - [Sharing with someone without an account](#sharing-with-someone-without-an-account)
 - [Finding a server at home](#finding-a-server-at-home)
 - [Clipboard payload encoding and encryption](#clipboard-payload-encoding-and-encryption)
@@ -344,7 +345,11 @@ All routes here require a logged-in user, including the configuration endpoints.
 | GET | `/max-message-size` | `{"maxmessagesize":1.0}`; configured message size in MiB (example value). |
 | GET | `/donation-status` | `{"enabled":true}` or `{"enabled":false}`. |
 | GET | `/server-version` | `{"version":"..."}` for the running server. |
-| GET | `/file-sharing` | `{"version":1,"relayLimitBytes":104857600}` in both modes. `relayLimitBytes` is `0` when the server passes on no files and `-1` when there is no limit. Older servers answer `404`. See [Sending files between two devices](#sending-files-between-two-devices). |
+| GET | `/file-sharing` | `{"version":1,"relayLimitBytes":104857600,"held":{"accountBytes":2147483648,"hours":24,"links":false}}` in both modes. `relayLimitBytes` is `0` when the server passes on no files and `-1` when there is no limit. Older servers answer `404`. See [Sending files between two devices](#sending-files-between-two-devices). `held` is about [files for a device that is off](#files-for-a-device-that-is-off): `accountBytes` is `0` when this server keeps none, and older servers leave `held` out. |
+| GET, POST | `/held` | What waits for the calling device and what it has sent; announces a parcel. See [Files for a device that is off](#files-for-a-device-that-is-off) for this and the routes below it. |
+| PUT, GET | `/held/{id}/records/{n}` | Adds records to a parcel; reads them. |
+| POST | `/held/{id}/ready`, `/held/{id}/taken` | All records are there; what the receiver made of them. |
+| DELETE | `/held/{id}` | Takes back what the calling device has sent. |
 | GET | `/device-links` | `{"version":1,"contents":[1,2]}`: the kinds of box this server knows, only `1` when `contents` is missing. Older servers answer `404`. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code) for this and the routes below it. |
 | POST | `/device-links` | JSON `{"verifier":"…","box":"…"}`; `201` with the id of a new link. |
 | GET, DELETE | `/device-links/{id}` | State of a link of the calling session; ends it. |
@@ -594,6 +599,7 @@ their own. The home page shows the list, and so do the official apps.
 | `system` | Only for a browser: `windows`, `mac`, `linux`, `android`, `iphone`, `ipad`, `chromeos`, or empty. |
 | `connected` | Whether it has an open socket of any kind right now. |
 | `current` | The device that asks. It comes first, then those that are connected, then the last used. |
+| `held` | `true` for an app that has once said `held` in the `features` of its `HELLO`: it can take [files that the server kept for it](#files-for-a-device-that-is-off). Missing for the others. |
 
 `lastUsedAt` is the last request or the end of its last socket, whichever is later. The server
 keeps the second one in memory only, so after a restart it can be too early until the device
@@ -615,6 +621,7 @@ need the CSRF token (`403` without). For each device that is signed out:
   that it has left;
 - a code for a phone that it was showing ends, also one that somebody has just said yes to. A phone
   that it let in earlier stays: it is a device of its own;
+- files that the server kept for it are deleted, and so are those that it had not finished sending;
 - the user's other devices on `/filesharing` get `SIGNED_OUT`, so that files which go straight
   between two devices stop as well.
 
@@ -980,7 +987,7 @@ name, cuts it at 64 characters, and uses the kind when nothing is left.
 
 `HELLO` may carry `"features":"resume folders"`: up to ten words of small letters and digits for what
 an app can do beyond version 1. The server passes them on in `DEVICES` as they are, and leaves out
-the field when there are none or they look different.
+the field when there are none or they look different. The word `held` it also keeps for `/my-devices`.
 
 `HELLO` may also carry `"session"`, 16 bytes in base64url that the app makes anew for each connection. `DEVICES` gives it
 out beside `id`. The same name for a clipboard connection is the STOMP header `x-clipcascade-session` of `CONNECT` and
@@ -994,6 +1001,7 @@ out beside `id`. The same name for a clipboard connection is the STOMP header `x
 | `{"type":"MESSAGE","from":"<id>","body":<JSON>}` | Server → client | `from` is set by the server; one the sender wrote is dropped |
 | `{"type":"GONE","id":"<id>"}` | Server → client | The device a message or binary frame named is not there |
 | `{"type":"SIGNED_OUT","id":"<id>"}` | Server → client | The user has [signed this device out](#signed-in-devices). It comes before the `DEVICES` without it. End every transfer with it, direct ones too, and do not wait for it to come back |
+| `{"type":"HELD"}` | Server → client | Something has changed about files that are kept for this device or that it has sent: ask `GET /held` |
 | `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N,"usedUp":"transfer"}` | Server → client | Sent once when a transfer passes the limit; its later frames are dropped. `usedUp` is `day` or `month` when a [budget](#how-much-the-server-passes-on) is used up instead |
 
 A binary frame is `target ID (16 bytes) | transfer ID (16 bytes) | record`, at most 300 KiB in all.
@@ -1012,6 +1020,24 @@ The server ignores frames it does not understand. It closes the socket with:
 
 These connections are not counted as devices or online users. `CC_MAX_WS_CONNECTIONS_PER_USER`
 and `CC_MAX_WS_GLOBAL_CONNECTIONS` apply to them in both modes, counted apart from clipboard ones.
+
+## Files for a device that is off
+
+The server can keep files for a device that is signed in but not connected. The sending device seals them, so the server
+sees who sends, when, and how much, and nothing else. [HELD.md](../docs/v1/HELD.md) has the format, all routes with their
+answers and refusals, and what the apps do. In short:
+
+1. `POST /held` with an id that the sender makes up, the `id` of the receiver from `/my-devices`, a sealed note and the size.
+   The room for all of it is taken from now on.
+2. `PUT /held/{id}/records/{n}` with 1 to 8 whole records. The server answers with how many it has. `409` says the same when
+   `n` is another number, so a sender can always go on where the server is.
+3. `POST /held/{id}/ready`. The receiver gets `HELD` on `/filesharing`, or finds the parcel in `GET /held` when it connects.
+4. `GET /held/{id}/records/{n}?count=8`, then `POST /held/{id}/taken`. The content is deleted at once.
+
+Only the login that sent a parcel can add to it or delete it, and only the login that it is for can read it. Everybody else
+gets the answer for a parcel that is not there. A parcel is deleted 24 hours after `ready`, one that is not finished an hour
+after its last record, and both when the login of the receiver ends. The rows are in the table `held_parcels`, the content in
+`CC_HELD_FILES_DIR`. The two belong together, and what has no partner is deleted when the server starts and every minute.
 
 ## Sharing with someone without an account
 
@@ -1091,7 +1117,8 @@ The log gets only counts, every 10 minutes.
 
 Two budgets count for `/filesharing` and `/sharing` together, on top of the limit for each transfer or pair:
 `CC_FILE_RELAY_DAILY_MiB` for each account and day, and `CC_RELAY_MONTHLY_GiB` for the whole server and month, from midnight in `CC_TIME_ZONE`.
-Every binary frame counts twice, as received and as sent. The sums are written to the table `relay_usage` once a minute and when
+Every binary frame counts twice, as received and as sent. Files for a device that is off count once when they come and once
+when they go; their receiver is refused only after it has fetched them twice. The sums are written to the table `relay_usage` once a minute and when
 the server stops. The month also has what goes over `/sharing` without being relayed. Direct transfers need none of this and go on when a budget is used up.
 
 ### Pages and files for everybody
@@ -1613,6 +1640,9 @@ Client-relevant server settings (defaults from this tree):
 | `CC_SHARE_GUEST_RELAY_MiB` | `0` | How much the server passes on for two guests of the Share page; `0` nothing, `-1` unlimited |
 | `CC_FILE_RELAY_DAILY_MiB` | `2048` | How much the server passes on for one account in a day, both modes; `0` nothing, `-1` unlimited |
 | `CC_RELAY_MONTHLY_GiB` | `0` | The same for the whole server in a month; `0` unlimited |
+| `CC_HELD_FILES_ACCOUNT_MiB` | `2048` | How much the server keeps for one account, [for devices that are off](#files-for-a-device-that-is-off); `0` off |
+| `CC_HELD_FILES_TOTAL_GiB` | `20` | The same for everybody together. 1 GiB or 5 % of the disk always stay free |
+| `CC_HELD_FILES_DIR` | `./held-files` | Where they lie. Not for backups, and not for two servers |
 | `CC_TIME_ZONE` | empty | Where these days and months begin, like `Asia/Ho_Chi_Minh`; empty is the time zone of the server |
 | `CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC` | `-1` | P2P token bucket; nonpositive disables |
 | `CC_SESSION_TIMEOUT` | `525960m` | HTTP session inactivity timeout |
@@ -1728,6 +1758,7 @@ When changing the protocol, update this guide alongside these sources:
 - [Binary relay endpoint and validation](ClipCascade_Backend/src/main/java/com/acme/clipcascade/controller/BinaryClipboardController.java)
 - [P2S capabilities, recipient snapshots, and delivery](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/P2SDeliveryService.java)
 - [File sharing handler](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/FileShareWebSocketHandler.java)
+- [Files for a device that is off](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/HeldFiles.java)
 - [P2P signaling handler](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/P2PWebSocketHandler.java)
 - [Configuration and size calculations](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/ClipCascadeProperties.java)
 - [Official desktop HTTP client](../ClipCascade_Desktop/src/utils/request_manager.py)

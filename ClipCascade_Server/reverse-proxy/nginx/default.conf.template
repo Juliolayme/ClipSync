@@ -23,6 +23,8 @@ server {
     ssl_certificate /etc/nginx/certs/fullchain.pem;
     ssl_certificate_key /etc/nginx/certs/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+    # Files for a device that is off come in pieces of up to 8 MiB. The default is 1 MiB.
+    client_max_body_size 10m;
 
     # One location preserves every HTTP API and ALL WebSocket endpoints.
     location / {

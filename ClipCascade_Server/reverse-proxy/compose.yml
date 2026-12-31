@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./cc_users:/database
+      - ./held_files:/held-files
     environment:
       CC_PORT: "8080"
       CC_P2P_ENABLED: ${CC_P2P_ENABLED:-false}
@@ -14,6 +15,8 @@ services:
       CC_SHARE_GUEST_RELAY_MiB: ${CC_SHARE_GUEST_RELAY_MiB:-0}
       CC_FILE_RELAY_DAILY_MiB: ${CC_FILE_RELAY_DAILY_MiB:-2048}
       CC_RELAY_MONTHLY_GiB: ${CC_RELAY_MONTHLY_GiB:-0}
+      CC_HELD_FILES_ACCOUNT_MiB: ${CC_HELD_FILES_ACCOUNT_MiB:-2048}
+      CC_HELD_FILES_TOTAL_GiB: ${CC_HELD_FILES_TOTAL_GiB:-20}
       CC_SESSION_PERSISTENCE_ENABLED: ${CC_SESSION_PERSISTENCE_ENABLED:-true}
 
       # Reverse Proxy Settings: trust only the proxy on the private backend network.

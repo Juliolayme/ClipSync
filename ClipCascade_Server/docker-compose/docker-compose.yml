@@ -26,6 +26,8 @@ services:
       # # 📂 Bind mount the database folder for portability
       # # This maps the './cc_users' folder on the host machine to '/database' inside the container.
       - ./cc_users:/database
+      # # Files that wait for a device that is switched off, encrypted, for 24 hours at most. No need to back them up.
+      - ./held_files:/held-files
       # # This maps the './logs' folder on the host machine to '/logs' inside the container.
       # - ./logs:/logs
 
@@ -134,6 +136,12 @@ services:
       # # ⚙️ The same for everybody together in a month, in GiB, for servers whose provider counts the traffic.
       # # When it is used up, files only go directly from device to device. Default: 0 (no limit)
       # - CC_RELAY_MONTHLY_GiB=0
+
+      # # ⚙️ Files can be sent to a device that is switched off. The server keeps them, encrypted, for 24 hours at most.
+      # # How much may wait for one account in MiB, and for everybody together in GiB. 0 turns this off.
+      # # Default: 2048 and 20
+      # - CC_HELD_FILES_ACCOUNT_MiB=2048
+      # - CC_HELD_FILES_TOTAL_GiB=20
 
       # # ⚙️ Once a day, asks this project's page on GitHub whether a newer server is out, for the administrator to see.
       # # Nothing about you or your users is sent. Default: true

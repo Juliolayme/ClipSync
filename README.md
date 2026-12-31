@@ -1187,6 +1187,37 @@ Defines the STOMP broker password for external message handling.
 
 <!-- 44 -->
 <tr>
+  <td>CC_HELD_FILES_ACCOUNT_MiB</td>
+  <td>
+    Files can also be sent to a device that is switched off. They are encrypted on the sending device, and the server keeps them until the other one is on, for 24 hours at most. This is how much may wait for one account, in MiB.
+    <br><br>
+    <strong>Note:</strong><br>
+    - <code>0</code> turns this off.<br>
+    - It counts for the two limits of a day and a month above, once when it comes and once when it goes. With <code>CC_FILE_RELAY_DAILY_MiB=0</code> it is off too, and one account cannot have more than that limit.
+  </td>
+  <td>2048</td>
+</tr>
+
+<!-- 45 -->
+<tr>
+  <td>CC_HELD_FILES_TOTAL_GiB</td>
+  <td>
+    The same for everybody together, in GiB. Whatever this says, the server always leaves 1 GiB or 5 % of the disk free, whichever is more.
+  </td>
+  <td>20</td>
+</tr>
+
+<!-- 46 -->
+<tr>
+  <td>CC_HELD_FILES_DIR</td>
+  <td>
+    The folder for these files. Give it a volume of its own in a container, and no other server the same one. There is no need to back it up: after a restore every device signs in again, and what was waiting is deleted. When the folder cannot be written, the server starts without keeping files and says so in its log.
+  </td>
+  <td>./held-files</td>
+</tr>
+
+<!-- 47 -->
+<tr>
   <td>CC_UPDATE_CHECK_ENABLED</td>
   <td>
     Asks this project's page on GitHub once a day whether a newer server is out, and shows it to the administrator. Nothing about you or your users is sent, and nothing is installed.
@@ -1194,7 +1225,7 @@ Defines the STOMP broker password for external message handling.
   <td>true</td>
 </tr>
 
-<!-- 45 -->
+<!-- 48 -->
 <tr>
   <td>CC_DISCOVERY_ENABLED</td>
   <td>
@@ -1203,7 +1234,7 @@ Defines the STOMP broker password for external message handling.
   <td>false</td>
 </tr>
 
-<!-- 46 -->
+<!-- 49 -->
 <tr>
   <td>CC_DISCOVERY_PORT</td>
   <td>
@@ -1212,7 +1243,7 @@ Defines the STOMP broker password for external message handling.
   <td>8765</td>
 </tr>
 
-<!-- 47 -->
+<!-- 50 -->
 <tr>
   <td>CC_SERVER_KEY_FILE</td>
   <td>
