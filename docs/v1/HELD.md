@@ -207,6 +207,17 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 
 **In the apps:** in the window or screen for sending files, a third choice beside devices: **Tạo link tải**, with the time (1 day chosen) and number of downloads (no limit chosen), then the link with **Sao chép** (Android also **Chia sẻ**) and a QR code. And a page **Link của tôi** with all links and inboxes, what is left, **Sao chép**, **Xóa**, and **Tạo link nhận tệp**.
 
+**On the desktop** (`held/links.py`, `held/link_book.py`, `gui/link_pages.py`) all of it is in the window for files:
+
+- **Tạo link tải…** stands below the devices. How long and how often are asked on a page over the window, and when the link is ready it opens by itself, with the QR code, unless the person is doing something else there. The row in the list has **Xem link**.
+- **Link của tôi** is a page of the same window, opened from its foot and from the tray. What came with a receive link waits at the top of the window, three at first, once with L7 for all of them.
+- Only the first of these reasons is said: too old (LD4), switched off (H4), links off (L3), address (L2).
+- **Nhận** counts also while sync or receiving files is paused, since the person asks for it. It is not remembered over an end of the app: then it is asked again, without another notice.
+- The secrets lie in a file of their own, sealed like the history. When the password store cannot be used a download link is made all the same and LD5 says that the app forgets it; a receive link is not made (LD6), because nobody could open what comes. A key that is only out of reach never makes a parcel `unreadable`.
+- A link stays known to the account that made it: another account that signs in on the same computer does not see it, and it is not forgotten.
+- How a link ended is shown on the page until it is closed. Then the device that made it deletes it on the server, and the others remember that they have said it.
+- Deleting a receive link asks when something waits in it. A visitor's `gone` in the middle is said with LD9.
+
 **When a login ends** its inboxes end. Download links belong to the account and stay after a new password; the page **Link của tôi** has **Xóa tất cả link**.
 
 ## 7. Texts
@@ -266,6 +277,20 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 | L21 pages, 10 minutes without network | Mất mạng quá 10 phút. Phần đã xong vẫn còn, miễn là bạn chưa đóng trang này. | There was no connection for 10 minutes. Everything up to here stays as long as this page is open. |
 | L22 `/give`, stopped | Bạn đã dừng. Máy chủ không giữ lại gì. | You stopped this. Nothing of it stays on the server. |
 | L23 `/give`, at the end | Đã gửi xong. Tệp đã mã hóa và đang chờ trên máy chủ. Người kia bấm Nhận trong ClipCascade là lấy được. | Everything has arrived. It waits on the server, encrypted, until the other person presses Receive in ClipCascade. |
+| LD1 | Tạo link tải… / Tiếp… / Tạo link / Link của tôi / Tạo link nhận tệp… / Xem link / Mã QR / Sao chép link / Xóa tất cả link | Make a download link… / Next… / Make link / My links / Make a receive link… / Show link / QR code / Copy link / Delete all links |
+| LD2 below the choice | Dành cho người không cài ClipCascade. Họ mở link bằng trình duyệt và tải tệp về. | For people without ClipCascade. They open the link in a browser and download the files. |
+| LD3 server on this computer | Máy chủ chạy trên chính máy này, nên link chỉ mở được ở đây. | The server runs on this computer, so this link opens only here. |
+| LD4 | Hãy cập nhật máy chủ để tạo được link. | Update the server to make links. |
+| LD5 password store, download link | Kho mật khẩu của máy không có hoặc đang khóa, nên app sẽ quên link này khi bạn thoát. Bạn chép link ngay nhé. | This computer's password store is missing or locked, so ClipCascade forgets this link when you quit. Copy it now. |
+| LD6 password store, receive link | Kho mật khẩu của máy không có hoặc đang khóa, nên sau này không mở được tệp gửi qua link nhận. Bạn mở khóa hoặc bật kho rồi thử lại. | This computer's password store is missing or locked, so files sent with a receive link could not be opened later. Unlock or turn on the store, then try again. |
+| LD7 with a receive link | Ai có link này đều gửi được tệp cho bạn. Chưa có gì về máy này trước khi bạn bấm “Nhận”. | Anybody with this link can send you files. Nothing comes to this computer before you press “Receive”. |
+| LD8 how it ended | Đã hết hạn. / Đã hết lượt tải. / Đã bị xóa, hoặc máy chủ không còn giữ. | Its time is over. / All downloads have been used. / It was deleted, or the server no longer has it. |
+| LD9 ended while receiving | Máy chủ không còn giữ tệp này. Bạn nhờ {device} gửi lại nhé. | The server no longer has these files. Ask {device} to send them again. |
+| LD10 `tooMany` for an inbox | Bạn đang có 10 link nhận. Xóa bớt rồi thử lại. | There are 10 receive links already. Delete one and try again. |
+| LD11 all links | Mọi link tải và link nhận của tài khoản ngừng dùng được ngay, cả link tạo trên máy khác. Tệp bạn chưa nhận cũng bị xóa. | All download and receive links of your account stop working at once, also those from other devices. What you have not received yet is deleted too. |
+| LD12 the notice | Có người gửi tệp cho bạn | Somebody has sent you files |
+| LD13 where it came from | Gửi qua link của bạn | Sent with your link |
+| LD14 links of others | Link tạo trên máy khác / Link nhận tệp của máy khác | Link made on another device / Receive link of another device |
 
 ## 8. Who may do what
 
