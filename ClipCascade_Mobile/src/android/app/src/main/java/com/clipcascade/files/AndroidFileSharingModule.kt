@@ -153,42 +153,53 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
 
     /** A folder that countFolder() has read, on its own. */
     @ReactMethod
-    @Synchronized
-    fun sendFolder(deviceId: String, uri: String, promise: Promise) {
-        val running = sharing
-        if (running == null) {
-            promise.reject("NOT_RUNNING", "Sync is stopped")
-            return
-        }
-        try {
-            val tree = Uri.parse(uri)
-            val content = folders.take(tree)
-            running.sendFolders(deviceId, content.name, 1, files.sources(tree, content))
-            promise.resolve(null)
-        } catch (error: Exception) {
-            promise.reject("SEND_ERROR", "Could not send the folder", error)
-        }
+    fun sendFolder(deviceId: String, uri: String, promise: Promise) = withSharing(promise) { sharing ->
+        val tree = Uri.parse(uri)
+        val content = folders.take(tree)
+        sharing.sendFolders(deviceId, content.name, 1, files.sources(tree, content))
+    }
+
+    /** The same for a device that is off: the server keeps it until then. */
+    @ReactMethod
+    fun holdFolder(deviceId: String, uri: String, promise: Promise) = withSharing(promise) { sharing ->
+        val tree = Uri.parse(uri)
+        val content = folders.take(tree)
+        sharing.hold(deviceId, files.sources(tree, content), content.name)
     }
 
     /** [chosen] is what describe() answered. */
     @ReactMethod
+    fun send(deviceId: String, chosen: ReadableArray, promise: Promise) = withSharing(promise) { it.send(deviceId, sources(chosen)) }
+
+    @ReactMethod
+    fun hold(deviceId: String, chosen: ReadableArray, promise: Promise) = withSharing(promise) { it.hold(deviceId, sources(chosen)) }
+
+    private fun sources(chosen: ReadableArray): List<Source> = (0 until chosen.size()).map { index ->
+        val file = requireNotNull(chosen.getMap(index))
+        val details = OfferedFile(FileNames.outgoing(file.getString("name").orEmpty()), file.getDouble("size").toLong())
+        files.source(Uri.parse(file.getString("uri")), details)
+    }
+
     @Synchronized
-    fun send(deviceId: String, chosen: ReadableArray, promise: Promise) {
+    private fun withSharing(promise: Promise, action: (AndroidFileSharing) -> Unit) {
         val running = sharing
         if (running == null) {
             promise.reject("NOT_RUNNING", "Sync is stopped")
             return
         }
         try {
-            running.send(deviceId, (0 until chosen.size()).map { index ->
-                val file = requireNotNull(chosen.getMap(index))
-                val details = OfferedFile(FileNames.outgoing(file.getString("name").orEmpty()), file.getDouble("size").toLong())
-                files.source(Uri.parse(file.getString("uri")), details)
-            })
+            action(running)
             promise.resolve(null)
         } catch (error: Exception) {
-            promise.reject("SEND_ERROR", "Could not send the files", error)
+            promise.reject("SEND_ERROR", "Could not send", error)
         }
+    }
+
+    /** Asks the server which devices are off and what it keeps for this phone, for example when the screen opens. */
+    @ReactMethod
+    @Synchronized
+    fun lookAtHeld() {
+        sharing?.lookAtHeld()
     }
 
     /** Picked, but not sent after all. */

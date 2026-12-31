@@ -40,7 +40,7 @@ if [ -n "$PHONE" ]; then
   printf '%s:%s' "$PHONE" "$LIBRARIES" >"$PHONE/classpath"
   exit
 fi
-PARTS=files,keys,link,pause,share,find,scan
+PARTS=files,keys,link,pause,share,find,held,scan
 ZXING=$(ls "${GRADLE_USER_HOME:-$HOME/.gradle}"/caches/modules-2/files-2.1/com.google.zxing/core/*/*/core-*[0-9].jar 2>/dev/null | tail -1 || true)
 if [ -n "$ZXING" ]; then
   echo "Using $ZXING"
@@ -50,7 +50,7 @@ elif [ -n "${CI:-}" ]; then
   exit 1
 else
   echo "Without the tests for scanning: build the app once to get ZXing."
-  PARTS=files,keys,link,pause,share,find
+  PARTS=files,keys,link,pause,share,find,held
 fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
