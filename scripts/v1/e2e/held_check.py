@@ -185,7 +185,13 @@ def moved(device, parcel, least, seconds=60):
 
 def kept():
     """What lies on the server's disk: {id: size}."""
-    return {path.name: path.stat().st_size for path in (server.folder / "held-files").iterdir()}
+    found = {}
+    for path in (server.folder / "held-files").iterdir():
+        try:
+            found[path.name] = path.stat().st_size
+        except FileNotFoundError:
+            pass  # Deleted a moment ago.
+    return found
 
 
 def nothing_kept(seconds=10):
@@ -207,11 +213,17 @@ def as_before():
         empty(device)
 
 
+def received(device):
+    """What is in the list of a device about files that came to it: {id: the line}."""
+    return {found["id"]: found for found in look(device)["transfers"]
+            if not (found["outgoing"] if device is phone else found["direction"] == "send")}
+
+
 def nothing_comes(device, seconds=4):
-    before = {found["id"] for found in look(device)["transfers"]}
+    before = received(device)
     time.sleep(seconds)
     assert not saved(device), f"{device.name} got {saved(device)}"
-    new = [found for found in look(device)["transfers"] if found["id"] not in before]
+    new = [found for parcel, found in received(device).items() if parcel not in before]
     assert not new, f"{device.name} shows {new}"
 
 
@@ -514,14 +526,16 @@ def receiving_is_off(sender, receiver):
         receiver.ask("receive", **{"is": "on" if on else "off"}) if receiver is phone else files(receiver, "receive", enabled=on)
 
     receive(False)
-    turn_off(receiver, sender)
-    path = small()
-    parcel = hold(sender, receiver, path)
-    waits(sender, parcel)
-    turn_on(receiver)
-    nothing_comes(receiver)
-    assert kept().keys() == {parcel}, kept()
-    receive(True)
+    try:
+        turn_off(receiver, sender)
+        path = small()
+        parcel = hold(sender, receiver, path)
+        waits(sender, parcel)
+        turn_on(receiver)
+        nothing_comes(receiver)
+        assert kept().keys() == {parcel}, kept()
+    finally:
+        receive(True)
     arrives(sender, receiver, {path.name: path.read_bytes()}, parcel, seconds=20)
 
 
@@ -636,7 +650,7 @@ def nothing_waits_for_ever():
 def older_server():
     """3.12.0 is put back for a while, with the database of now and a parcel that waits."""
     turn_off(binh, an)
-    path = small()
+    path = small("chờ máy chủ.txt")
     parcel = hold(an, binh, path)
     waits(an, parcel)
     server.saved()
