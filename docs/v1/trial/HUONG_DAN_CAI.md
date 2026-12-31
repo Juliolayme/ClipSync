@@ -40,7 +40,7 @@ Mục bạn đã ghim trên từng máy sẽ có trên mọi máy sau khi cập 
 3. Khi tường lửa hỏi, chọn mạng **Private** rồi **Allow access**. Một lần này là đủ, kể cả cho việc app tự tìm máy chủ.
 4. Giữ cửa sổ màu đen mở. Cửa sổ này ghi các địa chỉ để dùng ở bước sau.
 
-**Luôn mở máy chủ bằng start-server.bat.** Đừng chạy thẳng tệp `.jar`. Tệp `.bat` bật thêm tab **Chia sẻ**, việc app tự tìm máy chủ và cho chép ảnh tới 20 MB. Chạy thẳng tệp `.jar` thì thiếu các phần đó, và bạn có thể không thấy tài khoản cũ.
+Luôn mở máy chủ bằng **start-server.bat**, đừng chạy thẳng tệp `.jar`. Tệp `.bat` bật thêm tab **Chia sẻ**, việc app tự tìm máy chủ và cho chép ảnh tới 20 MB. Chạy thẳng tệp `.jar` thì thiếu các phần đó, và bạn có thể không thấy tài khoản cũ.
 
 ## 2. Đổi mật khẩu lần đầu
 
@@ -142,7 +142,7 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 **Đổi lại:**
 
 - Bạn phải đặt mật khẩu mới và đăng nhập lại một lần trên mọi máy.
-- Máy còn bản cũ sẽ báo **sai mật khẩu** dù bạn gõ đúng.
+- Máy còn bản cũ sẽ báo sai mật khẩu dù bạn gõ đúng.
 - Trang web không còn ô gửi chữ, và không tắt mã hóa được nữa. Hai điều này chỉ áp dụng cho tài khoản đã chuyển.
 
 App không bao giờ tự chuyển. Bạn chưa bấm thì mọi thứ như cũ.
@@ -165,7 +165,7 @@ Lỡ gõ mật khẩu mới vào một app bản cũ thì cập nhật app đó,
 
 Muốn quay hẳn về bản 3.12.0 thì làm theo phần "Muốn quay lại bản 3.12.0" ở đầu trang. Thư mục `May chu cu` còn tài khoản với mật khẩu cũ, và mọi máy phải đăng nhập lại bằng mật khẩu đó.
 
-Đã chuyển rồi mà mất một máy thì hãy **đổi mật khẩu** trên trang web. Mọi máy phải đăng nhập lại và tài khoản có khóa mới, nên máy bị mất không đọc được gì thêm.
+Đã chuyển rồi mà mất một máy thì hãy đổi mật khẩu trên trang web. Mọi máy phải đăng nhập lại và tài khoản có khóa mới, nên máy bị mất không đọc được gì thêm.
 
 ## Cần biết
 

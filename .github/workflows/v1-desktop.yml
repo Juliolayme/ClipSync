@@ -9,6 +9,7 @@ on:
       - "docs/v1/keys_vectors.json"
       - "docs/v1/pins_vectors.json"
       - "docs/v1/common_passwords.txt"
+      - "docs/v1/trial/*.md"
       - ".github/workflows/v1-desktop.yml"
 
 permissions:

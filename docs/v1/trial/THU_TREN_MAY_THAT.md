@@ -1,6 +1,6 @@
 # Danh sách thử bản 3.13.0 trên máy thật
 
-Mất khoảng 45 phút, chưa tính các mục phải chờ. Ghi Đạt hoặc điều bạn thấy. **Ít thời gian thì làm mục 1, 2, 3, 6 và 11.** Mục 19 và 20 luôn để cuối cùng.
+Mất khoảng 45 phút, chưa tính các mục phải chờ. Ghi Đạt hoặc điều bạn thấy. **Ít thời gian:** làm mục 1, 2, 3, 6 và 11. Mục 19 và 20 luôn để cuối cùng.
 
 "Ở khay" nghĩa là: bấm chuột phải vào biểu tượng ClipCascade cạnh đồng hồ của máy tính. Nếu không thấy biểu tượng, bấm mũi tên nhỏ cạnh đồng hồ.
 
@@ -34,7 +34,7 @@ Mất khoảng 45 phút, chưa tính các mục phải chờ. Ghi Đạt hoặc 
 
 ## Khóa mới: làm sau cùng
 
-**Chỉ làm khi mọi máy của bạn đã có bản 3.13.0 và các mục trên đã ổn.** Máy còn bản cũ sẽ báo sai mật khẩu dù bạn gõ đúng. Đọc phần "Khóa mới" trong `HUONG_DAN_CAI.md` và sao lưu trước. Không muốn thử thì bỏ qua, app vẫn chạy như cũ.
+**Chú ý:** chỉ làm khi mọi máy của bạn đã có bản 3.13.0 và các mục trên đã ổn. Máy còn bản cũ sẽ báo sai mật khẩu dù bạn gõ đúng. Đọc phần "Khóa mới" trong `HUONG_DAN_CAI.md` và sao lưu trước. Không muốn thử thì bỏ qua, app vẫn chạy như cũ.
 
 | # | Việc thử | Mong đợi | Kết quả |
 |---|---|---|---|
