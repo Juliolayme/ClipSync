@@ -174,6 +174,19 @@ class TestTesseract(unittest.TestCase):
     def test_a_headline_cut_out_of_a_screen(self):
         self.assertEqual(reading.read_picture(written(["GIẢM GIÁ LỚN"], size=90, width=900)), "GIẢM GIÁ LỚN")
 
+    def test_no_number_of_a_table_goes_missing(self):
+        rows = (("Mặt hàng", "Số lượng", "Đơn giá"), ("Gạo thơm túi 5 kg", "12", "145.000"),
+                ("Bột giặt túi 3 kg", "8", "119.000"), ("Dầu ăn can 5 lít", "6", "265.000"))
+        for size in (12, 13, 15, 18):
+            image = Image.new("RGB", (size * 46, size * 11), "white")
+            for row, cells in enumerate(rows):
+                for right, cell in zip((None, size * 32, size * 44), cells):
+                    left = size * 2 if right is None else right - letters(size).getlength(cell)
+                    ImageDraw.Draw(image).text((left, size * (2 * row + 1.5)), cell, font=letters(size), fill=(30, 30, 30))
+            text = reading.read_picture(image)
+            for row in rows[1:]:
+                self.assertIn(" ".join(row), text, size)
+
     def test_a_few_short_words(self):
         for size in (15, 22):
             words = reading.read_picture(written(["Chi", "VND", "Hủy", "Lưu", "12"], size=size)).split()

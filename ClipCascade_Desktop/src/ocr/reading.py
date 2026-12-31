@@ -2,6 +2,8 @@
 import os
 import sys
 
+from PIL import ImageDraw
+
 from ocr.layout import as_text, pieces
 from ocr.picture import prepare
 
@@ -9,6 +11,9 @@ LANGUAGE = "vie"  # Reads English too. Adding "eng" made it lose marks in the tr
 MAX_CHARS = 100_000  # More than can be read on a picture of the size allowed.
 SURE = 75  # Tesseract's own confidence, 0 to 100. Text it reads correctly nearly always has more than 90.
 WELL_READ = 88  # Below this for the whole picture, it is prepared in another way and read once more.
+SURE_OF_NUMBER = 30
+VERY_SURE = 85  # For what is found only when the rest is looked at once more.
+LEFT_OVER = 0.01  # Of all that is dark. Less than this can only be specks.
 NOT_GRAIN = 60  # Grass or grain, read as if it were scattered words, gives 20 to 40.
 FEW, FEW_SURE = 4, 70  # A line with fewer letters has to be this sure: often it is an icon or a corner.
 
@@ -23,32 +28,63 @@ def read_picture(image, folder=None, language=LANGUAGE):
     import tesserocr
 
     with tesserocr.PyTessBaseAPI(path=folder or data_folder(), lang=language, psm=tesserocr.PSM.AUTO) as api:
-        ready = prepare(image)
-        found, sure = _read(api, tesserocr.RIL, ready)
-        if sure < WELL_READ:
-            other = prepare(image, one_surface=True)
-            again, surer = _read(api, tesserocr.RIL, other)
-            if _letters(again) * surer > _letters(found) * sure:
-                found = again
-            if not found:  # A few short words far apart are not a page to Tesseract.
-                api.SetPageSegMode(tesserocr.PSM.SPARSE_TEXT)
-                few, sure = _read(api, tesserocr.RIL, ready or other)
-                found = few if sure > NOT_GRAIN else []
-    return as_text(found)[:MAX_CHARS]
+        best = _read(api, tesserocr.RIL, prepare(image))
+        if best.sure < WELL_READ:
+            again = _read(api, tesserocr.RIL, prepare(image, one_surface=True))
+            if again.weight > best.weight or best.picture is None:
+                best = again
+        found = best.found
+        # To Tesseract a few short words are not a page, and a narrow column of numbers may be a drawing.
+        rest = best.what_is_left()
+        if rest is not None:
+            api.SetPageSegMode(tesserocr.PSM.SPARSE_TEXT)
+            more = _read(api, tesserocr.RIL, rest, at_least=VERY_SURE if found else 0)
+            if found:
+                # One letter alone is more often a corner; a digit can be how many of something.
+                found = found + [piece for piece in more.found if len(piece.text) > 1 or piece.text.isdigit()]
+            elif more.sure > NOT_GRAIN:
+                found = more.found
+        # A number that is hard to read is still better than one that is missing without a word.
+        numbers = [number for number in best.numbers if any(number.beside(piece) for piece in found)]
+    return as_text(found + numbers)[:MAX_CHARS]
 
 
-def _letters(found):
-    return sum(len(piece.text) for piece in found)
+class _Reading:
+    def __init__(self, picture):
+        self.picture = picture
+        self.found = []  # The pieces of text that are worth showing.
+        self.numbers = []  # Pieces that were not sure enough, but are numbers.
+        self.seen = []  # (text, how sure, box) of every word, whatever it was.
+
+    @property
+    def sure(self):
+        letters = sum(len(text) for text, _, _ in self.seen)
+        return sum(len(text) * sure for text, sure, _ in self.seen) / letters if letters else 0
+
+    @property
+    def weight(self):
+        return sum(len(piece.text) for piece in self.found) * self.sure
+
+    def what_is_left(self):
+        """The picture without the words that were seen, or None if hardly anything is left on it."""
+        if self.picture is None:
+            return None
+        rest = self.picture.copy()
+        draw = ImageDraw.Draw(rest)
+        for _, _, (left, top, right, bottom) in self.seen:
+            draw.rectangle((left - 3, top - 3, right + 3, bottom + 3), fill=255)
+        dark, dark_left = (sum(part.histogram()[:128]) for part in (self.picture, rest))
+        return rest if dark_left > LEFT_OVER * dark else None
 
 
-def _read(api, level, ready):
-    """Return the pieces of text on a prepared picture, and how sure Tesseract is of all it saw."""
+def _read(api, level, ready, at_least=0):
+    """Read a prepared picture. Lines that Tesseract is less sure of than `at_least` do not count."""
+    result = _Reading(ready)
     if ready is None:
-        return [], 0
+        return result
     api.SetImage(ready)
     api.Recognize()
-    words = api.GetIterator()
-    found, line, seen = [], [], []
+    words, line = api.GetIterator(), []
     while words is not None:
         text = "" if words.Empty(level.WORD) else words.GetUTF8Text(level.WORD).strip()
         if text:
@@ -56,15 +92,16 @@ def _read(api, level, ready):
         line_ends = words.IsAtFinalElement(level.TEXTLINE, level.WORD)
         more = words.Next(level.WORD)
         if line_ends or not more:
-            seen += line
+            result.seen += line
             kept = _without_marks(line)
-            if kept:
-                found.extend(pieces([(text, box) for text, _, box in kept]))
+            if kept and min(sure for _, sure, _ in kept) >= at_least:
+                result.found += pieces([(text, box) for text, _, box in kept])
+            elif len(line) == 1 and line[0][1] >= SURE_OF_NUMBER and any(char.isdigit() for char in line[0][0]):
+                result.numbers += pieces([(line[0][0], line[0][2])])
             line = []
         if not more:
             break
-    letters = sum(len(text) for text, _, _ in seen)
-    return found, sum(len(text) * sure for text, sure, _ in seen) / letters if letters else 0
+    return result
 
 
 def _without_marks(line):
