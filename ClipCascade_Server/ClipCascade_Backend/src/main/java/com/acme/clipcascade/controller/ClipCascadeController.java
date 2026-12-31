@@ -39,6 +39,7 @@ import com.acme.clipcascade.service.AccountKeyService;
 import com.acme.clipcascade.service.AccountKeys;
 import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.CaptchaService;
+import com.acme.clipcascade.service.DiscoveryService;
 import com.acme.clipcascade.service.DonationService;
 import com.acme.clipcascade.service.FacadeUserService;
 import com.acme.clipcascade.service.SessionService;
@@ -93,6 +94,7 @@ public class ClipCascadeController {
     private final UpdateCheckService updateCheckService;
     private final AccountKeys accountKeys;
     private final AccountKeyService accountKeyService;
+    private final DiscoveryService discoveryService;
     private final boolean newAccountsHaveKeys;
 
     public ClipCascadeController(
@@ -111,6 +113,7 @@ public class ClipCascadeController {
             UpdateCheckService updateCheckService,
             AccountKeys accountKeys,
             AccountKeyService accountKeyService,
+            DiscoveryService discoveryService,
             @Value("${app.keys.new-accounts:false}") boolean newAccountsHaveKeys) {
 
         this.clipCascadeProperties = clipCascadeProperties;
@@ -128,6 +131,7 @@ public class ClipCascadeController {
         this.updateCheckService = updateCheckService;
         this.accountKeys = accountKeys;
         this.accountKeyService = accountKeyService;
+        this.discoveryService = discoveryService;
         this.newAccountsHaveKeys = newAccountsHaveKeys;
     }
 
@@ -218,6 +222,8 @@ public class ClipCascadeController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         model.addAttribute("envVariables", clipCascadeProperties);
+        model.addAttribute("shareEnabled", clipCascadeProperties.isShareEnabled());
+        model.addAttribute("discovery", discoveryService.state().name());
         return "advance :: tools";
     }
 

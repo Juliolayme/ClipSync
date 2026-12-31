@@ -75,7 +75,10 @@ beforeEach(async () => {
   info = {[HOME]: '{"version":1,"enabled":true,"stunUrl":""}'};
   global.fetch = jest.fn(async url => {
     const where = Object.keys(info).find(address => url === `${address}/share-info`);
-    if (where) return {ok: true, status: 200, text: async () => info[where]};
+    if (where) {
+      if (typeof info[where] !== 'string') return info[where];
+      return {ok: true, status: 200, url, text: async () => info[where]};
+    }
     if (url === `${HOME}/validate-session`) return {ok: true, status: 200, text: async () => 'OK'};
     throw new TypeError('Network request failed');
   });
@@ -118,15 +121,53 @@ const connect = async () => {
 };
 const statusThere = (other, status) => until(() => other.transfers.at(-1)?.status === status, `the transfer ${status} there`);
 
-test('without the server there is no tab', async () => {
+const openAgain = async answer => {
   await act(async () => app.unmount());
-  info[HOME] = '{"version":1,"enabled":false,"stunUrl":""}';
+  await act(async () => require('../ShareSession').closeSharing());
+  info[HOME] = answer;
   await act(async () => { app = ReactTestRenderer.create(<App />); });
   await shows(en['sync.start']);
-  await until(() => fetch.mock.calls.filter(([url]) => url === `${HOME}/share-info`).length > 1, 'the question');
-  await settle();
-  expect(texts()).not.toContain(en['tab.share']);
+};
+
+// Trial 3.12.0: Share was off on the server, the tab was missing, and it looked
+// as if the app had no Share.
+test('a server with Share switched off: the tab is there, says why and what to do, and goes on once it is on', async () => {
+  await openAgain('{"version":1,"enabled":false,"stunUrl":""}');
+  await pressTab('share');
+  await shows(en['shareOff.offTitle']);
+  const all = texts().join(' ');
+  for (const needed of ['start-server.bat', 'May chu', 'CC_SHARE_ENABLED=true']) expect(all).toContain(needed);
   expect(server.sockets).toHaveLength(0);
+  await press(en['shareOff.check']);
+  await shows(en['shareOff.offTitle']);
+  info[HOME] = '{"version":1,"enabled":true,"stunUrl":""}';
+  await press(en['shareOff.check']);
+  await shows(en['pair.sendLink']);
+});
+
+test('an older server and one that does not answer are not called switched off', async () => {
+  await openAgain({ok: false, status: 404, url: `${HOME}/share-info`, text: async () => '{}'});
+  await pressTab('share');
+  await shows(en['shareOff.olderTitle']);
+  expect(texts()).toContain(en['shareOff.olderHome']);
+  await openAgain({ok: false, status: 502, url: `${HOME}/share-info`, text: async () => '<html>'});
+  await pressTab('share');
+  await shows(en['shareOff.silentTitle']);
+  expect(server.sockets).toHaveLength(0);
+});
+
+test('while the server has not answered nothing is claimed', async () => {
+  let answer;
+  const slow = new Promise(resolve => { answer = resolve; });
+  await openAgain({ok: true, status: 200, url: `${HOME}/share-info`, text: () => slow});
+  const claims = () => texts().filter(text => Object.keys(en).some(key => key.startsWith('shareOff.') && key !== 'shareOff.asking' && en[key] === text));
+  await pressTab('share');
+  expect(claims()).toEqual([]);
+  expect(texts()).not.toContain(en['shareOff.asking']); // Not at once, or it would only flash.
+  await shows(en['shareOff.asking']);
+  expect(claims()).toEqual([]);
+  await act(async () => answer('{"version":1,"enabled":true,"stunUrl":""}'));
+  await shows(en['pair.sendLink']);
 });
 
 test('the link has what a scanner needs, and leaving the tab gives the code up', async () => {

@@ -20,7 +20,8 @@ const NOTIFICATION = 'ClipCascade_Share_News';
 const PAIRED = ['asking', 'confirming', 'linking', 'ready'];
 
 const NOTHING = {
-  support: 'unknown', // 'yes' | 'no': whether the server of this account offers it
+  support: 'unknown', // whether the server of this account offers it, see readShareInfo()
+  silent: false, // it was asked again and gave no answer
   server: '', // where the current code is from
   role: null,
   session: null, // what share-core.js says about itself: {phase, room, number, other, way, ...}
@@ -63,15 +64,12 @@ const askInfo = async server => {
   const timer = setTimeout(() => controller.abort(), ASK_MS);
   try {
     const response = await fetch(`${server}/share-info`, {headers: {'Cache-Control': 'no-cache'}, signal: controller.signal});
-    return response.ok ? await response.text() : null;
+    return {status: response.status, url: response.url, text: await response.text()};
   } finally {
     clearTimeout(timer);
   }
 };
-const askServer = async server => {
-  const text = await askInfo(server);
-  return text === null ? null : readShareInfo(text);
-};
+const askServer = async server => readShareInfo(await askInfo(server), server);
 
 let asking = null;
 // Asked again each time the app opens. Without an answer it stays as it was.
@@ -80,11 +78,11 @@ export const checkSharing = server => {
     closeSharing();
     own = {server, stunUrl: ''};
   }
-  const question = askServer(server).then(info => {
+  const question = askServer(server).catch(() => null).then(info => {
     if (own.server !== server) return;
-    own.stunUrl = info?.stunUrl ?? '';
-    change({support: info ? 'yes' : 'no'});
-  }, () => {});
+    if (info) own.stunUrl = info.stunUrl;
+    change({support: info?.support ?? current.support, silent: !info});
+  });
   asking = question;
   return question;
 };
@@ -223,7 +221,10 @@ const begin = async (role, join = null, {server, stunUrl} = own) => {
   if (mine !== turn) return;
   const started = new core.Session({
     role, join, tries, crypto, device: {name, kind: 'android'},
-    askServer: async () => JSON.parse(await askInfo(server)),
+    askServer: async () => {
+      const {status, text} = await askInfo(server);
+      return status === 200 ? JSON.parse(text) : null;
+    },
     openSocket: () => openSocket(server),
     createPeer: () => createPeer(stunUrl),
     listener: event => { if (session === started) onEvent(event); },
@@ -249,19 +250,13 @@ export const joinElsewhere = async () => {
   const mine = turn;
   drop();
   change({other: null, notice: null, role: 'guest', session: {phase: 'connecting'}});
-  let info = null;
-  let answered = true;
-  try {
-    info = await askServer(server);
-  } catch {
-    answered = false;
-  }
+  const info = await askServer(server).catch(() => null);
   if (mine !== turn) return; // Cancelled meanwhile.
-  if (info) {
+  if (info?.support === 'yes') {
     await begin('guest', join, {server, stunUrl: info.stunUrl});
     return;
   }
-  setNotice('danger', {key: answered ? 'pair.otherOff' : 'pair.unreachable', params: {server}});
+  setNotice('danger', {key: info ? 'pair.otherOff' : 'pair.unreachable', params: {server}});
   hostSharing();
 };
 export const refuseElsewhere = () => change({other: null});
@@ -288,7 +283,7 @@ export const hideSharing = () => {
 const reset = () => {
   turn += 1;
   drop();
-  change({...NOTHING, support: current.support, waiting: current.waiting, mayLeave: current.mayLeave});
+  change({...NOTHING, support: current.support, silent: current.silent, waiting: current.waiting, mayLeave: current.mayLeave});
   keepRunning();
 };
 

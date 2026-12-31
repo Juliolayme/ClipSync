@@ -22,12 +22,20 @@ const readScanned = (text, server) => {
   return {kind: parseLinkCode(text) ? 'signIn' : 'foreign'};
 };
 
-// The answer of /share-info: {stunUrl}, or null when this server does not offer it.
-const readShareInfo = text => {
+// What an answer to /share-info says about this server: {support, stunUrl}, with
+//   'yes'     it offers sharing
+//   'off'     it is switched off there
+//   'older'   the server does not know it yet, so it leads to its sign-in page or to nothing
+//   'newer'   this app is too old for it
+// or null when it says nothing, like the page of a hotel's Wi-Fi or a proxy in
+// front of a server that is off.
+const readShareInfo = ({status, url, text}, server) => {
+  if (status === 404 || (url ?? '').split(/[?#]/)[0] === `${server}/login`) return {support: 'older', stunUrl: ''};
   try {
     const info = JSON.parse(text);
-    if (info.version !== core.VERSION || info.enabled !== true) return null;
-    return {stunUrl: typeof info.stunUrl === 'string' ? info.stunUrl : ''};
+    if (status !== 200 || typeof info.enabled !== 'boolean') return null;
+    if (!info.enabled) return {support: 'off', stunUrl: ''};
+    return {support: info.version === core.VERSION ? 'yes' : 'newer', stunUrl: typeof info.stunUrl === 'string' ? info.stunUrl : ''};
   } catch {
     return null;
   }

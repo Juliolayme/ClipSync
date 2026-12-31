@@ -47,7 +47,7 @@ Mật khẩu này cũng dùng để mã hóa nội dung, nên hãy đặt dài v
 4. Trên điện thoại, mở ClipCascade, bấm **Quét mã** rồi đưa camera vào mã đó.
 5. Hai máy hiện cùng một số. Trên máy tính, bấm **Cho vào**. Điện thoại đăng nhập và tự bật đồng bộ.
 
-Không quét được thì tự đăng nhập. Cùng Wi-Fi thì app hiện **Tìm thấy máy chủ trong mạng này**, bấm vào tên máy là điền xong địa chỉ. Trước khi bấm, so địa chỉ đó với các địa chỉ ghi trong cửa sổ máy chủ. Không thấy thì gõ tay địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ đó (không dùng `localhost`). Tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
+Không quét được thì tự đăng nhập. Nếu máy chủ được mở bằng **start-server.bat** và hai máy cùng Wi-Fi thì app hiện **Tìm thấy máy chủ trong mạng này**. Bấm vào tên máy là điền xong địa chỉ. Dòng nào ghi **đã điền sẵn** thì địa chỉ đó đã có trong ô rồi. Trước khi bấm, so địa chỉ đó với các địa chỉ ghi trong cửa sổ máy chủ. Không thấy thì gõ tay địa chỉ có dạng `http://192.168.…:8080` ghi trong cửa sổ đó (không dùng `localhost`). Tên và mật khẩu như trên máy tính, rồi bấm **Bật đồng bộ**.
 
 ## 5. Dùng hằng ngày
 
@@ -83,7 +83,9 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 | Chuyện gì xảy ra | Thử cách này |
 |---|---|
 | Điện thoại báo không tìm thấy máy chủ | Kiểm tra hai máy cùng Wi-Fi, cửa sổ máy chủ còn mở và tường lửa đã cho phép mạng Private |
-| App không tự thấy máy chủ | Vài bộ phát Wi-Fi và Wi-Fi dành cho khách không cho các máy tìm nhau. Gõ tay địa chỉ là được |
+| App không tự thấy máy chủ | Máy chủ phải được mở bằng **start-server.bat**, vì tệp này mới bật việc tự tìm. Vài bộ phát Wi-Fi và Wi-Fi dành cho khách không cho các máy tìm nhau. Gõ tay địa chỉ là được |
+| App báo **Máy chủ này đang tắt Chia sẻ** | Đóng cửa sổ máy chủ, bấm đúp **start-server.bat** trong thư mục `May chu`, rồi bấm **Kiểm tra lại**. Máy chủ mở bằng cách khác thì cần đặt `CC_SHARE_ENABLED=true` |
+| Bấm **Nhận** trên trình duyệt mà chưa thấy tệp | Trình duyệt đang hỏi chỗ lưu. Chọn chỗ lưu trong cửa sổ đó. Nếu lỡ đóng cửa sổ, bấm **Nhận** lần nữa hoặc bấm **Lưu vào mục tải xuống** |
 | Điện thoại báo **Đã bị đăng xuất** | Bấm **Đăng nhập lại**, đăng nhập rồi bấm **Bật đồng bộ**. Đăng nhập bằng cách quét mã thì đồng bộ tự chạy |
 | App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt việc tự tìm máy chủ, thì đăng xuất rồi đăng nhập lại |
 | Đăng nhập được nhưng không nhận gì | Mục Mã hóa phải giống nhau trên mọi thiết bị, và mật khẩu phải là mật khẩu mới |
@@ -109,7 +111,7 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 
 Dùng khi muốn gửi cho máy không đăng nhập tài khoản của bạn. Hai bên gửi được tệp, link và tin nhắn ngắn.
 
-1. Máy thứ nhất mở **Chia sẻ**: trên điện thoại là tab **Chia sẻ**, trên máy tính là mục **Chia sẻ với người khác…** ở khay.
+1. Máy chủ phải được mở bằng **start-server.bat**. Máy thứ nhất mở **Chia sẻ**: trên điện thoại là tab **Chia sẻ**, trên máy tính là mục **Chia sẻ với người khác…** ở khay.
 2. Máy thứ hai quét mã hoặc gõ 6 số.
 3. Xem hai máy có hiện cùng một số không, rồi bấm **Đồng ý** trên máy thứ nhất. Nếu gõ 6 số thì máy thứ hai cũng bấm **Có**.
 

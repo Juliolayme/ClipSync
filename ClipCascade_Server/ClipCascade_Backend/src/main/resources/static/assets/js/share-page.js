@@ -49,7 +49,7 @@
   const log = createShareLog({
     list: byId("share-log"), empty: byId("list-empty"),
     actions: { accept, decline: (number) => session.decline(number), cancel: (number) => session.cancel(number),
-      fits: save.fits, folderAs: save.folderAs, largest: save.memoryLimit },
+      fits: save.fits, hasOtherWay: save.hasOtherWay, folderAs: save.folderAs, largest: save.memoryLimit },
   });
 
   /* ---- Start ---- */
@@ -459,25 +459,30 @@
     }
   }
 
-  async function accept(number, button) {
+  /** The window for choosing a place belongs to the browser. It can stay open, unseen, for as long as it likes, so the page says what it waits for. */
+  async function accept(number, asDownload) {
     const own = session;
     const transfer = { ...own.receiving, session: own };
-    button.disabled = true;
+    const attempt = log.setSaving(transfer, save.canPick(transfer) && !asDownload ? "asking" : null);
     let sink = null;
     try {
       sink = await save.open(transfer, (files) => {
         if (!files) return;
         log.keep(transfer, files, save.memoryLimit);
         for (const { blob, name } of files) downloadBlob(blob, name);
-      });
+      }, asDownload);
     } catch (error) {
       console.warn("Could not prepare to save:", error);
-      own.cancel(number);
+      log.setSaving(transfer, "noWindow", attempt);
+      return;
     }
-    button.disabled = false;
-    // While the person was choosing a place the other side may have changed its mind.
-    if (sink?.keepsPart) log.keepsPart(transfer);
-    if (sink && !own.accept(number, sink)) sink.abort();
+    if (!sink) {
+      log.setSaving(transfer, "closed", attempt);
+      return;
+    }
+    // While the person was choosing a place the other side may have changed its mind, or it became a download.
+    if (!own.accept(number, sink)) sink.abort();
+    else if (sink.keepsPart) log.keepsPart(transfer);
   }
 
   function watchDrops() {

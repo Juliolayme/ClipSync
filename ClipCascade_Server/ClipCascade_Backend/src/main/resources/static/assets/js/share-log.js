@@ -6,6 +6,7 @@
   const MAX_ITEMS = 200;
   const MAX_NAMES = 5;
   const SPEED_MS = 3000;
+  const SAVING = { asking: "share.savingAsking", closed: "share.savingClosed", noWindow: "share.savingNoWindow" };
 
   function formatSize(bytes) {
     const units = ["B", "KB", "MB", "GB", "TB"];
@@ -28,9 +29,10 @@
     }
   }
 
-  /** actions: {accept(t), decline(t), cancel(t), fits(transfer), folderAs(transfer), largest} */
+  /** actions: {accept(t, asDownload), decline(t), cancel(t), fits(transfer), hasOtherWay(transfer), folderAs(transfer), largest} */
   function createShareLog({ list, empty, actions }) {
     let items = [];
+    let hadTrouble = false; // Choosing a place did not work out here, so from now on the other way is always offered too.
 
     function add(item) {
       items.unshift(item);
@@ -65,7 +67,8 @@
     }
 
     /* ---- Files ---- */
-    function outcome({ transfer: { direction, status, by, reason, kept }, saved }) {
+    function outcome(item) {
+      const { transfer: { direction, status, by, reason, kept }, saved } = item;
       const incoming = direction === "in";
       if (status === "offered") return incoming ? "share.offerIn" : "share.offerOut";
       if (status === "finishing") return incoming ? "share.finishingIn" : "share.finishingOut";
@@ -78,7 +81,7 @@
       if (reason === "overLimit") return "share.failedTooLarge";
       if (reason === "changed") return "share.failedChanged";
       if (reason === "space") return by === "me" ? "share.failedSpaceMe" : "share.failedSpaceThem";
-      return by === "them" ? "share.failedThem" : incoming ? "share.failedSaveMe" : "share.failed";
+      return by === "them" ? "share.failedThem" : !incoming ? "share.failed" : hadTrouble && actions.hasOtherWay(item.transfer) ? "share.failedSaveMeDisk" : "share.failedSaveMe";
     }
 
     function drawTransfer(item) {
@@ -88,8 +91,12 @@
       const named = list ? [] : files.slice(0, MAX_NAMES).map((file) => el("li", {}, file.name, " ", el("span", { class: "muted" }, formatSize(file.size))));
       if (!list && files.length > MAX_NAMES) named.push(el("li", { class: "muted" }, tn("share.moreFiles", files.length - MAX_NAMES)));
       const tooLarge = incoming && status === "offered" && !actions.fits(transfer);
-      const said = tooLarge ? t("share.tooLarge", { max: formatSize(actions.largest) }) : outcome(item) && t(outcome(item));
-      const tone = status === "done" ? "ok" : status === "failed" || tooLarge ? "danger" : "";
+      const isAsked = incoming && status === "offered" && !tooLarge;
+      const saving = isAsked ? item.saving : null;
+      const otherWay = isAsked && (saving || hadTrouble) && actions.hasOtherWay(transfer);
+      const said = tooLarge ? t("share.tooLarge", { max: formatSize(actions.largest) })
+        : saving ? t(SAVING[saving]) : outcome(item) && t(outcome(item));
+      const tone = status === "done" ? "ok" : status === "failed" || tooLarge ? "danger" : saving === "closed" || saving === "noWindow" ? "warn" : "";
       item.bar = status === "moving" ? el("progress", { max: Math.max(1, total), value: transfer.moved, "aria-label": describe(transfer) }) : null;
       item.amount = status === "moving" ? el("p", { class: "muted small" }) : null;
       const asWhat = list && incoming && status === "offered" && !tooLarge
@@ -100,7 +107,11 @@
       const button = (label, action, name, tone = "") => buttons.push(el("button", { type: "button", class: `btn ${tone}`, "data-action": name, onclick: action }, t(label)));
       if (status === "offered" && incoming) {
         button("share.decline", () => actions.decline(number), "decline");
-        if (!tooLarge) button("share.accept", (event) => actions.accept(number, event.currentTarget), "accept", "btn-primary");
+        if (otherWay) button("share.asDownload", () => actions.accept(number, true), "download");
+        if (!tooLarge) {
+          button("share.accept", () => actions.accept(number, false), "accept", "btn-primary");
+          buttons.at(-1).disabled = saving === "asking";
+        }
       } else if (!isOver(status)) {
         button("share.stop", () => actions.cancel(number), "stop");
       }
@@ -161,6 +172,7 @@
         }
         const before = item.transfer;
         item.transfer = transfer;
+        if (transfer.status === "failed" && transfer.direction === "in" && transfer.by === "me" && transfer.reason === "error") hadTrouble = true;
         if (transfer.status !== before.status) {
           item.speed = [];
           redraw(item);
@@ -177,6 +189,19 @@
             while (item.speed.length > 2 && now - item.speed[0].at > SPEED_MS) item.speed.shift();
           }, 200);
         }
+      },
+      /**
+       * How far it is with a place for the files: "asking", "closed", "noWindow", or null for a download. Returns the
+       * number of this attempt. How it ended is told with that number, and only counts if nothing else was tried since.
+       */
+      setSaving(transfer, saving, attempt = null) {
+        const item = find(transfer);
+        if (attempt !== null && (item.attempt !== attempt || item.transfer.status !== "offered")) return attempt;
+        if (attempt === null) item.attempt = (item.attempt ?? 0) + 1;
+        else hadTrouble = true;
+        item.saving = saving;
+        redraw(item);
+        return item.attempt;
       },
       /** What is finished of a transfer stays on the disk, also when it stops early. */
       keepsPart(transfer) { find(transfer).keepsPart = true; },

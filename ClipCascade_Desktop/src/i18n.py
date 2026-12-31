@@ -223,6 +223,7 @@ STRINGS = {
         "found_use": "Use",
         "found_known": "{address} · you used it before",
         "found_here": "{address} · this computer",
+        "found_filled": "{address} · already filled in",
         "found_unnamed": "A server",
         "found_advice": (
             "Use this only in your own network. The address has to be one of those in the server's window."
@@ -295,6 +296,31 @@ STRINGS = {
             "When it starts and once a day, the app looks on GitHub for a newer version. "
             "Your name and account are not sent."
         ),
+
+        # Why the Share page cannot be opened (gui/share_window.py)
+        "share_window_title": "Share with someone else",
+        "share_check": "Check again",
+        "share_title.checking": "Asking the server…",
+        "share_text.checking": "In a moment you will see whether this server offers Share.",
+        "share_title.off": "Share is switched off on this server",
+        "share_text.off": (
+            "Your own devices still sync as usual.\n\n"
+            "If the server is your computer at home: close the server's window, then double-click start-server.bat in the folder “May chu”. "
+            "It switches Share on.\n\n"
+            "If someone else runs the server: ask them to set CC_SHARE_ENABLED=true and to start the server again."
+        ),
+        "share_title.older": "This server does not have Share yet",
+        "share_text.older": (
+            "Share needs a server of version 3.11.0 or newer. Your own devices still sync as usual.\n\n"
+            "If the server is your computer at home: install the server from the newest kit, as its guide says.\n\n"
+            "If someone else runs the server: ask them to update it and to set CC_SHARE_ENABLED=true."
+        ),
+        "share_title.newer": "This app is too old for Share here",
+        "share_text.newer": "The server has a newer Share than this app knows. Install the newest ClipCascade on this computer, then try again.",
+        "share_title.no_browser": "No browser opened",
+        "share_text.no_browser": "Open this page in your browser yourself: {url}",
+        "share_title.unknown": "The server has not answered",
+        "share_text.unknown": "So it is not known yet whether it offers Share. Check that the server is running and that this computer is online, then try again.",
 
         # A newer version (gui/update_window.py)
         "update_window_title": "New version",
@@ -1164,6 +1190,7 @@ STRINGS = {
         "found_use": "Dùng",
         "found_known": "{address} · bạn đã dùng",
         "found_here": "{address} · chính máy này",
+        "found_filled": "{address} · đã điền sẵn",
         "found_unnamed": "Một máy chủ",
         "found_advice": (
             "Chỉ dùng trong mạng của bạn. Hãy so địa chỉ này với địa chỉ ghi trong cửa sổ máy chủ."
@@ -1235,6 +1262,31 @@ STRINGS = {
             "Khi mở và mỗi ngày một lần, app xem trên GitHub đã có bản mới chưa. "
             "App không gửi tên hay tài khoản của bạn."
         ),
+
+        # Vì sao chưa mở được trang Chia sẻ
+        "share_window_title": "Chia sẻ với người khác",
+        "share_check": "Kiểm tra lại",
+        "share_title.checking": "Đang hỏi máy chủ…",
+        "share_text.checking": "Lát nữa bạn sẽ biết máy chủ này có Chia sẻ hay không.",
+        "share_title.off": "Máy chủ này đang tắt Chia sẻ",
+        "share_text.off": (
+            "Các thiết bị của bạn vẫn đồng bộ bình thường.\n\n"
+            "Nếu máy chủ là máy tính ở nhà bạn: đóng cửa sổ máy chủ, rồi bấm đúp start-server.bat trong thư mục “May chu”. "
+            "Tệp này bật sẵn Chia sẻ.\n\n"
+            "Nếu người khác quản lý máy chủ: nhờ họ đặt CC_SHARE_ENABLED=true rồi khởi động lại máy chủ."
+        ),
+        "share_title.older": "Máy chủ này chưa có Chia sẻ",
+        "share_text.older": (
+            "Chia sẻ cần máy chủ từ bản 3.11.0 trở lên. Các thiết bị của bạn vẫn đồng bộ bình thường.\n\n"
+            "Nếu máy chủ là máy tính ở nhà bạn: cài máy chủ trong bộ cài mới nhất, theo hướng dẫn đi kèm.\n\n"
+            "Nếu người khác quản lý máy chủ: nhờ họ cập nhật và đặt CC_SHARE_ENABLED=true."
+        ),
+        "share_title.newer": "App này quá cũ để dùng Chia sẻ ở đây",
+        "share_text.newer": "Máy chủ có bản Chia sẻ mới hơn app này. Cài ClipCascade bản mới nhất trên máy tính này rồi thử lại.",
+        "share_title.no_browser": "Chưa mở được trình duyệt",
+        "share_text.no_browser": "Bạn tự mở trang này trong trình duyệt: {url}",
+        "share_title.unknown": "Máy chủ chưa trả lời",
+        "share_text.unknown": "Vì vậy chưa biết máy chủ này có Chia sẻ hay không. Kiểm tra máy chủ đang chạy và máy tính này có mạng, rồi thử lại.",
 
         # Bản mới hơn
         "update_window_title": "Bản mới",

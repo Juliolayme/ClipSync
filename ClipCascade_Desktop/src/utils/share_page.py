@@ -1,11 +1,13 @@
-"""The server's Share page (docs/v1/SHARE.md), which the tray opens in the browser when the server offers it."""
+"""The server's Share page (docs/v1/SHARE.md), which the tray opens in the browser, or a window that says why it cannot."""
 import logging
 import threading
+import webbrowser
 from urllib.parse import urlsplit
 
 import requests
 
 from utils.ssl_helper import requests_verify_arg
+from utils.window_process import WindowProcess
 
 INFO_URL, PAGE_URL = "/share-info", "/share"
 TIMEOUT = (5, 8)  # Seconds to connect, then to wait for an answer.
@@ -14,52 +16,94 @@ TRIES = 3
 
 
 class SharePage:
+    """`state`: "on", "off" (switched off on the server), "older" (this server does not know it),
+    "newer" (this app is too old for it) or "unknown" (no answer that says so)."""
+
     def __init__(self, config):
         self._config = config
         self._lock = threading.Lock()
         self._question = 0  # Only the answer to the latest counts.
-        self.address = None  # Of the page; None while the server is not known to offer it.
+        self.state = "unknown"
+
+    @property
+    def address(self):
+        """Without a name and password that someone wrote in front of the host, or anything after the path."""
+        parts = urlsplit(self._config.data["server_url"])
+        return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')}{PAGE_URL}"
 
     def ask(self):
         """Find out again, in the background. Until then the last answer stays."""
+        threading.Thread(target=self._ask, args=(self._next_question(), TRIES), name="SharePage", daemon=True).start()
+
+    def ask_now(self):
+        """The same once, for somebody who waits. Without an answer the state is "unknown"."""
+        question = self._next_question()
+        if not self._ask(question, 1):
+            self._learn(question, "unknown")
+        return self.state
+
+    def _next_question(self):
         with self._lock:
             self._question += 1
-            question = self._question
-        threading.Thread(target=self._ask, args=(question,), name="SharePage", daemon=True).start()
+            return self._question
 
-    def _ask(self, question):
+    def _learn(self, question, state):
+        with self._lock:
+            if question == self._question:
+                self.state = state
+
+    def _ask(self, question, tries):
         wait = threading.Event().wait
-        for attempt in range(TRIES):
+        for attempt in range(tries):
             if attempt:
                 wait(RETRY_SEC)
             if question != self._question:
-                return
+                return True
             try:
-                offered = self._is_offered()
+                self._learn(question, self._look())
+                return True
             except (requests.RequestException, OSError) as error:
                 logging.info("No answer about the Share page (%s)", type(error).__name__)
-                continue
-            with self._lock:
-                if question == self._question:
-                    self.address = self._server() + PAGE_URL if offered else None
-            return
+        return False
 
-    def _server(self):
-        """Without a name and password that someone wrote in front of the host, or anything after the path."""
-        parts = urlsplit(self._config.data["server_url"])
-        return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')}"
-
-    def _is_offered(self):
-        # Everybody may ask this, so the session stays here. An older server leads to its sign-in page.
+    def _look(self):
+        # Everybody may ask this, so the session stays here.
         answer = requests.get(
             self._config.data["server_url"].rstrip("/") + INFO_URL, verify=requests_verify_arg(self._config),
             timeout=TIMEOUT, allow_redirects=False)
-        if answer.status_code in (429, 500, 502, 503, 504):  # Also another web server in front of one that is off.
-            raise requests.HTTPError(str(answer.status_code))
-        if answer.status_code != 200:
-            return False
-        try:
-            info = answer.json()
-        except ValueError:
-            return False
-        return isinstance(info, dict) and info.get("version") == 1 and info.get("enabled") is True
+        # An older server leads to its sign-in page. Anything else can come from whatever stands in front of the server.
+        if answer.status_code == 404 or (
+                answer.is_redirect and urlsplit(answer.headers["Location"]).path.endswith("/login")):
+            return "older"
+        info = answer.json() if answer.status_code == 200 else None
+        if not isinstance(info, dict) or not isinstance(info.get("enabled"), bool):
+            raise requests.RequestException("not the answer of a ClipCascade server")
+        if not info["enabled"]:
+            return "off"
+        return "on" if info.get("version") == 1 else "newer"
+
+
+def _run_window(connection, options):
+    """Entry point of the window process."""
+    from gui.share_window import run
+    run(connection, options)
+
+
+class SharePanel(WindowProcess):
+    """The window that says why this server has no such page. It looks again itself, and opens the page once there is one."""
+
+    def __init__(self, page, target=_run_window):
+        super().__init__(target, "ClipCascadeShare")
+        self.page = page
+
+    def _answer(self, request):
+        operation = request["op"]
+        if operation == "check":
+            return self.page.ask_now()
+        if operation == "open":
+            try:
+                return "" if webbrowser.open(self.page.address) else self.page.address
+            except Exception as error:
+                logging.error("Failed to open the browser: %s", error)
+                return self.page.address
+        raise ValueError("Unknown request")

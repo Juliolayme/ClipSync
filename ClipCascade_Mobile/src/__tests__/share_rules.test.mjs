@@ -49,12 +49,24 @@ test('a scanned code says what it is for', () => {
   ]) assert.deepEqual(read(text), {kind: 'foreign'}, text);
 });
 
-test('only a server that says so offers sharing', () => {
-  assert.deepEqual(rules.readShareInfo('{"version":1,"enabled":true,"stunUrl":"stun:a:1"}'), {stunUrl: 'stun:a:1'});
-  assert.deepEqual(rules.readShareInfo('{"version":1,"enabled":true}'), {stunUrl: ''});
-  for (const text of ['{"version":1,"enabled":false,"stunUrl":""}', '{"version":2,"enabled":true}', '{"version":1,"enabled":"true"}', '<html>', 'null', '7', '']) {
-    assert.equal(rules.readShareInfo(text), null, text);
-  }
+const HOME = 'https://clip.example/clip';
+const said = (text, status = 200, url = `${HOME}/share-info`) => rules.readShareInfo({text, status, url}, HOME);
+
+test('what a server says about sharing', () => {
+  assert.deepEqual(said('{"version":1,"enabled":true,"stunUrl":"stun:a:1"}'), {support: 'yes', stunUrl: 'stun:a:1'});
+  assert.deepEqual(said('{"version":1,"enabled":true}'), {support: 'yes', stunUrl: ''});
+  assert.equal(said('{"version":1,"enabled":false,"stunUrl":""}').support, 'off');
+  assert.equal(said('{"version":2,"enabled":false}').support, 'off');
+  assert.equal(said('{"version":2,"enabled":true}').support, 'newer');
+  // Before 3.11.0: nothing there, or the sign-in page for somebody who is not signed in any more.
+  assert.equal(said('{"status":404}', 404).support, 'older');
+  assert.equal(said('<html>', 200, `${HOME}/login`).support, 'older');
+  assert.equal(said('<html>', 200, `${HOME}/login?expired`).support, 'older');
+});
+
+test('what says nothing about the server is no answer', () => {
+  for (const [text, ...more] of [['<html>'], ['null'], ['7'], [''], ['{"version":1,"enabled":"true"}'], ['<html>', 502], ['{"enabled":true,"version":1}', 503],
+    ['<html>', 200, 'http://hotel.example/login'], ['{}', 429]]) assert.equal(said(text, ...more), null, text);
 });
 
 test('only a plain web address gets a button', () => {

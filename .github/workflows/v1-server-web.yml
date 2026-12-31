@@ -9,6 +9,7 @@ on:
       - "ClipCascade_Mobile/src/__tests__/**"
       - "ClipCascade_Desktop/src/tests/qr_fixtures.json"
       - "ClipCascade_Desktop/src/tests/keys_reference.py"
+      - "ClipCascade_Mobile/scripts/smoke/share_*"
       - "docs/v1/*_vectors.json"
       - "docs/v1/common_passwords.txt"
       - "scripts/v1/trial/*.bat"
@@ -112,7 +113,7 @@ jobs:
           python scripts/ci/older_server_check.py "$RUNNER_TEMP/older/$jar" "$jar"
 
   windows-first-password:
-    name: First administrator password on Windows
+    name: First administrator password and saving files on Windows
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -157,4 +158,7 @@ jobs:
           assert urllib.parse.urlsplit(answer.url).path == "/", answer.url
           print("The new password works.")
           PY
+          # The kit has Share on. A press with the mouse opens Chrome's own window for choosing where to save.
+          export CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe"
+          python "$GITHUB_WORKSPACE/ClipCascade_Server/web-tests/save_dialog_check.py" http://localhost:8080
           taskkill //F //IM java.exe

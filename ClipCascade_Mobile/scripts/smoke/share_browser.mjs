@@ -1,9 +1,10 @@
 /*
  * The real Share page in Chrome for the emulator check. Needs only Node and an installed Chrome.
  *
- *   node share_browser.mjs <download folder>
+ *   node share_browser.mjs <download folder> [--window]
  *
- * Reads one JSON command a line, {goto} or {run} or {wait} or {files} or {folder}, and answers with one line, see share_partner.py.
+ * With --window it can be seen, and has its own windows for choosing where to save.
+ * Reads one JSON command a line, {goto} or {run} or {press} or {wait} or {files} or {folder}, and answers with one line, see share_partner.py.
  */
 import {spawn} from 'node:child_process';
 import {mkdtempSync} from 'node:fs';
@@ -11,9 +12,10 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 
+const isSeen = process.argv.includes('--window');
 const chrome = spawn(process.env.CHROME || 'google-chrome', [
   // Without this first switch, direct connections depend on the machine's mDNS service.
-  '--disable-features=WebRtcHideLocalIpsWithMdns', '--headless=new', '--remote-debugging-pipe', '--no-sandbox', '--no-first-run', '--disable-gpu',
+  '--disable-features=WebRtcHideLocalIpsWithMdns', ...(isSeen ? ['--window-size=900,900', '--window-position=0,0'] : ['--headless=new']), '--remote-debugging-pipe', '--no-sandbox', '--no-first-run', '--disable-gpu',
   `--user-data-dir=${mkdtempSync(path.join(tmpdir(), 'chrome-'))}`, 'about:blank',
 ], {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
 chrome.on('exit', code => { console.error(`Chrome stopped with code ${code}`); process.exit(1); });
@@ -43,11 +45,11 @@ const {sessionId} = await call('Target.attachToTarget', {targetId, flatten: true
 for (const domain of ['Page', 'Runtime']) await call(`${domain}.enable`, {}, sessionId);
 await call('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: process.argv[2]});
 // Nobody can press the buttons of a file picker here, so files go through memory to the downloads.
-await call('Page.addScriptToEvaluateOnNewDocument', {source: `delete window.showSaveFilePicker; delete window.showDirectoryPicker;
+await call('Page.addScriptToEvaluateOnNewDocument', {source: `${isSeen ? '' : 'delete window.showSaveFilePicker; delete window.showDirectoryPicker;'}
   localStorage.setItem('clipcascade-language', 'vi');`}, sessionId);
 
 async function run(expression) {
-  const {result, exceptionDetails} = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, userGesture: true}, sessionId);
+  const {result, exceptionDetails} = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, userGesture: !isSeen}, sessionId);
   if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
   return result.value ?? null;
 }
@@ -59,6 +61,13 @@ const commands = {
     return commands.wait({wait: `location.href !== 'about:blank' && document.readyState === 'complete'`, seconds: 20});
   },
   run: command => run(command.run),
+  async press({press}) {
+    const [x, y] = await run(`(() => { const node = document.querySelector(${JSON.stringify(press)}); node.scrollIntoView({block: 'center'});
+      const {left, top, width, height} = node.getBoundingClientRect(); const place = [left + width / 2, top + height / 2];
+      if (node.disabled || !node.contains(document.elementFromPoint(...place))) throw new Error('Nobody can press ' + node.outerHTML); return place; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1}, sessionId);
+    return true;
+  },
   /** What the expression gives once that is something. */
   async wait({wait, seconds}) {
     for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) {

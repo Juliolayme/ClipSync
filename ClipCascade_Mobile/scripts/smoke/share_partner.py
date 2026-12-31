@@ -69,8 +69,8 @@ class Partner(_Program):
 class Browser(_Program):
     """The page itself."""
 
-    def __init__(self, folder):
-        super().__init__(HERE / "share_browser.mjs", folder)
+    def __init__(self, folder, *options):
+        super().__init__(HERE / "share_browser.mjs", folder, *options)
         self._answer(60)
 
     def _answer(self, timeout):
@@ -104,6 +104,11 @@ class Browser(_Program):
 
     def text(self, name):
         return self.run(f"document.getElementById('{name}').textContent")
+
+    def press(self, selector):
+        """With the mouse, as a person does. Unlike click(), this only reaches what can be seen and pressed."""
+        self.tell(press=selector)
+        return self._answer(60)
 
     def click(self, selector):
         return self.run(f"document.querySelector({json.dumps(selector)}).click()")

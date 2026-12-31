@@ -17,7 +17,7 @@ Mất khoảng 35 phút, chưa tính hai mục phải chờ. Ghi Đạt hoặc �
 | 7 | Mở lịch sử, chọn **Mẫu câu**, lưu một mẫu có `{ngày}` và `{tên}` rồi chép | App hỏi tên, cho xem trước, chép ra đúng | |
 | 8 | Chép một link Facebook, YouTube hoặc Shopee rồi chọn **Làm sạch link** trong lịch sử | Link mới ngắn hơn và vẫn mở đúng trang | |
 | 9 | Mở **Thiết bị đang đăng nhập…** ở khay, đăng xuất điện thoại | Khoảng 10 giây sau điện thoại báo **Đã bị đăng xuất**, lịch sử vẫn còn | |
-| 10 | Đăng xuất trên điện thoại, đứng cùng Wi-Fi với máy chủ | Màn hình đăng nhập hiện tên máy và địa chỉ. Bấm vào là điền xong địa chỉ | |
+| 10 | Mở máy chủ bằng **start-server.bat**. Đăng xuất trên điện thoại, đứng cùng Wi-Fi với máy chủ, chờ 10 giây | Màn hình đăng nhập hiện tên máy và địa chỉ. Địa chỉ đã có trong ô thì dòng đó ghi **đã điền sẵn**. Chưa có thì bấm vào là điền xong | |
 | 11 | Tắt bộ phát Wi-Fi một phút rồi bật lại | Khi có mạng, app trên điện thoại và máy tính khác tự nối lại trong khoảng một phút. Nếu máy chủ nhận địa chỉ mới thì có một dòng báo địa chỉ đó | |
 
 ## Mã QR và tab Chia sẻ, có từ bản 3.11.0

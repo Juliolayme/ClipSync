@@ -116,8 +116,19 @@ describe('the sign-in screen', () => {
     const offer = app.root.findAll(node => node.props.accessibilityLabel === 'Use Máy của Lan at 192.168.1.23:8080' && node.props.onPress)[0];
     await act(async () => offer.props.onPress());
     expect(field(0).value).toBe(NEW);
-    expect(texts()).not.toContain('Máy của Lan');
-    expect(texts()).toContain('https://192.168.1.8:8443');
+    expect(texts()).toEqual(expect.arrayContaining(['Máy của Lan', '192.168.1.23:8080 · you used it before · already filled in', 'https://192.168.1.8:8443']));
+    expect(app.root.findAll(node => node.props.accessibilityLabel === 'Use Máy của Lan at 192.168.1.23:8080')).toHaveLength(0);
+  });
+
+  // Trial 3.12.0: the address was there from before, so the server was left out, and finding seemed not to work.
+  test('shows the server whose address is there already, with nothing to press', async () => {
+    phone.write('server_url', NEW);
+    phone.home.nearby = nearby.slice(0, 1);
+    await start();
+    await shows(STRINGS.en['login.found']);
+    expect(field(0).value).toBe(NEW);
+    expect(texts()).toEqual(expect.arrayContaining(['Máy của Lan', '192.168.1.23:8080 · you used it before · already filled in']));
+    expect(app.root.findAll(node => /^Use /.test(node.props.accessibilityLabel ?? ''))).toHaveLength(0);
   });
 
   test('stays as it is without any, looks five times and then rests', async () => {
