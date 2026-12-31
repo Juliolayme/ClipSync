@@ -89,6 +89,8 @@ jobs:
             os: ubuntu-latest
           - check: devices
             os: windows-latest
+          - check: pins
+            os: ubuntu-latest
           - check: keys
             os: ubuntu-latest
           - check: keys

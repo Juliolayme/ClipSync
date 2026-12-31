@@ -58,6 +58,9 @@ internal class FileEngine(
         /** A message was left out. [why] is a word of docs/v1/KEYS.md, section 5. */
         fun dropped(why: String) = Unit
 
+        /** What another device says about pinned items (PinSync.js). Called in order and while the engine is locked. */
+        fun pins(from: String, body: JsonObject) = Unit
+
         /** The connection to the server has seen too many devices and has to be made anew. */
         fun renew() = Unit
     }
@@ -66,6 +69,9 @@ internal class FileEngine(
     private val clock = ScheduledThreadPoolExecutor(1) { Thread(it, "FileClock").apply { isDaemon = true } }
         .apply { removeOnCancelPolicy = true }
     private val key = sharedKey?.let(FileCrypto::signalKey)
+
+    /** Whether the server can read what devices say to each other. */
+    private val seals = sharedKey != null || accountKey != null
 
     private var signal: Signal? = null
     private var ownId: String? = null
@@ -104,7 +110,7 @@ internal class FileEngine(
             put("version", 1)
             put("name", name)
             put("kind", "android")
-            put("features", Feature.ALL)
+            put("features", if (seals) "${Feature.ALL} ${Feature.PINS}" else Feature.ALL)
             line?.let { put("session", it.name) }
         }.toString())
     }
@@ -252,6 +258,10 @@ internal class FileEngine(
     }
 
     private fun understood(from: String, plain: JsonObject) {
+        if (plain.text("op") == Feature.PINS) {
+            if (seals) host.pins(from, plain)
+            return
+        }
         val message = try {
             Body.parse(plain)
         } catch (_: IllegalArgumentException) {
@@ -412,17 +422,23 @@ internal class FileEngine(
     }
 
     /** False when there is no connection to the server, or when the device cannot read what this one sends. */
-    fun tell(device: Device, body: Body): Boolean = post(device.id) { from ->
+    fun tell(device: Device, body: Body): Boolean = say(device, body.toJson())
+
+    /** The same for a message about pinned items, which never leaves in the clear. */
+    @Synchronized fun sendPins(deviceId: String, body: JsonObject): Boolean =
+        seals && others().find { it.id == deviceId }?.takeIf { Feature.PINS in it.features }?.let { say(it, body) } ?: false
+
+    private fun say(device: Device, body: JsonObject): Boolean = post(device.id) { from ->
         when {
             accountKey != null -> seal(device, body)
-            key != null -> FileCrypto.seal(key, from, device.id, body.toJson())
-            else -> body.toJson()
+            key != null -> FileCrypto.seal(key, from, device.id, body)
+            else -> body
         }
     }
 
-    private fun seal(device: Device, body: Body): JsonObject? {
+    private fun seal(device: Device, body: JsonObject): JsonObject? {
         val receiver = SealedLine.name(device.session) ?: return null
-        val packet = line?.seal(Kind.SIGNAL, listOf(receiver), body.toJson().toString().toByteArray()) ?: return null
+        val packet = line?.seal(Kind.SIGNAL, listOf(receiver), body.toString().toByteArray()) ?: return null
         return buildJsonObject { put("sealed2", Letters.of(packet)) }
     }
 
@@ -582,6 +598,9 @@ internal class FileEngine(
 
     @Synchronized fun state(): JsonObject = buildJsonObject {
         put("connected", devices != null)
+        // For pinned items: a new name means a new connection.
+        put("self", ownId)
+        put("seals", seals)
         // Some device of the account seals with another key.
         put("otherKey", otherKey)
         // An older server does not pass on what the apps can do, not even to the app itself.
@@ -593,6 +612,7 @@ internal class FileEngine(
                     put("name", device.name)
                     put("kind", device.kind)
                     put("folders", Feature.FOLDERS in device.features)
+                    put("pins", Feature.PINS in device.features)
                 })
             }
         })

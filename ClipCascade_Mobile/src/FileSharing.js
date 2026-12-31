@@ -11,7 +11,7 @@ import {isMoving, isOver, isWaiting, percent, transferStatus, transferTitle, wai
 import {currentLanguage, t} from './I18n';
 
 const native = NativeModules.FileSharing;
-const NOTHING = {support: 'unknown', connected: false, words: false, otherKey: false, devices: [], transfers: []};
+const NOTHING = {support: 'unknown', connected: false, self: null, seals: false, words: false, otherKey: false, devices: [], transfers: []};
 const SETTLE_MS = 2000;
 
 const parse = json => {
@@ -36,6 +36,16 @@ const subscribe = listener => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+
+/* For pinned items, PinSync.js: the devices, and a way to say something to them that the server cannot read. */
+
+export const onDevicesChanged = subscribe;
+export const connectedDevices = () => {
+  const {connected, self, seals, devices} = current;
+  return {self: connected && seals ? self : null, devices: devices.filter(device => device.pins).map(device => device.id)};
+};
+export const onPinMessage = listener => DeviceEventEmitter.addListener('PINS', ({from, body}) => listener(from, JSON.parse(body)));
+export const sendPinMessage = (deviceId, body) => native.sendPins(deviceId, JSON.stringify(body));
 
 export const useFileSharing = () => useSyncExternalStore(subscribe, () => current);
 

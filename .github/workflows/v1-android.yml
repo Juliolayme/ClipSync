@@ -16,6 +16,7 @@ on:
       - "docs/v1/update_vectors.json"
       - "docs/v1/find_vectors.json"
       - "docs/v1/keys_vectors.json"
+      - "docs/v1/pins_vectors.json"
       - "docs/v1/common_passwords.txt"
       - "ClipCascade_Desktop/src/tests/keys_reference.py"
       - "ClipCascade_Desktop/src/tests/fake_key_server.py"

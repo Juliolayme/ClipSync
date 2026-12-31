@@ -26,7 +26,7 @@ class Config:
         "send_clipboard", "receive_clipboard",
         "hide_login_success_dialog", "use_keyring",
         "language", "history_enabled", "history_hotkey",
-        "receive_files", "device_name", "update_choice", "pause", "program_rules", "plain_text_hotkey",
+        "receive_files", "device_name", "sync_pins", "update_choice", "pause", "program_rules", "plain_text_hotkey",
         "server_id", "server_known", "server_known_at", "accountNotes",
     })
 
@@ -73,6 +73,7 @@ class Config:
             "plain_text_hotkey": "",  # Windows only; off unless the user turns it on
             "pause": None,  # Until when nothing is read or sent by itself (utils/pause.py)
             "program_rules": [],  # Programs whose copies stay here: {"name", "keep"} (utils/programs.py)
+            "sync_pins": True,  # Pinned items of the history are the same on all devices (pins/service.py)
             "receive_files": True,  # Files sent straight from the user's other devices
             "update_choice": {},  # The newer version the user was told about, and what they said (utils/update_checker.py)
             "device_name": "",  # What those devices call this one; empty for the computer's name

@@ -169,6 +169,13 @@ class HistoryService:
         if store is not None:
             store.set_pinned(item_id, pinned)
             self._changed()
+            if pinned and self.config.data.get("sync_pins", True):
+                return store.stays_here(item_id)
+        return None
+
+    def pins_changed(self):
+        """Another device has pinned or unpinned something (pins/service.py)."""
+        self._changed()
 
     def delete(self, item_id):
         store = self.store()

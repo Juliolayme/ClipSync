@@ -1,0 +1,1002 @@
+{
+ "names": [
+  {
+   "kind": "text",
+   "content": "YQ==",
+   "id": "typeBEsobvcr6wjGzmiPcTaeG7_gUfE5yuYB3ha_uSLs"
+  },
+  {
+   "kind": "text",
+   "content": "beG6rXQga2jhuql1IFdpLUZpOiAxMjM0NTY3OA==",
+   "id": "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ"
+  },
+  {
+   "kind": "text",
+   "content": "ZMOybmcgMQ0KZMOybmcgMgo=",
+   "id": "thcMPGyeezAm0pHWlJhB_0uxEkpKRoZ0cgAiGJo23tfA"
+  },
+  {
+   "kind": "text",
+   "content": "8J+UkQ==",
+   "id": "txcdVIUAnSPUj7uLxXXTxDzisuxNOvQJtV3eVjD34Yss"
+  },
+  {
+   "kind": "image",
+   "content": "iVBORyBub3QgcmVhbGx5",
+   "id": "iqGJtJ8sTK6Ca3vg1U8L5cje2hm69OgVPrhg3NrXeF4Y"
+  }
+ ],
+ "take": [
+  {
+   "what": "nothing known, pinned there",
+   "mine": null,
+   "theirs": [
+    1,
+    1
+   ],
+   "after": {
+    "n": 1,
+    "p": 1,
+    "row": null,
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "nothing known, unpinned there",
+   "mine": null,
+   "theirs": [
+    2,
+    0
+   ],
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": null,
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "larger number wins, unpinned",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2,
+    0
+   ],
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "larger number wins, pinned",
+   "mine": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    3,
+    1
+   ],
+   "after": {
+    "n": 3,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "smaller number loses",
+   "mine": {
+    "n": 3,
+    "p": 0,
+    "row": null,
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2,
+    1
+   ],
+   "after": {
+    "n": 3,
+    "p": 0,
+    "row": null,
+    "gone": false,
+    "size": 5
+   },
+   "believed": false
+  },
+  {
+   "what": "both changed at once: pinned wins",
+   "mine": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2,
+    1
+   ],
+   "after": {
+    "n": 2,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "both changed at once, seen from the other side",
+   "mine": {
+    "n": 2,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2,
+    0
+   ],
+   "after": {
+    "n": 2,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": false
+  },
+  {
+   "what": "the same again changes nothing",
+   "mine": {
+    "n": 2,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2,
+    1
+   ],
+   "after": {
+    "n": 2,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": false
+  },
+  {
+   "what": "cleared here and nothing new there",
+   "mine": {
+    "n": 2,
+    "p": 1,
+    "row": null,
+    "gone": true,
+    "size": 5
+   },
+   "theirs": [
+    2,
+    1
+   ],
+   "after": {
+    "n": 2,
+    "p": 1,
+    "row": null,
+    "gone": true,
+    "size": 5
+   },
+   "believed": false
+  },
+  {
+   "what": "cleared here, then pinned anew there",
+   "mine": {
+    "n": 2,
+    "p": 1,
+    "row": null,
+    "gone": true,
+    "size": 5
+   },
+   "theirs": [
+    4,
+    1
+   ],
+   "after": {
+    "n": 4,
+    "p": 1,
+    "row": null,
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "cleared here, unpinned there",
+   "mine": {
+    "n": 2,
+    "p": 1,
+    "row": null,
+    "gone": true,
+    "size": 5
+   },
+   "theirs": [
+    3,
+    0
+   ],
+   "after": {
+    "n": 3,
+    "p": 0,
+    "row": null,
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "the last number, unpinned there",
+   "mine": {
+    "n": 2147483648,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2147483648,
+    0
+   ],
+   "after": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "the last number, pinned there",
+   "mine": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2147483648,
+    1
+   ],
+   "after": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": false
+  },
+  {
+   "what": "a new pin that the other one has heard of",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    2,
+    0
+   ],
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "a new pin, unpinned there long ago",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    2,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 3,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "believed": false
+  },
+  {
+   "what": "a new pin, the same number there",
+   "mine": {
+    "n": 4,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    4,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 5,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "believed": false
+  },
+  {
+   "what": "a new pin with a larger number",
+   "mine": {
+    "n": 5,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    4,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 5,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "believed": false
+  },
+  {
+   "what": "a pin that is not new, unpinned while apart",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "theirs": [
+    2,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "a new pin, pinned there as well",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    3,
+    1,
+    "apart"
+   ],
+   "after": {
+    "n": 3,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  },
+  {
+   "what": "a new pin against the last number",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "theirs": [
+    2147483648,
+    0,
+    "apart"
+   ],
+   "after": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "believed": true
+  }
+ ],
+ "person": [
+  {
+   "what": "pin, first time",
+   "do": "pin",
+   "mine": null,
+   "after": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   }
+  },
+  {
+   "what": "pin again after unpinning",
+   "do": "pin",
+   "mine": {
+    "n": 4,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 5,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   }
+  },
+  {
+   "what": "pin what was cleared here",
+   "do": "pin",
+   "mine": {
+    "n": 4,
+    "p": 1,
+    "row": null,
+    "gone": true,
+    "size": 5
+   },
+   "after": {
+    "n": 5,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   }
+  },
+  {
+   "what": "pin what is pinned and wanted",
+   "do": "pin",
+   "mine": {
+    "n": 4,
+    "p": 1,
+    "row": null,
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 4,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
+   "what": "pin at the last number",
+   "do": "pin",
+   "mine": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 2147483648,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
+   "what": "unpin",
+   "do": "unpin",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
+   "what": "unpin a new pin",
+   "do": "unpin",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5,
+    "new": true
+   },
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
+   "what": "unpin twice",
+   "do": "unpin",
+   "mine": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
+   "what": "delete a pinned one",
+   "do": "delete",
+   "mine": {
+    "n": 1,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": null,
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
+   "what": "delete an unpinned one",
+   "do": "delete",
+   "mine": {
+    "n": 2,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 2,
+    "p": 0,
+    "row": null,
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
+   "what": "clear, pinned",
+   "do": "clear",
+   "mine": {
+    "n": 3,
+    "p": 1,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 3,
+    "p": 1,
+    "row": null,
+    "gone": true,
+    "size": 5
+   }
+  },
+  {
+   "what": "clear, unpinned",
+   "do": "clear",
+   "mine": {
+    "n": 3,
+    "p": 0,
+    "row": "a",
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 3,
+    "p": 0,
+    "row": null,
+    "gone": false,
+    "size": 5
+   }
+  },
+  {
+   "what": "clear, wanted",
+   "do": "clear",
+   "mine": {
+    "n": 3,
+    "p": 1,
+    "row": null,
+    "gone": false,
+    "size": 5
+   },
+   "after": {
+    "n": 3,
+    "p": 1,
+    "row": null,
+    "gone": true,
+    "size": 5
+   }
+  }
+ ],
+ "goodMessages": [
+  {
+   "op": "pins",
+   "state": []
+  },
+  {
+   "op": "pins",
+   "state": [
+    [
+     "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+     3,
+     3,
+     28
+    ],
+    [
+     "iqGJtJ8sTK6Ca3vg1U8L5cje2hm69OgVPrhg3NrXeF4Y",
+     1,
+     1,
+     17
+    ],
+    [
+     "typeBEsobvcr6wjGzmiPcTaeG7_gUfE5yuYB3ha_uSLs",
+     2,
+     0,
+     1
+    ]
+   ],
+   "ask": true
+  },
+  {
+   "op": "pins",
+   "get": "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+   "at": 0
+  },
+  {
+   "op": "pins",
+   "get": "iqGJtJ8sTK6Ca3vg1U8L5cje2hm69OgVPrhg3NrXeF4Y",
+   "at": 240000
+  },
+  {
+   "op": "pins",
+   "none": "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 0,
+   "size": 9,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": 60,
+   "data": "eGluIGNow6Bv"
+  }
+ ],
+ "badMessages": [
+  {
+   "op": "pins"
+  },
+  {
+   "op": "pins",
+   "get": "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+   "at": 1
+  },
+  {
+   "op": "pins",
+   "get": "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+   "at": -30000
+  },
+  {
+   "op": "pins",
+   "get": "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ"
+  },
+  {
+   "op": "pins",
+   "get": "xLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+   "at": 0
+  },
+  {
+   "op": "pins",
+   "get": "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ=",
+   "at": 0
+  },
+  {
+   "op": "pins",
+   "none": 7
+  },
+  {
+   "op": "pins",
+   "state": "no"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 9,
+   "size": 9,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": 60,
+   "data": "eGluIGNow6Bv"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 30000,
+   "size": 9,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": 60,
+   "data": "eGluIGNow6Bv"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 0,
+   "size": 10,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": 60,
+   "data": "eGluIGNow6Bv"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 0,
+   "size": 0,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": 60,
+   "data": "eGluIGNow6Bv"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 0,
+   "size": 1000001,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": 60,
+   "data": "eGluIGNow6Bv"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 0,
+   "size": 9,
+   "sum": "abc",
+   "age": 60,
+   "data": "eGluIGNow6Bv"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 0,
+   "size": 9,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": 60,
+   "data": "?"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 0,
+   "size": 9,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": -1,
+   "data": "eGluIGNow6Bv"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 0,
+   "size": 9,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": true,
+   "data": "eGluIGNow6Bv"
+  },
+  {
+   "op": "pins",
+   "part": "tiq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "at": 0,
+   "size": 9,
+   "sum": "iq7NBthcf3Q9NUXnuGXzBTxkdZH5WRnBwLADBG1HV6o",
+   "age": 60,
+   "data": null
+  }
+ ],
+ "entries": {
+  "in": [
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    3,
+    3,
+    28
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    0,
+    1,
+    28
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    true,
+    1,
+    28
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    1.5,
+    1,
+    28
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    2147483649,
+    1,
+    28
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    1,
+    2,
+    28
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    1,
+    4,
+    28
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    1,
+    1,
+    0
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    1,
+    1,
+    1000001
+   ],
+   [
+    "iqGJtJ8sTK6Ca3vg1U8L5cje2hm69OgVPrhg3NrXeF4Y",
+    1,
+    1,
+    10485760
+   ],
+   [
+    "iqGJtJ8sTK6Ca3vg1U8L5cje2hm69OgVPrhg3NrXeF4Y",
+    1,
+    1,
+    10485761
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQ",
+    1,
+    1,
+    5
+   ],
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    1,
+    1
+   ],
+   "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+   null,
+   {},
+   [
+    7,
+    1,
+    1,
+    1
+   ]
+  ],
+  "kept": [
+   [
+    "tLSKiRTvbt4VkOSVtjvABKVzOUJKzyYhY9kEljgBCNQQ",
+    3,
+    3,
+    28
+   ],
+   [
+    "iqGJtJ8sTK6Ca3vg1U8L5cje2hm69OgVPrhg3NrXeF4Y",
+    1,
+    1,
+    10485760
+   ]
+  ]
+ },
+ "limits": {
+  "text": 1000000,
+  "image": 10485760,
+  "images": 104857600,
+  "pinned": 1000,
+  "unpinned": 1000,
+  "page": 500,
+  "part": 30000,
+  "parts": 8
+ }
+}

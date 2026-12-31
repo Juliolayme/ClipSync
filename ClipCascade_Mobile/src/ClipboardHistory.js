@@ -7,9 +7,11 @@ import {useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {legacyContent} from './BinaryProtocol';
 import {base64ContentSize} from './TransferLimits';
 import {isClipboardSyncEnabled} from './DevicePreferences';
+import {getDataFromAsyncStorage} from './AsyncStorageManagement';
+import * as rules from './PinRules';
 import {
-  INLINE_TEXT, addEntry, canRecord, longTextsToSearch, normalizeSearch, parseEntries, pruneEntries, removeEntry,
-  searchEntries, searchText, serializeEntries, togglePin, touchEntry,
+  INLINE_TEXT, addEntry, addPinned, canRecord, longTextsToSearch, normalizeSearch, parseEntries, pruneEntries, removeEntry,
+  searchEntries, searchText, serializeEntries, setPinned, togglePin, touchEntry,
 } from './HistoryRules';
 
 const store = NativeModules.ClipboardHistory;
@@ -17,6 +19,11 @@ const store = NativeModules.ClipboardHistory;
 let state = {status: 'loading', entries: []};
 const listeners = new Set();
 let queue = Promise.resolve();
+
+// What is known about pinned items on the person's other devices, for each
+// account of this phone (docs/v1/PINS.md). Kept in the same file as the list.
+let tables = {};
+let account = null; // whose pins are shared
 
 const publish = next => {
   state = next;
@@ -37,12 +44,14 @@ const moveLongTexts = entries => Promise.all(entries.map(async entry =>
 const load = async () => {
   if (state.status === 'ready') return state.entries;
   try {
-    const {entries: saved, removed} = pruneEntries(parseEntries(await store.readIndex()), Date.now());
+    const index = await store.readIndex();
+    const {entries: saved, removed} = pruneEntries(parseEntries(index), Date.now());
+    tables = rules.parseTables(index);
     let entries = saved;
     try {
       const tidy = await moveLongTexts(saved);
       if (removed.length || tidy.some((entry, index) => entry !== saved[index])) {
-        await store.writeIndex(serializeEntries(tidy));
+        await store.writeIndex(serializeEntries(tidy, tables));
         await store.deleteItems(removed);
       }
       entries = tidy;
@@ -63,8 +72,9 @@ const load = async () => {
   }
 };
 
-const save = async (entries, removed = []) => {
-  await store.writeIndex(serializeEntries(entries));
+const save = async (entries, removed = [], pins = tables) => {
+  await store.writeIndex(serializeEntries(entries, pins));
+  tables = pins;
   publish({status: 'ready', entries});
   if (removed.length) await store.deleteItems(removed);
 };
@@ -136,20 +146,213 @@ export const copyNewText = async text => {
   recordHistory({type: 'text', content: text, source: 'local'});
 };
 
-export const togglePinned = id =>
-  enqueue(async () => save(togglePin(await load(), id)));
+// Answers why an item is pinned on this phone only: 'tooLarge', 'tooMany' or null.
+export const togglePinned = id => enqueue(async () => {
+  const entries = togglePin(await loadPins(), id, Date.now());
+  const pins = copyOf(tables);
+  const table = pins[account];
+  const entry = entries.find(item => item.id === id);
+  const known = table && pinOf(table, id);
+  if (known) {
+    if (entry.pinned) rules.pin(table, known, id, table[known].size);
+    else rules.unpin(table, known);
+  } else if (table && entry?.pinned) {
+    await takeIn(table, entry);
+  }
+  await save(entries, [], pins);
+  if (!table || !entry?.pinned || pinOf(table, id)) return null;
+  return tooLarge.has(id) ? 'tooLarge' : unread.has(id) ? null : 'tooMany';
+});
 
-export const deleteFromHistory = id =>
-  enqueue(async () => save(removeEntry(await load(), id), [id]));
+export const deleteFromHistory = id => enqueue(async () => {
+  const entries = await loadPins();
+  const pins = copyOf(tables);
+  const known = pins[account] && pinOf(pins[account], id);
+  if (known) rules.unpin(pins[account], known, false);
+  await save(removeEntry(entries, id), [id], pins);
+});
 
 // Also the way out when the saved items can no longer be unlocked.
 export const clearHistory = () => enqueue(async () => {
+  await loadPins().catch(() => {}); // For the table. It is gone when it cannot be opened.
   await store.clear();
   thumbnails.clear();
-  publish({status: 'ready', entries: []});
+  // The other devices keep what is pinned there, and it does not come back here by itself.
+  const pins = copyOf(tables);
+  Object.values(pins).forEach(rules.clear);
+  if (Object.keys(pins).length) await save([], [], pins);
+  else publish({status: 'ready', entries: []});
   // A picture copied from the list lies unencrypted in the cache, where other
   // apps read it when pasting.
   await NativeModules.NativeBridgeModule.forgetClipboardImage();
+});
+
+/* Pinned items on several devices, for PinSync.js */
+
+const copyOf = pins => JSON.parse(JSON.stringify(pins));
+// The id under which the other devices know an item of this list.
+const pinOf = (table, row) => Object.keys(table).find(id => table[id].row === row);
+const textInList = entry => (entry.type === 'text' && !entry.hash ? entry.text : null);
+
+// Looked at once, because reading them takes long. Their size does not change.
+const tooLarge = new Set();
+// Could not be read, until the next connection.
+const unread = new Set();
+
+// Shares an item that is pinned here, unless it is too large.
+const takeIn = async (table, entry) => {
+  try {
+    const {hash, size} = await store.readPiece(entry.id, entry.type, textInList(entry), 0, 0);
+    const id = rules.nameOf(entry.type, hash, size);
+    if (id) rules.pin(table, id, entry.id, size);
+    else tooLarge.add(entry.id);
+  } catch {
+    unread.add(entry.id);
+    console.warn('A pinned item could not be read');
+  }
+};
+
+// What is pinned here and not in the table yet. Not what belongs to another account of this phone.
+const compare = async (pins, entries) => {
+  const table = pins[account];
+  const known = new Set(Object.entries(pins).flatMap(([name, other]) =>
+    Object.values(other).filter(entry => name === account || entry.p).map(entry => entry.row)));
+  for (const entry of entries) {
+    if (rules.pinnedCount(table) >= rules.MAX_PINNED) break;
+    if (entry.pinned && !known.has(entry.id) && !tooLarge.has(entry.id) && !unread.has(entry.id)) await takeIn(table, entry);
+  }
+};
+
+const saveChanged = async (entries, pins) => {
+  if (entries !== state.entries || JSON.stringify(pins) !== JSON.stringify(tables)) await save(entries, [], pins);
+};
+
+// The list, with the table of the account that is signed in, or was the last one. It does not
+// need a connection: a pin belongs to the account under which it was made.
+const loadPins = async () => {
+  const entries = await load();
+  const username = await getDataFromAsyncStorage('username');
+  if (!username || username === account) return entries;
+  account = username;
+  try {
+    await openTable(entries);
+  } catch (error) {
+    account = null;
+    throw error;
+  }
+  return entries;
+};
+
+// Something else may have changed the items since the table was written, such as an older version of the app.
+const openTable = async entries => {
+  const pins = copyOf(tables);
+  const table = pins[account] ??= {};
+  const items = new Map(entries.map(entry => [entry.id, entry]));
+  for (const id of Object.keys(table)) {
+    const {row, p, size} = table[id];
+    if (row === null) continue;
+    if (!items.has(row)) Object.assign(table[id], {row: null, gone: p === 1});
+    else if (p && !items.get(row).pinned) rules.unpin(table, id);
+    else if (!p && items.get(row).pinned && !isPinnedByAnother(row)) rules.pin(table, id, row, size);
+  }
+  await compare(pins, entries);
+  await saveChanged(entries, pins);
+};
+const isPinnedByAnother = row => Object.entries(tables).some(([name, table]) =>
+  name !== account && Object.values(table).some(entry => entry.p && entry.row === row));
+
+// Connected.
+export const beginPins = () => enqueue(async () => {
+  unread.clear();
+  await loadPins();
+});
+
+// The other devices know all of the table now.
+export const pinsCompared = () => enqueue(async () => {
+  const entries = await loadPins();
+  const pins = copyOf(tables);
+  rules.compared(pins[account]);
+  await saveChanged(entries, pins);
+});
+
+// The table, with everything that has been pinned since. Not to be changed.
+export const readPins = () => enqueue(async () => {
+  const entries = await loadPins();
+  const pins = copyOf(tables);
+  await compare(pins, entries);
+  await saveChanged(entries, pins);
+  return tables[account];
+});
+
+// What another device knows, as in a message. Answers with what was news here.
+export const takePins = (told, apart) => enqueue(async () => {
+  let entries = await loadPins();
+  const pins = copyOf(tables);
+  await compare(pins, entries);
+  const table = pins[account];
+  const news = told.filter(([id, n, flags, size]) => {
+    const p = flags & rules.PINNED;
+    if (!rules.take(table, id, n, p, size, apart)) return false;
+    const {row} = table[id];
+    if (row !== null && !entries.some(entry => entry.id === row)) table[id].row = null; // It became too old meanwhile.
+    else if (row !== null) entries = setPinned(entries, row, p === 1, Date.now());
+    return true;
+  });
+  await saveChanged(entries, pins);
+  return news;
+});
+
+// {data, size, sum, age} from `at` on, or null for what cannot be had from here.
+export const readPin = (id, at) => enqueue(async () => {
+  const entries = await loadPins();
+  const {p, row} = tables[account]?.[id] ?? {};
+  const entry = p ? entries.find(item => item.id === row) : null;
+  if (!entry) return null;
+  const {data, size, hash} = await store.readPiece(entry.id, entry.type, textInList(entry), at, rules.PARTS * rules.PART);
+  return {data, size, sum: rules.letters(hash), age: (Date.now() - entry.at) / 1000};
+}).catch(() => null);
+
+// The content of a wanted pin, as Base64. False when it was damaged on its way.
+export const pinArrived = (id, base64, sum, age) => enqueue(async () => {
+  const entries = await loadPins();
+  if (!tables[account]?.[id] || !rules.isWanted(tables[account][id])) return true; // Unpinned or deleted meanwhile.
+  const type = rules.typeOf(id);
+  const item = newId();
+  const whole = type === 'text' ? await store.readArrived(base64) : null;
+  if (whole && (rules.letters(whole.hash) !== sum || id.slice(1) !== sum)) return false;
+  const pins = copyOf(tables);
+  const table = pins[account];
+  let entry = {id: item, type, source: 'remote', at: Date.now() - age * 1000, text: '', length: 0, bytes: 0, hash: ''};
+  try {
+    if (whole) {
+      if (!canRecord({type, length: whole.text?.trim() ? whole.text.length : 0})) throw Object.assign(new Error('No text'), {code: 'NO_TEXT'});
+      entry = await addText({...entry, length: whole.text.length}, whole.text);
+    } else {
+      entry = {...entry, ...(await store.putImage(item, base64))};
+      if (rules.letters(entry.hash) !== sum) {
+        await store.deleteItems([item]);
+        return false;
+      }
+    }
+  } catch (error) {
+    if (error?.code !== 'NO_TEXT' && error?.code !== 'NOT_AN_IMAGE') throw error;
+    table[id].gone = true; // The same content would come again each time.
+    await saveChanged(entries, pins);
+    return true;
+  }
+  const added = addPinned(entries, entry);
+  const other = pinOf(table, added.id);
+  if (other) table[other].row = null;
+  if (other && table[other].p) {
+    // Two names for the same content. Every device lets go of the same one.
+    const [kept, left] = [id, other].sort();
+    rules.unpin(table, left, false);
+    table[kept].row = added.id;
+  } else {
+    table[id].row = added.id;
+  }
+  await save(added.entries, added.id === item ? [] : [item], pins);
+  return true;
 });
 
 const subscribe = listener => {
@@ -169,6 +372,8 @@ const prepareSearch = async isWanted => {
     if (long.length) await store.prepareSearch(long);
   }
 };
+
+export const onHistoryChanged = subscribe;
 
 export function useHistory() {
   const value = useSyncExternalStore(subscribe, () => state);

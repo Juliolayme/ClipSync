@@ -1879,7 +1879,7 @@ class Walk:
         end = time.time() + 60
         while not self.computer.phone_id and time.time() < end:
             time.sleep(0.5)
-        if self.computer.phone_features != "resume folders":
+        if self.computer.phone_features != "resume folders pins":
             problem(f"The phone says that it can do: {self.computer.phone_features}")
 
     def in_background(self, action):
@@ -2319,12 +2319,92 @@ class Walk:
         if asked.text == "Allow":
             tap_node(asked)
         wait_for(t("sync.connected"), timeout=60)
-        self.real = RealComputer(f"http://localhost:{self.port}", "admin", self.password, "Máy tính thật", ADB)
+        self.real = RealComputer(f"http://localhost:{self.port}", "admin", self.password, "Máy tính thật", ADB, pins=True)
         found = self.real.phone()
         print("the computer sees", found)
-        if set(found["features"]) != {"resume", "folders"}:
+        if set(found["features"]) != {"resume", "folders", "pins"}:
             problem(f"The phone says that it can do: {found['features']}")
         self.film = os.urandom(1024 * 1024) * 24
+
+    def pin_button(self, beside, label):
+        """The one in the row of this text."""
+        row = wait_for(beside)
+        return min((n for n in read_nodes() if n.label == t(label)), key=lambda n: abs(n.center[1] - row.center[1]))
+
+    def pinned_items_are_the_same_on_both(self):
+        """The whole app here, the desktop app's own code there, the real server in between (docs/v1/PINS.md)."""
+        def there(condition, what, seconds=30):
+            end = time.time() + seconds
+            while not condition():
+                if time.time() > end:
+                    fail(f"Not on the computer after {seconds} s: {what}, but {self.real.pinned()}")
+                time.sleep(0.2)
+
+        long = "Mục dài đầu tiên " + "nội dung cần giữ lại " * 20_000
+        self.real.pin("Ghim trên máy tính")
+        self.real.pin(gradient_png(1200, 900))
+        self.real.pin(long)
+        open_tab("history")
+        wait_for("Ghim trên máy tính", timeout=40)
+        wait_for(t("history.imageSize", width=1200, height=900), timeout=40)
+        wait_until(lambda nodes: any(n.text.startswith("Mục dài đầu tiên") for n in nodes), "the long text", 60)
+        nodes = screen("pins-from-the-computer", "light")
+        if sum(n.label == t("history.unpin") for n in nodes) != 3:
+            problem("Not everything from the computer is pinned")
+        print_screen()
+        if clipboard() == "Ghim trên máy tính":
+            problem("A pinned item went to the clipboard")
+        launch()  # The clipboard is read by another app.
+        open_tab("history")
+
+        # Unpinned here, it is unpinned there; what is deleted there is only unpinned here.
+        tap_node(self.pin_button("Ghim trên máy tính", "history.unpin"))
+        there(lambda: "Ghim trên máy tính" not in self.real.pinned(), "the unpin")
+        store = self.real.history.store()
+        picture = next(item for item in store.list() if item["kind"] == "image")
+        self.real.history.delete(picture["id"])
+        wait_until(lambda nodes: sum(n.label == t("history.unpin") for n in nodes) == 1, "the picture to be unpinned")
+        wait_for(t("history.imageSize", width=1200, height=900))
+
+        # Without a network both go on by themselves, and meet again afterwards.
+        airplane_mode(True)
+        tap_node(self.pin_button("Ghim trên máy tính", "history.pin"))
+        self.real.pin("Ghim lúc mất mạng")
+        time.sleep(3)
+        airplane_mode(False)
+        there(lambda: "Ghim trên máy tính" in self.real.pinned(), "the pin from the time without a network", 120)
+        wait_for("Ghim lúc mất mạng", timeout=60)
+
+        # Switched off: nothing comes. On again: everything.
+        def switch():
+            open_tab("settings")
+            tap_node(reveal(t("settings.syncPins")))
+            time.sleep(1)
+        switch()
+        screen("settings-pins", "light")
+        self.real.pin("Ghim lúc đang tắt")
+        time.sleep(3)
+        open_tab("history")
+        if find(read_nodes(), "Ghim lúc đang tắt"):
+            problem("A pinned item came although that is switched off")
+        switch()
+        open_tab("history")
+        wait_for("Ghim lúc đang tắt", timeout=30)
+
+        # The app ends and begins again: the table is still there, and nothing changes.
+        before = self.real.pinned()
+        shell("am", "force-stop", APP)
+        launch()
+        open_tab("history")
+        wait_for("Ghim lúc đang tắt", timeout=60)
+        wait_for(t("tab.home"))
+        open_tab("home")
+        if find(read_nodes(), t("sync.start")):
+            tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=90)
+        time.sleep(5)
+        if self.real.pinned() != before:
+            problem(f"A new start of the app changed the pins: {before} → {self.real.pinned()}")
 
     def all_is_quiet(self):
         """Back in the network, a phone uses mobile data first and its Wi-Fi a moment later: a new connection each time."""
@@ -4594,6 +4674,7 @@ class Walk:
     PARTS["find"] = [a_server_in_the_network_is_offered, the_server_moves_and_is_found_again]
     PARTS["computer"] = [
         the_real_computer_is_there,
+        pinned_items_are_the_same_on_both,
         breaks_on_the_way_from_the_real_computer,
         breaks_on_the_way_to_the_real_computer,
         cancelled_while_the_real_computer_waits,

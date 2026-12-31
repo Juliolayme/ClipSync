@@ -80,6 +80,17 @@ def _pause(app, request):
     return app.pause.snapshot()
 
 
+def _pins(app, request):
+    """Everything the history window can do about a pinned item, by its text."""
+    history, do = app.history_service, request["do"]
+    if do == "clear":
+        return history.clear()
+    if do == "switch":
+        return app.pins.set_enabled(request["on"])
+    row = next(item["id"] for item in history.list() if item.get("text") == request["text"])
+    return history.delete(row) if do == "delete" else history.set_pinned(row, do == "pin")
+
+
 def _setting(app, request):
     return app.config.data[request["name"]]
 
@@ -120,7 +131,7 @@ def _secrets(app, request):
 _OPERATIONS = {
     "account": _account, "secrets": _secrets,
     "status": _status, "click": _click, "history": _history, "fill_history": _fill_history, "setting": _setting,
-    "files": _files, "link": _link, "found": _found, "pause": _pause, "pid": lambda app, request: os.getpid(),
+    "files": _files, "link": _link, "found": _found, "pause": _pause, "pins": _pins, "pid": lambda app, request: os.getpid(),
 }
 
 

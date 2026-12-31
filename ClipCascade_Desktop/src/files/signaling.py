@@ -28,6 +28,7 @@ ENDPOINT = "/filesharing"
 KINDS = ("windows", "mac", "linux", "android")
 RESUME, FOLDERS = "resume", "folders"  # What this app can do beyond version 1, see docs/v1/NEXT3.md.
 FEATURES = f"{RESUME} {FOLDERS}"
+PINS = "pins"  # Sharing pinned items, see docs/v1/PINS.md. Only said when messages are sealed.
 MAX_NAME_LENGTH = 64
 CONNECT_TIMEOUT_SEC = 10
 RETRY_REFUSED_SEC = 60  # The server is too old, or the session has ended. Only a person can change that.
@@ -50,9 +51,10 @@ def is_canonical_uuid(value):
 class SignalConnection:
     """Stays connected by itself until stop(). The callbacks run on its thread and must not wait."""
 
-    def __init__(self, config, describe, on_message, on_frame, on_change):
+    def __init__(self, config, describe, on_message, on_frame, on_change, features=lambda: FEATURES):
         self._config = config
         self._describe = describe  # describe() returns this device's name and kind.
+        self._features = features  # features() returns the words for what this app can do.
         self._on_message, self._on_frame, self._on_change = on_message, on_frame, on_change
         self.state = CONNECTING
         self.own_id = None
@@ -208,7 +210,7 @@ class SignalConnection:
             name, kind = self._describe()
             line = self.line = new_line(self._config)
             web_socket.send(compact_json(
-                {"type": "HELLO", "version": 1, "name": name, "kind": kind, "features": FEATURES,
+                {"type": "HELLO", "version": 1, "name": name, "kind": kind, "features": self._features(),
                  **({} if line is None else {"session": line.session})}))
             web_socket.settimeout(CONNECT_TIMEOUT_SEC)  # For the WELCOME.
             self._socket = web_socket

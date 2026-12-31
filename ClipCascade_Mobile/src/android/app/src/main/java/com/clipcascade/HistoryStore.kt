@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
@@ -23,6 +25,8 @@ internal object HistoryStore {
     private val itemFile = Regex("([a-z0-9-]{1,64})\\.(?:txt|img|thumb)(?:\\.new|\\.bak)?")
     private val marks = Regex("[\\u0300-\\u036f]")
     private val spaces = Regex("[\\s\\u00a0\\ufeff\\p{Z}]+")
+
+    class NotAnImage : IOException("Not an image")
 
     data class StoredText(val hash: String, val bytes: Int)
     data class StoredImage(val hash: String, val bytes: Int, val width: Int, val height: Int)
@@ -56,7 +60,7 @@ internal object HistoryStore {
     fun putImage(context: Context, id: String, bytes: ByteArray): StoredImage {
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
-        if (size.outWidth <= 0 || size.outHeight <= 0) throw IOException("Not an image")
+        if (size.outWidth <= 0 || size.outHeight <= 0) throw NotAnImage()
         val thumbnail = thumbnail(bytes, size.outWidth, size.outHeight)
         files.write(context, item(id, "img"), bytes)
         files.write(context, item(id, "thumb"), thumbnail)
@@ -65,6 +69,24 @@ internal object HistoryStore {
 
     @Synchronized
     fun readImage(context: Context, id: String): ByteArray = files.read(context, item(id, "img"))
+
+    /** A piece of what an item holds. [hash] and [size] are those of the whole. */
+    class Piece(val bytes: ByteArray, val size: Int, val hash: String)
+
+    /** [text] is given for a text that is in the list and has no file. */
+    @Synchronized
+    fun readPiece(context: Context, id: String, type: String, text: String?, offset: Int, length: Int): Piece {
+        val all = text?.toByteArray(Charsets.UTF_8) ?: files.read(context, item(id, if (type == "text") "txt" else "img"))
+        require(offset in 0..all.size && length >= 0) { "Outside of the item" }
+        return Piece(all.copyOfRange(offset, minOf(all.size, offset + length)), all.size, sha256(all))
+    }
+
+    /** What arrived as bytes: its hash, and as text if it is one. */
+    fun readArrived(bytes: ByteArray): Pair<String, String?> = sha256(bytes) to try {
+        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+    } catch (_: CharacterCodingException) {
+        null
+    }
 
     @Synchronized
     fun readThumbnail(context: Context, id: String): ByteArray = files.read(context, item(id, "thumb"))
@@ -131,7 +153,7 @@ internal object HistoryStore {
         var sample = 1
         while (largest / (sample * 2) >= THUMBNAIL_SIZE) sample *= 2
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: throw IOException("Not an image")
+            ?: throw NotAnImage()
         val scale = minOf(1f, THUMBNAIL_SIZE.toFloat() / maxOf(decoded.width, decoded.height))
         val scaled = Bitmap.createScaledBitmap(
             decoded, maxOf(1, (decoded.width * scale).toInt()), maxOf(1, (decoded.height * scale).toInt()), true

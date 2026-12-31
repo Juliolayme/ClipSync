@@ -608,7 +608,11 @@ class HistoryWindow(SnippetPages, child_window.ChildWindow):
         self._request("snippets_start_again", lambda done: self._load_snippets(again=True))
 
     def _pin(self, item):
-        self._request("pin", id=item["id"], pinned=not item["pinned"])
+        def pinned(answer):
+            if answer is not None:
+                self._flash(t("history_pin_too_many" if answer == "too_many" else "history_pin_too_large"), self.theme.warn)
+
+        self._request("pin", pinned, id=item["id"], pinned=not item["pinned"])
 
     def _delete(self, item):
         self._request("delete", id=item["id"])

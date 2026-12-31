@@ -46,6 +46,7 @@ def item(key, text, action, **kwargs):
 
 class TaskbarPanel:
     _offers_move = False  # Whether the menu has the entry that moves the account to a key of its own.
+    pins = None
 
     def __init__(
         self,
@@ -70,6 +71,7 @@ class TaskbarPanel:
         programs_panel=None,  # type= utils.programs_panel.ProgramsPanel
         on_plain_text: callable = None,
         on_clean_link: callable = None,
+        pins=None,  # type= pins.service.PinSync
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -90,6 +92,7 @@ class TaskbarPanel:
         self.pause, self.hold = pause, hold
         self.programs_panel = programs_panel
         self.on_plain_text, self.on_clean_link = on_plain_text, on_clean_link
+        self.pins = pins
         self.version_is_latest = False
         self.new_version = ""  # What the menu offers to look at.
         self.share_address = None  # What the menu shows an entry for.
@@ -340,6 +343,8 @@ class TaskbarPanel:
             *([item("devices", t("tray_devices"), self._open_devices)]
               if self.signed_in_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("move_key", t("tray_move_key"), self._open_account)] if self._can_move() else []),
+            *([item("sync_pins", t("tray_sync_pins"), self._toggle_pins, checked=lambda entry: self.pins.enabled)]
+              if self.pins is not None and self.pins.possible else []),
             item("language", t("tray_language"), self._create_language_menu()),
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
@@ -450,6 +455,11 @@ class TaskbarPanel:
             return item(f"pause_{minutes or 'open_end'}", text, lambda icon, entry: self._begin_pause(minutes))
 
         return item("pause", t("tray_pause"), Menu(*map(choice, (*MINUTES, None))))
+
+    def _toggle_pins(self, icon, entry):
+        if not self.pins.set_enabled(not self.pins.enabled):
+            self._show_tray_message(t("preferences_not_saved"))
+        self.update_menu()
 
     def _begin_pause(self, minutes):
         if not self.pause.begin(minutes):

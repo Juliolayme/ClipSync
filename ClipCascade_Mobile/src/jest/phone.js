@@ -20,7 +20,7 @@ const phone = {
   finishedSends: {},
   files: {}, // uri → bytes
   folders: {}, // uri → {name, size, files, leftOut}, or why it cannot be read
-  history: {index: null, texts: {}, kept: null, cleared: 0},
+  history: {index: null, texts: {}, images: {}, kept: null, cleared: 0},
   snippets: null, // the encrypted list
   snippetsBroken: null, // 'read' or 'write' fails, or there is no 'key'
   pause: {end: 0, kept: 0, lost: 0}, // end: when it is over, Infinity without an end
@@ -42,6 +42,7 @@ const unreadable = () => {
 };
 let streams = 0;
 const open = new Map();
+const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const base64 = bytes => Buffer.from(bytes).toString('base64');
 
 NativeModules.NativeBridgeModule = {
@@ -130,6 +131,7 @@ NativeModules.FileSharing = {
   describe: jest.fn(async uris => JSON.stringify(uris.map(uri => ({
     uri, name: uri.split('/').pop(), size: phone.files[uri]?.length ?? -1,
   })))),
+  sendPins: jest.fn(async () => true),
   send: jest.fn(async () => {}),
   countFolder: jest.fn(async uri => {
     const folder = phone.folders[uri];
@@ -332,10 +334,24 @@ NativeModules.ClipboardHistory = {
   writeIndex: async json => { phone.history.index = json; },
   putText: async (id, text) => {
     phone.history.texts[id] = text;
-    return {hash: `hash of ${text}`, bytes: text.length};
+    return {hash: sha256(text), bytes: Buffer.byteLength(text)};
   },
   readText: async id => phone.history.texts[id],
-  putImage: async () => ({hash: 'image', bytes: 1, width: 1, height: 1}),
+  putImage: async (id, base64Text) => {
+    const bytes = Buffer.from(base64Text, 'base64');
+    if (bytes.toString() === 'broken') throw Object.assign(new Error('This is not an image'), {code: 'NOT_AN_IMAGE'});
+    phone.history.images[id] = bytes;
+    return {hash: sha256(bytes), bytes: bytes.length, width: 1, height: 1};
+  },
+  readPiece: async (id, type, text, offset, length) => {
+    const all = Buffer.from(text ?? (type === 'text' ? phone.history.texts[id] : phone.history.images[id]));
+    return {data: all.subarray(offset, offset + length).toString('base64'), size: all.length, hash: sha256(all)};
+  },
+  readArrived: async base64Text => {
+    const bytes = Buffer.from(base64Text, 'base64');
+    const text = bytes.toString();
+    return {hash: sha256(bytes), text: Buffer.from(text).equals(bytes) ? text : null};
+  },
   readThumbnail: async () => '',
   deleteItems: jest.fn(async () => {}),
   deleteItemsExcept: jest.fn(async ids => { phone.history.kept = ids; }),

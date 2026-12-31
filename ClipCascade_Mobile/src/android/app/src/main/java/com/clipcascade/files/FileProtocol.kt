@@ -44,6 +44,9 @@ internal object Feature {
     const val RESUME = "resume"
     const val FOLDERS = "folders"
     const val ALL = "$RESUME $FOLDERS"
+
+    /** Sharing pinned items, docs/v1/PINS.md. Only said when messages are sealed. */
+    const val PINS = "pins"
 }
 
 internal data class OfferedFile(val name: String, val size: Long)

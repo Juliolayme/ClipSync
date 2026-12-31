@@ -75,6 +75,7 @@ packages = [
     "link",
     "finding",
     "p2p",
+    "pins",
     "stomp_ws",
     "utils",
 ]

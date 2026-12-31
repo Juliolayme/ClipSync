@@ -26,7 +26,8 @@ from core.constants import MACOS, PLATFORM, WINDOWS
 from files import crypto, folders, saving
 from files.devices import alike, find_again, is_only_one
 from files.errors import TransferError
-from files.signaling import FOLDERS, READY, RESUME, SIGN_IN, SignalConnection, clean_name, is_canonical_uuid
+from files.signaling import (
+    FEATURES, FOLDERS, PINS, READY, RESUME, SIGN_IN, SignalConnection, clean_name, is_canonical_uuid)
 from files.transfer import ASKING, MOVING, PAUSED, Incoming, Outgoing, parse_endpoint
 from utils.binary_protocol import parse_safe_integral
 
@@ -69,7 +70,8 @@ class FileService:
         self._told_line = None  # The connection on which that was said.
         self._on_end = on_end  # on_end(snapshot) after each transfer that ran, on a thread of its own.
         self.signals = SignalConnection(
-            config, self._describe, self._on_signal, self._on_frame, self._on_connection)
+            config, self._describe, self._on_signal, self._on_frame, self._on_connection, self._features)
+        self.pins = None  # Hears what other devices say about pinned items (pins/service.py).
         self.stopping = False
         self._lock = threading.Lock()  # Guards the transfers and the ids already used.
         self._transfers = []  # Oldest first, the ended ones included.
@@ -158,6 +160,9 @@ class FileService:
         if self._announced_name is None:
             self._announced_name = self.device_name
         return self._announced_name, KIND
+
+    def _features(self):
+        return f"{FEATURES} {PINS}" if self.pins is not None and self.encrypts else FEATURES
 
     def rename(self, name):
         """An empty name means the computer's own. Returns False when it could not be saved."""
@@ -355,12 +360,12 @@ class FileService:
         # With encryption on, its message could be opened, so it is one of the user's own.
         return next(iter(self._running(
             lambda transfer: transfer.id == transfer_id and (transfer.resumes or not transfer.needs_server)
-            and (self._encrypts or device is not None and alike(device, transfer.device)))), None)
+            and (self.encrypts or device is not None and alike(device, transfer.device)))), None)
 
     # What the other devices say ---------------------------------------------
 
     @property
-    def _encrypts(self):
+    def encrypts(self):
         return bool(self._config.data.get("accountKey") or self._config.data["cipher_enabled"])
 
     def send_body(self, device_id, body):
@@ -482,6 +487,9 @@ class FileService:
             self._on_offer(device_id, body)
         elif body.get("op") == "resume":
             self._on_resume(device_id, body)
+        elif body.get("op") == "pins":
+            if self.pins is not None and self.encrypts:
+                self.pins.heard(device_id, body)
         elif body.get("op") in ("accept", "decline", "relay", "resumed", "cancel"):
             find = self._find_connection if body["op"] == "relay" else self._find
             transfer = find(body.get("transfer"), device_id)

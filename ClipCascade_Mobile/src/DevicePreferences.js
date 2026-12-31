@@ -13,6 +13,7 @@ export const DEVICE_PREFERENCE_FIELDS = new Set([
   'send_clipboard',
   'receive_clipboard',
   'history_enabled',
+  'sync_pins',
   'show_android_setup_guide',
   'receive_files',
 ]);
@@ -25,6 +26,14 @@ export const isValidClipboardLimit = value =>
 
 // Serialize changes so a slower earlier write cannot overwrite a newer toggle.
 let pendingWrites = Promise.resolve();
+
+const listeners = new Set();
+
+// Hears of each change that was saved, on whatever screen it was made.
+export const onPreferenceSaved = listener => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
 
 const queuePreferenceWrite = write => {
   pendingWrites = pendingWrites.catch(() => {}).then(write);
@@ -46,6 +55,7 @@ export const saveDevicePreference = (field, value) => {
       await setDataInAsyncStorage('password', '');
     }
     await AsyncStorage.setItem(field, JSON.stringify(value));
+    listeners.forEach(listener => listener(field));
   });
 };
 

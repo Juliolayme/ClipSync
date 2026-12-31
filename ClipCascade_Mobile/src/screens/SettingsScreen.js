@@ -96,6 +96,15 @@ export default function SettingsScreen({
           value={history.enabled}
           onChange={changeHistory}
         />
+        {history.enabled && (
+          <SwitchRow
+            label={t('settings.syncPins')}
+            help={t(history.pinsPossible ? 'settings.syncPinsHelp' : 'settings.syncPinsPlain')}
+            value={history.syncPins && history.pinsPossible}
+            disabled={!history.pinsPossible}
+            onChange={history.setSyncPins}
+          />
+        )}
       </Card>
 
       <ClipboardSettings settings={settings} />

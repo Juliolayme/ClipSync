@@ -23,6 +23,8 @@ class HistoryModule(private val context: ReactApplicationContext) : ReactContext
         worker.execute {
             try {
                 promise.resolve(task())
+            } catch (_: HistoryStore.NotAnImage) {
+                promise.reject("NOT_AN_IMAGE", "This is not an image")
             } catch (error: Exception) {
                 promise.reject("HISTORY_ERROR", "Copy history is unavailable (${error.javaClass.simpleName})")
             } catch (_: OutOfMemoryError) {
@@ -60,6 +62,26 @@ class HistoryModule(private val context: ReactApplicationContext) : ReactContext
             putInt("bytes", stored.bytes)
             putInt("width", stored.width)
             putInt("height", stored.height)
+        }
+    }
+
+    /** For pinned items on several devices. `text` is that of an item without a file; `length` 0 only asks about the whole. */
+    @ReactMethod
+    fun readPiece(id: String, type: String, text: String?, offset: Int, length: Int, promise: Promise) = run(promise) {
+        val piece = HistoryStore.readPiece(context, id, type, text, offset, length)
+        Arguments.createMap().apply {
+            putString("data", Base64.encodeToString(piece.bytes, Base64.NO_WRAP))
+            putInt("size", piece.size)
+            putString("hash", piece.hash)
+        }
+    }
+
+    @ReactMethod
+    fun readArrived(base64: String, promise: Promise) = run(promise) {
+        val (hash, text) = HistoryStore.readArrived(Base64.decode(base64, Base64.DEFAULT))
+        Arguments.createMap().apply {
+            putString("hash", hash)
+            putString("text", text)
         }
     }
 
