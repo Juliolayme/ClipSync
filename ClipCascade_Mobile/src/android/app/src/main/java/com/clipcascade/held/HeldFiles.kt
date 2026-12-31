@@ -232,7 +232,7 @@ internal class HeldFiles(
                 this.devices = devices
                 forMe = list?.forMe.orEmpty().filter { it.kind == HeldEntry.DEVICE }
             }
-            val over = if (list == null) emptyList() else compare(list.mine.filter { it.kind == HeldEntry.DEVICE }, held, devices)
+            val over = if (list == null) emptyList() else compare(list.mine.filter { it.kind == HeldEntry.DEVICE }, held)
             host.changed()
             receive()
             tellAgain()
@@ -245,7 +245,7 @@ internal class HeldFiles(
     }
 
     /** What this phone has sent, as the server has it. [held] are those that can be compared. Answers which ones the server need not keep. */
-    private fun compare(mine: List<HeldEntry>, held: Set<HeldTransfer>, devices: List<HeldDevice>): List<String> {
+    private fun compare(mine: List<HeldEntry>, held: Set<HeldTransfer>): List<String> {
         val over = ArrayList<String>()
         synchronized(lock) {
             for (entry in mine) {
@@ -256,7 +256,7 @@ internal class HeldFiles(
                     over.add(entry.id)
                     continue
                 }
-                val transfer = shown ?: sentBefore(entry, devices).also(::add)
+                val transfer = shown ?: sentBefore(entry).also(::add)
                 val end = ENDS[entry.state]
                 if (end != null) transfer.end(end)
                 if (end != null || transfer.phase == HeldPhase.CANCELLING) over.add(entry.id) else transfer.hold(entry.secondsLeft)
@@ -274,10 +274,12 @@ internal class HeldFiles(
         host.changed()
     }
 
-    private fun sentBefore(entry: HeldEntry, devices: List<HeldDevice>): HeldTransfer {
+    private fun nameOf(deviceId: String) = devices.find { it.id == deviceId }?.name.orEmpty()
+
+    private fun sentBefore(entry: HeldEntry): HeldTransfer {
         val note = accountKey?.let { DeviceNote(it, entry.id, entry.to).open(entry.note) }
         return HeldTransfer(
-            entry.id, true, devices.find { it.id == entry.to }?.name.orEmpty(), note?.name.orEmpty(), note?.count ?: 1, note?.folders ?: 0,
+            entry.id, true, nameOf(entry.to), note?.name.orEmpty(), note?.count ?: 1, note?.folders ?: 0,
             note?.bytes ?: entry.plainBytes,
         )
     }
@@ -297,11 +299,10 @@ internal class HeldFiles(
         val transfer: HeldTransfer
         val named: List<Source>
         synchronized(lock) {
-            val device = requireNotNull(devices.find { it.id == deviceId && it.canHold }) { "Not such a device" }
             val names = FilePaths.Names()
             named = if (folder != null) files else files.map { Named(it, names.next(it.name)) }
             transfer = HeldTransfer(
-                Letters.of(FileCrypto.randomBytes(HeldEntry.ID_LENGTH)), true, device.name, folder ?: named.first().name, files.size,
+                Letters.of(FileCrypto.randomBytes(HeldEntry.ID_LENGTH)), true, nameOf(deviceId), folder ?: named.first().name, files.size,
                 if (folder == null) 0 else 1, files.sumOf { it.size },
             )
             add(transfer)
@@ -414,6 +415,9 @@ internal class HeldFiles(
             }
         } catch (failure: Failure) {
             problem = stillThere(failure.outcome)
+            null
+        } catch (_: RuntimeException) {
+            problem = Outcome.HELD_NOT_SAVED
             null
         }
         if (storage == null || problem != null) {

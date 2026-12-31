@@ -316,14 +316,16 @@ internal class AndroidFileSharing(
 
     /** A transfer without movement ends by itself, and one that waits for the network after ten minutes, so this cannot stay on. */
     @SuppressLint("WakelockTimeout")
-    private fun stayAwake(who: Any, on: Boolean) = synchronized(awakeFor) {
-        if (on) awakeFor.add(who) else awakeFor.remove(who)
-        if (awakeFor.isEmpty()) {
-            wifi?.release()
-            processor.release()
-        } else {
-            processor.acquire()
-            wifi?.acquire()
+    private fun stayAwake(who: Any, on: Boolean) {
+        synchronized(awakeFor) {
+            if (on) awakeFor.add(who) else awakeFor.remove(who)
+            if (awakeFor.isEmpty()) {
+                wifi?.release()
+                processor.release()
+            } else {
+                processor.acquire()
+                wifi?.acquire()
+            }
         }
     }
 

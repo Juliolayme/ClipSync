@@ -24,7 +24,6 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -442,9 +441,12 @@ class HeldFilesTest {
         val (here, there) = two()
         here.send(there, Memory(bytes(3_000_000), "a"))
         here.phase("held")
-        there.shelf.problem = Failure(Outcome.NOT_SAVED)
+        there.saves = { throw SecurityException("No access") }
         there.comeOn()
         there.ends("heldNotSaved")
+        there.saves = null
+        there.shelf.problem = Failure(Outcome.NOT_SAVED)
+        there.comeOn()
         there.shelf.problem = null
         there.shelf.writing = { if (it > 1_000_000) throw Failure(Outcome.NO_SPACE) }
         there.comeOn()
@@ -608,7 +610,9 @@ class HeldFilesTest {
         assertEquals("server", here.comeOn(null).problem())
         assertEquals(listOf("off"), here.away())
         assertEquals("encryption", Phone("clear", key = null).comeOn().problem())
-        assertThrows(IllegalArgumentException::class.java) { here.held.send("nobody", listOf(Memory(ByteArray(1), "a"))) }
+        // Somebody who was signed out since the last answer.
+        here.comeOn().held.send("nobody", listOf(Memory(ByteArray(1), "a")))
+        here.ends("heldSignedOut")
     }
 
     @Test fun onlyAppsThatAreOffAreOffered() {
@@ -616,7 +620,6 @@ class HeldFilesTest {
         server.logins.add(Login("on", "on", "mac").apply { isConnected = true })
         val here = Phone("here").comeOn()
         assertEquals(listOf("windows"), here.away())
-        assertThrows(IllegalArgumentException::class.java) { here.held.send("windows", listOf(Memory(ByteArray(1), "a"))) }
         server.instead = { if (it.path == "/my-devices") 404 to "" else null }
         here.held.look()
         until("an older server has no list") { here.away().isEmpty() }
