@@ -76,13 +76,17 @@ The sender of a `device` parcel can open its note too, and so can show what is w
 
 The server never lets the disk get fuller than to 1 GiB or 5 % of it free, whichever is more. Traffic counts in `TrafficBudget`: what comes in and what goes out, once each, for the account (for an `inbox` the account of the link). `CC_FILE_RELAY_DAILY_MiB` = 0 switches off this too, since nothing may pass.
 
+A parcel is only taken when the day and the month have enough left for all of it to come in. **The receiver never waits for tomorrow:** what it fetches counts, but it is refused with `usedUp` only after it has fetched twice the size of the parcel. So a day or month can end a little above its limit, by what the server had already taken in.
+
+When the folder cannot be written, the feature is off, one line in the log says so, and the server starts all the same.
+
 `GET /file-sharing` gets a new field, so that the apps can say what is the matter:
 
 ```
 {"version":1,"relayLimitBytes":104857600,"held":{"accountBytes":2147483648,"hours":24,"links":true}}
 ```
 
-No `held`: an older server, the apps say that it needs an update. `accountBytes` 0: switched off on this server, the apps say so and name the setting to whoever runs it. `links` false: the same for links. **A feature that is off is shown with the reason, never just left out.**
+No `held`: an older server, the apps say that it needs an update. `accountBytes` is the largest `heldBytes` that a parcel may have here: `CC_HELD_FILES_ACCOUNT_MiB`, or `CC_HELD_FILES_TOTAL_GiB` or `CC_FILE_RELAY_DAILY_MiB` when that is less. 0: switched off on this server, the apps say so and name the setting to whoever runs it. `links` false: the same for links. **A feature that is off is shown with the reason, never just left out.**
 
 ## 4. The server for signed-in devices
 
@@ -96,7 +100,7 @@ A device is named by its id of `/my-devices`. `HELLO` with the word `held` in `f
 | `PUT /held/{id}/records/{n}` | Body: 1 to 8 whole records from number `n` on, `application/octet-stream`, with `Content-Length`. `n` must be the number of records that are there → `200 {"received":n}`, else `409 {"reason":"other","received":n}`. All of the body counts, or nothing |
 | `POST /held/{id}/ready` | All records are there. From now on the receiver sees it, and the time begins → 204 |
 | `GET /held` | see below |
-| `GET /held/{id}/records/{n}` | 1 to 8 whole records from `n` on, only for the receiver. `application/octet-stream`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` |
+| `GET /held/{id}/records/{n}?count=4` | `count` whole records from `n` on, 1 to 8, 1 when it is left out, fewer at the end of the parcel. `Content-Length` says how much comes. Only for the receiver. `application/octet-stream`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` |
 | `POST /held/{id}/taken` | `{"result":"saved"}` or `"unreadable"`, `"damaged"`, `"declined"`. By the receiver. The content is deleted at once → 204, also when it was so already |
 | `DELETE /held/{id}` | By the login that sent it, for a link by every device of the account. Content and note go at once → 204, also when it is not there |
 
@@ -106,15 +110,22 @@ GET /held → {"forMe":[{"id","kind":"device"|"inbox","note","plainBytes","secon
              "inboxes":[…section 6…],"usedBytes":n,"accountBytes":n}
 ```
 
-`mine` has for `device` those that this login sent, for `link` those of the account. `state`: `coming`, `ready`, then `saved`, `unreadable`, `damaged`, `declined`, `expired`, `signedOut` (the receiver's login has ended), `usedUp` (a link without downloads left). Ended ones lose their content at once and stay in the list for 24 h, or until `DELETE`.
+`mine` has for `device` those that this login sent, for `link` those of the account. `state`: `coming`, `ready`, then `saved`, `unreadable`, `damaged`, `declined`, `expired`, `signedOut` (the receiver's login has ended), `usedUp` (a link without downloads left). Ended ones lose their content at once and stay in the list for 24 h, or until `DELETE`, at most 100 for an account. `secondsLeft` is then the time until they leave the list. `forMe` has the oldest first. `usedBytes` is the sum of `heldBytes`, counted from `POST /held` on.
 
-Refusals of `POST /held`: 400 `form`, 404 `noDevice` (not signed in any more), 409 `cannotTake` (its app is too old), 409 `exists` (the id is in use), 413 `tooLarge` (more than the account may ever have), 429 `full` (the account's room, with `usedBytes`), 507 `serverFull`, 429 `usedUp` with `"until":"day"|"month"` (traffic), 429 `tooMany` (100 parcels of an account that have not ended), 403 `off`.
+Refusals of `POST /held`: 400 `form`, 404 `noDevice` (not signed in any more), 409 `cannotTake` (its app is too old), 409 `exists` (the id is in use), 413 `tooLarge` (more than the account may ever have), 429 `full` (the account's room, with `usedBytes`), 507 `serverFull`, 429 `usedUp` with `"until":"day"|"month"` (traffic), 429 `tooMany` (100 parcels of an account that have not ended), 403 `off`. `to` is another device than the one that sends, or it is `form`.
 
-- **Times.** `device`: 24 h from `ready`. `link`: `seconds` of 3600, 86400 or 604800 from `ready`, `downloads` 1 to 100 or 0 for no limit. `inbox`: 7 days from `ready`. What is `coming` ends 1 hour after its last record. The server looks every minute, and at every request before it answers: nothing is given out after its time.
+Refusals of the others: 403 `off` for all of them, 400 `form`, 404 `gone` (`DELETE` never says so).
+
+- `PUT`: 409 `other` with `received`; 429 `busy`, also while another request for the same parcel is being written, for example one whose connection has broken without the server knowing; 429 `usedUp`; 507 `serverFull`. A body that breaks off leaves nothing behind. When the receiver has been signed out meanwhile it is 404 `gone`, and `GET /held` has the state `signedOut`.
+- `ready`: 409 `other` with `received` while records are missing. A second time, 204, also when the receiver has already taken it.
+- `GET …/records`: 429 `busy`, 429 `usedUp`. When the parcel ends while it is being read, the connection is cut before `Content-Length` is reached.
+- `taken`: when the time has run out a moment before, what the receiver says still replaces `expired`.
+
+- **Times.** `device`: 24 h from `ready`. `link`: `seconds` of 3600, 86400 or 604800 from `ready`, `downloads` 1 to 100 or 0 for no limit. `inbox`: 7 days from `ready`. What is `coming` goes without a trace 1 hour after its last record, or after `POST`, so `expired` always means that the device was not on. The server looks every minute, and at every request before it answers: nothing is given out after its time.
 - **When a login ends** (signed out here or elsewhere, new password, user renamed, disabled or deleted, backup restored) its parcels as receiver become `signedOut` within a minute, its `coming` ones go. When a user goes, everything goes.
 - **Telling the receiver:** `{"type":"HELD"}` on its `/filesharing` connection when something is ready, and on that of the sender when a state changed. It only means: ask `GET /held`. Every app also asks each time it has connected. Older apps ignore the word.
 - **Files:** `CC_HELD_FILES_DIR/<id>`, a name that the server checked to be 22 letters of b64u, opened without following links, readable by the server only. Rows in the table `held_parcels`; at start everything without a partner on the other side is deleted, and so is everything when the feature is off.
-- **Slow and many requests:** a request ends after 120 s. At most 4 at a time for a login, 8 for an account, 64 for all, else 429 `busy` with `Retry-After: 2`. A body is written to the disk as it comes, never kept in memory. A client begins with 1 record in a request and takes twice as many when one took less than 2 s, up to 8, half as many after more than 20 s.
+- **Slow and many requests:** these limits are for the requests with records. A request ends after 120 s, or after a minute in which nothing moves. At most 4 at a time for a login, 8 for an account, 64 for all, else 429 `busy` with `Retry-After: 2`. A body is written to the disk as it comes, never kept in memory. A client begins with 1 record in a request and takes twice as many when one took less than 2 s, up to 8, half as many after more than 20 s.
 - **No name, note, id of a login or address goes to the log.** Ids of parcels do.
 
 ## 5. The two apps, `device`
