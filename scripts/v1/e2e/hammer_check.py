@@ -217,13 +217,6 @@ try:
     report.need("Both sign in and find each other", start)
     for number in range(25):
         report.check(f"Restart {number}", lambda: both_ways(restart))
-        if report.rows[-1][0] != 'PASS':
-            import faulthandler
-            print("THREADS", phone.ask('threads'), flush=True)
-            for network in networks.values():
-                print("PAIRS", network._pairs, flush=True)
-            faulthandler.dump_traceback()
-            break
 finally:
     server.stop()
     pc.kill()

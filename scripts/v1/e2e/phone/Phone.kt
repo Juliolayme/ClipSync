@@ -133,17 +133,10 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         override fun cancel() = end()
     }
 
-    private fun say(what: String) = System.err.println("PHONE ${java.time.Instant.now()} $what")
-
-    private fun guarded(what: String, run: () -> Unit) = Runnable {
-        try { run() } catch (error: Throwable) { say("$what threw"); error.printStackTrace() }
-    }
-
     fun connect() {
-        line.execute(guarded("connect") {
-            say("connect: ${connection == null} $hasNetwork")
+        line.execute {
             if (connection == null && hasNetwork) connection = Connection().also { it.open() }
-        })
+        }
     }
 
     /** What AndroidFileSharing does when Android says that the network is gone or that there is one. */
@@ -161,39 +154,42 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         private val queued = AtomicLong()
         private val text = StringBuilder()
         private var frame = ByteArray(0)
-        @Volatile var lastFrame = ""
         private lateinit var offer: JsonObject
 
         fun open() {
             try {
                 val answer = client.send(request("/file-sharing").timeout(Duration.ofSeconds(20)).build(), BodyHandlers.ofString())
-                say("asked: ${answer.statusCode()} ${answer.body().take(300)}")
                 if (answer.statusCode() == 302) { // The sign-in page.
-                    System.err.println("The server asks the phone to sign in")
                     engine.signedOut()
                     held.signedOut()
-                    return ended() // The app asks again too, only later.
+                    return
                 }
                 offer = parseObject(answer.body())
-            } catch (error: Exception) {
-                say("asked: $error")
+            } catch (_: Exception) {
                 return ended()
             }
             client.newWebSocketBuilder().header("Cookie", options.text("cookie"))
                 .buildAsync(URI(server.replaceFirst("http", "ws") + "/filesharing"), this)
-                .whenComplete { _, error -> say("opened: $error"); if (error != null) ended() }
+                .whenComplete { _, error -> if (error != null) ended() }
         }
 
         override fun onOpen(webSocket: WebSocket) {
             socket = webSocket
-            line.execute(guarded("open") {
+            line.execute {
                 if (connection === this) {
                     engine.connected(this, options.text("name")!!, offer.number("relayLimitBytes")!!)
                     held.connected((offer["held"] as? JsonObject)?.number("accountBytes"))
+                    ping()
                 }
-                say("said hello: ${connection === this}")
-            })
+            }
             webSocket.request(1)
+        }
+
+        /** Java's own client sometimes says nothing when a connection ends in the middle of a frame. The app's says it. */
+        private fun ping() {
+            if (connection !== this) return
+            if (!queue(0) { it.sendPing(ByteBuffer.allocate(0)) }) return ended()
+            line.schedule(::ping, 1, TimeUnit.SECONDS)
         }
 
         @Synchronized private fun queue(size: Int, send: (WebSocket) -> CompletableFuture<*>): Boolean {
@@ -215,7 +211,6 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         override fun onText(webSocket: WebSocket, data: CharSequence, isLast: Boolean): CompletionStage<*>? {
             text.append(data)
             if (isLast) {
-                if (text.length < 2000 && !text.contains("PIECE")) say("got ${text.take(200)}")
                 engine.received(this, text.toString())
                 text.setLength(0)
             }
@@ -225,12 +220,10 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
 
         override fun onBinary(webSocket: WebSocket, data: ByteBuffer, isLast: Boolean): CompletionStage<*>? {
             frame += ByteArray(data.remaining()).also(data::get)
-            lastFrame = "${java.time.Instant.now()} ${frame.size} $isLast"
             if (isLast) {
                 engine.received(this, frame)
                 frame = ByteArray(0)
             }
-            lastFrame += " done"
             webSocket.request(1)
             return null
         }
@@ -238,13 +231,12 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         override fun onClose(webSocket: WebSocket, code: Int, reason: String): CompletionStage<*>? = null.also { ended() }
         override fun onError(webSocket: WebSocket, error: Throwable) = ended()
 
-        private fun ended() = line.execute(guarded("ended") {
-            say("ended: ${connection === this}")
+        private fun ended() = line.execute {
             if (connection === this) {
                 forget()
                 line.schedule(::connect, 1, TimeUnit.SECONDS)
             }
-        })
+        }
 
         fun forget() {
             connection = null
@@ -277,8 +269,6 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         val picked = content.files.map { Picked(File(it.id), it.path) }
         if (isOff) held.send(device, picked, content.name) else engine.sendFolders(device, content.name, 1, picked)
     }
-
-    fun lastFrame() = connection?.lastFrame
 
     fun look() = held.look()
 
@@ -320,8 +310,8 @@ fun main() {
                 "off" -> phone.stop().let { JsonPrimitive(true) }
                 "on" -> JsonPrimitive(true).also { phone = Phone(options, kept).also { it.connect() } }
                 "network" -> phone.network(command.text("is") == "there").let { JsonPrimitive(true) }
-                "threads" -> JsonPrimitive("LAST ${phone.lastFrame()}\n" + Thread.getAllStackTraces().entries
-                    .joinToString("\n") { "${it.key.name} ${it.key.state}\n  ${it.value.take(30).joinToString("\n  ")}" })
+                "threads" -> JsonPrimitive(Thread.getAllStackTraces().entries.filter { "File" in it.key.name }
+                    .joinToString("\n") { "${it.key.name}\n  ${it.value.take(12).joinToString("\n  ")}" })
                 else -> error("unknown command")
             }
         } catch (error: Exception) {
