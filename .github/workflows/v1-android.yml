@@ -141,9 +141,6 @@ jobs:
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 14, the server at home", "api": 34, "part": "find"}
-          ]' || github.ref_name == 'feat/hold-e2e' && '[
-          {"android": "Android 14, a key of its own", "api": 34, "part": "keys"},
-          {"android": "Android 14, the real computer", "api": 34, "part": "computer"}
           ]' || github.ref_name == 'feat/kit-3130' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, the real computer", "api": 34, "part": "computer"}
