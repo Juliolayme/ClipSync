@@ -67,8 +67,10 @@ jobs:
         include:
           - check: hammer
             os: ubuntu-latest
-          - check: phone
-            os: ubuntu-latest
+          - check: hammer
+            os: ubuntu-24.04
+          - check: hammer
+            os: ubuntu-22.04
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.check == 'held' && 45 || 25 }}
     defaults:
@@ -108,7 +110,7 @@ jobs:
           pip install -q -r "ClipCascade_Desktop/src/$list"
           python -m pip list 2>/dev/null | grep -i -E "aiortc|aioice|cryptography|pyopenssl|pystray|xlib"
       - name: Get the Kotlin compiler that comes with the app's Gradle
-        if: matrix.check == 'phone' || matrix.check == 'held' && runner.os == 'Linux'
+        if: matrix.check == 'hammer' || matrix.check == 'phone' || matrix.check == 'held' && runner.os == 'Linux'
         run: ./gradlew --version
         working-directory: ClipCascade_Mobile/src/android
       - name: Tests of the parts this check has covered

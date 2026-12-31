@@ -133,10 +133,17 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         override fun cancel() = end()
     }
 
+    private fun say(what: String) = System.err.println("PHONE ${java.time.Instant.now()} $what")
+
+    private fun guarded(what: String, run: () -> Unit) = Runnable {
+        try { run() } catch (error: Throwable) { say("$what threw"); error.printStackTrace() }
+    }
+
     fun connect() {
-        line.execute {
+        line.execute(guarded("connect") {
+            say("connect: ${connection == null} $hasNetwork")
             if (connection == null && hasNetwork) connection = Connection().also { it.open() }
-        }
+        })
     }
 
     /** What AndroidFileSharing does when Android says that the network is gone or that there is one. */
@@ -159,6 +166,7 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         fun open() {
             try {
                 val answer = client.send(request("/file-sharing").timeout(Duration.ofSeconds(20)).build(), BodyHandlers.ofString())
+                say("asked: ${answer.statusCode()} ${answer.body().take(300)}")
                 if (answer.statusCode() == 302) { // The sign-in page.
                     System.err.println("The server asks the phone to sign in")
                     engine.signedOut()
@@ -166,22 +174,24 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
                     return ended() // The app asks again too, only later.
                 }
                 offer = parseObject(answer.body())
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                say("asked: $error")
                 return ended()
             }
             client.newWebSocketBuilder().header("Cookie", options.text("cookie"))
                 .buildAsync(URI(server.replaceFirst("http", "ws") + "/filesharing"), this)
-                .whenComplete { _, error -> if (error != null) ended() }
+                .whenComplete { _, error -> say("opened: $error"); if (error != null) ended() }
         }
 
         override fun onOpen(webSocket: WebSocket) {
             socket = webSocket
-            line.execute {
+            line.execute(guarded("open") {
                 if (connection === this) {
                     engine.connected(this, options.text("name")!!, offer.number("relayLimitBytes")!!)
                     held.connected((offer["held"] as? JsonObject)?.number("accountBytes"))
                 }
-            }
+                say("said hello: ${connection === this}")
+            })
             webSocket.request(1)
         }
 
@@ -204,6 +214,7 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         override fun onText(webSocket: WebSocket, data: CharSequence, isLast: Boolean): CompletionStage<*>? {
             text.append(data)
             if (isLast) {
+                if (text.length < 2000 && !text.contains("PIECE")) say("got ${text.take(200)}")
                 engine.received(this, text.toString())
                 text.setLength(0)
             }
@@ -224,12 +235,13 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         override fun onClose(webSocket: WebSocket, code: Int, reason: String): CompletionStage<*>? = null.also { ended() }
         override fun onError(webSocket: WebSocket, error: Throwable) = ended()
 
-        private fun ended() = line.execute {
+        private fun ended() = line.execute(guarded("ended") {
+            say("ended: ${connection === this}")
             if (connection === this) {
                 forget()
                 line.schedule(::connect, 1, TimeUnit.SECONDS)
             }
-        }
+        })
 
         fun forget() {
             connection = null
