@@ -429,6 +429,18 @@ class App:
     def wait_ready(self, seconds=40):
         return wait(self.ready, f"{self.name} to be connected", seconds, 0.1)
 
+    def goes_on_over_an_open_line(self):
+        """At an http:// address elsewhere the sign-in window asks first, once for each name (docs/v1/KEYS.md, T12)."""
+        wait(lambda: (self.ask("account") or {}).get("question") == "first_on_http", f"{self.name} to ask", 40, 0.1)
+        time.sleep(0.7)
+        if WINDOWS:
+            import win32con
+            self.key(win32con.VK_TAB, shift=True)  # It starts on Cancel.
+            self.key(win32con.VK_RETURN)
+        else:
+            self.screen.key("Tab", shift=True)
+            self.screen.key("Return")
+
     def quit(self, key="quit"):
         self.ask("click", key=key)
         try:

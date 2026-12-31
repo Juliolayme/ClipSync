@@ -57,6 +57,8 @@ def sign_in(app, address, password=PASSWORD, account=ACCOUNT):
         desktop.sign_in(app, address, account, password)
     else:
         type_sign_in(app, password, address, account)
+    if urlsplit(address).hostname != "127.0.0.1":
+        app.goes_on_over_an_open_line()
     app.wait_ready(60)
 
 
