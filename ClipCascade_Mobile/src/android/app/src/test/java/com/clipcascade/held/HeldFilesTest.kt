@@ -532,7 +532,7 @@ class HeldFilesTest {
         server.asked.clear()
         server.instead = { if (it.method == "GET" && it.path == "/held") 200 to """{"forMe":[${madeUp.joinToString(",")}],"mine":[]}""" else null }
         there.held.look()
-        until("all of them are refused") { server.asked.count { it.endsWith("/taken") } >= madeUp.size }
+        until("all of them are refused") { server.asked.filterTo(HashSet()) { it.endsWith("/taken") }.size == madeUp.size }
 
         parcel.content.writeBytes(content)
         parcel.state = "ready"
