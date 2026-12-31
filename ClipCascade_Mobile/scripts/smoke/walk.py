@@ -1314,10 +1314,12 @@ class Walk:
         dark(True)
         screen("share-off-vi-dark", "dark")
         dark(False)
-        font_scale(1.3)
+        font_scale(1.3)  # Android opens the app anew for that, on its first tab.
+        open_tab("share")
         reveal(t("shareOff.check"))
         screen("share-off-vi-large-text", "light")
         font_scale(1.0)
+        open_tab("share")
         tap_node(reveal(t("shareOff.check")))
         wait_for(t("shareOff.offTitle"))
         open_tab("home")
