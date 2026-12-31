@@ -294,6 +294,12 @@ Not secret and not kept: salt and rounds. "Extra encryption text", rounds and th
 
 A keyId is **replaced** when this device had it and then, at the same address, got another one or made one. An older app that finds `accountNotes` leaves it alone.
 
+Readings for what this left open, chosen on Android and free for others to share:
+
+- To notice that at a sign-in after signing out, the note of a name also has `"keys":{"<server address>":"<keyId>"}`, the last keyId at each address, at most 8. An app that finds a note without it takes it as empty.
+- Android has no `accountCookie`. The session stays where it always was, in Android's own cookies, because an older version cannot be installed over a newer one without erasing all of this.
+- `accountKeyId` stays after a login has ended by itself, while `K` is gone. So the app keeps saying T9 after a restart, until somebody signs in or out.
+
 **With a password:**
 
 1. **Ask.** `GET /sign-in-parameters?username=…`, redirects not followed.
@@ -352,6 +358,7 @@ Only when a person says so. **While the account is v 1 and `GET /account-protect
    - v 2 with another salt: T7, and the sign-in form.
    - v 1: it did not work, today's text for a connection error. The next try uses the same salt, `K` and `M`.
    - No answer: say that it is not known yet, and ask again when the person presses the button.
+     On Android: "Chưa có câu trả lời nên chưa biết đã xong hay chưa. Kiểm tra mạng rồi bấm lại." / "No answer came, so it is not known yet whether this has worked. Check your connection, then press the button again."
 
 If the app dies after the server has moved and before it has saved, `GET /account-protection` finds it at the next start (T9).
 
