@@ -119,6 +119,10 @@ jobs:
           if (Test-Path $defender) { & $defender -Scan -ScanType 3 -File $app.FullName -DisableRemediation }
           "Defender ended with code $LASTEXITCODE"
           exit 0
+      - name: The licences that go into the kit beside it
+        run: |
+          python packaging/reading_licences.py "$RUNNER_TEMP/licences"
+          (cd "$RUNNER_TEMP/licences" && find . -type f | sort)
       - name: Start it and look at it
         env:
           PYTHONUTF8: "1"

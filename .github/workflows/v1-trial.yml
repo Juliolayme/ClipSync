@@ -120,6 +120,7 @@ jobs:
           cp parts/trial-jar/ClipCascade-Server-JRE_21.jar scripts/v1/trial/*.bat "$kit/May chu/"
           cp docs/v1/trial/*.md "$kit/"
           cp LICENSE "$kit/LICENSE.txt"
+          python ClipCascade_Desktop/src/packaging/reading_licences.py "$kit/Giay phep/Doc chu tren anh"
           jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
             --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$kit/May chu/runtime"
           du -sh "$kit"/* "$kit/May chu"/*
