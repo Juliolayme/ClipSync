@@ -5,7 +5,8 @@
     mover.ask_again()             # After "unknown".
 
 States: "field" (a field has to be corrected: "field", and "error" as a word under "account_field." or "text"),
-"failed" ("text"), "unknown" (the server has not answered, so nobody knows), "done", "elsewhere" (another device was first).
+"failed" ("text"), "unknown" (the server has not answered, so nobody knows), "done" ("earlier": with the password of the try
+before, not with this one), "elsewhere" (another device was first).
 """
 import threading
 from dataclasses import dataclass, field
@@ -65,7 +66,10 @@ class Mover:
             if wrong:
                 return {"state": FIELD, "field": wrong[0], "error": wrong[1]}
             if self._unknown:  # Another password must not take the place of one that may count already.
-                result = self._find_out(None)
+                before = self._attempt.password
+                result = self._result_of(self._find_out(None))
+                if result["state"] == DONE and before != new:
+                    return {**result, "earlier": True}
                 if result["state"] != FAILED:
                     return result
             return self._result_of(self._try(current, new))

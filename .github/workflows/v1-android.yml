@@ -2,12 +2,16 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/found-3120, feat/key-review-apps, feat/kit-3130, feat/hold]
+    branches: [feat/v1-app, feat/next3, feat/hold]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
       - "scripts/v1/android_core_tests.sh"
+      # The walk uses the desktop app itself for the parts "computer" and "pair".
+      - "ClipCascade_Desktop/src/account/**"
       - "ClipCascade_Desktop/src/files/**"
+      - "ClipCascade_Desktop/src/link/**"
+      - "ClipCascade_Desktop/src/pins/**"
       - "docs/v1/file_share_vectors.json"
       - "docs/v1/next3_vectors.json"
       - "docs/v1/link_vectors.json"
@@ -134,17 +138,7 @@ jobs:
         # no language for each app and no clipboard preview.
         # A branch for one part tries only what it needs, to save time.
         include: >-
-          ${{ fromJSON(github.ref_name == 'feat/key-review-apps' && '[
-          {"android": "Android 14, short", "api": 34, "part": "short"},
-          {"android": "Android 14, a key of its own", "api": 34, "part": "keys"}
-          ]' || github.ref_name == 'feat/found-3120' && '[
-          {"android": "Android 14, short", "api": 34, "part": "short"},
-          {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
-          {"android": "Android 14, the server at home", "api": 34, "part": "find"}
-          ]' || github.ref_name == 'feat/kit-3130' && '[
-          {"android": "Android 14, short", "api": 34, "part": "short"},
-          {"android": "Android 14, the real computer", "api": 34, "part": "computer"}
-          ]' || '[
+          ${{ fromJSON('[
           {"android": "Android 14", "api": 34, "part": "use"},
           {"android": "Android 14, screens and problems", "api": 34, "part": "screens"},
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
@@ -159,6 +153,7 @@ jobs:
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
           {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
+          {"android": "Android 14, the whole computer", "api": 34, "part": "pair"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
           {"android": "Android 11", "api": 30, "part": "short"}
           ]') }}

@@ -940,17 +940,18 @@ class Walk:
                    "only the long text among the results")
         tap(t("history.clearSearch"))
         hide_keyboard()
-        wait_for(self.second)
+        reveal(self.second)
 
     def pin_search_without_accents_unpin(self):
         open_tab("history")
         row = reveal(self.second)
         pins = [n for n in read_nodes() if n.label == t("history.pin")]
         tap_node(min(pins, key=lambda n: abs(n.center[1] - row.center[1])))
-        for _ in range(2):
+        for _ in range(3):
             scroll(down=False)
         nodes = screen("history-pinned", "light")
-        pinned, other = find(nodes, self.second), find(nodes, self.first)  # The other one may be further down than the screen.
+        # The first text can be further down than the screen reaches.
+        pinned, other = find(nodes, self.second), find(nodes, self.first)
         if not any(n.text.startswith(t("history.pinned")) for n in nodes) or not pinned or (other and pinned.box[1] > other.box[1]):
             problem("The pinned item is not on top")
         enter(t("history.search"), "duong nguyen")
@@ -962,7 +963,7 @@ class Walk:
         wait_for(t("history.noMatchTitle"))
         tap(t("history.clearSearch"))
         hide_keyboard()
-        wait_for(self.second)
+        reveal(self.second)
 
     def send_with_the_button(self):
         copy_elsewhere("Copied in another app")
@@ -1109,7 +1110,7 @@ class Walk:
         tap_dialog(t("settings.historyOffKeep"))
         self.peer.send("Not to be kept")
         time.sleep(4)
-        tap(t("tab.history"))
+        open_tab("history")
         wait_for(t("history.offTitle"))
         if find(read_nodes(), "Not to be kept"):
             problem("An item was kept although history is off")
@@ -1306,6 +1307,26 @@ class Walk:
         open_tab("settings")
         reveal(t("settings.sharingOldServer"))
         screen("settings-old-server", "light")
+
+    def share_switched_off_is_explained(self):
+        """As after a plain java -jar: the tab is there and says what to do."""
+        open_tab("share")
+        wait_for(t("shareOff.offTitle"), timeout=20)
+        reveal(t("shareOff.offHome"))
+        reveal(t("shareOff.offOther"))
+        screen("share-off-vi-light", "light")
+        dark(True)
+        screen("share-off-vi-dark", "dark")
+        dark(False)
+        font_scale(1.3)  # Android opens the app anew for that, on its first tab.
+        open_tab("share")
+        reveal(t("shareOff.check"))
+        screen("share-off-vi-large-text", "light")
+        font_scale(1.0)
+        open_tab("share")
+        tap_node(reveal(t("shareOff.check")))
+        wait_for(t("shareOff.offTitle"))
+        open_tab("home")
 
     computer_name, downloads = "Máy tính thử", "/sdcard/Download/ClipCascade"
 
@@ -2808,6 +2829,45 @@ class Walk:
         reveal(t("pair.doneOutReceived"))  # A download, of which the page never hears the end.
         self.arrived_in_the_browser(small.name, digest)
 
+    def a_picture_and_50_mb_are_saved_both_ways_by_a_real_press(self):
+        """Trial 3.12.0: the browser asked for a place, and a click by a program could not answer. A press goes through
+        Chrome's own input here. Nobody can press the buttons of its window for choosing a place on this machine, so a
+        stand-in answers for that window; web-tests/save_dialog_check.py uses the real one, on Windows."""
+        browser = self.browser
+        picture = self.files / "ảnh màn hình.png"
+        picture.write_bytes(adb("exec-out", "screencap", "-p"))
+        digests = {picture.name: hashlib.sha256(picture.read_bytes()).hexdigest()}
+        large, digests["phim 50 MB.bin"] = self.make_file("phim 50 MB.bin", 50 * 1024 * 1024)
+        saved = """(async () => { const file = await (await (await navigator.storage.getDirectory()).getFileHandle(%s)).getFile();
+            return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join(''); })()"""
+        for file in (picture, large):
+            digest = digests[file.name]
+            open_tab("share")
+            browser.choose(file)
+            wait_for(t("pair.offerIn"))
+            time.sleep(1)
+            tap(t("pair.accept"))
+            browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 120)
+            self.check_saved(file.name, digest)
+            for way in ("download", "disk"):
+                browser.run("delete window.showSaveFilePicker" if way == "download" else
+                            "window.showSaveFilePicker = async ({suggestedName}) => "
+                            "(await navigator.storage.getDirectory()).getFileHandle(suggestedName, {create: true}); 1")
+                tap_node(self.share_from_the_phone(file.name))
+                browser.wait(f"{self.newest('files')}.dataset.status === 'offered'")
+                browser.press("#share-log [data-action=accept]")
+                browser.wait(f"{self.newest('files')}.dataset.status === 'done'", 120)
+                if way == "download":
+                    self.arrived_in_the_browser(file.name, digest)
+                    reveal(t("pair.doneOutReceived"))
+                    continue
+                reveal(t("pair.doneOut"))
+                if browser.run(saved % json.dumps(file.name)) != digest:
+                    problem(f"{file.name} is not the same after it was saved in the chosen place")
+            browser.run("delete window.showSaveFilePicker")
+            shell("rm", f"{self.downloads}/{file.name}")
+            print(f"ok: {file.name}, {file.stat().st_size} bytes, is the same by a download and in a chosen place")
+
     def arrived_in_the_browser(self, name, digest):
         end = time.time() + 60
         file = self.downloaded_there / name
@@ -3450,7 +3510,11 @@ class Walk:
         set_language("vi-VN")
         wait_for(t("login.found"), timeout=60)
         tap(t("login.foundUse", name="Máy của Lan", address=f"{self.old}:9080"))
-        wait_gone(t("login.found"))
+        about = t("login.foundFilled", address=f"{self.old}:9080")
+        wait_for(about)
+        if find(read_nodes(), t("login.foundUse", name="Máy của Lan", address=f"{self.old}:9080")):
+            problem("The server can still be pressed although its address is there already")
+        screen("login-found-filled-vi-light", "light")
         if not any(n.kind == "EditText" and n.text == f"http://{self.old}:9080" for n in read_nodes()):
             fail("The address was not filled in")
         enter(t("login.username"), "admin")
@@ -4683,6 +4747,163 @@ class Walk:
             computer.disconnect()
             subprocess.run([SERVER, "stop", "direct"], check=True)
 
+    # The app and the whole desktop app (whole_computer.py) over the real server, with nothing standing in for either:
+    # one account before, while and after it gets a key of its own.
+
+    def whole_computer(self, port, name):
+        """A new account of the older way, and the computer that is signed in to it."""
+        from key_peer import Account, keys
+        from whole_computer import WholeComputer
+
+        server = f"http://localhost:{port}"
+        admin = Account(server)
+        admin.sign_in("admin", keys.fast_form(self.password))
+        admin.add_user(name, self.passwords["before"])
+        self.pc = WholeComputer(server, "Máy tính thật", ADB)
+        self.pc.sign_in(name, self.passwords["before"])
+        self.pc.connected()
+
+    def comes_in_with_a_code(self):
+        self.open_link(self.pc.new_code())
+        wait_for(t("link.title"), timeout=60)
+        time.sleep(1)
+        tap(t("login.submit"))
+        number = self.pc.code_is("claimed", 60)["number"]
+        wait_for(number)
+        self.pc.lets_in(number)
+        self.is_connected()
+        self.pc.connected()
+        self.pc.phone()
+        if (own := self.pc.config.data["accountKeyId"]):
+            self.not_to_be_found.add(self.pc.config.data["accountKey"])
+        if self.saved_key_name() != own or bool(self.saved("hashed_password")) == bool(own):
+            problem("The phone does not have the same kind of login as the computer")
+
+    def texts_and_a_picture_both_ways(self, mark, width):
+        there, back, between = f"Từ máy tính, {mark}", f"Từ điện thoại, {mark}", f"Ở giữa, {mark}"
+        open_tab("history")
+        self.pc.copy(there)
+        wait_for(there)
+        copy_elsewhere(back)
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("send.result.sent"))
+        self.pc.has(back)
+        open_tab("history")
+        self.pc.copy(gradient_png(width, 200))
+        size = t("history.imageSize", width=width, height=200)
+        wait_for(size)
+        self.pc.copy(between)  # Or the computer would take the picture for the one that it has.
+        wait_for(between)
+        tap(size)
+        self.pc.has((width, 200))
+        time.sleep(2)  # until Android shows its preview, which open_tab swipes away
+        print("left out by the phone:", self.left_out(), "by the computer:", self.pc.dropped())
+        if any(why in ("form", "kind", "changed", "otherKey") for found in (self.left_out(), *self.pc.dropped()) for why in found):
+            problem(f"One of the two did not understand the other ({mark})")
+
+    def a_file_and_pins_both_ways(self, mark):
+        self.one_file_each_way(self.pc, "relay", f"Tệp {mark}.bin", os.urandom(2_000_000))
+        shell("input", "keyevent", "4")  # Away from the screen for sending, which would stay over the first tab.
+
+        def pinned(text, wanted):
+            end = time.time() + 40
+            while (text in self.pc.pinned()) != wanted:
+                if time.time() > end:
+                    fail(f"On the computer {text!r} is {'not ' if wanted else 'still '}pinned: {self.pc.pinned()}")
+                time.sleep(0.3)
+
+        self.pc.pin(f"Ghim, {mark}")
+        launch()
+        open_tab("history")
+        wait_for(f"Ghim, {mark}", timeout=40)
+        tap_node(self.pin_button(f"Ở giữa, {mark}", "history.pin"))
+        pinned(f"Ở giữa, {mark}", True)
+        tap_node(self.pin_button(f"Ghim, {mark}", "history.unpin"))
+        pinned(f"Ghim, {mark}", False)
+
+    def with_the_whole_computer_before_the_change(self):
+        from key_peer import keys
+
+        self.not_to_be_found = {keys.fast_form(password) for password in self.passwords.values()} | set(self.passwords.values())
+        as_root()
+        self.whole_computer(self.port, self.name)
+        self.comes_in_with_a_code()
+        self.texts_and_a_picture_both_ways("cách cũ", 310)
+        self.a_file_and_pins_both_ways("cách cũ")
+
+    def the_computer_changes_the_account(self):
+        self.pc.move(self.passwords["before"], self.passwords["moved"])
+        self.pc.connected()
+        self.signed_out_by_the_server()
+        self.comes_in_with_a_code()
+        screen("pair-moved", "light")
+        self.texts_and_a_picture_both_ways("khóa mới", 320)
+        self.a_file_and_pins_both_ways("khóa mới")
+        if "Ở giữa, cách cũ" not in self.pc.pinned():
+            problem("What was pinned before the change is not pinned any more")
+
+    def the_computer_signs_the_phone_out(self):
+        self.pc.signs_out()
+        open_tab("home")
+        wait_for(t("sync.detail.signInExpired"), timeout=60)
+        self.pc.copy("Sau khi đăng xuất")
+        time.sleep(5)
+        open_tab("history")
+        wait_for("Ở giữa, khóa mới")
+        if find(read_nodes(), "Sau khi đăng xuất"):
+            problem("A phone that is signed out still gets something")
+        self.signed_out_by_the_server()
+        if self.saved("accountKey"):
+            problem("A phone that is signed out keeps the key")
+        self.sign_in_as(self.name, self.passwords["moved"])
+        self.texts_and_a_picture_both_ways("vào lại", 330)
+
+    def a_new_password_for_both(self):
+        from key_peer import KeyPeer
+
+        before = self.pc.config.data["accountKeyId"]
+        # As the web page does it.
+        KeyPeer(self.pc.server, self.name, self.passwords["moved"]).change_password(self.passwords["elsewhere"])
+        self.pc.says("signed_out")
+        self.signed_out_by_the_server()
+        self.pc.open_again()
+        self.pc.sign_in(self.name, self.passwords["elsewhere"])
+        self.pc.connected()
+        if self.pc.config.data["accountKeyId"] == before or before not in self.pc.config.data["accountNotes"][self.name]["replaced"]:
+            problem("The new password did not bring a new key")
+        self.comes_in_with_a_code()
+        self.texts_and_a_picture_both_ways("mật khẩu mới", 340)
+        self.a_file_and_pins_both_ways("mật khẩu mới")
+
+    def directly_with_the_whole_computer(self):
+        """A second server that only introduces them."""
+        self.pc.stop()
+        self.sign_out()
+        subprocess.run([SERVER, "start", "direct"], check=True)
+        try:
+            # Under the first name this phone would refuse the code of an account of the older way.
+            self.name = "mai"
+            self.whole_computer(int(self.port) + 1, self.name)
+            self.comes_in_with_a_code()
+            self.pc.connected(90, peers=1)
+            self.texts_and_a_picture_both_ways("thẳng, cách cũ", 350)
+            self.pc.move(self.passwords["before"], self.passwords["moved"])
+            self.pc.connected()
+            self.signed_out_by_the_server()
+            self.comes_in_with_a_code()
+            self.pc.connected(90, peers=1)
+            self.texts_and_a_picture_both_ways("thẳng, khóa mới", 360)
+            self.pc.signs_out()
+            started = time.time()
+            self.pc.connected(60, peers=0)
+            print(f"the direct connection ended {time.time() - started:.1f} s after the phone was signed out")
+            open_tab("home")
+            wait_for(t("sync.detail.signInExpired"), timeout=60)
+        finally:
+            self.pc.stop()
+            subprocess.run([SERVER, "stop", "direct"], check=True)
+
     def no_key_and_no_password_on_disk_or_in_a_log(self):
         as_root()
         log = check_log()
@@ -4737,6 +4958,7 @@ class Walk:
         ],
         "short": [
             sign_in_and_start_sync,
+            share_switched_off_is_explained,
             texts_and_an_image_arrive_from_another_device,
             tap_copies_again_marks_it_and_sends_it_on,
             send_with_the_button,
@@ -4771,6 +4993,7 @@ class Walk:
         a_browser_opens_the_link,
         texts_and_links_go_both_ways,
         files_go_both_ways_directly,
+        a_picture_and_50_mb_are_saved_both_ways_by_a_real_press,
         a_large_file_goes_both_ways_directly,
         files_go_on_after_airplane_mode,
         a_folder_goes_to_the_browser_as_a_zip_file,
@@ -4830,6 +5053,14 @@ class Walk:
         the_server_goes_back_to_before_the_change,
         an_account_that_never_changed_is_as_before,
         directly_with_the_new_key,
+        no_key_and_no_password_on_disk_or_in_a_log,
+    ]
+    PARTS["pair"] = [
+        with_the_whole_computer_before_the_change,
+        the_computer_changes_the_account,
+        the_computer_signs_the_phone_out,
+        a_new_password_for_both,
+        directly_with_the_whole_computer,
         no_key_and_no_password_on_disk_or_in_a_log,
     ]
     PARTS["pause"] = [

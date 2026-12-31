@@ -20,6 +20,7 @@ from i18n import t
 from utils import programs
 from utils.notification_manager import NotificationManager
 from utils.transfer_limits import content_size
+from utils.upright import upright
 from utils import binary_protocol as binary
 
 if PLATFORM.startswith(LINUX) and LINUX_USE_CLI_UI:
@@ -377,7 +378,7 @@ class ClipboardManager:
                             "Clipboard image content cannot be None or empty"
                         )
 
-                    content = Image.open(content[0])
+                    content = upright(Image.open(content[0]))
                 with self._loading_attachment(t("loading_image"), check_current):
                     if isinstance(content, bytes):
                         raw = content
@@ -431,6 +432,7 @@ class ClipboardManager:
                 raw = binary.original_content(content, type_)
                 img = Image.open(io.BytesIO(raw))
                 img.load()
+                img = upright(img)
                 if self.is_content_size_within_limit(len(raw)):
                     if is_current() and not self._kept_for_later(type_, raw) and self.paste(img, type_):
                         self._record_history(type_, raw, "remote")
@@ -555,7 +557,7 @@ class ClipboardManager:
         else:
             image = Image.open(io.BytesIO(content))
             image.load()
-            self._write_image(image, received=here and not paused)
+            self._write_image(upright(image), received=here and not paused)
         if here or paused:
             self._record_history(kind, content, marks=(HERE,) if here else ())
         if paused and not here:

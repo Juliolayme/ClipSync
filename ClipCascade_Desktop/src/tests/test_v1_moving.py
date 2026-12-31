@@ -102,7 +102,9 @@ class TestMoving(MovingCase):
         self.server.broken["/sign-in-parameters"] = 502
         config.mover.move(PASSWORD, NEW)
         self.server.broken.clear()
-        self.assertEqual(config.mover.move(PASSWORD, "một mật khẩu khác"), {"state": "done"})
+        # The person has to hear which of the two passwords is the right one now.
+        self.assertEqual(config.mover.move(PASSWORD, "một mật khẩu khác"), {"state": "done", "earlier": True})
+        self.assertIsNone(config.mover._attempt)
         self.works(config)  # With the first one, which the server had taken.
 
     def test_it_never_got_there(self):

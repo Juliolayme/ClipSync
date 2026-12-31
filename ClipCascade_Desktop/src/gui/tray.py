@@ -61,7 +61,7 @@ class TaskbarPanel:
         history_panel=None,  # type= history.panel.HistoryPanel
         files_panel=None,  # type= files.panel.FilesPanel
         link_panel=None,  # type= link.panel.LinkPanel
-        share_page=None,  # type= utils.share_page.SharePage
+        share_panel=None,  # type= utils.share_page.SharePanel
         update_panel=None,  # type= utils.update_panel.UpdatePanel
         signed_in_panel=None,  # type= utils.signed_in.SignedInPanel
         account_panel=None,  # type= account.panel.AccountPanel
@@ -84,7 +84,7 @@ class TaskbarPanel:
         self.history_panel = history_panel
         self.files_panel = files_panel
         self.link_panel = link_panel
-        self.share_page = share_page
+        self.share_panel = share_panel
         self.update_panel = update_panel
         self.signed_in_panel = signed_in_panel
         self.account_panel = account_panel
@@ -95,7 +95,6 @@ class TaskbarPanel:
         self.pins = pins
         self.version_is_latest = False
         self.new_version = ""  # What the menu offers to look at.
-        self.share_address = None  # What the menu shows an entry for.
         self.files_status = ""  # What is being sent or received now.
         self.history_hotkey = ""  # Shown next to the menu entry once registered.
         self.plain_text_hotkey = ""
@@ -339,7 +338,7 @@ class TaskbarPanel:
             *([item("link", t("tray_link"), self._open_link)]
               if self.link_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("share", t("tray_share"), self._open_share)]
-              if self.share_address and not getattr(self.ws_interface, "sign_in_needed", False) else []),
+              if self.share_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("devices", t("tray_devices"), self._open_devices)]
               if self.signed_in_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("move_key", t("tray_move_key"), self._open_account)] if self._can_move() else []),
@@ -526,8 +525,12 @@ class TaskbarPanel:
         self.account_panel.open()
 
     def _open_share(self, icon=None, item=None):
+        page = self.share_panel.page
+        if page.state != "on":
+            self.share_panel.open()
+            return
         # Starting a browser can take a while, and the menu has to go on working.
-        threading.Thread(target=self.open_webbrowser, args=(self.share_address,), daemon=True).start()
+        threading.Thread(target=self.open_webbrowser, args=(page.address,), daemon=True).start()
 
     def _connection_status(self):
         status = self._status_of_connection()
@@ -574,24 +577,20 @@ class TaskbarPanel:
             files_status = ""
             if self.files_panel is not None:
                 files_status = present.tray_text(self.files_panel.service.transfers())
-            share_address = None
-            if self.share_page is not None:
+            if self.share_panel is not None:
                 # The server can be another one after each connection, or set up in another way.
                 connected = bool(self.ws_interface.is_connected)
                 if connected and not was_connected:
-                    self.share_page.ask()
+                    self.share_panel.page.ask()
                 was_connected = connected
-                share_address = self.share_page.address
             armed = self.hold is not None and self.hold.armed
             self._show_title()
             if (stats_changed or armed != was_armed or connection_status != self.previous_connection_status
-                    or files_status != self.files_status or share_address != self.share_address
-                    or self._can_move() != self._offers_move):
+                    or files_status != self.files_status or self._can_move() != self._offers_move):
                 self._offers_move = self._can_move()
                 was_armed = armed
                 self.previous_connection_status = connection_status
                 self.files_status = files_status
-                self.share_address = share_address
                 self.update_menu()
             self._stopped.wait(1)
 

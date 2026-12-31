@@ -1,5 +1,5 @@
 import {useRef, useState} from 'react';
-import {Pressable, StyleSheet} from 'react-native';
+import {Pressable, StyleSheet, View} from 'react-native';
 import PasswordField from '../components/PasswordField';
 import {Banner, Body, Button, Card, Field, Heading, Screen, Small, TextButton} from '../components/ui';
 import {
@@ -50,9 +50,19 @@ export default function SignInScreen({
       />
       {nearby.length > 0 && !busy && (
         <Card title={t('login.found')}>
-          {nearby.map(({name, url, known}) => {
+          {nearby.map(({name, url, known, filled}) => {
             const address = url.replace(/^http:\/\//, '');
             const title = name || t('login.foundUnnamed');
+            // Not beside the name: a stranger's server can call itself "Home (you used it before)".
+            const about = known ? t('login.foundKnown', {address}) : address;
+            if (filled) {
+              return (
+                <View key={url} accessible style={styles.filled}>
+                  <Body>{title}</Body>
+                  <Small>{t('login.foundFilled', {address: about})}</Small>
+                </View>
+              );
+            }
             return (
               <Pressable
                 key={url}
@@ -63,8 +73,7 @@ export default function SignInScreen({
                 style={[styles.server, {borderColor: theme.border}]}
               >
                 <Body>{title}</Body>
-                {/* Not beside the name: a stranger's server can call itself "Home (you used it before)". */}
-                <Small>{known ? t('login.foundKnown', {address}) : address}</Small>
+                <Small>{about}</Small>
               </Pressable>
             );
           })}
@@ -131,5 +140,6 @@ export default function SignInScreen({
 const styles = StyleSheet.create({
   form: {marginTop: 20},
   making: {marginTop: 8},
+  filled: {minHeight: 48, justifyContent: 'center', paddingVertical: 8, marginBottom: 8},
   server: {minHeight: 48, justifyContent: 'center', borderWidth: 1, borderRadius: RADIUS, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8},
 });

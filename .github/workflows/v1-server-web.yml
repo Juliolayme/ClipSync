@@ -2,13 +2,14 @@ name: V1 server and web
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/found-3120, feat/key-review-apps, feat/kit-3130, feat/hold]
+    branches: [feat/v1-app, feat/next3, feat/hold]
     paths:
       - "ClipCascade_Server/**"
       - "ClipCascade_Mobile/src/BinaryProtocol.js"
       - "ClipCascade_Mobile/src/__tests__/**"
       - "ClipCascade_Desktop/src/tests/qr_fixtures.json"
       - "ClipCascade_Desktop/src/tests/keys_reference.py"
+      - "ClipCascade_Mobile/scripts/smoke/share_*"
       - "docs/v1/*_vectors.json"
       - "docs/v1/common_passwords.txt"
       - "scripts/v1/trial/*.bat"
@@ -26,7 +27,7 @@ jobs:
   server:
     name: Server tests and jar
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -114,7 +115,7 @@ jobs:
           python scripts/ci/older_server_check.py "$RUNNER_TEMP/older/$jar" "$jar"
 
   windows-first-password:
-    name: First administrator password on Windows
+    name: First administrator password and saving files on Windows
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -159,4 +160,7 @@ jobs:
           assert urllib.parse.urlsplit(answer.url).path == "/", answer.url
           print("The new password works.")
           PY
+          # The kit has Share on. A press with the mouse opens Chrome's own window for choosing where to save.
+          export CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe"
+          python "$GITHUB_WORKSPACE/ClipCascade_Server/web-tests/save_dialog_check.py" http://localhost:8080
           taskkill //F //IM java.exe

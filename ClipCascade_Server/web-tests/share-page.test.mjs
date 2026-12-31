@@ -357,6 +357,78 @@ test('"saved" is only said when the other device is sure of it', async () => {
   }
 });
 
+/* ---- The browser's own window for choosing a place (trial 3.12.0: a click by a program waited there, and the page said nothing) ---- */
+
+const offer = async (lan, minh, name = 'a.txt') => {
+  await until(() => !lan.byId('share-pick').disabled, 'the files before');
+  lan.choose(new File(['hello'], name));
+  await minh.status('offered');
+};
+const says = (page, what) => until(() => page.newest.textContent.includes(what), `${what}, not ${page.newest.textContent}`);
+
+test('while the browser asks for a place the page says so, and a download works all the same', async () => {
+  let choose;
+  let removed = 0;
+  const {lan, minh} = await pair(world(), {}, {pickers: {showSaveFilePicker: () => new Promise(resolve => { choose = resolve; })}});
+  await offer(lan, minh);
+  assert.equal(minh.newest.querySelector('[data-action=download]'), null, 'one way is enough while nothing is wrong');
+  minh.press('accept');
+  await says(minh, 'cửa sổ hỏi chỗ lưu');
+  assert.equal(minh.newest.querySelector('[data-action=accept]').disabled, true);
+  assert.match(lan.newest.textContent, /Đang đợi người kia/);
+  minh.press('download');
+  await minh.status('done');
+  assert.equal(await minh.downloads[0].text(), 'hello');
+  assert.doesNotMatch(minh.newest.textContent, /cửa sổ hỏi chỗ lưu/);
+  // The window was still open, and now a place is chosen there after all: the empty file goes away again.
+  choose({createWritable: async () => { throw new Error('must not be used'); }, remove: async () => { removed += 1; }});
+  await until(() => removed === 1, 'the empty file to be removed');
+  assert.equal(minh.newest.dataset.status, 'done');
+  assert.equal(minh.downloads.length, 1);
+});
+
+test('when that window is closed the page says that nothing is saved, and offers both ways again', async () => {
+  const {lan, minh} = await pair(world(), {}, {pickers: {showSaveFilePicker: async () => { throw Object.assign(new Error('x'), {name: 'AbortError'}); }}});
+  await offer(lan, minh);
+  minh.press('accept');
+  await says(minh, 'chưa có gì được lưu. Bấm Nhận');
+  assert.equal(minh.newest.dataset.status, 'offered');
+  assert.equal(minh.newest.querySelector('[data-action=accept]').disabled, false);
+  minh.press('accept');
+  await says(minh, 'chưa có gì được lưu. Bấm Nhận');
+  minh.press('download');
+  await minh.status('done');
+  assert.equal(await minh.downloads[0].text(), 'hello');
+  // From now on it is there from the start.
+  await offer(lan, minh, 'b.txt');
+  minh.press('download');
+  await minh.status('done');
+  assert.equal(minh.downloads.length, 2);
+});
+
+test('a place where nothing can be written: the page says so, and the next time a download is offered too', async () => {
+  const {lan, minh} = await pair(world(), {}, {pickers: {showSaveFilePicker: async () => ({createWritable: async () => { throw new Error('denied'); }})}});
+  await offer(lan, minh);
+  minh.press('accept');
+  await minh.status('failed');
+  assert.match(minh.newest.textContent, /Không lưu được vào chỗ bạn chọn.*Lưu vào mục tải xuống/);
+  await offer(lan, minh);
+  minh.press('download');
+  await minh.status('done');
+});
+
+test('a window that does not open for something too large for a download is said, and nothing is refused', async () => {
+  const {lan, minh} = await pair(world(), {}, {pickers: {showSaveFilePicker: async () => { throw Object.assign(new Error('x'), {name: 'SecurityError'}); }}});
+  const large = new File(['x'], 'phim.mkv');
+  Object.defineProperty(large, 'size', {value: 2000 * MiB});
+  lan.choose(large);
+  await minh.status('offered');
+  minh.press('accept');
+  await says(minh, 'không mở được cửa sổ chọn chỗ lưu');
+  assert.equal(minh.newest.querySelector('[data-action=download]'), null);
+  assert.equal(minh.newest.dataset.status, 'offered');
+});
+
 test('without https the page says so and does nothing', async () => {
   const page = open(world(), {isSecure: false, language: 'en'});
   await page.shows('insecure', 'Open this page with https');

@@ -232,7 +232,7 @@ class KeyDirectPeer(KeyPeer):
             return
         plain = p2p_manager.capability_message
         p2p_manager.capability_message = lambda config, session=None: json.dumps(
-            {**json.loads(plain(config, session)), "session": keys.b64u(cls.devices[id(config)].name)})
+            {**json.loads(plain(config)), "session": keys.b64u(cls.devices[id(config)].name)})
         p2p_manager.P2PManager._receive = lambda manager, frame, peer_id=None: cls.devices[id(manager.config)].take(frame, peer_id)
 
     def take(self, frame, peer_id):

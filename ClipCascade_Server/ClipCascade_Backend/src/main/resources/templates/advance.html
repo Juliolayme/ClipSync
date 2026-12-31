@@ -1,4 +1,13 @@
 <div xmlns:th="https://www.thymeleaf.org" th:fragment="tools">
+  <section class="card" id="switched-off" th:if="${!shareEnabled or discovery != 'ON'}">
+    <h2 data-i18n="server.off">Switched off on this server</h2>
+    <p th:unless="${shareEnabled}" data-i18n="server.offShare">Share is off. To switch it on, start the server with start-server.bat, or set CC_SHARE_ENABLED=true and start it again.</p>
+    <p th:if="${discovery == 'OFF'}" data-i18n="server.offFinding">Apps cannot find this server by themselves. For a server in your home network, start it with start-server.bat, or set CC_DISCOVERY_ENABLED=true and start it again.</p>
+    <p th:if="${discovery == 'BEHIND_PROXY'}" data-i18n="server.offFindingProxy">Apps cannot find this server by themselves. That stays off here, because the server is set up for a proxy.</p>
+    <p th:if="${discovery == 'ONLY_THIS_COMPUTER'}" data-i18n="server.offFindingHere">Apps cannot find this server by themselves, because it is set up to answer only on its own computer.</p>
+    <p th:if="${discovery == 'FAILED'}" data-i18n="server.offFindingFailed">Apps cannot find this server by themselves. It is switched on, but could not start. The server's window or log says why.</p>
+  </section>
+
   <!-- The tables are built by advance.js. -->
   <section class="card">
     <div class="page-title">

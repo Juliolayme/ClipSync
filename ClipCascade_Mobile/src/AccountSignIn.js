@@ -64,7 +64,7 @@ const failed = error => {
 };
 const isAgain = error => error instanceof AccountError && ['wrongPassword', 'notMoved'].includes(error.reason);
 
-const isReadableByOthers = address => /^http:\/\/(?!localhost(?:[:/]|$)|127\.|\[::1\])/i.test(address);
+const isReadableByOthers = address => /^http:\/\/(?!localhost(?:[:/]|$)|127(?:\.\d+){3}(?:[:/]|$)|\[::1\])/i.test(address);
 
 // After an answer that is not clear: 'done' when the server has the settings
 // that were sent, 'other', 'older' for an account that has not moved, 'unknown'.
@@ -109,6 +109,7 @@ async function openKey({server, username, password, secret, note, native, questi
 // Signs in at one address, from the first question to the account's key.
 //   signIn(form)   the sign-in itself, with what goes into the form as password: {ok} or why not
 //   fastForm(password)   what an account that has not moved sends
+//   hasMoved       this phone has just moved the account, so nothing is sent in the older way whatever the server says
 //   note           what this phone remembers of this name, see AccountNotes.js
 //   answers        what the person said already in this sign-in, for another try
 // Answers with
@@ -116,13 +117,14 @@ async function openKey({server, username, password, secret, note, native, questi
 //   {v: 2, keyId, id}    signed in, and the key is there to be kept
 //   {address}            nothing was sent; the server wants to be asked there
 //   {cancelled: true} or {failure}, with `signedIn` when the server has let this phone in
-async function signInToAccount({server, username, password, rememberedForm = '', note, answers, secrets, native, signIn, fastForm, questions}) {
+async function signInToAccount({server, username, password, rememberedForm = '', hasMoved = false, note, answers, secrets, native, signIn, fastForm, questions}) {
   let signedIn = false;
   try {
     for (let times = 0; times < TIMES; times++) {
       const settings = await server.parameters(username);
       if (settings.address) return settings;
       if (settings.v === 1) {
+        if (hasMoved) return {failure: {reason: 'network'}, signedIn};
         const question = note?.v === 2 ? 'older' : !note && isReadableByOthers(server.base) ? 'unprotected' : null;
         if (question && !answers[question]) {
           answers[question] = await questions[question]();

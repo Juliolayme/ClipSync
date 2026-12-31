@@ -106,8 +106,12 @@ class AccountClient:
     @staticmethod
     def _asks_to_sign_in(answer):
         """What a server says to a session that it does not know, and an older one to an address that it does not know."""
-        return answer.status_code == 401 or 300 <= answer.status_code < 400 and _path(
-            answer.headers.get("Location", "")).endswith(LOGIN_URL)
+        if answer.status_code == 401:
+            return True
+        target = urljoin(answer.url, answer.headers.get("Location", ""))
+        # The sign-in page of a hotel or an airport says nothing about this session.
+        return (300 <= answer.status_code < 400 and _path(target).endswith(LOGIN_URL)
+                and urlsplit(target).hostname == urlsplit(answer.url).hostname)
 
     # Before signing in ----------------------------------------------------------------
 

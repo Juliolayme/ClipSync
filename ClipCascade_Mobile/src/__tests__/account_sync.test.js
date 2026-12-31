@@ -295,6 +295,14 @@ describe('when the login is not what the server knows', () => {
     expect(mockClient).toBeNull();
   });
 
+  test('without knowing which kind of account it is, nothing starts', async () => {
+    NativeModules.NativeBridgeModule.readProtectedValue.mockRejectedValueOnce(new Error('Not now'));
+    global.fetch = jest.fn();
+    expect(await startService()).toEqual([false, expect.any(Error)]);
+    expect(phone.runId).toBeNull();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   test('a login of the older way stops as well once the account has moved', async () => {
     phone.secrets = {csrf_token: 'abc', hashed_password: 'key', password: '', accountKeyId: ''};
     await start('P2S');

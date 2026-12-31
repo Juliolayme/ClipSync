@@ -69,6 +69,7 @@ import NewPasswordScreen from './screens/NewPasswordScreen';
 import SendFilesScreen from './screens/SendFilesScreen';
 import HistoryScreen from './screens/HistoryScreen';
 import SettingsScreen from './screens/SettingsScreen';
+import ShareOffScreen from './screens/ShareOffScreen';
 import ShareScreen from './screens/ShareScreen';
 import BackgroundGuideScreen from './screens/BackgroundGuideScreen';
 import DevicesScreen from './screens/DevicesScreen';
@@ -654,6 +655,7 @@ export default function App() {
   const share = useShare();
   const canShare = share.support === 'yes' || !!share.session;
   const sharePhase = share.session?.phase;
+  const checkShare = useCallback(() => checkSharing(data.server_url), [data.server_url]);
 
   useEffect(() => {
     if (phase !== 'main' || !data.server_url) return undefined;
@@ -695,8 +697,6 @@ export default function App() {
     take();
     return () => subscription.remove();
   }, [mayTakeShares, NativeBridgeModule, AppTools]);
-
-  useEffect(() => { if (tab === 'share' && !canShare) setTab('home'); }, [tab, canShare]);
 
   const sendByCode = content => {
     sendToSomeone(content);
@@ -1307,6 +1307,7 @@ export default function App() {
         server: accountServer(server_url),
         username,
         password: next,
+        hasMoved: true,
         note: await readNote(username),
         answers: {},
         secrets,
@@ -1416,7 +1417,10 @@ export default function App() {
           // A cookie alone is not enough: the encryption key is gone as well.
           // The key goes with a sign-in that has ended, and only a new one brings it back.
           const keyGone = !!saved.accountKeyId && !(await NativeModules.AccountKey.hasKey());
-          const session = signInLost || keyGone ? 'invalid' : await checkSession(saved);
+          let session = signInLost || keyGone ? 'invalid' : await checkSession(saved);
+          // The page of a hotel or a router in place of the server must not cost the key.
+          if (session === 'invalid' && saved.accountKeyId && !signInLost && !keyGone
+            && (await checkLogin(saved.server_url)).says === 'unknown') session = 'unknown';
           // Without a network nobody can tell; the saved sign-in may be fine.
           if (session === 'valid' || (session === 'unknown' && saved.csrf_token)) {
             setPhase('main');
@@ -1703,7 +1707,9 @@ export default function App() {
         onAdvanced={setAdvancedOpen}
       />
     );
-  } else if (tab === 'share' && canShare) {
+  } else if (tab === 'share' && !canShare) {
+    content = <ShareOffScreen support={share.support} silent={share.silent} onCheck={checkShare} />;
+  } else if (tab === 'share') {
     content = (
       <ShareScreen
         canScan={canScan}
@@ -1773,7 +1779,7 @@ export default function App() {
       {phase === 'main' && !linkShown && !newPassword && (
         <TabBar
           tab={tab}
-          tabs={TABS.filter(([name]) => name !== 'share' || canShare)}
+          tabs={TABS}
           onChange={name => {
             if (name === tab) setSendOpen(false);
             setTab(name);

@@ -150,6 +150,13 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     await page.click('#share-text-send');
     await page.waitFor(`document.getElementById('share-text').value === '' && ${newest('text')}.querySelector('[data-state=seen]')`, 'the text to arrive');
   }
+  /** With the mouse, as a person does. page.click() would also reach what nobody can press. */
+  async function press(page, selector) {
+    const [x, y] = await page.evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.scrollIntoView({block: 'center'});
+      const {left, top, width, height} = node.getBoundingClientRect(); const place = [left + width / 2, top + height / 2];
+      if (node.disabled || !node.contains(document.elementFromPoint(...place))) throw new Error('Nobody can press ' + node.outerHTML); return place; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await page.call('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1});
+  }
   const readText = page => page.evaluate(`${newest('text')}.querySelector('pre').textContent`);
 
   /** A file of its own with this many bytes. */
@@ -217,7 +224,9 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         same(await page.evaluate(`document.querySelector('a[href="/share"]')`), null, 'link on the sign-in page');
         await page.goto('/share');
         same(await page.evaluate(`document.querySelector('h1').dataset.i18n`), 'share.offHeading', 'what the page says');
+        same(await page.evaluate(`['start-server.bat', 'CC_SHARE_ENABLED=true'].filter(needed => document.querySelector('main').textContent.includes(needed)).length`), 2, 'what to do');
         same(await page.evaluate(`document.scripts.length`), 3, 'scripts');
+        await shoot(page, 'share-off', '/share');
       });
     },
 
@@ -429,6 +438,51 @@ print(json.dumps({one.filename: hashlib.sha256(archive.read(one)).hexdigest() fo
         await call('Target.closeTarget', {targetId: hoa.target});
         await lan.waitFor(shows('ended'), 'the end', 20000);
         same(await lan.text('#end-heading'), 'Máy kia đã rời đi', 'heading after the page was closed');
+      });
+
+      await step('a picture and 50 MB are saved by a real press, in a chosen place and as a download, and the page says when no place was chosen', async () => {
+        const nam = await open('nam', {before: `const realPicker = window.showSaveFilePicker; ${diskPicker} const standIn = window.showSaveFilePicker;
+          window.usePicker = which => { window.showSaveFilePicker = {real: realPicker, standIn, open: () => new Promise(() => {})}[which]; }`});
+        await pairWithDigits(lan, nam);
+        const picture = path.join(folder, 'ảnh.png');
+        const {data} = await lan.call('Page.captureScreenshot', {});
+        writeFileSync(picture, Buffer.from(data, 'base64'));
+        const accept = '#share-log [data-action=accept]';
+        const download = '#share-log [data-action=download]';
+        for (const file of [picture, makeFile('50 MB.bin', 50 * MiB)]) {
+          const [name, content] = [path.basename(file), readFileSync(file)];
+          const offer = async () => {
+            await lan.waitFor(`!document.getElementById('share-pick').disabled`);
+            await choose(lan, file);
+            await nam.waitFor(status('offered'), 'the question');
+          };
+          await nam.evaluate(`window.usePicker('standIn')`);
+          await offer();
+          await press(nam, accept);
+          await nam.waitFor(status('done'), `${name} in the chosen place`, 60000);
+          same(await nam.evaluate(`(async () => { const file = await (await (await navigator.storage.getDirectory()).getFileHandle(${JSON.stringify(name)})).getFile();
+            return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join(''); })()`), hash(content), `${name} in the chosen place`);
+          // Chrome's own window. Without a screen nobody can answer it, so Chrome closes it or leaves it open: both have to be said.
+          await nam.evaluate(`window.usePicker('real')`);
+          await offer();
+          await press(nam, accept);
+          await nam.waitFor(`document.querySelector('${download}')`, 'the other way');
+          const said = await nam.evaluate(`${newest('files')}.querySelector('.share-files').textContent`);
+          console.log(`    Chrome without a screen, after a press: ${said}`);
+          same(said.includes('chưa có gì được lưu'), true, said);
+          await press(nam, download);
+          await nam.waitFor(status('done'), `${name} as a download`, 60000);
+          same(hash(await downloaded(nam, name, content.length)), hash(content), `${name} as a download`);
+        }
+        await nam.evaluate(`window.usePicker('open')`);
+        await lan.waitFor(`!document.getElementById('share-pick').disabled`);
+        await choose(lan, picture);
+        await nam.waitFor(status('offered'), 'the question');
+        await press(nam, accept);
+        await nam.waitFor(`${newest('files')}.textContent.includes('cửa sổ hỏi chỗ lưu')`, 'what the page waits for');
+        await look(nam, 'asks-where');
+        await call('Target.closeTarget', {targetId: nam.target});
+        await lan.waitFor(shows('ended'), 'the end', 20000);
       });
 
       await step('a folder goes straight to the disk where the browser can do that', async () => {

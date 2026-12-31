@@ -42,7 +42,7 @@ from utils.pause import Pause
 from utils.programs import ProgramRules, supported as programs_supported
 from utils.programs_panel import ProgramsPanel
 from utils.request_manager import RequestManager
-from utils.share_page import SharePage
+from utils.share_page import SharePage, SharePanel
 from utils.signed_in import SignedInPanel
 from utils.transport_manager import CHANGED, SIGNED_OUT, TransportManager
 from utils.unreadable_notice import UnreadableNotice
@@ -102,6 +102,7 @@ class Application:
         self.link_panel = None
         self.update_checker = None
         self.update_panel = None
+        self.share_panel = None
         self.signed_in_panel = None
         self.account_panel = None
         self._signing_in = None  # (SignIn, the password as typed) while a sign-in waits for an answer of the person.
@@ -129,6 +130,7 @@ class Application:
             self.update_checker = UpdateChecker(self.config, self.version_key())
             if not USE_CLI:
                 self.update_panel = UpdatePanel(self.update_checker)
+                self.share_panel = SharePanel(SharePage(self.config))
 
             self.request_manager = RequestManager(self.config)
             self.stomp_manager = STOMPManager(self.config)
@@ -840,7 +842,7 @@ class Application:
                 **({"update_checker": self.update_checker, "mover": self.mover} if USE_CLI else {
                     "account_panel": self.account_panel,
                     "history_panel": self.history_panel, "files_panel": self.files_panel,
-                    "link_panel": self.link_panel, "share_page": SharePage(self.config),
+                    "link_panel": self.link_panel, "share_panel": self.share_panel,
                     "update_panel": self.update_panel, "signed_in_panel": self.signed_in_panel,
                     "on_sign_in_again_callback": self.sign_in_again,
                     "hold": self.hold, "programs_panel": self.programs_panel, "pins": self.pins,
@@ -876,6 +878,8 @@ class Application:
                 self.update_checker.stop()
             if self.update_panel is not None:
                 self.update_panel.close()
+            if self.share_panel is not None:
+                self.share_panel.close()
             self.stop_link()
             self.stop_files()
             self.stop_history()

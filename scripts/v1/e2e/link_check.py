@@ -236,13 +236,14 @@ def the_apps_own_phone():
     return f"at {end['address']}, text both ways"
 
 
-def share_entry(app, there):
-    """The tray menu follows what the server offers."""
-    wait(lambda: ("share" in app.ask("status")["keys"]) == there, f"the entry for the Share page to be {there}", 20, 0.2)
+def share_entry(app, state):
+    """The entry is always in the tray menu. What it does follows what the server says."""
+    wait(lambda: app.ask("status")["share"] == state, f"the app to know that Share is {state}", 20, 0.2)
+    assert "share" in app.ask("status")["keys"], "no entry in the menu"
 
 
 def share_page_in_the_tray():
-    share_entry(computer, True)
+    share_entry(computer, "on")
     info = requests.get(server.url + "/share-info", timeout=10).json()
     assert info["enabled"] is True and requests.get(server.url + "/share", timeout=10).ok, info
     return "the server offers it and the menu has it"
@@ -344,7 +345,7 @@ def server_restarts():
     assert end["reason"] in ("interrupted", "refused"), end
     found = reach(computer, "failed", "left", "connection", seconds=30)
     computer.wait_ready(45)
-    share_entry(computer, False)
+    share_entry(computer, "off")
     again = Phone(new_code(computer, code))
     again.claim()
     reach(computer, "claimed")
@@ -352,7 +353,19 @@ def server_restarts():
     wait(lambda: again.finish() == 200, "a phone after the restart", 10, 0.2)
     close_window(computer)
     assert signs_in.phone.signed_in(), "a phone that was let in before has to sign in again"
-    return f"the phone says {end['reason']!r}, the computer {found['reason']!r}; a new code works; the Share page, now off, left the menu"
+    return f"the phone says {end['reason']!r}, the computer {found['reason']!r}; a new code works"
+
+
+def share_switched_off():
+    """After the restart above: a window that says so, not a missing entry."""
+    find = desktop.window if WINDOWS else computer.screen.window
+    title = "Chia sẻ với người khác"
+    computer.ask("click", key="share")
+    wait(lambda: find(title), "the window that says why", 20)
+    time.sleep(1)
+    press(computer, "Escape")
+    wait(lambda: not find(title), "the window to close", 10)
+    return "the entry opens a window that says why"
 
 
 def signing_out():
@@ -459,6 +472,7 @@ def main():
     check("Cancel on the phone", the_phone_cancels)
     check("A code runs out", runs_out)
     check("The server restarts meanwhile", server_restarts)
+    check("Share is switched off on the server", share_switched_off)
     check("Signing out on the computer meanwhile", signing_out)
     computer.kill()
     check("The computer uses an address others can reach", another_address)

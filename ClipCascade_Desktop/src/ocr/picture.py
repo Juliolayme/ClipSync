@@ -1,6 +1,8 @@
 """Get a picture ready for reading: dark letters on white, large enough and upright."""
 from PIL import Image, ImageChops, ImageFilter, ImageStat
 
+from utils.upright import upright
+
 # Tesseract reads best when a capital letter is about 30 pixels high. The usual text on a screen has 9 to 12,
 # so a part of a screen is made three times as large, and a whole one at least half as large again.
 FULL_WIDTH = 2200
@@ -87,6 +89,7 @@ def slant(image):
 
 def prepare(image, one_surface=False):
     """Return the picture to read, or None if there is nothing on it. See on_white for `one_surface`."""
+    image = upright(image)
     ready = _prepare(flatten(image), one_surface)
     if ready is None and is_see_through(image):  # White letters, made for a dark page.
         ready = _prepare(flatten(image, "black"), one_surface)

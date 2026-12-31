@@ -1,6 +1,6 @@
 # Khóa của tài khoản
 
-Viết ngày 30/12/2026. **Bản cuối, đã có hai người phản biện độc lập** (mục 14). Máy chủ, trang web và app máy tính đã làm theo bản này. App Android làm riêng; chỉ chuyển tài khoản khi mọi máy đã có bản mới. Phần dưới viết bằng tiếng Anh vì dành cho người viết mã.
+Viết ngày 30/12/2026. **Bản cuối, đã có hai người phản biện độc lập** (mục 14). Máy chủ, trang web, app máy tính đã làm theo bản này. App Android cũng vậy. Chỉ chuyển tài khoản khi mọi máy đã có bản mới. Phần dưới viết bằng tiếng Anh vì dành cho người viết mã.
 
 ## Bạn cần biết gì
 
@@ -515,3 +515,12 @@ While the desktop app was built, these readings were chosen. None changes a defi
 - T15 at the start of the app keeps it in the tray, and it tries again by itself. K stays, because an update of the server makes all well. With T9 and when the device was signed out, K is also taken out of what is saved, and the reason stays for the sign-in window.
 - When nobody knows whether the account has moved (section 8, step 4), a sentence without a number says so: "Máy chủ chưa trả lời…". An empty first field has one too.
 - Clipboard in direct mode goes on over open channels while the server cannot be reached, as today. It ends when the server can be asked and says that the login has ended.
+
+Both apps were then read together by somebody who had written neither. Changed after that:
+
+- Android, section 8, step 4: signing in after a lost answer asked `/sign-in-parameters` once more. A server or a line that said v 2 the first time and v 1 the second time got the fast form of the new password. A sign-in that belongs to a move is v 2 or nothing now, as on the desktop.
+- Android, section 6: an older server behind a proxy that hides `https://` from it counts as an older server again, as on the desktop. `/account-protection` looks only at the host and the path of a redirect. Before, accounts of either kind did not connect any more there.
+- Android: when the phone cannot read which kind of login it has, sync does not start. Before, it went on as v 1, which with encryption off is readable.
+- The sign-in page of a hotel is no answer about a login: the desktop looks at the host, and Android keeps `K` at its start until `/account-protection` has said that the login has ended.
+- While it is not known whether a new password counts already, another one cannot take its place: the fields on Android are closed until the server has answered, and the desktop, where the window can be opened anew, says which of the two passwords is right. During a sign-in the desktop says so too, and lets nobody in with a password that the person does not know to be the right one.
+- `ClipCascade_Mobile/scripts/smoke/whole_computer.py` and the part `pair` of the walk use the app and the whole desktop app with each other: codes of both contents, text, pictures, files, pins, signing out, a new password, in both server modes.

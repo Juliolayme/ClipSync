@@ -88,10 +88,13 @@ test('a clock that is set back does not stop it', async () => {
   assert.deepEqual(native.looked, [15]);
 });
 
-test('what is typed already is not offered', () => {
-  const servers = [{url: 'http://192.168.1.9:8080'}, {url: 'https://192.168.1.8:8443'}];
-  assert.equal(serversToOffer(servers, '').length, 2);
-  assert.deepEqual(serversToOffer(servers, ' http://192.168.1.9:8080/ '), [servers[1]]);
-  assert.deepEqual(serversToOffer(servers, '192.168.1.9:8080'), [servers[1]]);
-  assert.deepEqual(serversToOffer(servers, '192.168.1.8:8443'), servers);
+test('what is typed already stays in the list and says so', () => {
+  const servers = [{name: 'A', url: 'http://192.168.1.9:8080'}, {name: 'B', url: 'https://192.168.1.8:8443'}];
+  const filled = typed => serversToOffer(servers, typed).map(server => server.filled);
+  assert.deepEqual(serversToOffer(servers, '').map(({name}) => name), ['A', 'B']);
+  assert.deepEqual(filled(''), [false, false]);
+  assert.deepEqual(filled(' http://192.168.1.9:8080/ '), [true, false]);
+  assert.deepEqual(filled('192.168.1.9:8080'), [true, false]);
+  assert.deepEqual(filled('192.168.1.8:8443'), [false, false]);
+  assert.deepEqual(filled('https://192.168.1.8:8443'), [false, true]);
 });
