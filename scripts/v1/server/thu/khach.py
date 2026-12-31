@@ -8,8 +8,10 @@ import html
 import json
 import os
 import re
+import socket
 import ssl
 import sys
+import time
 from pathlib import Path
 
 import requests
@@ -98,8 +100,35 @@ def first_look(client, args):
         crowd(client)
     else:
         print("INFO: this server build has no Share tab yet, so its settings are not tested.")
+    slow(client)
     client.save("admin")
     keeps(client, args)
+
+
+def slow(client):
+    """More visitors than the server has threads, who send a letter every half second."""
+    host, _, port = client.url.partition("://")[2].partition(":")
+    trust = ssl.create_default_context(cafile=client.ca)
+    head = (f"POST /login HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/x-www-form-urlencoded\r\n"
+            "Content-Length: 1000000\r\n\r\nx").encode()
+    many = []
+    for _ in range(450):
+        many.append(trust.wrap_socket(socket.create_connection((host, int(port or 443)), timeout=20), server_hostname=host))
+        many[-1].sendall(head)
+    longest = 0
+    for _ in range(6):
+        for one in many:
+            try:
+                one.sendall(b"x")
+            except OSError:
+                pass  # It was cut.
+        began = time.monotonic()
+        requests.get(client.url + "/login", verify=client.ca, timeout=20).raise_for_status()
+        longest = max(longest, time.monotonic() - began)
+        time.sleep(0.5)
+    for one in many:
+        one.close()
+    need(longest < 3, f"nobody else waits for them, {longest:.1f} s at most")
 
 
 def keeps(client, args):
