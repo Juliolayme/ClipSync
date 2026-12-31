@@ -17,6 +17,7 @@ services:
       CC_RELAY_MONTHLY_GiB: ${CC_RELAY_MONTHLY_GiB:-0}
       CC_HELD_FILES_ACCOUNT_MiB: ${CC_HELD_FILES_ACCOUNT_MiB:-2048}
       CC_HELD_FILES_TOTAL_GiB: ${CC_HELD_FILES_TOTAL_GiB:-20}
+      CC_LINKS_ENABLED: ${CC_LINKS_ENABLED:-false}
       CC_SESSION_PERSISTENCE_ENABLED: ${CC_SESSION_PERSISTENCE_ENABLED:-true}
 
       # Reverse Proxy Settings: trust only the proxy on the private backend network.

@@ -143,6 +143,10 @@ services:
       # - CC_HELD_FILES_ACCOUNT_MiB=2048
       # - CC_HELD_FILES_TOTAL_GiB=20
 
+      # # ⚙️ Links with which people without an account can download files, or send some. Browsers only allow it over HTTPS.
+      # # Default: false
+      # - CC_LINKS_ENABLED=true
+
       # # ⚙️ Once a day, asks this project's page on GitHub whether a newer server is out, for the administrator to see.
       # # Nothing about you or your users is sent. Default: true
       # - CC_UPDATE_CHECK_ENABLED=false

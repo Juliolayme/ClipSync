@@ -76,7 +76,7 @@ The sender of a `device` parcel can open its note too, and so can show what is w
 
 The server never lets the disk get fuller than to 1 GiB or 5 % of it free, whichever is more. Traffic counts in `TrafficBudget`: what comes in and what goes out, once each, for the account (for an `inbox` the account of the link). `CC_FILE_RELAY_DAILY_MiB` = 0 switches off this too, since nothing may pass.
 
-A parcel is only taken when the day and the month have enough left for all of it to come in. **The receiver never waits for tomorrow:** what it fetches counts, but it is refused with `usedUp` only after it has fetched twice the size of the parcel. So a day or month can end a little above its limit, by what the server had already taken in.
+A parcel is only taken when the day and the month have enough left for all of it to come in. **The receiver never waits for tomorrow:** what it fetches counts, but it is refused with `usedUp` only after it has fetched twice the size of the parcel. So a day or month can end a little above its limit, by what the server had already taken in. That holds for `device` and `inbox`. A `link` may be fetched by many, so each download needs enough left for all of it, and each request for what it fetches.
 
 When the folder cannot be written, the feature is off, one line in the log says so, and the server starts all the same.
 
@@ -107,10 +107,12 @@ A device is named by its id of `/my-devices`. `HELLO` with the word `held` in `f
 ```
 GET /held → {"forMe":[{"id","kind":"device"|"inbox","note","plainBytes","secondsLeft","inbox":"<id>"?}],
              "mine":[{"id","kind":"device"|"link","to"?,"note","plainBytes","received","state","secondsLeft","downloads"?,"downloadsLeft"?}],
-             "inboxes":[…section 6…],"usedBytes":n,"accountBytes":n}
+             "inboxes":[…section 6…],"usedBytes":n,"accountBytes":n,"usedUp":"day"|"month"?}
 ```
 
-`mine` has for `device` those that this login sent, for `link` those of the account. `state`: `coming`, `ready`, then `saved`, `unreadable`, `damaged`, `declined`, `expired`, `signedOut` (the receiver's login has ended), `usedUp` (a link without downloads left). Ended ones lose their content at once and stay in the list for 24 h, or until `DELETE`, at most 100 for an account. `secondsLeft` is then the time until they leave the list. `forMe` has the oldest first. `usedBytes` is the sum of `heldBytes`, counted from `POST /held` on.
+`usedUp` is there while the traffic that is left is not enough for one more record.
+
+`mine` has for `device` those that this login sent, for `link` those of the account. `state`: `coming`, `ready`, then `saved`, `unreadable`, `damaged`, `declined`, `expired`, `signedOut` (the receiver's login has ended), `usedUp` (a link whose last download is over). Ended ones lose their content at once and stay in the list for 24 h, or until `DELETE`, at most 100 for an account. `secondsLeft` is then the time until they leave the list. `forMe` has the oldest first. `usedBytes` is the sum of `heldBytes`, counted from `POST /held` on.
 
 Refusals of `POST /held`: 400 `form`, 404 `noDevice` (not signed in any more), 409 `cannotTake` (its app is too old), 409 `exists` (the id is in use), 413 `tooLarge` (more than the account may ever have), 429 `full` (the account's room, with `usedBytes`), 507 `serverFull`, 429 `usedUp` with `"until":"day"|"month"` (traffic), 429 `tooMany` (100 parcels of an account that have not ended), 403 `off`. `to` is another device than the one that sends, or it is `form`.
 
@@ -121,8 +123,8 @@ Refusals of the others: 403 `off` for all of them, 400 `form`, 404 `gone` (`DELE
 - `GET …/records`: 429 `busy`, 429 `usedUp`. When the parcel ends while it is being read, the connection is cut before `Content-Length` is reached.
 - `taken`: when the time has run out a moment before, what the receiver says still replaces `expired`.
 
-- **Times.** `device`: 24 h from `ready`. `link`: `seconds` of 3600, 86400 or 604800 from `ready`, `downloads` 1 to 100 or 0 for no limit. `inbox`: 7 days from `ready`. What is `coming` goes without a trace 1 hour after its last record, or after `POST`, so `expired` always means that the device was not on. The server looks every minute, and at every request before it answers: nothing is given out after its time.
-- **When a login ends** (signed out here or elsewhere, new password, user renamed, disabled or deleted, backup restored) its parcels as receiver become `signedOut` within a minute, its `coming` ones go. When a user goes, everything goes.
+- **Times.** `device`: 24 h from `ready`. `link`: `seconds` of 3600, 86400 or 604800 from `ready`, `downloads` 1 to 100 or 0 for no limit; the last one ends it after 6 h at the latest. `inbox`: 7 days from `ready`. What is `coming` goes without a trace 1 hour after its last record, or after `POST`, so `expired` always means that the device was not on. The server looks every minute, and at every request before it answers: nothing is given out after its time.
+- **When a login ends** (signed out here or elsewhere, new password, user renamed, disabled or deleted, backup restored) its parcels as receiver become `signedOut` within a minute, its `coming` ones go, links too. Links that are ready stay, also under a new name of the user, and go within a minute when the user is disabled or deleted. When a user goes, everything goes.
 - **Telling the receiver:** `{"type":"HELD"}` on its `/filesharing` connection when something is ready, and on that of the sender when a state changed. It only means: ask `GET /held`. Every app also asks each time it has connected. Older apps ignore the word.
 - **Files:** `CC_HELD_FILES_DIR/<id>`, a name that the server checked to be 22 letters of b64u, opened without following links, readable by the server only (on Windows by whoever may read the folder; the content is sealed anyway). Rows in the table `held_parcels`; at start everything without a partner on the other side is deleted, and so is everything when the feature is off. Files with other names are left alone.
 - **Slow and many requests:** these limits are for the requests with records. A request ends after 120 s, or after a minute in which nothing moves: a `PUT` with 408 or a cut connection, a `GET` with a cut connection. A proxy in front has to let bodies of 9 MiB through; an nginx that does not answers 413 without a `reason`. At most 4 at a time for a login, 8 for an account, 64 for all, else 429 `busy` with `Retry-After: 2`. A body is written to the disk as it comes, never kept in memory. A client begins with 1 record in a request and takes twice as many when one took less than 2 s, up to 8, half as many after more than 20 s.
@@ -156,30 +158,49 @@ An **inbox** is made by one device: `d`, `P` a P-256 pair, `d` kept sealed on th
 
 | | |
 |---|---|
-| `POST /inboxes` | `{"id","seconds":3600\|86400\|604800,"mostBytes":n}` → 201. At most 10 for an account. `mostBytes` for all that comes through it, at most the account's room |
-| `DELETE /inboxes/{id}` | Every device of the account. What has come and was not taken goes too |
+| `POST /inboxes` | `{"id":"<22 letters>","seconds":3600\|86400\|604800,"mostBytes":n}` → 201 without a body, 200 when the same login says the same again. 400 `form`, 403 `off`, 409 `exists`, 413 `tooLarge` (`mostBytes` is more than `accountBytes`), 429 `tooMany` (10 for an account, all that `GET /held` lists) |
+| `DELETE /inboxes/{id}` | Every device of the account. What has come and was not taken goes too → 204, also when it is not there |
 
-`GET /held` has `"inboxes":[{"id","mine":true,"secondsLeft","mostBytes","usedBytes","waiting":2}]`. `forMe` has their parcels for the device that made the inbox. **Nothing from a stranger is fetched before the person has pressed Nhận**, and the app shows name, number, size and who the visitor says they are, with L7. **Không nhận** says `declined`. Files are never opened by the app.
+`GET /held` has the inboxes of the account: `"inboxes":[{"id","mine":true,"secondsLeft","mostBytes","usedBytes","waiting":2}]`. `mine`: made by this login. `waiting`: parcels that are ready. `forMe` has these for the device that made the inbox, with `"kind":"inbox"` and `"inbox":"<inbox id>"`; both ids are needed to open the note.
+
+- **`mostBytes`** counts `heldBytes` of everything that comes through the link, once: what is taken or declined makes no room again, and neither do tries that broke off. A visitor can announce as long as `usedBytes`, which has what is announced too, stays below it. What was announced may still come after broken tries, until twice `mostBytes` have come.
+- What lies there counts in the account's room (`usedBytes` of the account), but not among its 100 parcels.
+- **After its time** an inbox takes nothing new. What has begun may still finish, and what waits stays for its 7 days. The inbox stays in the list with `secondsLeft` 0 until nothing waits.
+- What became of a parcel is told to nobody: after `taken` it is in no list.
+
+**Nothing from a stranger is fetched before the person has pressed Nhận**, and the app shows name, number, size and who the visitor says they are, with L7. **Không nhận** says `declined`. Files are never opened by the app.
 
 ### For people without an account
 
-No session is used or made, no cookie read, no CSRF token needed. `Origin`, where there is one, must be this server. Limits by address as in SHARE.md: `ShareGuard`'s rules for how a request's address is found, 60 requests for a new parcel, inbox or download in 10 minutes, 4 at a time. An unknown, ended or malformed id is always the same 404 `{"reason":"gone"}`, after the same work.
+No session is used or made, no cookie read, no CSRF token needed. `Origin`, where there is one, must be this server. Limits by address as in SHARE.md: `ShareGuard`'s rules for how a request's address is found, 60 requests to begin a parcel or a download, with a right id or a wrong one, and one more every 10 seconds, else 429 `{"reason":"wait","minutes":n}` with `Retry-After`; 4 at a time with records or a JSON body, 32 for all visitors, 8 for one link, 16 for the links of an account, else 429 `busy`. An unknown, ended or malformed id is always the same 404 `{"reason":"gone"}`, after the same work.
 
 | | |
 |---|---|
 | `GET /get`, `GET /give` | The pages. Content policy, referrer and caching as `/share`. Also when links are off: the page then says so |
-| `GET /open/links/{id}` | `{"note","plainBytes","secondsLeft"}`. Does not count as a download |
-| `POST /open/links/{id}/downloads` | Takes one download → `{"ticket":"<22 letters>"}`, good for 6 h and for this parcel, header `X-Ticket` below. `usedUp` like `gone` |
-| `GET /open/links/{id}/records/{n}` | With the ticket. A ticket gives out at most twice the size of the parcel |
-| `GET /open/inboxes/{id}` | `{"secondsLeft","bytesLeft"}` |
-| `POST /open/inboxes/{id}/parcels` | `{"id","note","plainBytes"}` → `{"ticket"}`. At most 20 parcels wait in an inbox, 4 of them `coming` |
-| `PUT …/parcels/{parcel}/records/{n}`, `POST …/parcels/{parcel}/ready`, `DELETE …/parcels/{parcel}` | As in section 4, with the ticket. After `ready` the ticket is over |
+| `GET /open/links/{id}` | `{"note","plainBytes","secondsLeft"}`, and `"usedUp":"day"\|"month"` while the traffic that is left is not enough for all of it. Does not count as a download |
+| `POST /open/links/{id}/downloads` | No body. Takes one download → 200 `{"ticket":"<22 letters>"}`, good for 6 h and for this parcel, header `X-Ticket` below. A link without downloads left is `gone`. 429 `usedUp` with `until` takes none |
+| `GET /open/links/{id}/records/{n}?count=4` | As in section 4, with the ticket. A ticket gives out at most twice the size of the parcel, then it is `gone` |
+| `DELETE /open/links/{id}/downloads` | With the ticket: the visitor has everything → 204, and the ticket is over |
+| `GET /open/inboxes/{id}` | `{"secondsLeft","bytesLeft"}`, and `"usedUp"` while not one more record may come. `bytesLeft` is the largest `heldBytes` that would be taken now |
+| `POST /open/inboxes/{id}/parcels` | `{"id","note","plainBytes"}` → 200 `{"ticket","received":0,"records":78}`. The same again gives a new ticket for the old one and says how many records are there. 400 `form`, 409 `exists`, 413 `tooLarge`, 429 `full` (the link or the account has no room for it), 429 `tooMany` (20 parcels wait in an inbox, or 4 are `coming`), 429 `usedUp`, 507 `serverFull` |
+| `GET …/parcels/{parcel}` | With the ticket → `{"received":n}`, or what the next `PUT` would be refused for: after a break nobody sends 8 MiB in vain |
+| `PUT …/parcels/{parcel}/records/{n}`, `POST …/parcels/{parcel}/ready`, `DELETE …/parcels/{parcel}` | As in section 4, with the ticket, and 429 `full`. After `ready` the ticket is only good for saying `ready` again |
 
-Tickets are in memory only, compared in constant time. After a restart of the server a page asks for a new one; for a link that costs another download.
+403 `off` for all of them when links are off. Links that were made before then stay until their time, do nothing, and can be deleted.
+
+Bodies are `application/json` or `application/octet-stream`, exactly, else 415. A refusal that comes before the body was read cuts the connection after the answer, so a client that is still sending may see only a broken connection: it asks with the `GET` above.
+
+Tickets are in memory only, compared in constant time, at most 500 for a link, then the one used least lately goes. After a restart of the server a page asks for a new one; for a link that costs another download.
+
+**The last download.** Once it is taken the link is `gone` for everybody else, its content stays for 6 h at most, until everybody with a ticket has said that they are done, and then its state is `usedUp`. In `GET /held` it is `ready` with `"downloadsLeft":0` until then. `downloadsLeft` is only there when `downloads` is not 0.
+
+**Traffic.** Records count for the account. Everything else that these requests and pages send counts for the address, in the 64 MiB that everybody may load of the public pages (SHARE.md), then 429 `wait`.
 
 When the traffic of the day or month is used up the pages say so and when to try again; the owner sees it as well.
 
-**The pages** are made like `/share`: own scripts only, Vietnamese and English, light and dark, phone first, text put in as text. `/get` shows name, number, size, how long it lasts, and one button. It says that the files come from somebody with a link, not from ClipCascade. Saving as `share-save.js` and `share-zip.js` do it. `/give` has a field for the visitor's name, a button and a drop area for files and folders, progress, and says at the end that it has arrived. Without `crypto.subtle` (an `http://` address) both say why it cannot work.
+**The pages** (`held-core.js` is the protocol, `held-page.js`, `get-page.js` and `give-page.js` the pages) are made like `/share`: own scripts only, Vietnamese and English, light and dark, phone first, text put in as text. `/get` shows name, number, size, how long it lasts, and one button. It says that the files come from somebody with a link, not from ClipCascade. Saving as `share-save.js` and `share-zip.js` do it: to a file or folder that the visitor chooses where the browser can (Chrome and Edge on a computer), else kept in memory up to 1 GiB, 300 MiB on a phone. What is larger than that is said before, without the button. The first list is checked against the note: other numbers there are `damaged`. `/give` has a field for the visitor's name, a button and a drop area for files and folders, progress, and says at the end that it has arrived. Without `crypto.subtle` (an `http://` address) both say why it cannot work. What follows the `#` stays in the address, so the page can be loaded again.
+
+Both go on by themselves for 10 minutes when the network breaks, then with a button for as long as the page is open. Somebody who stops a download, or could not save it, can begin again with the same ticket. Stopping or closing `/give` deletes what has come.
 
 **In the apps:** in the window or screen for sending files, a third choice beside devices: **Tạo link tải**, with the time (1 day chosen) and number of downloads (no limit chosen), then the link with **Sao chép** (Android also **Chia sẻ**) and a QR code. And a page **Link của tôi** with all links and inboxes, what is left, **Sao chép**, **Xóa**, and **Tạo link nhận tệp**.
 
@@ -220,8 +241,24 @@ When the traffic of the day or month is used up the pages say so and when to try
 | L3 | Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng `CC_LINKS_ENABLED=true`. | Links are switched off on this server. Whoever runs it can switch them on with `CC_LINKS_ENABLED=true`. |
 | L4 page | Link này không còn dùng được. Có thể đã hết hạn, hết lượt tải, hoặc người gửi đã xóa. | This link no longer works. It may have expired, have no downloads left, or have been deleted by the sender. |
 | L5 page | Link thiếu phần sau dấu `#`, nên không mở được tệp. Hãy chép lại cả link. | The part of the link after `#` is missing, so the files cannot be opened. Copy the whole link again. |
-| L6 page | Trình duyệt chỉ mở được tệp mã hóa trên trang HTTPS. Địa chỉ này là `http://`. | Browsers open encrypted files only on HTTPS pages. This address is `http://`. |
+| L6 page | Hãy mở link này bằng https. Trình duyệt chỉ mở được tệp mã hóa trên trang HTTPS. Địa chỉ này là `http://`. Hãy hỏi người đưa link địa chỉ bắt đầu bằng https. | Open this link with https. Browsers open encrypted files only on HTTPS pages. This address is `http://`. Ask whoever gave you the link for an address that begins with https. |
 | L7 app | Tệp này đến từ người có link nhận của bạn, không phải từ máy của bạn. Chỉ nhận nếu bạn đang chờ. | This comes from somebody with your receive link, not from a device of yours. Take it only if you expect it. |
+| L8 page, links are off | Máy chủ này chưa bật link. Người quản lý máy chủ có thể bật lên. Bạn hãy báo cho người đã đưa link này. | Links are switched off here. The person who runs this server can switch them on. Tell whoever gave you this link. |
+| L9 `/get`, ended in the middle | Link đã dừng trước khi tải xong. Có thể đã hết hạn hoặc bị xóa. Hãy nhờ người gửi tạo link mới. | It ended before everything was here. It may have expired or been deleted. Ask the sender for a new one. |
+| L10 `/get`, `damaged` | Tệp bị hỏng trên đường. Hãy tải về lần nữa. Nếu vẫn vậy, nhờ người gửi tạo link mới. | The files were damaged on the way. Download them once more. If that does not help, ask the sender for a new link. |
+| L11 `/get`, too large | Trình duyệt này chỉ nhận được tối đa {max} một lần. Hãy mở link này bằng Chrome hoặc Edge trên máy tính. | This browser can only take {max} at once. Open this link in Chrome or Edge on a computer. |
+| L12 `/get`, not saved | Chưa lưu được tệp vào đây. Hãy chọn chỗ khác rồi thử lại. | The files could not be saved here. Choose another place and try again. |
+| L13 `/get`, always | Tệp này đến từ người đã đưa link cho bạn, không phải từ ClipCascade. Chỉ mở khi bạn biết đó là ai. | These files come from whoever gave you the link, not from ClipCascade. Open them only when you know who that is. |
+| L14 `/give`, `gone` | Link này không nhận tệp nữa. Có thể đã hết hạn, hoặc người tạo đã xóa. Hãy hỏi họ link mới. | This link takes no more files. It may have expired, or the person who made it has deleted it. Ask for a new one. |
+| L15 `/give`, more than fits | Phần này cần {size}, mà link chỉ còn gửi được {left}. Hãy chọn ít hơn, hoặc xin link mới. | This takes {size}, and only {left} can still be sent with this link. Choose less, or ask for a new link. |
+| L16 `/give`, `full` | Link này đã hết chỗ. Hãy nhờ người tạo link nhận bớt tệp đang chờ, hoặc xin link mới. | This link has no room left. Ask the person who made it to take what is there, or for a new link. |
+| L17 `/give`, `tooMany` | Đang có nhiều tệp chờ người kia nhận. Hãy nhờ họ nhận bớt rồi thử lại. | A lot is waiting for the other person already. Ask them to take it, then try again. |
+| L18 `/give`, `serverFull` | Ổ đĩa của máy chủ gần đầy nên chưa nhận thêm được. Hãy thử lại sau. | The server's disk is almost full, so it cannot take more now. Try again later. |
+| L19 pages, `usedUp` | H17 | H17 |
+| L20 pages, `wait` | Mạng của bạn vừa dùng link quá nhiều lần. Hãy thử lại sau {count} phút, hoặc dùng mạng khác. | Too many links were used from your network. Try again in {count} minutes, or use another network. |
+| L21 pages, 10 minutes without network | Mất mạng quá 10 phút. Phần đã xong vẫn còn, miễn là bạn chưa đóng trang này. | There was no connection for 10 minutes. Everything up to here stays as long as this page is open. |
+| L22 `/give`, stopped | Bạn đã dừng. Máy chủ không giữ lại gì. | You stopped this. Nothing of it stays on the server. |
+| L23 `/give`, at the end | Đã gửi xong. Tệp đã mã hóa và đang chờ trên máy chủ. Người kia bấm Nhận trong ClipCascade là lấy được. | Everything has arrived. It waits on the server, encrypted, until the other person presses Receive in ClipCascade. |
 
 ## 8. Who may do what
 
@@ -232,6 +269,7 @@ When the traffic of the day or month is used up the pages say so and when to try
 | Read a `link` | | not without the link | | yes, while it counts | no |
 | Delete a `link` | yes | yes | | no | no |
 | Read an `inbox` parcel | only while sending, never back | no | yes | no | no |
+| Delete an inbox with what is in it | | yes | yes | no, only what they are sending | no |
 
 What is not allowed is answered like what is not there: 404 `gone`.
 

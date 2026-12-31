@@ -104,8 +104,11 @@ def first_look(client, args):
 
 def keeps(client, args):
     client.load("admin")
-    need(client.get("/file-sharing").json()["held"]["accountBytes"] == 1 << 30,
-         "the server can write where it keeps files, up to 1 GiB for an account")
+    held = client.get("/file-sharing").json()["held"]
+    need(held["accountBytes"] == 1 << 30, "the server can write where it keeps files, up to 1 GiB for an account")
+    need(held["links"] is True, "links can be made")
+    stranger = requests.get(client.url + "/open/links/" + "a" * 22, verify=client.ca, timeout=20)
+    need(stranger.status_code == 404 and stranger.json() == {"reason": "gone"} and not stranger.cookies, "a stranger finds nothing with a made-up one")
 
 
 def crowd(client):
