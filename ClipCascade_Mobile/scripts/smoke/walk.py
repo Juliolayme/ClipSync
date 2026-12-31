@@ -4119,6 +4119,7 @@ class Walk:
 
     def the_account_changes_to_the_new_key(self):
         self.server_database(keep="before-the-change")
+        open_tab("home")
         self.is_connected(timeout=120)
         self.open_form()
         started = time.time()
