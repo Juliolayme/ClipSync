@@ -199,7 +199,7 @@ class AndroidFileSharingModule(private val context: ReactApplicationContext) : R
         val running = sharing
         if (running == null) promise.reject("NOT_RUNNING", "Sync is stopped")
         else running.links.makeInbox(seconds.toLong(), mostBytes.toLong()) { id, reason ->
-            if (id != null) promise.resolve(id) else promise.reject(reason, "No link was made")
+            if (id != null) promise.resolve(id) else promise.reject(reason!!, "No link was made")
         }
     }
 
