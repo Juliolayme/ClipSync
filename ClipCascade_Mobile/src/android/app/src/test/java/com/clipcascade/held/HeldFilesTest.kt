@@ -518,6 +518,31 @@ class HeldFilesTest {
         assertFalse(server.asked.any { "/records/" in it })
     }
 
+    @Test fun madeUpParcelsDoNotMakeItForgetWhatItHasTaken() {
+        val (here, there) = two()
+        here.send(there, Memory(bytes(10), "a"))
+        here.phase("held")
+        val parcel = parcel()
+        val content = parcel.content.readBytes()
+        there.comeOn()
+        there.ends("done")
+        until("the end") { isGone() }
+        val note = Letters.of(ByteArray(100))
+        val madeUp = List(1000) { """{"id":"${Letters.of(FileCrypto.randomBytes(16))}","kind":"device","note":"$note","plainBytes":9,"secondsLeft":9}""" }
+        server.asked.clear()
+        server.instead = { if (it.method == "GET" && it.path == "/held") 200 to """{"forMe":[${madeUp.joinToString(",")}],"mine":[]}""" else null }
+        there.held.look()
+        until("all of them are refused") { server.asked.count { it.endsWith("/taken") } >= madeUp.size }
+
+        parcel.content.writeBytes(content)
+        parcel.state = "ready"
+        synchronized(server.parcels) { server.parcels[parcel.id] = parcel }
+        server.instead = { null }
+        there.held.look()
+        until("it says so") { parcel.state == "saved" }
+        assertEquals(1, there.shelf.saved.size)
+    }
+
     @Test fun theEndIsToldAgainWhenNobodyHeardIt() {
         val (here, there) = two()
         here.send(there, Memory(bytes(10), "a"))

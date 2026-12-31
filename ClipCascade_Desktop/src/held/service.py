@@ -23,7 +23,9 @@ from link import client as link
 from utils.signed_in import SignedInClient
 
 APPS = ("windows", "mac", "linux", "android", "computer")
-REMEMBERED = 1000  # Ids of parcels that are over for this device.
+REMEMBERED = 1000  # Ids in each of the two lists below.
+# Two, because a server can make up any number of ends, and then give out again what was taken before.
+TAKEN, TOLD = "held_over", "held_told"  # Settings: what this device has received, and ends that the person has heard of.
 RETRY_SEC = (3, 10, 30, 60)
 # What became of a parcel, as a key under "files_end.".
 ENDS = {"saved": "done", "unreadable": "held_unreadable", "damaged": "held_damaged", "declined": "cancelled_there",
@@ -35,7 +37,7 @@ class HeldService:
         self._config, self.files, self._pause = config, files, pause
         self._client, self._signed_in = self.new_client(), SignedInClient(config)
         self._devices = []  # As the server lists the logins of the account.
-        self._over = deque(config.data.get("held_over") or (), maxlen=REMEMBERED)
+        self._over = {name: deque(config.data.get(name) or (), maxlen=REMEMBERED) for name in (TAKEN, TOLD)}
         self._results = {}  # Id: what the server still has to hear about a parcel for this device.
         self._deleted = set()  # Ids of parcels from this device that the server still has to throw away.
         self._waiting = []  # Parcels for this device, as the server lists them.
@@ -250,8 +252,8 @@ class HeldService:
         kept.still(parcel["secondsLeft"])
         if parcel["state"] in ENDS:
             # Said once, also when this app is started again before the server forgets it.
-            kept.become(ENDS[parcel["state"]], quietly=kept.id in self._over)
-            self._remember(kept.id)
+            kept.become(ENDS[parcel["state"]], quietly=kept.id in self._over[TOLD])
+            self._remember(TOLD, kept.id)
         elif kept.cancelling:
             self._try(self._client.delete, kept.id)
             kept.become("cancelled_here")
@@ -270,20 +272,21 @@ class HeldService:
         self._follow(kept, parcel)
         return kept
 
-    def _remember(self, parcel):
+    def _remember(self, name, parcel):
         with self._condition:
-            if parcel in self._over:
+            over = self._over[name]
+            if parcel in over:
                 return
-            self._over.append(parcel)
-            over = list(self._over)
-        self._config.save_preferences({"held_over": over})
+            over.append(parcel)
+            ids = list(over)
+        self._config.save_preferences({name: ids})
 
     # Receiving -----------------------------------------------------------------------------
 
     def _take_for_me(self, for_me):
         with self._condition:
             for parcel in for_me:
-                if parcel["id"] in self._over:  # The server has not heard that, or gives it out again.
+                if parcel["id"] in self._over[TAKEN]:  # The server has not heard that, or gives it out again.
                     self._results.setdefault(parcel["id"], "saved")
             self._waiting = for_me
             self._condition.notify_all()
@@ -294,7 +297,7 @@ class HeldService:
         if self.paused or not self._config.data["receive_files"] or self.files.signals.state != READY:
             return None
         return next((parcel for parcel in self._waiting if parcel["id"] not in self._put_off
-                     and parcel["id"] not in self._over and parcel["id"] not in self._results), None)
+                     and parcel["id"] not in self._over[TAKEN] and parcel["id"] not in self._results), None)
 
     def _receive(self):
         while True:
@@ -344,7 +347,7 @@ class HeldService:
         download.run()
         self._download = None
         if download.reason == "done":
-            self._remember(download.id)
+            self._remember(TAKEN, download.id)
             return "saved"
         self._told.add(download.id)
         if download.declined:

@@ -782,6 +782,26 @@ class TestReceiving(HeldCase):
             phone = self.device(login="lan.phone", config=phone.config)  # Also after a restart.
             wait(lambda: phone.signals.state == "ready", "connecting")
 
+    def test_made_up_ends_do_not_make_it_forget_what_it_has_taken(self):
+        desk = self.waiting()
+        parcel = self.there()[0]
+        records = list(parcel.records)
+        phone = self.device("Điện thoại", "lan.phone")
+        self.assertEqual(self.wait_end(phone), "done")
+        self.assertEqual(self.wait_end(desk), "done")
+        honest = self.server._list
+        self.patch(self.server, "_list", lambda cookie: {**honest(cookie), "mine": [
+            {"id": b64u(os.urandom(16)), "kind": "device", "to": PHONE, "note": "AAAA", "plainBytes": 9, "received": 1,
+             "state": "saved", "secondsLeft": 9} for _ in range(service.REMEMBERED)]})
+        phone.look()
+        wait(lambda: len(phone.transfers()) > service.REMEMBERED, "the made-up ones")
+        self.quit(phone)
+        self.server._list = honest
+        parcel.state, parcel.records = "ready", records
+        phone = self.device(login="lan.phone", config=phone.config)
+        wait(lambda: parcel.state == "saved", "being told")
+        self.assertEqual(len(self.read(phone.test_folder)), 1)
+
     def test_the_word_that_it_is_saved_gets_lost(self):
         self.waiting()
         lost = []
