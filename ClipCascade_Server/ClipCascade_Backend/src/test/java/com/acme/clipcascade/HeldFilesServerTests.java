@@ -3,10 +3,13 @@ package com.acme.clipcascade;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
+import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.HttpCookie;
+import java.net.InetSocketAddress;
+import java.net.SocketException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -376,6 +379,70 @@ class HeldFilesServerTests {
         start(false); // Logins are only in memory now, so all of them have ended.
         assertEquals(0, rows());
         assertEquals(Set.of(), files());
+    }
+
+    /** A connection of its own for one request, so that it can break in the middle. */
+    private java.net.Socket connection(App app, String request, String headers) throws Exception {
+        java.net.Socket connection = new java.net.Socket();
+        connection.setReceiveBufferSize(64 << 10);
+        connection.setSoTimeout(30_000);
+        connection.connect(new InetSocketAddress("localhost", URI.create(url("/")).getPort()));
+        connection.getOutputStream().write((request + " HTTP/1.1\r\nHost: localhost\r\nCookie: JSESSIONID=" + app.session()
+                + "\r\nX-CSRF-TOKEN: " + app.csrf + "\r\n" + headers + "\r\n").getBytes(StandardCharsets.US_ASCII));
+        return connection;
+    }
+
+    @Test
+    void whenTheConnectionBreaksItGoesOnWithTheNextOne() throws Exception {
+        start(true);
+        App laptop = new App().signIn("lan");
+        App phone = new App().signIn("lan").canTake();
+        String id = laptop.announce(phone, 8 * PIECE);
+        Path file = folder.resolve("held").resolve(id);
+        byte[] content = random(8 * RECORD);
+        Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        root.addAppender(log);
+        try {
+            try (java.net.Socket broken = connection(laptop, "PUT /held/" + id + "/records/0",
+                    "Content-Type: application/octet-stream\r\nContent-Length: " + 2 * RECORD + "\r\n")) {
+                broken.getOutputStream().write(random(RECORD));
+                for (int i = 0; i < 100 && Files.size(file) == 0; i++) {
+                    Thread.sleep(100);
+                }
+                assertTrue(Files.size(file) > 0);
+                HttpResponse<byte[]> busy = laptop.put(id, 0, Arrays.copyOf(content, RECORD));
+                refused(429, "busy", busy);
+                assertEquals("2", busy.headers().firstValue("Retry-After").orElse(""));
+                assertEquals("coming", laptop.states().get(id), "what needs no records is answered meanwhile");
+            }
+            HttpResponse<byte[]> again = laptop.put(id, 0, content);
+            for (int i = 0; i < 100 && again.statusCode() == 429; i++) {
+                Thread.sleep(100);
+                again = laptop.put(id, 0, content);
+            }
+            is(200, "{\"received\":8}", again);
+            assertArrayEquals(content, Files.readAllBytes(file));
+            assertEquals(204, laptop.send("POST", "/held/" + id + "/ready", "").statusCode());
+
+            try (java.net.Socket reading = connection(phone, "GET /held/" + id + "/records/0?count=8", "")) {
+                assertEquals('H', reading.getInputStream().read());
+                assertEquals(204, laptop.delete("/held/" + id).statusCode());
+                long arrived = 0;
+                try {
+                    arrived = reading.getInputStream().transferTo(OutputStream.nullOutputStream());
+                } catch (SocketException e) {
+                    // Cut off, which is another way to say that this is not all.
+                }
+                assertTrue(arrived < content.length, arrived + " bytes");
+            }
+        } finally {
+            root.detachAppender(log);
+        }
+        for (ILoggingEvent event : List.copyOf(log.list)) {
+            assertFalse(event.getLevel().isGreaterOrEqual(Level.WARN), event.getFormattedMessage());
+        }
     }
 
     /* ---- Attacks ---- */
