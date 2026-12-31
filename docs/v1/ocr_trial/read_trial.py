@@ -84,7 +84,7 @@ def main():
         print(f"{name + f' ({len(some)})':32}{share(some):9.2f}{share(some, 'wrong_bare'):12.2f}"
               f"{share(some, 'words_right', 'words'):15.1f}{max(result['seconds'] for result in some):9.2f}")
     for result in results:
-        if share([result]) > 5:
+        if share([result]) > 2:
             print(f"\n--- read badly: {result['kind']} {result['name']}\n{result['text']}")
     print()
     over = [name for name, limit in LIMITS.items() if share(groups[name]) > limit]
