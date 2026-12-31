@@ -5,7 +5,7 @@ name: V1 end to end
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/hold, feat/links-android]
+    branches: [feat/v1-app, feat/next3, feat/hold]
     paths:
       - "ClipCascade_Desktop/**"
       - "ClipCascade_Server/**"
