@@ -2,7 +2,7 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android, feat/hold-android]
+    branches: [feat/v1-app, feat/remote-qr, feat/next3, feat/g2-key, feat/key-desktop, feat/key-android]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
@@ -134,9 +134,7 @@ jobs:
         # no language for each app and no clipboard preview.
         # A branch for one part tries only what it needs, to save time.
         include: >-
-          ${{ fromJSON(github.ref_name == 'feat/hold-android' && '[
-          {"android": "Android 14, a key of its own", "api": 34, "part": "keys"}
-          ]' || github.ref_name == 'feat/key-android' && '[
+          ${{ fromJSON(github.ref_name == 'feat/key-android' && '[
           {"android": "Android 14, short", "api": 34, "part": "short"},
           {"android": "Android 14, a key of its own", "api": 34, "part": "keys"},
           {"android": "Android 9, a key of its own", "api": 28, "part": "keys"}
