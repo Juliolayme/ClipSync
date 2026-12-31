@@ -1,6 +1,6 @@
-"""Files that the server keeps for a device that is off. See docs/v1/HELD.md.
+"""Files that the server keeps for a device that is off, or for a link. See docs/v1/HELD.md.
 
-    held = HeldService(config, files, pause)      # With files/service.py, whose list and window it shares.
+    held = HeldService(config, files, pause, book)  # With files/service.py, whose list and window it shares.
     held.start(); held.stop()
 
 One thread asks the server what is there, another one receives, and a third one sends: what waits for the network
@@ -17,7 +17,9 @@ from files import saving
 from files.errors import TransferError
 from files.signaling import READY, SIGN_IN
 from held import notes
-from held.client import HeldClient, Refused
+from held.client import HeldClient, Listed, Refused
+from held.link_book import LinkBook
+from held.links import Links
 from held.transfer import Download, Kept, Upload
 from i18n import t
 from link import client as link
@@ -26,7 +28,8 @@ from utils.signed_in import SignedInClient
 APPS = ("windows", "mac", "linux", "android", "computer")
 REMEMBERED = 1000  # Ids in each of the two lists below.
 # Two, because a server can make up any number of ends, and then give out again what was taken before.
-TAKEN, TOLD = "held_over", "held_told"  # Settings: what became of parcels here, and of those from here as the person has heard it.
+TAKEN, TOLD = "held_over", "held_told"  # Settings: what became of parcels here, and what the person has heard of others.
+WAITS = "waits"  # What the person has heard of something that came with a link.
 RETRY_SEC = (3, 10, 30, 60)
 # What became of a parcel, as a key under "files_end.".
 ENDS = {"saved": "done", "unreadable": "held_unreadable", "damaged": "held_damaged", "declined": "cancelled_there",
@@ -34,14 +37,18 @@ ENDS = {"saved": "done", "unreadable": "held_unreadable", "damaged": "held_damag
 
 
 class HeldService:
-    def __init__(self, config, files, pause=None):
-        self._config, self.files, self._pause = config, files, pause
+    def __init__(self, config, files, pause=None, book=None, on_request=lambda request: None):
+        """on_request(request) once for each time that somebody has sent files with a link, on a thread of its own."""
+        self._config, self.files, self._pause, self._on_request = config, files, pause, on_request
+        self.links = Links(self, config, book or LinkBook())
         self._client, self._signed_in = self.new_client(), SignedInClient(config)
         self._devices = []  # As the server lists the logins of the account.
         self._over = {name: dict(config.data.get(name) or ()) for name in (TAKEN, TOLD)}  # Id: what became of it.
         self._results = {}  # Id: what the server still has to hear about a parcel for this device.
         self._deleted = set()  # Ids of parcels from this device that the server still has to throw away.
         self._waiting = []  # Parcels for this device, as the server lists them.
+        self._requests = {}  # Id: the note, of those among them that somebody with a link has sent.
+        self._accepted = set()  # Ids of those that the person wants.
         self._put_off = set()  # Ids of those that could not be saved. Tried again on the next connection.
         self._told = set()  # Ids of those whose person has heard why.
         self._download = None
@@ -157,12 +164,15 @@ class HeldService:
             return self.refusal
         if not all(os.path.isdir(path) or os.path.isfile(path) for path in paths):
             return "unreadable"
-        upload = Upload(self, {"id": device_id, "name": self._name(device), "kind": ""}, list(paths))
+        self.queue(Upload(self, {"id": device_id, "name": self._name(device), "kind": ""}, list(paths)))
+        return None
+
+    def queue(self, upload):
+        """It has its turn after what was to be sent before."""
         upload.thread = self._sender
         self.files.add(upload)
         self._outbox.put(upload)
         self.files.changed()
-        return None
 
     def _send_queued(self):
         for upload in iter(self._outbox.get, None):
@@ -194,6 +204,8 @@ class HeldService:
             state = self.files.signals.state
             if state == SIGN_IN:
                 self.files.drop([kept.id for kept in self._kept()])  # They belong to the login that has ended.
+                self.links.signed_out()
+                self._take_for_me([])
             if state != READY:
                 failures = 0  # Begins anew with the connection.
                 continue
@@ -214,13 +226,16 @@ class HeldService:
     def _look(self):
         started = time.monotonic()
         self._devices = self._signed_in.devices()
-        if self.refusal is None:
+        if self.limit:
             self._say_results()
-            for_me, mine = self._client.list()
+            self.links.say_deleted(self._client, self._try)
+            listed = self._client.list()
         else:
-            for_me = mine = []  # A server that was switched off has thrown everything away.
-        self._take_mine(mine, started)
-        self._take_for_me(for_me)
+            listed = Listed([], [], [], [])  # A server that was switched off has thrown everything away.
+        is_possible = self.refusal is None
+        self._take_mine(listed.mine if is_possible else [], started)
+        self.links.take(listed, started)
+        self._take_for_me([parcel for parcel in listed.for_me if is_possible or parcel["kind"] == "inbox"])
         self.files.changed()
 
     def _say_results(self):
@@ -246,6 +261,7 @@ class HeldService:
 
     def _leave_out(self, parcel):
         self._waiting = [found for found in self._waiting if found["id"] != parcel]
+        self._requests.pop(parcel, None)
 
     def _kept(self):
         return [found for found in self.files.everything() if isinstance(found, Kept)]
@@ -309,23 +325,81 @@ class HeldService:
             saved = list(map(list, over.items()))
         self._config.save_preferences({name: saved})
 
+    def is_told(self, parcel):
+        return parcel in self._over[TOLD]
+
+    def has_told(self, parcel, what):
+        self._remember(TOLD, parcel, what)
+
     # Receiving -----------------------------------------------------------------------------
 
     def _take_for_me(self, for_me):
+        requests = self._read_requests([parcel for parcel in for_me if parcel["kind"] == "inbox"])
         with self._condition:
             for parcel in for_me:
                 if parcel["id"] in self._over[TAKEN]:  # The server has not heard that, or gives it out again.
                     self._results.setdefault(parcel["id"], self._over[TAKEN][parcel["id"]])
-            self._waiting = for_me
+            self._waiting, self._requests = for_me, requests
+            self._accepted.intersection_update(requests)
             self._condition.notify_all()
             if self._results:
                 self.look()
+        for request in self.requests():
+            if not self.is_told(request["id"]):  # Once for each.
+                self.has_told(request["id"], WAITS)
+                threading.Thread(target=self._on_request, args=(request,), daemon=True).start()
+
+    def _is_over(self, parcel):
+        return parcel["id"] in self._over[TAKEN] or parcel["id"] in self._results
 
     def _next(self):
-        if self.holds_back or self.files.signals.state != READY:
+        if self.files.signals.state != READY:
             return None
-        return next((parcel for parcel in self._waiting if parcel["id"] not in self._put_off
-                     and parcel["id"] not in self._over[TAKEN] and parcel["id"] not in self._results), None)
+        return next((parcel for parcel in self._waiting if parcel["id"] not in self._put_off and not self._is_over(parcel)
+                     and (parcel["id"] in self._accepted if parcel["kind"] == "inbox" else not self.holds_back)), None)
+
+    # What somebody has sent with a link from here. Nothing of it is fetched before the person has said so.
+
+    def _read_requests(self, parcels):
+        notes_of = {}
+        for parcel in parcels:
+            if self._is_over(parcel):
+                continue
+            try:
+                note = self._requests.get(parcel["id"]) or self.links.note(parcel)
+            except ValueError:
+                with self._condition:
+                    self._results[parcel["id"]] = "unreadable"  # Anybody can make up such a note.
+                continue
+            if note is not None:
+                notes_of[parcel["id"]] = note
+        return notes_of
+
+    def requests(self):
+        """Those that wait for an answer of the person."""
+        with self._condition:
+            return [{
+                "id": parcel["id"], "name": note["name"], "count": note["count"], "folders": note["folders"],
+                "from": note["from"], "size": parcel["plainBytes"], "left": parcel["secondsLeft"]}
+                for parcel in self._waiting if (note := self._requests.get(parcel["id"])) is not None
+                and parcel["id"] not in self._accepted and not self._is_over(parcel)]
+
+    def accept(self, parcel):
+        with self._condition:
+            if parcel in self._requests:
+                self._accepted.add(parcel)
+                self._condition.notify_all()
+        self.files.changed()
+
+    def decline(self, parcel):
+        if parcel not in self._requests or parcel in self._accepted:
+            return
+        self._remember(TAKEN, parcel, "declined")
+        with self._condition:
+            self._results[parcel] = "declined"
+            self._leave_out(parcel)
+        self.files.changed()
+        self.look()
 
     def _receive(self):
         while True:
@@ -351,13 +425,13 @@ class HeldService:
 
     def _fetch(self, parcel):
         """Returns what the server has to hear, or None when it should keep the files."""
-        own_id = next((device["id"] for device in self._devices if device["current"]), None)
-        if own_id is None:
-            return None
+        from_link = parcel["kind"] == "inbox"
         try:
-            note = notes.read(notes.open_for_device(self.key, parcel["id"], own_id, parcel["note"]))
+            note = self._requests.get(parcel["id"]) if from_link else self._note_for_device(parcel)
         except ValueError:
             return "unreadable"
+        if note is None:
+            return None
         root = saving.receive_folder(self._config)
         if parcel["id"] in self._told:
             try:
@@ -365,8 +439,8 @@ class HeldService:
             except TransferError:
                 return None  # As before. Once is enough to say so.
         download = Download(
-            self, note["from"] or t("files_held_other_device"), parcel["id"], note, parcel["plainBytes"],
-            parcel["secondsLeft"], root)
+            self, note["from"] or t("links_somebody" if from_link else "files_held_other_device"), parcel["id"], note,
+            parcel["plainBytes"], parcel["secondsLeft"], root, "link" if from_link else "held")
         download.thread = threading.current_thread()
         with self._condition:
             if self._stopped:
@@ -382,3 +456,7 @@ class HeldService:
         if download.declined:
             return "declined"
         return "damaged" if download.reason == "damaged" else None
+
+    def _note_for_device(self, parcel):
+        own_id = next((device["id"] for device in self._devices if device["current"]), None)
+        return own_id and notes.read(notes.open_for_device(self.key, parcel["id"], own_id, parcel["note"]))

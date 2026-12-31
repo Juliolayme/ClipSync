@@ -149,12 +149,19 @@ class FileService:
             transfers = list(self._transfers)
         return [transfer.snapshot() for transfer in reversed(transfers)]
 
+    def requests(self):
+        """What somebody has sent with a link from here and waits for an answer."""
+        return self.held.requests() if self.held is not None else []
+
     def snapshot(self):
         return {
             "state": self.signals.state, "devices": self.signals.devices, "name": self.device_name,
             "receive": self._config.data["receive_files"], "folder": saving.receive_folder(self._config),
             "transfers": self.transfers(),
             "off": self.held.snapshot() if self.held is not None else {"refusal": None, "devices": []},
+            "links": self.held.links.snapshot() if self.held is not None else {
+                "refusal": "link_old_server", "most": 0, "is_kept": True, "used_up": None, "rows": []},
+            "requests": self.requests(),
         }
 
     def _describe(self):
