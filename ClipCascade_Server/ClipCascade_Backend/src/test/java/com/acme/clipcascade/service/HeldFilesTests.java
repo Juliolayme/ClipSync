@@ -30,7 +30,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import org.apache.coyote.CloseNowException;
+import org.apache.catalina.connector.ClientAbortException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -267,11 +267,11 @@ class HeldFilesTests {
         assertEquals(1, append(LAPTOP, id, 0, first));
         byte[] more = random(2 * RECORD);
 
-        assertThrows(CloseNowException.class, () -> held.append(LAPTOP, id, 1, more.length,
+        assertThrows(ClientAbortException.class, () -> held.append(LAPTOP, id, 1, more.length,
                 body(more, () -> pass(Duration.ofSeconds(121)))));
-        assertThrows(CloseNowException.class, () -> held.append(LAPTOP, id, 1, more.length,
+        assertThrows(ClientAbortException.class, () -> held.append(LAPTOP, id, 1, more.length,
                 new ByteArrayInputStream(more, 0, more.length - 1)));
-        assertThrows(CloseNowException.class, () -> held.append(LAPTOP, id, 1, more.length, new InputStream() {
+        assertThrows(ClientAbortException.class, () -> held.append(LAPTOP, id, 1, more.length, new InputStream() {
             private int calls;
 
             @Override
@@ -298,7 +298,7 @@ class HeldFilesTests {
 
         Receiving slow = new Receiving(() -> pass(Duration.ofSeconds(121)));
         Records records = held.read(PHONE, id, 0, 8);
-        assertThrows(CloseNowException.class, () -> records.sendTo(slow));
+        assertThrows(ClientAbortException.class, () -> records.sendTo(slow));
         assertTrue(slow.bytes < RECORD);
         records.close();
     }
@@ -350,7 +350,7 @@ class HeldFilesTests {
             pass(Duration.ofHours(24).minusSeconds(1));
             Receiving receiving = new Receiving(end);
             Records records = held.read(PHONE, id, 0, 1);
-            assertThrows(CloseNowException.class, () -> records.sendTo(receiving));
+            assertThrows(ClientAbortException.class, () -> records.sendTo(receiving));
             assertTrue(receiving.bytes < RECORD);
             records.close();
             held.tidy();
@@ -496,7 +496,7 @@ class HeldFilesTests {
         String one = announce(LAPTOP, PHONE, PIECE);
         String two = announce(LAPTOP, PHONE, 2 * PIECE);
         append(LAPTOP, two, 0, random(2 * RECORD));
-        assertThrows(CloseNowException.class, () -> held.append(LAPTOP, one, 0, RECORD, InputStream.nullInputStream()));
+        assertThrows(ClientAbortException.class, () -> held.append(LAPTOP, one, 0, RECORD, InputStream.nullInputStream()));
         refused("usedUp", () -> append(LAPTOP, one, 0, random(RECORD)));
         assertEquals("coming", states().get(one));
     }

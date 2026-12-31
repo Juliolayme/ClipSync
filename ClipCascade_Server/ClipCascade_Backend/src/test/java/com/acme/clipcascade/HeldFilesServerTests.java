@@ -23,6 +23,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -50,6 +52,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.acme.clipcascade.constants.RoleConstants;
 import com.acme.clipcascade.model.Users;
@@ -425,6 +428,23 @@ class HeldFilesServerTests {
             is(200, "{\"received\":8}", again);
             assertArrayEquals(content, Files.readAllBytes(file));
             assertEquals(204, laptop.send("POST", "/held/" + id + "/ready", "").statusCode());
+
+            String slow = laptop.announce(phone, PIECE);
+            try (java.net.Socket crawling = connection(laptop, "PUT /held/" + slow + "/records/0",
+                    "Content-Type: application/octet-stream\r\nContent-Length: " + RECORD + "\r\n")) {
+                crawling.getOutputStream().write(random(1000));
+                for (int i = 0; i < 100 && Files.size(file.resolveSibling(slow)) == 0; i++) {
+                    Thread.sleep(100);
+                }
+                ReflectionTestUtils.setField(server.getBean(HeldFiles.class), "clock",
+                        Clock.offset(Clock.systemUTC(), Duration.ofSeconds(121)));
+                crawling.getOutputStream().write(1);
+                long before = System.nanoTime();
+                String answer = new String(crawling.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+                assertTrue(System.nanoTime() - before < 10_000_000_000L, "the rest is not waited for");
+                assertTrue(answer.isEmpty() || answer.startsWith("HTTP/1.1 500"), answer);
+                assertEquals(0, Files.size(file.resolveSibling(slow)));
+            }
 
             try (java.net.Socket reading = connection(phone, "GET /held/" + id + "/records/0?count=8", "")) {
                 assertEquals('H', reading.getInputStream().read());

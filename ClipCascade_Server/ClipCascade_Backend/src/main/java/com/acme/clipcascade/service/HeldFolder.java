@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-import org.apache.coyote.CloseNowException;
+import org.apache.catalina.connector.ClientAbortException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -116,8 +116,9 @@ class HeldFolder {
     /**
      * Writes so many bytes of the body at this place, or nothing. {@code goesOn} is asked all the time.
      *
-     * @throws CloseNowException when the body breaks off or takes too long
-     * @throws IOException       when the disk is the reason
+     * @throws ClientAbortException when the body breaks off or takes too long. Tomcat then ends the connection
+     *                              without reading the rest.
+     * @throws IOException          when the disk is the reason
      */
     void append(String id, long at, long length, InputStream body, BooleanSupplier goesOn) throws IOException {
         try (FileChannel file = open(id, StandardOpenOption.WRITE)) {
@@ -143,7 +144,7 @@ class HeldFolder {
         for (long left = length; left > 0;) {
             int got = read(body, chunk, (int) Math.min(chunk.length, left));
             if (got < 0 || !goesOn.getAsBoolean()) {
-                throw new CloseNowException();
+                throw new ClientAbortException();
             }
             ByteBuffer waiting = ByteBuffer.wrap(chunk, 0, got);
             while (waiting.hasRemaining()) {
@@ -153,11 +154,11 @@ class HeldFolder {
         }
     }
 
-    private static int read(InputStream body, byte[] chunk, int most) throws CloseNowException {
+    private static int read(InputStream body, byte[] chunk, int most) throws ClientAbortException {
         try {
             return body.read(chunk, 0, most);
         } catch (IOException e) {
-            throw new CloseNowException(e);
+            throw new ClientAbortException(e);
         }
     }
 

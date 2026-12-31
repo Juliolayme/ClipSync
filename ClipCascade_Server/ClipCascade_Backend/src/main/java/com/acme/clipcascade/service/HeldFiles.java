@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.apache.coyote.CloseNowException;
+import org.apache.catalina.connector.ClientAbortException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -194,13 +194,13 @@ public class HeldFiles {
     }
 
     /** Puts records behind those that are there, all of the body or nothing. Answers with how many there are now. */
-    public int append(Device sender, String id, int from, long length, InputStream body) throws CloseNowException {
+    public int append(Device sender, String id, int from, long length, InputStream body) throws ClientAbortException {
         HeldParcel parcel = startWriting(sender, id, from, length);
         try {
             long until = clock.millis() + LONGEST_REQUEST.toMillis();
             folder.append(id, parcel.offset(from), length, body, () -> clock.millis() < until);
             return finishWriting(parcel, from + wholeRecords(parcel, from, length));
-        } catch (CloseNowException e) {
+        } catch (ClientAbortException e) {
             throw e;
         } catch (NoSuchFileException e) {
             throw Refused.gone(); // Deleted a moment ago.
@@ -346,7 +346,8 @@ public class HeldFiles {
                 int got = isStillReady(id) && clock.millis() < until
                         ? file.read(ByteBuffer.wrap(chunk, 0, (int) Math.min(chunk.length, left))) : -1;
                 if (got < 0) {
-                    throw new CloseNowException(); // The only way left to say that this is not all.
+                    // Tomcat then cuts the connection, the only way left to say that this is not all.
+                    throw new ClientAbortException();
                 }
                 out.write(chunk, 0, got);
                 left -= got;
