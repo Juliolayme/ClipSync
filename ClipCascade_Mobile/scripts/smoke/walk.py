@@ -943,11 +943,14 @@ class Walk:
 
     def pin_search_without_accents_unpin(self):
         open_tab("history")
-        row = wait_for(self.second)
+        row = reveal(self.second)
         pins = [n for n in read_nodes() if n.label == t("history.pin")]
         tap_node(min(pins, key=lambda n: abs(n.center[1] - row.center[1])))
+        for _ in range(2):
+            scroll(down=False)
         nodes = screen("history-pinned", "light")
-        if not any(n.text.startswith(t("history.pinned")) for n in nodes) or find(nodes, self.second).box[1] > find(nodes, self.first).box[1]:
+        pinned, other = find(nodes, self.second), find(nodes, self.first)  # The other one may be further down than the screen.
+        if not any(n.text.startswith(t("history.pinned")) for n in nodes) or not pinned or (other and pinned.box[1] > other.box[1]):
             problem("The pinned item is not on top")
         enter(t("history.search"), "duong nguyen")
         hide_keyboard()
@@ -1878,7 +1881,7 @@ class Walk:
         end = time.time() + 60
         while not self.computer.phone_id and time.time() < end:
             time.sleep(0.5)
-        if self.computer.phone_features != "resume folders pins":
+        if self.computer.phone_features != "resume folders pins held":
             problem(f"The phone says that it can do: {self.computer.phone_features}")
 
     def in_background(self, action):
