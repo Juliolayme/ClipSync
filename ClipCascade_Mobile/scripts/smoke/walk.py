@@ -2744,8 +2744,23 @@ class Walk:
                 fail("No notice that files wait")
             time.sleep(1)
         shell("cmd", "statusbar", "expand-notifications")
-        tap(t("links.noticeTitle"))
-        wait_for(t("links.requestUnnamed"), timeout=30)
+        time.sleep(1)
+        end = time.time() + 90
+        while True:
+            nodes = read_nodes()
+            if find(nodes, t("links.requestUnnamed")):
+                break
+            if time.time() > end:
+                screen("links-notice", layout=False)
+                fail("The notice does not lead to the question")
+            # Below those of Google's apps, which miss their Play services here. The first tap may only unfold a group.
+            shade = [n for n in nodes if n.package == "com.android.systemui"]
+            notice = next((n for n in shade if n.kind == "TextView" and t("links.noticeTitle") in n.text), None)
+            if notice:
+                tap_node(notice)
+            elif shade:
+                scroll()
+            time.sleep(2)
         tap_node(reveal(f"{t('pair.decline')}: quảng cáo.txt"))
         wait_gone(t("links.requestTitle"))
         time.sleep(3)
