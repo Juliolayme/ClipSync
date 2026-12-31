@@ -1,6 +1,6 @@
 # Khóa của tài khoản
 
-Viết ngày 30/12/2026. **Bản cuối, đã có hai người phản biện độc lập** (mục 14). Máy chủ và trang web đã làm theo bản này. App máy tính và app Android chưa làm, nên hôm nay chưa ai chuyển được. Phần dưới viết bằng tiếng Anh vì dành cho người viết mã.
+Viết ngày 30/12/2026. **Bản cuối, đã có hai người phản biện độc lập** (mục 14). Máy chủ, trang web và app máy tính đã làm theo bản này. App Android làm riêng; chỉ chuyển tài khoản khi mọi máy đã có bản mới. Phần dưới viết bằng tiếng Anh vì dành cho người viết mã.
 
 ## Bạn cần biết gì
 
