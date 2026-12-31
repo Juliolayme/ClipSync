@@ -282,6 +282,24 @@ class TestEveryConnection(MovingCase):
         self.assertTrue(manager.connect()[0])
         self.assertFalse(manager.sign_in_needed)
 
+    def test_the_login_ended_while_an_older_server_was_there(self):
+        for change, reason in ((self.server.sessions.clear, SIGNED_OUT),
+                               (lambda: self.server.accounts["lan"].update(keyId=None), CHANGED)):
+            with self.subTest(reason):
+                config = self.moved()
+                manager = self.transport(config)
+                self.server.older = "missing"
+                self.notify.reset_mock()
+                self.p2p.leave_peers.reset_mock()
+                self.stopped(manager, SERVER_OLDER)
+                manager.stops.clear()
+                self.notify.reset_mock()
+                self.p2p.leave_peers.reset_mock()
+                self.server.older = None
+                change()
+                self.stopped(manager, reason)
+                self.assertIsNone(config.data["accountKey"])
+
     def test_what_is_not_known_sends_nothing_and_ends_nothing(self):
         config = self.moved()
         manager = self.transport(config)

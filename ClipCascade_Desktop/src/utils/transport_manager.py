@@ -128,8 +128,8 @@ class TransportManager(ReconnectMixin):
         return {protection.AccountChanged: CHANGED, protection.ServerTooOld: SERVER_OLDER}.get(type(error), SIGNED_OUT)
 
     def _ask_to_sign_in(self, reason):
-        if self.sign_in_needed:
-            return
+        if self.sign_in_needed and self.stopped_for in (reason, SIGNED_OUT, CHANGED):
+            return  # Said already. After "older server" the login itself can still have ended.
         self._close_direct()
         if reason != SERVER_OLDER:
             self._forget_key(reason)

@@ -69,7 +69,7 @@ else:
 
 one, two, three = (KeyDevice(f"keys-{number}", f"Máy số {number}") for number in (1, 2, 3))
 lines = {device: Middle(server.port) for device in (an, binh, one, two, three)}
-NAMES.update({an: AN, binh: BINH})
+NAMES.update({an: AN, binh: BINH, **{device: device.options["name"] for device in (one, two, three)}})
 apps = [an, binh, one, two, three]
 old = None  # The computer with version 3.12.0.
 
