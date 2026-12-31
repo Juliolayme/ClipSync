@@ -161,6 +161,7 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         private val queued = AtomicLong()
         private val text = StringBuilder()
         private var frame = ByteArray(0)
+        @Volatile var lastFrame = ""
         private lateinit var offer: JsonObject
 
         fun open() {
@@ -224,10 +225,12 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
 
         override fun onBinary(webSocket: WebSocket, data: ByteBuffer, isLast: Boolean): CompletionStage<*>? {
             frame += ByteArray(data.remaining()).also(data::get)
+            lastFrame = "${java.time.Instant.now()} ${frame.size} $isLast"
             if (isLast) {
                 engine.received(this, frame)
                 frame = ByteArray(0)
             }
+            lastFrame += " done"
             webSocket.request(1)
             return null
         }
@@ -275,6 +278,8 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
         if (isOff) held.send(device, picked, content.name) else engine.sendFolders(device, content.name, 1, picked)
     }
 
+    fun lastFrame() = connection?.lastFrame
+
     fun look() = held.look()
 
     fun cancel(id: String) {
@@ -315,8 +320,8 @@ fun main() {
                 "off" -> phone.stop().let { JsonPrimitive(true) }
                 "on" -> JsonPrimitive(true).also { phone = Phone(options, kept).also { it.connect() } }
                 "network" -> phone.network(command.text("is") == "there").let { JsonPrimitive(true) }
-                "threads" -> JsonPrimitive(Thread.getAllStackTraces().entries.filter { "File" in it.key.name }
-                    .joinToString("\n") { "${it.key.name}\n  ${it.value.take(12).joinToString("\n  ")}" })
+                "threads" -> JsonPrimitive("LAST ${phone.lastFrame()}\n" + Thread.getAllStackTraces().entries
+                    .joinToString("\n") { "${it.key.name} ${it.key.state}\n  ${it.value.take(30).joinToString("\n  ")}" })
                 else -> error("unknown command")
             }
         } catch (error: Exception) {
