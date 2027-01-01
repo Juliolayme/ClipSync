@@ -816,8 +816,17 @@ def tile(status):
     """Opens Quick Settings and taps the tile there. Android ignores a tap that
     a tile gets while the panel is closed and its process is gone."""
     shell("cmd", "statusbar", "expand-settings")
-    end = time.time() + 30
-    while time.time() < end:
+    start = time.time()
+    opened_again = False
+    while time.time() < start + 45:
+        if time.time() > start + 20 and not opened_again:
+            # Android 9 now and then asks a tile that was just added for nothing, although it holds its service.
+            # Opening the panel again, as a person would, makes it ask.
+            opened_again = True
+            print("note: the tile does not say how it stands, opening the panel again")
+            shell("cmd", "statusbar", "collapse")
+            time.sleep(2)
+            shell("cmd", "statusbar", "expand-settings")
         shown = [n for n in read_nodes() if n.package == "com.android.systemui"]
         name = next((n for n in shown if t("tile_label") in (n.text or n.label)), None)
         if name and any(t(status) in n.text or t(status) in n.label for n in shown):
@@ -825,10 +834,6 @@ def tile(status):
             tap_node(name)
             return
         time.sleep(0.5)
-    log = adb("logcat", "-d", "-v", "threadtime").decode(errors="replace").splitlines()
-    print("\n".join([line[:240] for line in log if re.search(r"TileService|CustomTile|QSTile|QuickSend|TileLifecycle|ActivityManager.*clipcascade|Choreographer|ANR|Slow", line)][-60:]))
-    print(shell("dumpsys", "activity", "services", "QuickSendTileService")[:3000])
-    print("main thread of the app:", shell("top", "-b", "-n", "1", "-H", "-p", shell("pidof", APP).strip().split(" ")[0])[:1500])
     fail(f"The tile is not in Quick Settings with: {t(status)}")
 
 
