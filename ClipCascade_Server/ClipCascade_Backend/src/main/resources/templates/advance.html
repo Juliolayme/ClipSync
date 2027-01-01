@@ -33,7 +33,7 @@
     <div id="bfa-snapshot"></div>
   </section>
 
-  <section class="card">
+  <section class="card card-half">
     <h2 data-i18n="server.unlock">Unlock a user</h2>
     <p class="muted" data-i18n="server.unlockNote">Lets someone sign in again right away after too many wrong passwords.</p>
     <form id="unlock-user-form">
@@ -49,7 +49,7 @@
   </section>
 
   <!-- Filled by updates.js. -->
-  <section class="card" id="update-card">
+  <section class="card card-half" id="update-card">
     <h2 data-i18n="updates.heading">New versions</h2>
     <div role="status">
       <p><strong data-update="title"></strong></p>
@@ -69,8 +69,9 @@
     <p class="hint" data-i18n="server.relayNote">Files and messages between devices that cannot reach each other. Everything counts twice, coming in and going out. Copied text and pictures are not included.</p>
   </section>
 
-  <section class="card">
-    <h2 data-i18n="server.technical">Technical details</h2>
+  <details class="card">
+    <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><h2 data-i18n="server.technical">Technical details</h2></summary>
+    <div class="details-body">
     <div class="field">
       <h3 data-i18n="server.time">Server time</h3>
       <p id="server-time-output"></p>
@@ -83,5 +84,6 @@
       <h3 data-i18n="server.settings">Server settings</h3>
       <pre class="output" th:text="${envVariables}"></pre>
     </div>
-  </section>
+    </div>
+  </details>
 </div>

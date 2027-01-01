@@ -72,6 +72,7 @@
     }
     isAdmin = user.role === "ADMIN";
     byId("main-tabs").hidden = !isAdmin;
+    document.body.classList.toggle("has-tabs", isAdmin); // On a phone they stand over the end of the page.
     byId("change-username-link").hidden = !isAdmin;
     byId("send-form").hidden = hasOwnKey;
     byId("send-unavailable").hidden = !hasOwnKey;
@@ -181,6 +182,8 @@
     let connected = null;
     devices.listen((state) => {
       renderStatus();
+      // How to add one is what somebody without a device needs first. Asked once, then it is up to the person.
+      if (connected === null && state.count === 0) byId("add-steps").open = true;
       if (state.count !== connected) { // Somebody came or went.
         connected = state.count;
         window.ClipCascadeSignedIn.refresh();
