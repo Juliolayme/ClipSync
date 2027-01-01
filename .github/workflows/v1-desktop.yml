@@ -14,6 +14,7 @@ on:
       - "docs/v1/trial/*.md"
       - ".github/workflows/v1-desktop.yml"
 
+# Once more, because GitHub lost the repeat.
 permissions:
   contents: read
 

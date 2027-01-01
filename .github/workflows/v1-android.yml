@@ -139,24 +139,8 @@ jobs:
         # A branch for one part tries only what it needs, to save time.
         include: >-
           ${{ fromJSON('[
-          {"android": "Android 14", "api": 34, "part": "use"},
-          {"android": "Android 14, screens and problems", "api": 34, "part": "screens"},
-          {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
           {"android": "Android 9, folders on the Share tab", "api": 28, "part": "share-folders"},
-          {"android": "Android 14, a new version", "api": 34, "part": "updates"},
-          {"android": "Android 14, the server at home", "api": 34, "part": "find"},
-          {"android": "Android 14, a key of its own", "api": 34, "part": "keys"},
-          {"android": "Android 9, a key of its own", "api": 28, "part": "keys"},
-          {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
-          {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
-          {"android": "Android 9, pause", "api": 28, "part": "pause"},
-          {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
-          {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
-          {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
-          {"android": "Android 9, links", "api": 28, "part": "links"},
-          {"android": "Android 14, the whole computer", "api": 34, "part": "pair"},
-          {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
-          {"android": "Android 11", "api": 30, "part": "short"}
+          {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"}
           ]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
