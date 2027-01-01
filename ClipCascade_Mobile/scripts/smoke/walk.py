@@ -4368,7 +4368,8 @@ class Walk:
 
         def open_hidden():
             open_tab("history")
-            self.more_of(kind)
+            if not find(read_nodes(), t("sensitive.release")):
+                self.more_of(kind)
             wait_for(t("sensitive.release"))
 
         open_hidden()
@@ -4389,6 +4390,7 @@ class Walk:
         # Shown, until the person leaves the app. Android's picture of it for the recent apps is empty.
         tap_node(reveal(t("sensitive.show")))
         wait_for(self.code)
+        wait_for(t("sensitive.release"))  # right there, for an item that was marked by mistake
         shell("input", "keyevent", "187")
         time.sleep(3)
         self.says_nothing(read_nodes(), "the recent apps")

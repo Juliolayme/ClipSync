@@ -69,7 +69,7 @@ const Row = memo(function Row({entry, now, copied, open, revealed, onCopy, onPin
       icons={
         <>
           {hides(entry) && (
-            <IconButton icon={hidden ? 'show' : 'hide'} label={t(hidden ? 'sensitive.show' : 'sensitive.hide')} onPress={() => onReveal(entry.id)} />
+            <IconButton icon={hidden ? 'show' : 'hide'} label={t(hidden ? 'sensitive.show' : 'sensitive.hide')} onPress={() => onReveal(entry.id, hidden)} />
           )}
           <IconButton
             icon={entry.pinned ? 'pinned' : 'pin'}
@@ -121,7 +121,12 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, 
   const passing = useMemo(() => filterEntries(entries, filter), [entries, filter]);
   const names = useMemo(() => ({otp: t('sensitive.kind.otp'), card: t('sensitive.kind.card'), key: t('sensitive.kind.key')}), [t]);
   const shown = useHistorySearch(passing, query, names);
-  const [revealed, reveal] = useRevealed();
+  const [revealed, toggleRevealed] = useRevealed();
+  // With its choices: whoever sees that it was marked by mistake can say so right there.
+  const reveal = useCallback((id, show) => {
+    toggleRevealed(id);
+    if (show) setOpenId(id);
+  }, [toggleRevealed]);
   const undoTime = useUndoTime();
 
   // For measuring, see measured() in HistoryModule.kt.
