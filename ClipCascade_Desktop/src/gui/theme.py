@@ -84,7 +84,7 @@ class Theme:
             return tkfont.Font(root=root, family=family, size=-self.px(size), weight=weight)
 
         self.body, self.small = font(14), font(12)
-        self.bold, self.title = font(14, "bold"), font(20, "bold")
+        self.bold, self.title, self.small_bold = font(14, "bold"), font(20, "bold"), font(12, "bold")
         self._images = []  # Tk drops an image once Python forgets it.
         self._create_styles()
 
@@ -267,6 +267,17 @@ class Theme:
                         **dict.fromkeys(("bordercolor", "lightcolor", "darkcolor"), self.surface))
         style.map("Tab.TButton", foreground=[("selected", self.text)], font=[("selected", self.bold)], **{
             option: [("active", self.hover), ("focus", self.hover)]
+            for option in ("background", "bordercolor", "lightcolor", "darkcolor")
+        })
+
+        # One of a few side by side. The chosen one is bold and filled.
+        style.layout("Filter.TButton", style.layout("SmallLink.TButton"))
+        style.configure("Filter.TButton", foreground=self.muted, background=self.surface, font=self.small,
+                        padding=(0, 0), borderwidth=0, relief="flat", anchor="center",
+                        **dict.fromkeys(("bordercolor", "lightcolor", "darkcolor"), self.surface))
+        chosen = mix(self.surface, self.accent, 0.16)
+        style.map("Filter.TButton", foreground=[("selected", self.text)], font=[("selected", self.small_bold)], **{
+            option: [("focus", mix(self.surface, self.accent, 0.35)), ("selected", chosen), ("active", self.hover)]
             for option in ("background", "bordercolor", "lightcolor", "darkcolor")
         })
 

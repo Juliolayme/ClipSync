@@ -17,7 +17,7 @@ from core.constants import *
 from core.config import Config
 from history.store import HERE, PAUSED
 from i18n import t
-from utils import programs
+from utils import programs, sensitive
 from utils.notification_manager import NotificationManager
 from utils.transfer_limits import content_size
 from utils.upright import upright
@@ -84,6 +84,7 @@ class ClipboardManager:
         self.pause = None  # type= utils.pause.Pause
         self.hold = None  # type= utils.hold_next.HoldNext
         self.program_rules = None  # type= utils.programs.ProgramRules
+        self.withheld = None  # type= utils.withheld.Withheld
         self._stays_here = None  # (kind, text, until when): written here and not to be sent, however often reported.
         self._latest_text = None  # The last one the monitor reported.
         self._callback = None  # What the monitor calls, also while a pause keeps it from running.
@@ -272,8 +273,27 @@ class ClipboardManager:
             if kind == "files":  # These have no place in the history where it could say so.
                 threading.Thread(target=self.notification_manager.notify, args=(
                     t("hold_files_title"), t("hold_files_text")), kwargs={"preference": None}, daemon=True).start()
+        if self._withhold(kind, content):
+            return False
+        if self.withheld is not None:
+            self.withheld.clear()
         self._record_history(kind, content, marks=(HERE,) if here else ())
         return not here
+
+    def _withhold(self, kind, content):
+        """Neither send nor keep a text that may be sensitive, if that is what the user wants, and say so once."""
+        if kind != "text" or sensitive.choice(self.config) != sensitive.SKIP:
+            return False
+        found = self.history.is_withheld(content) if self.history is not None else sensitive.kind_of(content)
+        if found is None:
+            return False
+        if self.withheld is not None and not self.withheld.note(found, content):
+            return True
+        logging.info("A copy that may be sensitive was not sent (%s)", found)
+        threading.Thread(target=self.notification_manager.notify, args=(
+            t("notify_withheld"), t("notify_withheld_message", kind=t(f"sensitive_name.{found}"),
+                                    entry=t("tray_send_withheld"))), kwargs={"preference": None}, daemon=True).start()
+        return True
 
     def on_copy(self, copy_callback, on_change=None, can_send_content=None):
         self._can_send_content = can_send_content
@@ -560,7 +580,7 @@ class ClipboardManager:
             self._write_image(upright(image), received=here and not paused)
         if here or paused:
             self._record_history(kind, content, marks=(HERE,) if here else ())
-        if paused and not here:
+        if paused and not here and not self._withhold(kind, content):
             self.send_by_hand(kind, content)
 
     def _keep_here(self, kind, content):

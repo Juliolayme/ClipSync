@@ -49,6 +49,8 @@ What happens:
 - Delete one: gone from the list at once, a line **Đã xóa. Hoàn tác** for 8 seconds, and only then really deleted, also when the window or the app closes. Undo brings it back to its place with pin and marks. A deletion of a pinned item is told to other devices only when it is final. "Clear all" keeps its question and has no undo.
 - Time limits of GROUP1 section 6 stay: measure.
 
+Measured for the desktop with 1,000 items, from the key to the rows on the screen, in ms (Linux / Windows / macOS test machines): another filter 2 / 5 / 2, filter and search 64 / 66 / 59, search 62 / 84 / 71, delete 36 / 76 / 65, undo 51 / 111 / 70. Looking through the marks when the app starts takes 97 / 91 / 65, on a thread of its own. To judge one copy takes up to 5 ms, mostly well under 1 ms.
+
 ## 3. Hotkey and paste (desktop)
 
 - Settings: the two hotkeys can be changed by pressing the keys in the field. When another program has it, or it cannot be used, the field says so at once and the old one stays. Applies without a restart. Saved as text as now. An empty field turns it off.

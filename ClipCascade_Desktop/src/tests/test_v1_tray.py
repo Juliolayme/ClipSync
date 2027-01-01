@@ -289,7 +289,7 @@ class TestTrayMenu(unittest.TestCase):
             "Thêm điện thoại…", "Link của tôi…", "Thiết bị đang đăng nhập…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
         for name in ("Nội dung tôi chép", "Tạm dừng"):
-            self.assertLessEqual(len(list(next(row for row in self.rows() if row.text == name).submenu)), 5)
+            self.assertLessEqual(len(list(next(row for row in self.rows() if row.text == name).submenu)), 6)
 
     def test_pausing(self):
         self.with_pause()
@@ -360,7 +360,7 @@ class TestTrayMenu(unittest.TestCase):
         self.click("Nội dung tôi chép (lần tới không gửi)", "Không gửi lần chép tới")
         self.assertFalse(self.panel.hold.armed)
         self.panel.programs_panel = None  # Where the system does not name the program.
-        self.assertEqual(len(list(next(row for row in self.rows() if row.text == "Nội dung tôi chép").submenu)), 3)
+        self.assertEqual(len(list(next(row for row in self.rows() if row.text == "Nội dung tôi chép").submenu)), 5)
 
     def test_status_is_not_said_twice(self):
         self.panel.previous_stats_items = ("Đã kết nối", 0, None)

@@ -483,8 +483,9 @@ class TestSnippetsTab(HistoryWindowCase):
                 self.key(window, sequence)
             return seen
 
-        self.assertEqual(round_trip(), [window.enabled_box, window.pause_button, window.clear_button])
-        self.assertEqual(round_trip("<Shift-F6>"), [window.clear_button, window.pause_button, window.enabled_box])
+        everywhere = [window.enabled_box, window.filter_buttons["all"], window.pause_button, window.clear_button]
+        self.assertEqual(round_trip(), everywhere)
+        self.assertEqual(round_trip("<Shift-F6>"), everywhere[::-1])
         window._show_tab("snippets")
         pump(window.root, lambda: len(window.list.items) == 3)
         self.assertEqual(round_trip(), [window.new_button, window.pause_button, window.clear_button])

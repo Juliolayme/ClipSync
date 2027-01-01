@@ -67,6 +67,12 @@ class ItemList(tk.Canvas):
     def selected_item(self):
         return self.items[self.selected] if self.selected < len(self.items) else None
 
+    def select(self, item_id):
+        """Choose this item, if it is there, and bring it into view."""
+        for index, item in enumerate(self.items):
+            if item["id"] == item_id:
+                self.move_selection(index - self.selected)
+
     def set_thumbnail(self, item_id, data):
         try:
             picture = Image.open(io.BytesIO(data))

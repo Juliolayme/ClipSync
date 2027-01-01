@@ -19,6 +19,7 @@ from history.present import pause_status
 from gui.info import CustomDialog
 from gui.tk_owner import get_gui_root
 from clipboard.file_utils import save_download_file
+from utils import sensitive
 from utils.pause import MINUTES
 from core.constants import *
 
@@ -46,7 +47,7 @@ def item(key, text, action, **kwargs):
 
 class TaskbarPanel:
     _offers_move = False  # Whether the menu has the entry that moves the account to a key of its own.
-    pins = None
+    pins = withheld = None
 
     def __init__(
         self,
@@ -72,6 +73,8 @@ class TaskbarPanel:
         on_plain_text: callable = None,
         on_clean_link: callable = None,
         pins=None,  # type= pins.service.PinSync
+        withheld=None,  # type= utils.withheld.Withheld
+        on_send_withheld: callable = None,
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -93,6 +96,7 @@ class TaskbarPanel:
         self.programs_panel = programs_panel
         self.on_plain_text, self.on_clean_link = on_plain_text, on_clean_link
         self.pins = pins
+        self.withheld, self.on_send_withheld = withheld, on_send_withheld
         self.version_is_latest = False
         self.new_version = ""  # What the menu offers to look at.
         self.files_status = ""  # What is being sent or received now.
@@ -140,6 +144,8 @@ class TaskbarPanel:
         self._icon_paused = self._paused
         if self.pause is not None:
             self.pause.add_listener(self._pause_changed)
+        if self.withheld is not None:
+            self.withheld.on_change = self.update_menu
 
         self.update_stats()  # Start the stats update thread
 
@@ -426,6 +432,10 @@ class TaskbarPanel:
         if arrived and self.history_panel is not None:
             menu_items.insert(0, item("arrived", t("tray_arrived", count=arrived), self._open_history))
 
+        if self.withheld is not None and self.withheld.kind is not None:
+            menu_items.insert(0, item(
+                "send_withheld", t("tray_send_withheld"), lambda icon, entry: self.on_send_withheld()))
+
         # Add stats option (top of the menu - 0 index)
         status = self._connection_status()
         plain = [t(f"status_{name}") for name in ("connected", "reconnecting", "disconnected")]
@@ -476,13 +486,32 @@ class TaskbarPanel:
             item("hold_next", t("tray_hold_next"), self._hold_next, checked=lambda entry: armed),
             item("plain_text", plain, lambda icon, entry: self.on_plain_text()),
             item("clean_link", t("tray_clean_link"), lambda icon, entry: self.on_clean_link()),
-            *([Menu.SEPARATOR, item("programs", t("tray_programs"), lambda icon, entry: self.programs_panel.open())]
+            Menu.SEPARATOR,
+            item("sensitive", t("sensitive_setting"), self._create_sensitive_menu()),
+            *([item("programs", t("tray_programs"), lambda icon, entry: self.programs_panel.open())]
               if self.programs_panel is not None else []),
         ))
 
     def _hold_next(self, icon=None, item=None):
         self.hold.disarm() if self.hold.armed else self.hold.arm()
         self.update_menu()
+
+    def _create_sensitive_menu(self):
+        def choice(name):
+            return item(
+                f"sensitive_{name}", t(f"sensitive_choice.{name}"), lambda icon, entry: self._set_sensitive(name),
+                radio=True, checked=lambda entry: sensitive.choice(self.config) == name)
+
+        return Menu(*map(choice, sensitive.CHOICES))
+
+    def _set_sensitive(self, name):
+        # In a thread: what is marked already changes with it, and the history may be busy.
+        def work():
+            if not self.history_panel.service.set_sensitive_choice(name):
+                self._show_tray_message(t("preferences_not_saved"))
+            self.update_menu()
+
+        threading.Thread(target=work, name="Sensitive", daemon=True).start()
 
     def _create_language_menu(self):
         choices = {i18n.AUTO: t("language_auto"), **i18n.LANGUAGES}
