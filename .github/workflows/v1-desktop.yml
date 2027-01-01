@@ -140,9 +140,15 @@ jobs:
           python -m pytest -v -s -o faulthandler_timeout=90 ClipCascade_Desktop/src/tests/test_v1_report.py \
             ClipCascade_Desktop/src/tests/test_v1_keys_and_paste.py ClipCascade_Desktop/src/tests/test_v1_i18n.py \
             ClipCascade_Desktop/src/tests/test_v1_ui_keys.py
-      - name: To compare, windows that were there before
+      - name: Two windows from before, without and with this branch
         continue-on-error: true
-        run: python -m pytest -v -o faulthandler_timeout=90 ClipCascade_Desktop/src/tests/test_v1_ui_group1.py
+        timeout-minutes: 4
+        run: |
+          git fetch -q --depth=1 origin 96af9cc4bc 2>/dev/null || git fetch -q --unshallow origin
+          git worktree add -q "$RUNNER_TEMP/before" 96af9cc
+          for place in "$RUNNER_TEMP/before" .; do
+            python -m pytest -q "$place/ClipCascade_Desktop/src/tests/test_v1_ui_group1.py" -k "test_link or test_many_words" | tail -4 || true
+          done
 
   windows-build:
     name: Trial build for Windows
