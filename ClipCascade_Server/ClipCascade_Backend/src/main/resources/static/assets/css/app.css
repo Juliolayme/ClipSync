@@ -253,6 +253,7 @@ html[data-theme="dark"] .segmented button[aria-pressed="true"] { background: var
 .status[data-tone="off"] .status-mark { background: var(--hover); color: var(--muted); }
 
 .steps { padding-left: 20px; }
+.card > h2 + .steps { margin-top: 8px; }
 .steps li + li { margin-top: 6px; }
 .steps li::marker { color: var(--muted); font-weight: 600; }
 .platforms { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 18px; }
