@@ -750,8 +750,15 @@ def tile(status):
     """Opens Quick Settings and taps the tile there. Android ignores a tap that
     a tile gets while the panel is closed and its process is gone."""
     shell("cmd", "statusbar", "expand-settings")
-    end = time.time() + 30
+    end, again = time.time() + 45, time.time() + 20
     while time.time() < end:
+        if again and time.time() > again:
+            # Android 9 sometimes shows the tile before the app has said what stands on it, and asks only when the panel opens.
+            print("note: the tile says nothing yet, opening the panel once more")
+            again = 0
+            shell("cmd", "statusbar", "collapse")
+            time.sleep(2)
+            shell("cmd", "statusbar", "expand-settings")
         shown = [n for n in read_nodes() if n.package == "com.android.systemui"]
         name = next((n for n in shown if t("tile_label") in (n.text or n.label)), None)
         if name and any(t(status) in n.text or t(status) in n.label for n in shown):
@@ -4439,7 +4446,13 @@ class Walk:
         screen("settings-sensitive", "light")
         print_screen()
         self.choose_for_sensitive("skip")
-        code = "Your verification code is 571 204"
+        try:
+            self.with_nothing_sensitive("Your verification code is 571 204")
+        finally:
+            launch()
+            self.choose_for_sensitive("hide")
+
+    def with_nothing_sensitive(self, code):
         self.peer.forget()
         copy_elsewhere(code)
         if SDK < 29:  # There the app hears of every copy by itself.
@@ -4468,7 +4481,6 @@ class Walk:
         wait_for("Ở giữa")
         if any("571" in n.text for n in read_nodes()) or find(read_nodes(), t("sensitive.kind.otp")):
             problem("It was kept although the person does not want that")
-        self.choose_for_sensitive("hide")
 
     def it_leaves_after_ten_minutes_also_while_the_app_is_closed(self):
         kind, card = t("sensitive.kind.otp"), t("sensitive.kind.card")
