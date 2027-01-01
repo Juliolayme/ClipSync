@@ -144,6 +144,12 @@ jobs:
             $page = (Invoke-WebRequest http://localhost:8080/login).Content
             if ($page -notmatch "ClipCascade" -or $page -notmatch "_csrf") { throw "The sign-in page is wrong" }
             "The kit's server is up after $i s and wrote its first password file."
+            # What start-server.bat switches on, as somebody without an account sees it, and in the server's own words.
+            foreach ($one in "share", "get", "give") {
+              if ((Invoke-WebRequest "http://localhost:8080/$one").Content -match 'data-i18n="(share|held)\.offHeading"') { throw "$one is switched off" }
+            }
+            if ((Get-Content server.log -Raw) -match "start-server.bat, or set") { throw "The server says that something is switched off" }
+            if (-not (Test-Path "$home1/held-files")) { throw "There is no folder for files that wait" }
             & "$home1/dat-lai-mat-khau.bat" | Out-Null
             if ($LASTEXITCODE -ne 1) { throw "The password was reset while the server was running" }
             $global:LASTEXITCODE = 0  # That 1 was right, and must not count as the end of this step.
