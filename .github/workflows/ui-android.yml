@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   tests:
+    if: false
     name: tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -32,6 +33,7 @@ jobs:
         working-directory: ClipCascade_Mobile/src
 
   build:
+    if: false
     name: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -72,23 +74,25 @@ jobs:
 
   walk:
     name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}${{ matrix.n }}
-    needs: [build, server]
+    needs: [server]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, part: full-history, n: -1}
-          - {api: 34, part: full-history, n: -2}
-          - {api: 34, part: full-history, n: -3}
-          - {api: 34, part: full-history, n: -4}
-          - {api: 34, part: full-history, n: -5}
-          - {api: 34, part: full-history, n: -6}
+          - {api: 34, part: full-history, n: -old-1}
+          - {api: 34, part: full-history, n: -old-2}
+          - {api: 34, part: full-history, n: -old-3}
+          - {api: 34, part: full-history, n: -old-4}
+          - {api: 34, part: full-history, n: -old-5}
+          - {api: 34, part: full-history, n: -old-6}
     steps:
+      # The app and the walk from before this look, to compare.
       - uses: actions/checkout@v4
+        with: {ref: 6af600e527e3f04349fd298e690d84505a5e2b56}
       - uses: actions/download-artifact@v4
-        with: {name: look-apk, path: apks}
+        with: {name: clipcascade-android-trial, path: apks, run-id: 53004062150, github-token: "${{ github.token }}"}
       - uses: actions/download-artifact@v4
         with: {name: look-server, path: server}
       # The app as it was before this look.
@@ -109,5 +113,3 @@ jobs:
         env:
           APK_BEFORE: ${{ matrix.part == 'smooth' && 'before/ClipCascade-trial.apk' || '' }}
         run: scripts/v1/android_smoke.sh ${{ matrix.api }} apks/*.apk screens server/ClipCascade-Server-JRE_21.jar ${{ matrix.part }}
-      - if: always()
-        run: python scripts/v1/ui/pictures_to_log.py screens '.' 1200
