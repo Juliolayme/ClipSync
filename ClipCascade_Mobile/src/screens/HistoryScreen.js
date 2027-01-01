@@ -231,9 +231,9 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
       contentContainerStyle={page}
       onContentSizeChange={drawn}
       keyboardShouldPersistTaps="handled"
-      initialNumToRender={10}
+      initialNumToRender={8} // A tall phone shows seven.
       maxToRenderPerBatch={10}
-      windowSize={5}
+      windowSize={query ? 3 : 5} // Every letter brings other rows, and nobody scrolls far meanwhile.
       ListHeaderComponent={
         <View>
           {top}
