@@ -319,7 +319,8 @@ test.each([
   await shows('link.error.unreadable');
   await until(() => requests.some(request => request.includes('/logout')), 'the sign-out');
   expect(phone.secrets.accountKey).toBeFalsy();
-  expect(NativeModules.AccountKey.all.size).toBe(0);
+  // The app lets go of the key once the server has answered the sign-out, a moment after it was asked.
+  await until(() => NativeModules.AccountKey.all.size === 0, 'the key is forgotten');
 });
 
 test('a code of the older kind is refused for a name that has moved', async () => {
@@ -342,7 +343,8 @@ test('a key that was replaced leaves the new password to a device with a keyboar
   await shows('link.error.replacedKey');
   await until(() => requests.some(request => request.includes('/logout')), 'the sign-out');
   expect(phone.secrets.accountKey).toBeFalsy();
-  expect(NativeModules.AccountKey.all.size).toBe(0);
+  // The app lets go of the key once the server has answered the sign-out, a moment after it was asked.
+  await until(() => NativeModules.AccountKey.all.size === 0, 'the key is forgotten');
 });
 
 test('takes over the settings of the computer, and forgets those of the server before', async () => {
