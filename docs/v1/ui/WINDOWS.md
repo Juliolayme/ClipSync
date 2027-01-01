@@ -1,7 +1,7 @@
 # The new look on Windows: which way to build it
 
 A study of 1 January 2027 for the look in `LOOK.md`. Nothing of it is in the app, and the app's requirements are unchanged.
-The same two things were built three times, packed like the app and measured on one Windows runner: the history with 500 rows and its search, and the panel at the tray icon. The prototypes and the measuring are in `windows-study/`, the workflow is `ui-windows-study.yml`.
+The same two things were built three times, packed like the app and measured on one Windows runner: the history with 500 rows and its search, and the panel at the tray icon. The prototypes and the measuring are in `windows-study/`, the workflow is `ui-windows-study.yml`. `windows-study/which.txt` says what it measures (`now tk web qt`, or `none` for only the trial below); `[sizes]` in the commit message also packs the whole app with each library.
 
 **Recommendation: a web view (pywebview with the WebView2 that Windows brings).** It is the chosen mock-up itself, with its motion, and not a copy of it. It adds 1 MB. Its price is memory: about 110 MB more while the window is kept ready. If that is too much for the owner, PySide6 (Qt Widgets) is the good second choice. tkinter is not. **A new library is the owner's decision.**
 

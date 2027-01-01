@@ -72,7 +72,7 @@ jobs:
         if: always()
         run: |
           python scripts/v1/ui/pictures_to_log.py "$(cygpath -w "$RUNNER_TEMP/out")" '.*' 1100
-          head -40 "$RUNNER_TEMP"/out/*spoken.txt
+          for file in "$RUNNER_TEMP"/out/*spoken.txt; do if [ -f "$file" ]; then head -40 "$file"; fi; done
       - name: What Windows Defender says of them
         if: always()
         shell: pwsh
