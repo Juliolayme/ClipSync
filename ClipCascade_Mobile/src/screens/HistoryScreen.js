@@ -169,6 +169,7 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, 
 
   const remove = useCallback(entry => {
     notify('');
+    setOpenId(''); // Brought back, it is as it was.
     // A screen reader that stood on the item would not notice the line. What was deleted is not said.
     change(deleteFromHistory(entry.id, undoTime.current).then(() => AccessibilityInfo.announceForAccessibility(t('history.deletedSpoken'))));
   }, [change, notify, t, undoTime]);

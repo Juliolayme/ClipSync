@@ -56,6 +56,7 @@ const MESSAGES = [
   'Could not tell about a new version:', 'Sharing was stopped:', 'Error in Headless JS Task:', 'P2P operation failed for peer',
   'P2P: data channel did not open within 90s; scheduling recovery', '# direct connections have no name and get nothing',
   'A packet was left out', 'Skipped # unsafe file', 'Possible Unhandled Promise Rejection',
+  'Running "ClipCascade"', '[xmldom warning]', 'The app is running using the Legacy Architecture',
   // Kotlin
   'Not saved:', 'Another network', 'No network', 'The camera did not close cleanly:', 'The camera cannot be used:',
   'JavaScript is not ready for a language change', 'Error setting values', 'Error setting value for key', 'Signed out',
