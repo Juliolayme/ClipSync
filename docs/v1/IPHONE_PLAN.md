@@ -2,9 +2,11 @@
 
 Ngày viết: 30/12/2026. Phần về mã đã đối chiếu với kho. Phần về luật của Apple có dấu (nhớ) là từ trí nhớ, chưa đối chiếu được. Chưa thử gì trên iPhone thật.
 
+Cập nhật 01/01/2027: đã sửa các trang web cho iPhone (bước 1 ở cuối trang). Các sửa đổi mới thử bằng Chrome giả làm iPhone, và xem hình bằng WebKit trên Linux.
+
 **Đề xuất:** chưa làm app. Trước hết dùng trang web trên iPhone, và hỏi luật sư một câu về App Store.
 
-**Câu hỏi duy nhất cho bạn:** bạn có một iPhone để thử trang `/share` trong vài phút không? Kết quả đó cho biết có cần app hay không.
+**Câu hỏi duy nhất cho bạn:** bạn có một iPhone để thử trong khoảng 20 phút không? Danh sách ở [trial/THU_TREN_IPHONE.md](trial/THU_TREN_IPHONE.md), và cần máy chủ có HTTPS trước. Kết quả đó cho biết có cần app hay không.
 
 ## App iPhone làm được và không làm được
 
@@ -43,17 +45,30 @@ Câu cho luật sư: đưa app này lên App Store và TestFlight thì có cần
 
 | Trang | Theo mã hiện nay |
 |---|---|
-| `/share`, cần HTTPS | Gửi và nhận tệp, link, tin nhắn. Khách không cần tài khoản. Nhận tối đa 300 MB mỗi lần, thư mục thành tệp zip. Nút **Quét** chỉ hiện khi trình duyệt tự đọc được mã. Safari không có (nhớ), nên quét bằng app Camera của iPhone hoặc gõ 6 số |
-| Trang chính sau khi đăng nhập | Gửi được chữ, nhưng chỉ tới máy đã **tắt** mã hóa. App bật mã hóa sẵn, nên phần lớn người dùng không gửi được. Không nhận được gì về để dán |
-| Quét mã "Thêm điện thoại" | Không dùng được: trang mời cài app Android |
+| `/share`, cần HTTPS | Gửi và nhận tệp, link, tin nhắn. Khách không cần tài khoản. Nhận tối đa 300 MB mỗi lần, thư mục thành tệp zip. Tab **Quét** chỉ hiện khi trình duyệt tự đọc được mã. Safari không có (nhớ), nên trang chỉ cách quét bằng app Camera hoặc gõ 6 số |
+| Link tải và link nhận, cần HTTPS | Tải và gửi được trong trình duyệt, cùng giới hạn 300 MB khi tải |
+| Trang chính sau khi đăng nhập | Gửi được chữ, nhưng chỉ tới máy đã **tắt** mã hóa. App bật mã hóa sẵn, nên phần lớn người dùng không gửi được. Không nhận được gì về để dán. Trang nói rõ là chưa có app cho iPhone |
+| Quét mã "Thêm điện thoại" | Nói chưa có app và vì sao, rồi chỉ sang Chia sẻ hoặc đăng nhập trên web. Không mời cài app Android. Địa chỉ `http://` thì nói Chia sẻ cần `https://` |
 
-- Thêm vào màn hình chính đã có sẵn tên và biểu tượng. Biểu tượng mở trang chính, không mở thẳng `/share`.
-- Phải để trang mở trong lúc gửi. Rời Safari thì kết nối ngắt, quay lại trong 2 phút thì gửi tiếp.
-- Sửa nhỏ, chưa cần app: biểu tượng mở thẳng Chia sẻ, câu hướng dẫn riêng cho iPhone, thay lời mời cài app Android.
+- **Biểu tượng ở màn hình chính:** thêm từ trang Chia sẻ thì tên là "Chia sẻ" và mở thẳng trang đó. Thêm từ trang khác thì vẫn mở trang chính.
+- **Lưu tệp:** một tệp thì Safari tự hỏi tải về, tệp vào app Tệp. Nhiều tệp thì bấm **Chọn chỗ lưu…** một lần cho tất cả, vì Safari có thể làm mất tệp khi nhiều lượt tải bắt đầu cùng lúc (nhớ). Mở từ biểu tượng hoặc trong Zalo, Messenger thì luôn cần bấm.
+- **Trong lúc chuyển tệp:** trang giữ màn hình sáng, từ iOS 16.4 (nhớ). Rời trang thì kết nối ngắt, quay lại trong 2 phút thì gửi tiếp.
+- **Ô nhập** đủ to để iPhone không tự phóng, kể cả khi cầm ngang và trên iPad. Bấm đúp không phóng to trang.
+
+**Chỉ iPhone thật mới trả lời được:**
+
+| Điều chưa chắc | Mục thử |
+|---|---|
+| Hai máy có nối thẳng được trong cùng Wi-Fi không | 2 |
+| Safari có hỏi tải về khi tệp vừa đến không, hay phải bấm | 3 |
+| Bảng lưu nhận được nhiều tệp, tệp lớn, và lưu ảnh vào app Ảnh không | 4, 5 |
+| Gần 300 MB có làm trang tự tải lại vì hết bộ nhớ không | 5 |
+| Màn hình có sáng suốt không, kể cả khi mở từ biểu tượng | 5, 7 |
+| Trong Zalo, Messenger có nối và lưu được không | 7 |
 
 ## Thứ tự làm
 
-1. Bạn thử `/share` trên iPhone. Mình sửa những chỗ nhỏ ở trên.
+1. Sửa trang web cho iPhone: **đã xong**. Còn lại là đưa máy chủ lên Internet, rồi bạn thử theo [danh sách](trial/THU_TREN_IPHONE.md).
 2. Luật sư trả lời câu App Store. Chưa có câu trả lời thì dừng ở bước 1.
 3. Bản app tối thiểu: đăng nhập bằng mã QR, nút dán và gửi, xem mục mới nhất, menu Chia sẻ, lịch sử.
 4. Phím tắt, widget, gửi tệp, lấy chữ từ ảnh.
