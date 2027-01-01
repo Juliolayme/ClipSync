@@ -45,6 +45,8 @@ def main():
     def weigh():
         from measure import memory
         used.update(memory(os.getpid()))
+        used.pop("network")  # Holds addresses of this machine.
+        used["processes"] = [name for name in used["processes"] if not name.startswith("powershell")]  # Only asked the question.
     threading.Timer(12, weigh).start()
 
     def report():
@@ -54,7 +56,7 @@ def main():
         text = "\n".join((
             f"Windows {version.major}.{version.minor}.{version.build}", f"Screen {rate} Hz, {dots} dpi",
             f"Transparency {setting(look, 'EnableTransparency')}, text size {setting('Software\\Microsoft\\Accessibility', 'TextScaleFactor')}",
-            f"Memory {used}", notes.lines))
+            f"Memory in MB, with about 40 of the question itself: {used}", notes.lines))
         place = pathlib.Path(sys.executable).with_name("ClipCascade-ket-qua.txt")
         try:
             place.write_text(text, encoding="utf-8")
