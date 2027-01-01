@@ -26,6 +26,12 @@ export const noteStatus = (key, message) => {
   if (!kind) shown = '';
   if (!kind || `${key} ${text}` === shown) return;
   shown = `${key} ${text}`;
+  note(kind);
+};
+// Why somebody could not sign in, also with a code.
+export const noteSignIn = (reason, withCode = false) => note(`${withCode ? 'code' : 'signIn'}.${reason}`);
+
+const note = kind => {
   queue = queue.then(async () => {
     const next = addFault(await read(), kind, Date.now());
     if (next === faults) return;
@@ -38,9 +44,11 @@ export const noteStatus = (key, message) => {
 
 const NAMES = [...Object.keys(SWITCHES), 'sensitive_content', 'server_url', 'server_mode', 'accountKeyId', 'wsIsRunning', 'wsConnected', 'wsStatusMessage'];
 
-export const makeReport = async (t, {language, override}) => {
+// `server`: the address in the sign-in form. Only what kind of address it is gets into the file.
+export const makeReport = async (t, {language, override, server}) => {
   const saved = {};
   for (const name of NAMES) saved[name] = (await getDataFromAsyncStorage(name).catch(() => null)) ?? undefined;
+  if (server) saved.server_url = server;
   await queue;
   const [phone, log] = await Promise.all([
     NativeModules.FaultReport.readPhone().then(JSON.parse, () => ({})),

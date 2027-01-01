@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const {SWITCHES, addFault, buildReport, cleanLine, cleanLog, describeServer, readFaults, room} = require('../FaultRules.js');
+const {FAULTS, SWITCHES, addFault, buildReport, cleanLine, cleanLog, describeServer, readFaults, room} = require('../FaultRules.js');
 const {STRINGS: {en}, translate} = require('../Strings.js');
 
 const NOW = new Date(2027, 0, 1, 9, 5).getTime();
@@ -125,4 +125,13 @@ test('the last ten kinds of error, and how often', () => {
   assert.equal(addFault(more, 'cannotReach', NOW + 2 * 3600000).at(-1).count, 1);
   assert.equal(addFault(more, 'loadingFiles', NOW), more);
   assert.deepEqual(readFaults('x'), []);
+});
+
+test('why somebody cannot sign in is known here, each reason that the screens can give', () => {
+  const reasons = part => Object.keys(en).filter(key => key.startsWith(`${part}.error.`)).map(key => key.split('.')[2]).filter(reason => reason !== 'missing');
+  const [signIn, code] = [reasons('login'), reasons('link')];
+  assert.ok(signIn.length > 25 && code.length > 10);
+  for (const reason of signIn) for (const way of ['signIn', 'code']) assert.ok(FAULTS.includes(`${way}.${reason}`), `${way}.${reason}`);
+  for (const reason of code) assert.ok(FAULTS.includes(`code.${reason}`), reason);
+  assert.equal(addFault([], 'signIn.missing', NOW).length, 0);
 });

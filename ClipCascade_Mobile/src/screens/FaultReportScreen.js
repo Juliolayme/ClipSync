@@ -7,7 +7,7 @@ import {Body, Button, Card, PageHeader, Screen, Small, useSpokenFirst} from '../
 import {makeReport, saveReport, shareReport} from '../FaultReport';
 import {useLanguage, useT} from '../I18n';
 
-export default function FaultReportScreen({onBack, notify}) {
+export default function FaultReportScreen({server, onBack, notify}) {
   const t = useT();
   const language = useLanguage();
   const heading = useSpokenFirst();
@@ -17,9 +17,9 @@ export default function FaultReportScreen({onBack, notify}) {
 
   useEffect(() => {
     let active = true;
-    makeReport(t, language).then(report => { if (active) setText(report); }, () => { if (active) setFailed(true); });
+    makeReport(t, {...language, server}).then(report => { if (active) setText(report); }, () => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [t, language]);
+  }, [t, language, server]);
 
   const give = async (action, done) => {
     setBusy(true);
