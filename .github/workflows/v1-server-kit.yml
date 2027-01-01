@@ -52,7 +52,8 @@ jobs:
         run: |
           tar -xzOf kit/clipcascade-may-chu.tar.gz clipcascade-may-chu/GIAY_PHEP_THU_VIEN.txt | sed '/^For: /,$d'
       - name: TEMPORARY, AspectJ
-        run: awk '/^For: org.aspectj/{n=260} n-->0' parts/newer-licences.txt
+        run: |
+          awk '/^For: org.aspectj/{n=260} n-->0' parts/newer-licences.txt
       - uses: actions/upload-artifact@v4
         with:
           name: ClipCascade-may-chu
