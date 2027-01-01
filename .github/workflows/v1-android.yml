@@ -2,7 +2,7 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/ocr-android]
+    branches: [feat/v1-app, feat/next3]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
@@ -141,12 +141,7 @@ jobs:
         # no language for each app and no clipboard preview.
         # A branch for one part tries only what it needs, to save time.
         include: >-
-          ${{ fromJSON(github.ref_name == 'feat/ocr-android' && '[
-          {"android": "Android 14, text on pictures", "api": 34, "part": "reading"},
-          {"android": "Android 9, text on pictures", "api": 28, "part": "reading"},
-          {"android": "Android 8, text on pictures", "api": 26, "part": "reading"},
-          {"android": "Android 16, text on pictures", "api": 36, "part": "reading"}
-          ]' || '[
+          ${{ fromJSON('[
           {"android": "Android 14", "api": 34, "part": "use"},
           {"android": "Android 14, screens and problems", "api": 34, "part": "screens"},
           {"android": "Android 14, the Share tab", "api": 34, "part": "share"},
@@ -158,7 +153,7 @@ jobs:
           {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
           {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
           {"android": "Android 14, text on pictures", "api": 34, "part": "reading"},
-          {"android": "Android 9, text on pictures", "api": 28, "part": "reading"},
+          {"android": "Android 8, text on pictures", "api": 26, "part": "reading"},
           {"android": "Android 9, pause", "api": 28, "part": "pause"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},

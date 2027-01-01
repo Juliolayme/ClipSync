@@ -165,7 +165,7 @@ Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằn
 
 | Chạy ở đâu | Phông | Máy tính | Android | Số ảnh ra chữ giống hệt |
 |---|---|---|---|---|
-| App đã cài, Android 9, 14 và 16 ảo | Mở | 0,89% | 0,89% | 40 trên 40 |
+| Mã trong app đã cài, Android 8, 9, 14 và 16 ảo | Mở | 0,89% | 0,89% | 40 trên 40 |
 | Mã của app, máy x64 và ARM của GitHub | Windows | 1,80% | 1,80% | 38 trên 40 |
 
 Ảnh chậm nhất mất 1,9 đến 2,9 giây trên máy ảo và 1,2 giây trên máy ARM. Điện thoại thật chưa đo.
@@ -175,8 +175,8 @@ Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằn
 - Tesseract 5.5.4 và Leptonica 1.87.0, cùng phiên bản với app máy tính, dựng thẳng từ mã nguồn chính thức theo đúng mã commit. Không dùng JitPack, không dùng Tesseract4Android hay gói React Native nào.
 - Dữ liệu tiếng Việt được Gradle chép từ thư mục của app máy tính, nên hai app không lệch nhau.
 - Phần làm rõ ảnh và xếp thứ tự đọc là bản Kotlin của `picture.py`, `layout.py` và `reading.py`. Sửa một bên thì phải sửa bên kia; `v1-reading.yml` so hai bên trên 40 ảnh.
-- Ảnh được đọc trong một tiến trình cô lập: không có mạng, không có quyền, không mở được tệp của app. Ảnh hỏng làm tiến trình đó chết thì app vẫn chạy. Quá 30 giây thì dừng.
-- Ảnh HEIC và AVIF được hệ thống giải nén trong tiến trình của app trước, vì tiến trình cô lập không gọi được bộ giải nén đó.
+- Ảnh được đọc trong một tiến trình cô lập: không có mạng, không có quyền, không mở được tệp của app. Ảnh hỏng làm tiến trình đó chết thì app vẫn chạy, và Android không ghi lại bộ nhớ có chữ của ảnh. Quá 30 giây thì dừng.
+- Ảnh HEIC và AVIF được hệ thống giải nén trong tiến trình của app trước, vì tiến trình cô lập không gọi được bộ giải nén đó. Đã thử AVIF trên Android 14 và 16 ảo.
 - Chữ đọc được nằm trong trường `found` của mục ảnh, đã mã hóa cùng lịch sử và tìm được. Xóa ảnh là mất theo.
 
 **Dung lượng.** Gói dùng thử nặng thêm 5,5 MB: thư viện 2,4 MB cho chip 64-bit và 1,6 MB cho chip 32-bit, dữ liệu tiếng Việt 1,4 MB.
