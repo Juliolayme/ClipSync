@@ -4396,6 +4396,9 @@ class Walk:
         tap_node(reveal(t("sensitive.show")))
         wait_for(self.code)
         wait_for(t("sensitive.release"))  # right there, for an item that was marked by mistake
+        shell("input", "keyevent", "3")
+        time.sleep(3)
+        # Straight from the app newer versions show its living window here; from Home it is the picture that they keep.
         shell("input", "keyevent", "187")
         time.sleep(3)
         self.says_nothing(read_nodes(), "the recent apps")
