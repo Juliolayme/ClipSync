@@ -15,7 +15,7 @@ It replaces the colours, the radius and the look in `DESIGN.md`. The wording, la
 | Name | Light | Dark |
 |---|---|---|
 | wall, ground | `#dfeefc` | `#0a1426` |
-| wall spots: top left, right, lower left, bottom right | `#8fd0ff` `#7fe3dc` `#a9b9ff` `#fff3dc` | `#12508f` `#0d6a74` `#37409a` `#14233f` |
+| wall spots: top left, right, lower left, bottom right | `#8fd0ff` `#7fe3dc` `#b6c4ff` `#fff3dc` | `#0e3f73` `#0a555e` `#2f3886` `#14233f` |
 | ink | `#0e1c33` | `#f2f6fc` |
 | muted | `#43536b` | `#c6d0e0` |
 | accent, and its lighter top | `#0b5fd6` `#1a86ee` | `#1863cf` `#2f7fe6` |
