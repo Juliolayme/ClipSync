@@ -5591,7 +5591,8 @@ class Walk:
         with io.BytesIO() as file:
             sheet.save(file, "PNG")
             self.peer.send(file.getvalue(), "image")
-        open_tab("history")
+        open_tab("home")
+        open_tab("history")  # From its beginning, where the new one stands.
         called = t("history.imageSize", width=sheet.width, height=sheet.height)
         wait_for(called, timeout=40)
         return called
