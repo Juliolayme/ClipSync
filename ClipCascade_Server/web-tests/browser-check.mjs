@@ -115,10 +115,10 @@ class Page {
     await this.call('Emulation.setDeviceMetricsOverride', {width, height: width < 700 ? 844 : 860, deviceScaleFactor: 1, mobile: width < 700});
     await this.evaluate(`localStorage.setItem('clipcascade-language', '${language}'); localStorage.setItem('clipcascade-theme', '${theme}')`);
   }
-  /** Until what comes in has come in, so that pictures and measures are of the page as it stays. */
+  /** The page as it stays: with its letters, and with everything that moves in at its place. In a tab behind others nothing moves. */
   still() {
-    return this.evaluate(`Promise.all([document.fonts.ready, ...document.getAnimations()
-      .filter(one => one.effect.getComputedTiming().iterations !== Infinity).map(one => one.finished.catch(() => {}))]).then(() => true)`);
+    return this.evaluate(`Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 3000))]).then(() => {
+      for (const one of document.getAnimations()) if (one.effect.getComputedTiming().iterations !== Infinity) one.finish(); })`);
   }
   fill(id, value) {
     return this.evaluate(`(() => { const input = document.getElementById(${JSON.stringify(id)}); input.value = ${JSON.stringify(value)};
