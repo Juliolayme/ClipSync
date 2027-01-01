@@ -168,9 +168,10 @@ class History:
         root.bind("<MouseWheel>", lambda event: self.rows.scroll(-event.delta * .8))
         self.choose(1)
         self.search()
+        # Every picture would have to be drawn again at every step of a resize. This also gives the window a new handle.
+        root.resizable(False, False)
         root.update_idletasks()
-        self.handle = int(root.wm_frame(), 16)  # GetParent does not know it yet while the window is hidden.
-        root.resizable(False, False)  # Every picture would have to be drawn again at every step of a resize.
+        self.handle = win.user32.GetParent(root.winfo_id())
         win.dress(self.handle, dark, caption=wall.getpixel((400, 0)))
 
     def choose(self, number):

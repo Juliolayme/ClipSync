@@ -35,7 +35,7 @@ function countFrames(target, what, first, last) {
   const step = now => { if (times) { times.push(now); requestAnimationFrame(step); } };
   target.addEventListener(first, () => { if (!times) { times = []; requestAnimationFrame(step); } });
   target.addEventListener(last, () => {
-    const done = times; times = null;
+    const done = times; times = null; // The list of times ends the loop above.
     if (done?.length > 4) ask('frames', {what, count: done.length, seconds: (done.at(-1) - done[0]) / 1000, longest: Math.max(...done.slice(1).map((t, i) => t - done[i])) / 1000});
   });
 }
@@ -90,12 +90,18 @@ if (host) ask('start').then(async start => {
   document.body.dataset.mode = start.dark ? 'dark' : 'light';
   if ($('.rail')) { await buildWindow(start); EVENTS.focus(); } else buildTray(start);
   await document.fonts.ready;
-  requestAnimationFrame(() => requestAnimationFrame(() => ask('drawn', {probe: probe()})));
+  requestAnimationFrame(() => requestAnimationFrame(() => ask('drawn')));
+  if (start.probe && $('.rail')) setTimeout(async () => ask('probe', {probe: await probe()}), 1500);
 });
 // What an attack would try. Every answer has to be "no".
-function probe() {
+async function probe() {
   const result = {};
   try { document.createElement('div').innerHTML = '<b>x</b>'; result.markup = 'yes'; } catch { result.markup = 'no'; }
   try { (0, eval)('1'); result.eval = 'yes'; } catch { result.eval = 'no'; }
+  try { await fetch('https://example.com/'); result.fetch = 'yes'; } catch { result.fetch = 'no'; }
+  result.popup = window.open('https://example.com/') ? 'yes' : 'no';
+  location.href = 'https://example.com/';
+  await new Promise(done => setTimeout(done, 1000));
+  result.leave = 'no'; // Otherwise this line is never reached.
   return result;
 }

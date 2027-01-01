@@ -18,7 +18,7 @@ PAGES = pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent)) / 
 HOST = "clipcascade.example"  # Reserved for examples, so nobody can own it. Only ever a folder on this machine.
 
 
-def main():
+def main(on_closed=None):
     options = win.options()
     import webview
     from webview.platforms import winforms
@@ -49,6 +49,8 @@ def main():
         core.Settings.AreHostObjectsAllowed = False
         core.Settings.IsBuiltInErrorPageEnabled = False
         core.Settings.IsGeneralAutofillEnabled = False
+        core.Settings.IsReputationCheckingRequired = False  # Nothing to check: no page comes from outside.
+        print("WebView2", core.Environment.BrowserVersionString, flush=True)
 
     def on_navigation_start(self, sender, args):
         if not str(args.Uri).startswith(f"https://{HOST}/"):
@@ -70,11 +72,13 @@ def main():
     def answer(browser, request):
         operation = request.get("op")
         if operation == "start":
-            return {"dark": options.dark, "rail": RAIL, "actions": ACTIONS, "clips": find("")[2:5]}
+            return {"dark": options.dark, "probe": options.probe, "rail": RAIL, "actions": ACTIONS, "clips": find("")[2:5]}
         if operation == "list":
             return find(str(request.get("query", "")))
         if operation == "drawn":
-            print(f"drawn {time.time() - STARTED:.3f} s after the first line; an attack gets {request['probe']}", flush=True)
+            print(f"drawn {time.time() - STARTED:.3f} s after the first line", flush=True)
+        elif operation == "probe":
+            print("An attack gets", request["probe"], flush=True)
         elif operation == "frames":
             win.tell_frames(request["what"], request["count"], request["seconds"], request["longest"])
         elif operation == "ready":
@@ -121,6 +125,8 @@ def main():
         win.user32.SetWindowPos(handle, None, *win.tray_place(), *win.TRAY, 0x0014)
 
     main_window.events.before_show += dress_main
+    if on_closed:
+        main_window.events.closed += on_closed
     tray.events.before_show += dress_tray
 
     def rest(window):
@@ -169,6 +175,9 @@ def main():
         if not options.hidden:
             main_window.events.shown.wait(20)
             show()
+            if options.both:
+                time.sleep(3)
+                show_tray()
         elif options.rest:
             time.sleep(3)
             rest(main_window)

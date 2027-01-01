@@ -178,15 +178,22 @@ class History(QWidget):
         label(self, "ClipCascade", 60, 25, half, colors["ink"])
         self.drop = Pane(self, (10, 116, 170, 46), 16, colors["tile2"], dark, rim=False)
         self.drop.frames = win.Frames("drop")
-        self.parts = []
         for number, (name, text) in enumerate(RAIL):
             button = QPushButton(text, self)
             button.setGeometry(10, 70 + 46 * number, 170, 46)
             button.setFont(half)
             button.setIconSize(QSize(22, 22))
-            pictures = {on: QIcon(pixmap(draw.icon(name, 22, win.rgb(colors["tint" if on else "muted"])))) for on in (True, False)}
+            # Everything for both states is there from the start: changing a style sheet later costs 60 ms and the drop stumbles.
+            pictures = QIcon()
+            for on, state in ((True, QIcon.State.On), (False, QIcon.State.Off)):
+                pictures.addPixmap(pixmap(draw.icon(name, 22, win.rgb(colors["tint" if on else "muted"]))), QIcon.Mode.Normal, state)
+            button.setIcon(pictures)
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            button.setChecked(number == 1)
+            button.setStyleSheet("QPushButton{border:0;text-align:left;padding-left:14px;background:transparent;color:%s}"
+                                 "QPushButton:checked{color:%s}" % (colors["muted"], colors["tint"]))
             button.clicked.connect(lambda _=False, number=number: self.choose(number))
-            self.parts.append((button, pictures))
         self.slide = QVariantAnimation(self, duration=450)
         curve = QEasingCurve(QEasingCurve.Type.BezierSpline)
         curve.addCubicBezierSegment(QPointF(.3, 1.3), QPointF(.45, 1), QPointF(1, 1))
@@ -232,7 +239,6 @@ class History(QWidget):
             act.setIcon(QIcon(pixmap(draw.icon(name, 22, win.rgb(color)))))
             act.setIconSize(QSize(22, 22))
             act.setStyleSheet(f"QPushButton{{color:{color if name == 'trash' else colors['ink']};border:0;text-align:left;padding-left:12px;background:transparent}}")
-        self.choose(1, False)
         self.search()
         self.handle = int(self.winId())
         win.dress(self.handle, dark, caption=wall.getpixel((400, 0)))
@@ -251,16 +257,11 @@ class History(QWidget):
         painter.drawRoundedRect(16, 19, 34, 34, 11, 11)
         painter.drawPixmap(22, 25, pixmap(draw.icon("logo", 22, (255, 255, 255))))
 
-    def choose(self, number, moving=True):
-        for at, (button, pictures) in enumerate(self.parts):
-            button.setIcon(pictures[at == number])
-            button.setStyleSheet("QPushButton{border:0;text-align:left;padding-left:14px;background:transparent;color:%s}"
-                                 % self.colors["tint" if at == number else "muted"])
-        if moving:
-            self.slide.stop()
-            self.slide.setStartValue(float(self.drop.y()))
-            self.slide.setEndValue(70.0 + 46 * number)
-            self.slide.start()
+    def choose(self, number):
+        self.slide.stop()
+        self.slide.setStartValue(float(self.drop.y()))
+        self.slide.setEndValue(70.0 + 46 * number)
+        self.slide.start()
 
     def search(self, query=""):
         rows = find(query)

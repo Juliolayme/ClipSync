@@ -35,6 +35,8 @@ def options():
     parser.add_argument("--tray", choices=("acrylic", "still"), default="still",
                         help="what is behind the panel: Windows' own acrylic, or a still picture of the screen, blurred")
     parser.add_argument("--rest", action="store_true", help="web only: a hidden window gives back memory")
+    parser.add_argument("--probe", action="store_true", help="web only: try what an attack would")
+    parser.add_argument("--both", action="store_true", help="web only: open the panel too")
     return parser.parse_args()
 
 

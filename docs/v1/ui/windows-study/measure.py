@@ -155,7 +155,8 @@ def memory(pid):
     """What only these processes use, in MB: the program and everything that it started."""
     ask = ("Get-CimInstance Win32_PerfRawData_PerfProc_Process | Select-Object IDProcess,CreatingProcessID,Name,"
            "WorkingSetPrivate,PrivateBytes,WorkingSet | ConvertTo-Json -Compress")
-    answer = subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True, timeout=90).stdout
+    answer = subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True, timeout=90,
+                            creationflags=0x08000000).stdout
     processes = {entry["IDProcess"]: entry for entry in json.loads(answer) if entry["IDProcess"]}
     family, grown = {pid}, True
     while grown:
@@ -164,7 +165,9 @@ def memory(pid):
         family |= more
     mine = [processes[number] for number in family if number in processes]
     total = {key: round(sum(int(entry[key]) for entry in mine) / 2 ** 20, 1) for key in ("WorkingSetPrivate", "PrivateBytes", "WorkingSet")}
-    return {**total, "processes": sorted(f"{entry['Name'].split('#')[0]} {int(entry['WorkingSetPrivate']) >> 20}" for entry in mine)}
+    ports = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-NetTCPConnection | ForEach-Object { \"$($_.OwningProcess) $($_.State) $($_.LocalAddress):$($_.LocalPort) $($_.RemoteAddress):$($_.RemotePort)\" }"],
+                           capture_output=True, text=True, timeout=90, creationflags=0x08000000).stdout.splitlines()
+    return {**total, "network": [line for line in ports if line.split(" ")[0] in {str(number) for number in family}], "processes": sorted(f"{entry['Name'].split('#')[0]} {int(entry['WorkingSetPrivate']) >> 20}" for entry in mine)}
 
 
 class Program:
@@ -411,6 +414,17 @@ def measure(name, executable, out):
                 time.sleep(5)
             result["show from rest ms"] = shown
             result["memory hidden again, resting"] = memory(program.process.pid)
+        for arguments in ("--renderer-process-limit=1", "--renderer-process-limit=1 --in-process-gpu"):
+            with part(arguments), Program(executable, log, "--hidden", "--rest", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=arguments) as program:
+                time.sleep(14)
+                for _ in range(2):
+                    signal("show")
+                    time.sleep(2)
+                    signal("hide")
+                    time.sleep(6)
+                result[f"memory hidden {arguments}"] = memory(program.process.pid)
+        with part("attack"), Program(executable, log, "--probe"):
+            time.sleep(9)
         with part("without WebView2"), Program(executable, log, WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="C:\\none"):
             time.sleep(8)
             ImageGrab.grab().save(out / "web-no-runtime.png")
@@ -427,6 +441,8 @@ def main():
     ctypes.windll.shcore.SetProcessDpiAwareness(1)
     ctypes.windll.winmm.timeBeginPeriod(1)
     print("screen", user32.GetSystemMetrics(0), user32.GetSystemMetrics(1), "Windows", sys.getwindowsversion(), flush=True)
+    # Windows Server has animations off, and the web page obeys that.
+    user32.SystemParametersInfoW(0x1043, 0, ctypes.c_void_p(1), 3)
     desktop = subprocess.Popen([sys.executable, str(HERE / "desktop.py")])
     time.sleep(3)
     results = {}

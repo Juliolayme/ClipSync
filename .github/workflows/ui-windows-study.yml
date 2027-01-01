@@ -55,6 +55,7 @@ jobs:
           pack --name study-tk --add-data "$here\\icons;icons" tk_glass.py &
           pack --name study-web --add-data "$here\\web;web" web_glass.py &
           pack --name study-qt-whole --add-data "$here\\icons;icons" qt_glass.py &
+          python -m PyInstaller --onefile --windowed --noconfirm --log-level WARN --distpath "$RUNNER_TEMP/exe" --workpath "$RUNNER_TEMP/work" --specpath "$RUNNER_TEMP/work" --name ClipCascade-xem-thu --icon "$(cygpath -w "$PWD/../../../../logo/logo.ico")" --add-data "$here\\web;web" trial.py &
           wait
           # The same without the parts of Qt that no window here uses.
           sed "s#study-qt-whole#study-qt#; s#^pyz = #import sys; sys.path.insert(0, '$(cygpath -m "$PWD")'); import qt_parts; a.binaries, a.datas = qt_parts.needed(a.binaries), qt_parts.needed(a.datas)\n&#" "$RUNNER_TEMP/work/study-qt-whole.spec" > "$RUNNER_TEMP/work/study-qt.spec"
@@ -63,6 +64,10 @@ jobs:
           for name in web qt; do echo "--- largest in $name"; pyi-archive_viewer -l "$RUNNER_TEMP/exe/study-$name.exe" | sort -t, -k2 -n -r | head -14; done
       - name: Measure them
         run: python docs/v1/ui/windows-study/measure.py "$(cygpath -w "$RUNNER_TEMP/exe")" "$(cygpath -w "$RUNNER_TEMP/out")"
+      - name: The trial for the owner
+        if: always()
+        timeout-minutes: 5
+        run: python docs/v1/ui/windows-study/try_trial.py "$(cygpath -w "$RUNNER_TEMP/exe/ClipCascade-xem-thu.exe")" "$(cygpath -w "$RUNNER_TEMP/out")"
       - name: Pictures, readable from the log
         if: always()
         run: |
@@ -88,6 +93,8 @@ jobs:
           retention-days: 14
 
   size:
+    # Takes long and changes only with the libraries.
+    if: contains(github.event.head_commit.message, '[sizes]')
     name: app-size-${{ matrix.with }}
     runs-on: windows-latest
     timeout-minutes: 30
