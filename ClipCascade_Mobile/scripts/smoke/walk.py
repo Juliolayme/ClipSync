@@ -310,13 +310,17 @@ def pixels(points):
     return [tuple(raw[header + (y * width + x) * 4:][:3]) for x, y in ((x % width, y % height) for x, y in points)]
 
 
-def print_screen():
-    """A small picture of the screen in the log, for what no text tells."""
+def small_picture():
+    """A small picture of the screen for the log, for what no text tells."""
     raw = adb("exec-out", "screencap")
     width, height = struct.unpack("<II", raw[:8])
     header = len(raw) - width * height * 4
     rows = b"".join(b"\0" + b"".join(raw[header + (y * width + x) * 4:][:3] for x in range(0, width - 3, 4)) for y in range(0, height - 3, 4))
-    print("SCREEN data:image/png;base64," + base64.b64encode(png(len(range(0, width - 3, 4)), len(range(0, height - 3, 4)), rows)).decode())
+    return "SCREEN data:image/png;base64," + base64.b64encode(png(len(range(0, width - 3, 4)), len(range(0, height - 3, 4)), rows)).decode()
+
+
+def print_screen():
+    print(small_picture())
 
 
 def system_areas():
@@ -4194,6 +4198,9 @@ class Walk:
         nodes = read_nodes()
         copied = [n.text for n in nodes if n.text in (t("history.copiedNotice"), t("history.copiedAndSent"))]
         print(f"{name}: Android shows a preview of what was copied: {seen}; the app says: {copied}")
+        keyboard = "mInputShown=true" in shell("dumpsys", "input_method")
+        bar = [n.text for n in nodes if n.part == "tabs" and n.text]
+        print(f"{name}: keyboard {keyboard}, tabs {bar}, in the box: {[n.text or n.label for n in nodes if n.focused]}")
         if seen:
             print_screen()
             log = adb("logcat", "-d", "-t", "3000").decode(errors="replace").splitlines()
@@ -4253,6 +4260,14 @@ class Walk:
                 launch()
                 time.sleep(5)
                 self.says_who_copied(f"{name}, back in the app")
+                for tab in ("home", "history", "settings", "history"):
+                    print(f"before the tap on {tab}:")
+                    print_screen()
+                    go(tab)
+                print("after the last tap:")
+                print_screen()
+                launch()
+                time.sleep(8)
         print(f"MEASURED {name}, opening the history, ms:", sorted(self.times("open the history")[known:]))
         go("home")
         time.sleep(4)
@@ -4296,13 +4311,6 @@ class Walk:
         for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
             shell("settings", "put", "global", setting, "1")
 
-        def picture():
-            raw = adb("exec-out", "screencap")
-            width, height = struct.unpack("<II", raw[:8])
-            header = len(raw) - width * height * 4
-            rows = b"".join(b"\0" + b"".join(raw[header + (y * width + x) * 4:][:3] for x in range(0, width - 3, 4)) for y in range(0, height - 3, 4))
-            return "SCREEN data:image/png;base64," + base64.b64encode(png(len(range(0, width - 3, 4)), len(range(0, height - 3, 4)), rows)).decode()
-
         for attempt in range(14):
             shell("am", "force-stop", APP)
             launch()
@@ -4317,13 +4325,13 @@ class Walk:
             for swipe in range(20):
                 shell("input", "swipe", "540", *(("1700", "540", "500") if swipe < 10 else ("600", "540", "1800")), "200")
                 time.sleep(0.25)
-            steps = [("scrolled", picture())]
+            steps = [("scrolled", small_picture())]
             if "ClipboardOverlay" in shell("dumpsys", "window", "windows"):
                 seen.append("scrolling")
             for tab in () if seen else ("home", "history", "settings", "history", "home", "history"):
                 shell("input", "tap", *map(str, places[tab]))
                 time.sleep(1.2)
-                steps.append((f"tapped {tab}", picture()))
+                steps.append((f"tapped {tab}", small_picture()))
                 if "ClipboardOverlay" in shell("dumpsys", "window", "windows"):
                     seen.append(tab)
                     break

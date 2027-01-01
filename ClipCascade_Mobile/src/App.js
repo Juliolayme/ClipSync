@@ -385,8 +385,10 @@ function Page({children}) {
     <GlassHost style={styles.content} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
       <View style={[styles.content, {paddingTop: edges.top, paddingLeft: edges.left, paddingRight: edges.right}]}>{children}</View>
       {/* What scrolls fades out below the clock and behind Android's lower bar. */}
-      <Pane kind="top" corner={0} pointerEvents="none" style={[styles.edge, {top: edges.top, height: 14}]} />
-      {edges.bottom > 0 && <Pane kind="bottom" corner={edges.bottom} pointerEvents="none" style={[styles.edge, {bottom: 0, height: edges.bottom + 18}]} />}
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Pane kind="top" corner={0} style={[styles.edge, {top: edges.top, height: 14}]} />
+        {edges.bottom > 0 && <Pane kind="bottom" corner={edges.bottom} style={[styles.edge, {bottom: 0, height: edges.bottom + 18}]} />}
+      </View>
     </GlassHost>
   );
 }

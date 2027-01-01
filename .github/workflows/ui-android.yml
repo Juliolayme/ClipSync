@@ -79,7 +79,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, part: taps}
+          - {api: 34, part: smooth}
+          - {api: 35, part: smooth}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
