@@ -15,7 +15,8 @@
     window.sessionStorage.removeItem(TRIED);
     if (tried && !username.value && new URLSearchParams(window.location.search).has("error")) {
       username.value = tried;
-      password.focus();
+      // After ui.js has put the button for showing it beside the box, which takes the focus away.
+      document.addEventListener("DOMContentLoaded", () => password.focus());
     }
   } catch (error) {
     // This browser keeps nothing.
