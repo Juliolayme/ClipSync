@@ -289,11 +289,11 @@ class TestApplication(unittest.TestCase):
             wait(lambda: len(app.held.links.snapshot()["rows"]) == 2, "both")
             for link in (made, inbox):
                 self.assertTrue(answer({"op": "link_copy", "id": link["id"]}))
-            app.config.data["cipher_enabled"] = True
-            self.assertTrue(answer({"op": "link_copy", "id": made["id"]}))
-            app.config.data["cipher_enabled"] = False
-            self.assertEqual([here for _, _, here in copied], [True, True, False], "stays here when the server would read it")
-            (_, download, _), (_, receive, _), _ = copied
+            for encrypts, stays_here in ((True, False), (False, True)):
+                app.config.data["cipher_enabled"] = encrypts
+                self.assertTrue(answer({"op": "link_copy", "id": made["id"]}))
+                self.assertIs(copied.pop()[2], stays_here, "or the server could read what opens the files")
+            (_, download, _), (_, receive, _) = copied
             self.assertEqual(Visitor(server).download(download), {"Ảnh.jpg": b"x" * 1000})
             Visitor(server).send(receive, {"cv.pdf": b"abc"}, "Hoa")
             wait(lambda: notices, "the notification")

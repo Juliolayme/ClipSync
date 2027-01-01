@@ -210,7 +210,7 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 **On the desktop** (`held/links.py`, `held/link_book.py`, `gui/link_pages.py`) all of it is in the window for files:
 
 - **Tạo link tải…** stands below the devices. How long and how often are asked on a page over the window, and when the link is ready it opens by itself, with the QR code, unless the person is doing something else there. The row in the list has **Xem link**.
-- **Sao chép link** goes to the person's other devices like every copy. With encryption off it stays on this computer, since the server would read `S`.
+- **Sao chép** as on Android: with encryption off the link stays on this computer, since the server would read `S`.
 - **Link của tôi** is a page of the same window, opened from its foot and from the tray. What came with a receive link waits at the top of the window, three at first, once with L7 for all of them.
 - Only the first of these reasons is said: too old (LD4), switched off (H4), links off (L3), address (L2).
 - **Nhận** counts also while sync or receiving files is paused, since the person asks for it. It is not remembered over an end of the app: then it is asked again, without another notice.
