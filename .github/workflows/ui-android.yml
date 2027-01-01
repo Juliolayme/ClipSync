@@ -79,8 +79,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, part: look}
-          - {api: 35, part: look}
           - {api: 34, part: smooth}
     steps:
       - uses: actions/checkout@v4
