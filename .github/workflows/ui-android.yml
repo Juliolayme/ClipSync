@@ -71,7 +71,7 @@ jobs:
         with: {name: look-server, path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar, retention-days: 1, if-no-files-found: error}
 
   walk:
-    name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}${{ matrix.n }}
+    name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}
     needs: [build, server]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -79,13 +79,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, part: ideas, n: -1, ideas: "elevation picture before elevation,again picture,again before"}
-          - {api: 34, part: ideas, n: -2, ideas: "picture elevation before picture,again elevation,again before"}
-          - {api: 34, part: more}
           - {api: 34, part: look}
-          - {api: 34, part: screens}
-          - {api: 34, part: files}
-          - {api: 34, part: links}
+          - {api: 34, part: smooth}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -94,7 +89,7 @@ jobs:
         with: {name: look-server, path: server}
       # The app as it is without this look, feat/next3.
       - uses: actions/download-artifact@v4
-        if: matrix.part == 'smooth' || matrix.part == 'ideas'
+        if: matrix.part == 'smooth'
         with: {name: clipcascade-android-trial, path: before, run-id: 53137138566, github-token: "${{ github.token }}"}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "21"}
@@ -115,8 +110,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Walk
         env:
-          APK_BEFORE: ${{ (matrix.part == 'smooth' || matrix.part == 'ideas') && 'before/ClipCascade-trial.apk' || '' }}
-          IDEAS: ${{ matrix.ideas }}
+          APK_BEFORE: ${{ matrix.part == 'smooth' && 'before/ClipCascade-trial.apk' || '' }}
         run: scripts/v1/android_smoke.sh ${{ matrix.api }} apks/*.apk screens server/ClipCascade-Server-JRE_21.jar ${{ matrix.part }}
       - name: Pictures
         if: always()
