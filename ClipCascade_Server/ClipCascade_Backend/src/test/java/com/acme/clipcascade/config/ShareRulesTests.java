@@ -361,10 +361,14 @@ class ShareRulesTests {
         before.save();
         assertNull(before.relay("account:lan", 200));
         assertNull(before.relay("address:192.0.2.1", 100));
+        before.countForVisitors("minh", 100);
         before.save();
 
         TrafficBudget after = budget(1_000, 2_500, database);
-        assertEquals(new TrafficBudget.Month("2026-12", 1_200, 2_500), after.month());
+        assertEquals(new TrafficBudget.Month("2026-12", 1_300, 2_500), after.month());
+        assertNull(after.tooLittleFor(TrafficBudget.visitors("minh"), 650));
+        assertEquals(UsedUp.DAY, after.tooLittleFor(TrafficBudget.visitors("minh"), 651));
+        assertNull(after.tooLittleFor(TrafficBudget.account("minh"), 900));
         assertEquals(UsedUp.DAY, after.relay("account:lan", 1));
         assertNull(after.relay("account:hoa", 1));
         assertEquals(0, database.queryForObject("SELECT COUNT(*) FROM relay_usage WHERE used_by LIKE 'address:%'", Integer.class));

@@ -152,6 +152,16 @@ public class HeldFiles {
         return accountBytes;
     }
 
+    /** The most that one link to download may have. With more, nobody could ever load all of it in a day. */
+    public long linkBytes() {
+        return budget.mostOfALink(accountBytes);
+    }
+
+    /** The most that may lie here from visitors, for one account. */
+    public long inboxBytes() {
+        return TrafficBudget.shareOfVisitors(accountBytes);
+    }
+
     /* ---- Sending ---- */
 
     public synchronized Announced announce(Device sender, String id, String receiver, String note, long plainBytes) {
@@ -240,7 +250,8 @@ public class HeldFiles {
     /** All of a parcel has its room from now on, here and on the disk. */
     private void refuseWithoutRoom(HeldParcel parcel) {
         boolean isFromVisitor = parcel.isFromVisitor();
-        if (parcel.plainBytes() > accountBytes || parcel.heldBytes() > accountBytes) {
+        long most = parcel.isLink() ? linkBytes() : accountBytes;
+        if (parcel.plainBytes() > most || parcel.heldBytes() > most) {
             throw Refused.tooLarge();
         }
         List<HeldParcel> kept = database.query(KEPT_ONES, PARCEL);
@@ -249,14 +260,20 @@ public class HeldFiles {
         if (!isFromVisitor && own.stream().filter(one -> !one.isFromVisitor()).count() >= MOST_PARCELS) {
             throw Refused.tooMany();
         }
-        if (usedBytes(own) + parcel.heldBytes() > accountBytes) {
+        if (parcel.heldBytes() > (isFromVisitor ? roomForVisitors(own) : accountBytes - usedBytes(own))) {
             throw isFromVisitor ? Refused.full() : Refused.full(usedBytes(own));
         }
-        refuseWithoutTraffic(parcel.username(), parcel.heldBytes());
+        refuseWithoutTraffic(parcel.username(), isFromVisitor, parcel.heldBytes());
         long stillComing = kept.stream().mapToLong(HeldParcel::bytesToCome).sum();
         if (usedBytes(kept) + parcel.heldBytes() > totalBytes || stillComing + parcel.heldBytes() > folder.room()) {
             throw Refused.serverFull();
         }
+    }
+
+    /** A quarter of the room is always the owner's. own: all parcels of the account. */
+    private long roomForVisitors(List<HeldParcel> own) {
+        return Math.min(accountBytes - usedBytes(own),
+                inboxBytes() - usedBytes(own.stream().filter(HeldParcel::isFromVisitor).toList()));
     }
 
     public static long usedBytes(List<HeldParcel> parcels) {
@@ -264,11 +281,27 @@ public class HeldFiles {
     }
 
     /** What is on its way counts only when it has come or gone, but nothing else may use the same traffic meanwhile. */
-    private void refuseWithoutTraffic(String username, long bytes) {
-        long onItsWay = running.stream().filter(one -> one.device().username().equals(username)).mapToLong(Running::bytes).sum();
-        TrafficBudget.UsedUp usedUp = budget.tooLittleFor(TrafficBudget.account(username), onItsWay + bytes);
+    private void refuseWithoutTraffic(String username, boolean isForVisitor, long bytes) {
+        List<Running> own = running.stream().filter(one -> one.device().username().equals(username)).toList();
+        String usedUp = usedUp(username, own.stream().mapToLong(Running::bytes).sum() + bytes);
+        if (usedUp == null && isForVisitor) {
+            usedUp = usedUpForVisitors(username,
+                    own.stream().filter(one -> one.device().isVisitor()).mapToLong(Running::bytes).sum() + bytes);
+        }
         if (usedUp != null) {
-            throw Refused.usedUp(usedUp.word());
+            throw Refused.usedUp(usedUp);
+        }
+    }
+
+    private void refuseWithoutTraffic(Device device, long bytes) {
+        refuseWithoutTraffic(device.username(), device.isVisitor(), bytes);
+    }
+
+    private void count(Device device, long bytes) {
+        if (device.isVisitor()) {
+            budget.countForVisitors(device.username(), bytes);
+        } else {
+            budget.count(TrafficBudget.account(device.username()), bytes);
         }
     }
 
@@ -309,7 +342,7 @@ public class HeldFiles {
         }
         long length = parcel.offset(parcel.received() + 1) - parcel.offset(parcel.received());
         refuseWithoutRoom(parcel, length);
-        refuseWithoutTraffic(sender.username(), length);
+        refuseWithoutTraffic(sender, length);
         return parcel.received();
     }
 
@@ -343,7 +376,7 @@ public class HeldFiles {
             throw Refused.busy();
         }
         refuseWithoutRoom(parcel, length);
-        refuseWithoutTraffic(sender.username(), length);
+        refuseWithoutTraffic(sender, length);
         written.add(id);
         running.add(request);
         return parcel;
@@ -372,7 +405,7 @@ public class HeldFiles {
         Device sender = request.device();
         written.remove(id);
         running.remove(request);
-        budget.count(TrafficBudget.account(sender.username()), came);
+        count(sender, came);
         if (sender.isVisitor()) {
             database.update("UPDATE held_inboxes SET came_bytes = came_bytes + ? WHERE id = ?", came, sender.id());
         }
@@ -419,7 +452,7 @@ public class HeldFiles {
     /** One download fewer. After the last one it is kept for as long as that may take. */
     synchronized HeldParcel takeDownload(String id) {
         HeldParcel parcel = openLink(id);
-        refuseWithoutTraffic(parcel.username(), parcel.heldBytes());
+        refuseWithoutTraffic(parcel.username(), true, parcel.heldBytes());
         boolean isLast = parcel.taken() + 1 == parcel.downloads();
         database.update("UPDATE held_parcels SET taken = taken + 1, ends_at = ? WHERE id = ?",
                 isLast ? Math.min(parcel.endsAt(), clock.millis() + LAST_DOWNLOAD.toMillis()) : parcel.endsAt(), id);
@@ -445,7 +478,7 @@ public class HeldFiles {
             }
             return false;
         }
-        if (mostBytes > accountBytes) {
+        if (mostBytes > inboxBytes()) {
             throw Refused.tooLarge();
         }
         if (findInboxes(device.username()).size() >= MOST_INBOXES) {
@@ -483,7 +516,7 @@ public class HeldFiles {
     /** How much could still come through it now. */
     synchronized long bytesLeft(HeldInbox inbox) {
         List<HeldParcel> parcels = findAll(inbox.username());
-        return Math.max(0, Math.min(inbox.mostBytes() - usedBytes(inbox, parcels), accountBytes - usedBytes(parcels)));
+        return Math.max(0, Math.min(inbox.mostBytes() - usedBytes(inbox, parcels), roomForVisitors(parcels)));
     }
 
     /** What has come through it, and what is announced. parcels: at least all that are in it. */
@@ -498,7 +531,16 @@ public class HeldFiles {
 
     /** "day" or "month" when so much can only come or go for this account after that, else null. */
     public String usedUp(String username, long bytes) {
-        TrafficBudget.UsedUp usedUp = budget.tooLittleFor(TrafficBudget.account(username), bytes);
+        return word(budget.tooLittleFor(TrafficBudget.account(username), bytes));
+    }
+
+    /** The same for what people without an account may still use of it. */
+    public String usedUpForVisitors(String username, long bytes) {
+        String usedUp = usedUp(username, bytes);
+        return usedUp != null ? usedUp : word(budget.tooLittleFor(TrafficBudget.visitors(username), bytes));
+    }
+
+    private static String word(TrafficBudget.UsedUp usedUp) {
         return usedUp == null ? null : usedUp.word();
     }
 
@@ -524,7 +566,7 @@ public class HeldFiles {
         }
         long length = parcel.offset(from + count) - parcel.offset(from);
         if (parcel.isLink() || fetched.getOrDefault(id, 0L) + length > PAID_FOR * parcel.heldBytes()) {
-            refuseWithoutTraffic(receiver.username(), length);
+            refuseWithoutTraffic(receiver, length);
         }
         FileChannel file;
         try {
@@ -579,7 +621,7 @@ public class HeldFiles {
             synchronized (HeldFiles.this) {
                 running.remove(request);
                 long went = request.bytes() - left;
-                budget.count(TrafficBudget.account(request.device().username()), went);
+                count(request.device(), went);
                 fetched.computeIfPresent(id, (one, before) -> before + went); // Unless it is gone.
             }
             file.close();

@@ -351,19 +351,22 @@ class HeldLinksTests {
     }
 
     @Test
-    void whatIsDownloadedCountsForTheAccount() throws IOException {
-        dayLimit = 5 * 128;
+    void whatIsDownloadedCountsForTheAccountAndLeavesAQuarterOfItsDay() throws IOException {
+        dayLimit = 8 * 128;
         start(RECORD);
         String id = smallLink(DAY, 0);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 5; i++) {
             all(links.read(id, links.download(id), 0, 1));
         }
-        assertNull(held.usedUp("lan", 128));
+        assertNull(held.usedUpForVisitors("lan", 128));
         String begun = links.download(id);
         String tooLate = links.download(id);
         all(links.read(id, begun, 0, 1));
         assertEquals(Map.of("until", "day"), refused("usedUp", () -> links.read(id, tooLate, 0, 1)).details());
         refused("usedUp", () -> links.download(id));
+        assertEquals("day", held.usedUpForVisitors("lan", 128));
+        assertNull(held.usedUp("lan", 128));
+        smallLink(DAY, 0);
         assertEquals("day", held.usedUp("lan", 128));
         pass(Duration.ofHours(16));
         refused("gone", () -> links.read(id, tooLate, 0, 1));
@@ -476,17 +479,52 @@ class HeldLinksTests {
     @Test
     void aFullAccountTakesNothingFromVisitorsAndSaysNoNumbers() throws IOException {
         dayLimit = 10 * RECORD;
-        start(3 * RECORD);
+        start(4 * RECORD);
         String inbox = inbox(DAY, 3 * RECORD);
-        String id = link(DAY, 0, 2 * PIECE, random(2 * RECORD));
+        String id = link(DAY, 0, 3 * PIECE, random(3 * RECORD));
         assertEquals(RECORD, links.bytesLeft(links.inbox(inbox)));
         assertEquals(Map.of(), refused("full", () -> links.upload(inbox, id(), NOTE, 2 * PIECE)).details());
-        for (int i = 0; i < 4; i++) {
-            all(links.read(id, links.download(id), 0, 2));
+        for (int records : new int[] { 2, 2, 3 }) {
+            all(links.read(id, links.download(id), 0, records));
         }
         assertEquals("day", held.usedUp("lan", HeldParcel.RECORD_BYTES));
         held.delete(LAPTOP, id);
         refused("usedUp", () -> links.upload(inbox, id(), NOTE, 1));
+    }
+
+    @Test
+    void aQuarterOfTheRoomAndOfTheDayIsAlwaysTheOwners() throws IOException {
+        dayLimit = 8 * RECORD;
+        start(8 * RECORD);
+        refused("tooLarge", () -> held.makeInbox(PHONE, id(), DAY, 6 * RECORD + 1));
+        String inbox = inbox(DAY, 6 * RECORD);
+        String other = inbox(DAY, 6 * RECORD);
+        String id = id();
+        String ticket = links.upload(inbox, id, NOTE, 4 * PIECE).ticket();
+        assertEquals(2 * RECORD, links.bytesLeft(links.inbox(other)));
+        refused("full", () -> links.upload(other, id(), NOTE, 2 * PIECE + 1));
+        links.upload(other, id(), NOTE, 2 * PIECE);
+        assertEquals(0, links.bytesLeft(links.inbox(inbox)));
+        link(DAY, 0, 2 * PIECE, random(2 * RECORD));
+        refused("full", () -> held.announceLink(LAPTOP, id(), NOTE, 1, DAY, 0));
+
+        append(inbox, id, ticket, 0, random(4 * RECORD));
+        links.ready(inbox, id, ticket);
+        held.taken(PHONE, id, "saved");
+        refused("usedUp", () -> links.upload(other, id(), NOTE, 2 * PIECE + 1));
+        held.announce(LAPTOP, id(), PHONE.id(), NOTE, 2 * PIECE);
+    }
+
+    @Test
+    void noLinkIsLargerThanWhatCanBeDownloadedInADay() {
+        dayLimit = 8 * RECORD;
+        start(7 * RECORD);
+        refused("tooLarge", () -> held.announceLink(LAPTOP, id(), NOTE, 6 * PIECE + 1, DAY, 0));
+        held.announceLink(LAPTOP, id(), NOTE, 6 * PIECE, DAY, 0);
+        refused("full", () -> held.announce(LAPTOP, id(), PHONE.id(), NOTE, 7 * PIECE));
+        dayLimit = -1;
+        start(7 * RECORD);
+        assertEquals(7 * RECORD, held.linkBytes());
     }
 
     @Test

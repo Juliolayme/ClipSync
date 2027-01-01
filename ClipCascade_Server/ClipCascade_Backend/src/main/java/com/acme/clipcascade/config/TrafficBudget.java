@@ -54,6 +54,7 @@ public class TrafficBudget {
     private static final int REMEMBERED_ADDRESSES = 20_000;
     private static final String EVERYBODY = "everybody";
     private static final String ACCOUNT = "account:";
+    private static final String VISITORS = "visitors:";
 
     public enum UsedUp {
         DAY, MONTH;
@@ -140,6 +141,21 @@ public class TrafficBudget {
         return ACCOUNT + username;
     }
 
+    /** What people without an account use of this one, through its links. It counts for the account too. */
+    public static String visitors(String username) {
+        return VISITORS + username;
+    }
+
+    /** How much of the account they may use, so that there is always something left for its owner. */
+    public static long shareOfVisitors(long bytes) {
+        return bytes / 4 * 3;
+    }
+
+    /** The most that one link can ever give out. */
+    public long mostOfALink(long accountBytes) {
+        return dayLimit < 0 ? accountBytes : Math.min(accountBytes, shareOfVisitors(dayLimit));
+    }
+
     static String address(String address) {
         return "address:" + address;
     }
@@ -164,15 +180,26 @@ public class TrafficBudget {
         if (monthLimit > 0 && usedThisMonth() + traffic > monthLimit) {
             return UsedUp.MONTH;
         }
-        return dayLimit >= 0 && relayedToday.getOrDefault(payer, 0L) + traffic > dayLimit ? UsedUp.DAY : null;
+        long limit = payer.startsWith(VISITORS) ? shareOfVisitors(dayLimit) : dayLimit;
+        return dayLimit >= 0 && relayedToday.getOrDefault(payer, 0L) + traffic > limit ? UsedUp.DAY : null;
     }
 
     /** Whether there is enough or not. */
     public synchronized void count(String payer, long traffic) {
         turnThePage();
         countForEverybody(traffic);
+        countToday(payer, traffic);
+    }
+
+    /** The same for what visitors use of an account. */
+    public synchronized void countForVisitors(String username, long traffic) {
+        count(account(username), traffic);
+        countToday(visitors(username), traffic);
+    }
+
+    private void countToday(String payer, long traffic) {
         long today = relayedToday.merge(payer, traffic, Long::sum);
-        if (payer.startsWith(ACCOUNT)) {
+        if (payer.startsWith(ACCOUNT) || payer.startsWith(VISITORS)) {
             notWritten.put(new Row(payer, day.toString()), today);
         }
     }

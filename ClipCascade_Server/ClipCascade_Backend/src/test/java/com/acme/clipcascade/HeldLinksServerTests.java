@@ -700,13 +700,14 @@ class HeldLinksServerTests {
         assertEquals(200, hoa.get("/open/links/" + link).statusCode());
         long used = server.getBean(TrafficBudget.class).month().usedBytes();
         assertTrue(used >= 11L * 8 * RECORD && used < 11L * 8 * RECORD + PIECE, used + " bytes counted");
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 4; i++) {
             String ticket = hoa.download(link);
             hoa.get("/open/links/" + link + "/records/0?count=8", "X-Ticket", ticket);
             hoa.get("/open/links/" + link + "/records/0?count=8", "X-Ticket", ticket);
         }
         is(429, "{\"reason\":\"usedUp\",\"until\":\"day\"}", hoa.post("/open/links/" + link + "/downloads"));
         assertEquals("day", MAPPER.readTree(hoa.get("/open/links/" + link).body()).get("usedUp").asText());
+        laptop.link(random(8 * RECORD), 8 * PIECE, 0); // There is always something left for the owner.
     }
 
     @Test

@@ -57,7 +57,8 @@ class FileSharingTests {
 
     private static final String PASSWORD = "TestAdminInitPass#2026";
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final String HELD = "\"held\":{\"accountBytes\":2147483648,\"hours\":24,\"links\":false}";
+    private static final String HELD = "\"held\":{\"accountBytes\":2147483648,\"linkBytes\":1610612736,\"inboxBytes\":1610612736,"
+            + "\"hours\":24,\"links\":false}";
     private static final int LARGEST_RECORD = 262144 + 17;
     // The connection can break before the client reads why.
     private static final Set<Integer> TOO_LONG = Set.of(1009, -1);

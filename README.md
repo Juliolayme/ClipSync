@@ -1220,12 +1220,12 @@ Defines the STOMP broker password for external message handling.
 <tr>
   <td>CC_LINKS_ENABLED</td>
   <td>
-    Lets everybody with an account make links: one to download files with, and one with which others can send some. Whoever has the link needs no account. The files are encrypted, and the server cannot read them.
+    Lets everybody with an account make links: one to download files with, and one with which others can send some. Whoever has the link needs no account. The files are encrypted in the app or in the visitor's browser, and the server keeps them without their key.
     <br><br>
     <strong>Note:</strong><br>
     - Everybody who can reach the server can open these pages (<code>/get</code> and <code>/give</code>), but only somebody with a link can do anything there.<br>
     - Browsers only allow it over HTTPS (or on <code>localhost</code>).<br>
-    - The files count for the limits above, for the account that made the link.
+    - The files count for the limits above, for the account that made the link. What others send and download with links uses at most three quarters of its room and of its day.
   </td>
   <td>false</td>
 </tr>

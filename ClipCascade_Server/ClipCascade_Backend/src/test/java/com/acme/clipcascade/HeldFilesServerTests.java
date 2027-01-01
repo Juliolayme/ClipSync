@@ -773,14 +773,15 @@ class HeldFilesServerTests {
 
     @Test
     void appsAreToldWhatThisServerKeeps() throws Exception {
-        for (String[] settings : new String[][] { { "0", "CC_HELD_FILES_ACCOUNT_MiB=0" }, { "0", "CC_HELD_FILES_ACCOUNT_MiB=-1" },
-                { "0", "CC_HELD_FILES_TOTAL_GiB=0" }, { "0", "CC_FILE_RELAY_DAILY_MiB=0" },
-                { "3145728", "CC_FILE_RELAY_DAILY_MiB=3" }, { "1073741824", "CC_HELD_FILES_TOTAL_GiB=1" },
-                { "5242880", "CC_HELD_FILES_ACCOUNT_MiB=5", "CC_FILE_RELAY_DAILY_MiB=-1" } }) {
-            start(false, Arrays.copyOfRange(settings, 1, settings.length));
+        for (String[] settings : new String[][] { { "0", "0", "0", "CC_HELD_FILES_ACCOUNT_MiB=0" },
+                { "0", "0", "0", "CC_HELD_FILES_ACCOUNT_MiB=-1" }, { "0", "0", "0", "CC_HELD_FILES_TOTAL_GiB=0" },
+                { "0", "0", "0", "CC_FILE_RELAY_DAILY_MiB=0" }, { "3145728", "2359296", "2359296", "CC_FILE_RELAY_DAILY_MiB=3" },
+                { "1073741824", "1073741824", "805306368", "CC_HELD_FILES_TOTAL_GiB=1" },
+                { "5242880", "5242880", "3932160", "CC_HELD_FILES_ACCOUNT_MiB=5", "CC_FILE_RELAY_DAILY_MiB=-1" } }) {
+            start(false, Arrays.copyOfRange(settings, 3, settings.length));
             App app = new App().signIn("lan");
-            assertEquals(MAPPER.readTree("{\"accountBytes\":" + settings[0] + ",\"hours\":24,\"links\":false}"),
-                    app.json("/file-sharing").get("held"));
+            assertEquals(MAPPER.readTree("{\"accountBytes\":" + settings[0] + ",\"linkBytes\":" + settings[1]
+                    + ",\"inboxBytes\":" + settings[2] + ",\"hours\":24,\"links\":false}"), app.json("/file-sharing").get("held"));
             String id = b64u(16);
             for (HttpResponse<byte[]> answer : List.of(app.get("/held"), app.send("POST", "/held", app.parcel(app, 1)),
                     app.put(id, 0, random(29)), app.send("POST", "/held/" + id + "/ready", ""), app.delete("/held/" + id),

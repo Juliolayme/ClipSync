@@ -16,7 +16,7 @@ public class FileShareController {
     }
 
     /** What the server keeps for devices that are off, and whether it has links, see docs/v1/HELD.md, section 3. */
-    public record Held(long accountBytes, int hours, boolean links) {
+    public record Held(long accountBytes, long linkBytes, long inboxBytes, int hours, boolean links) {
     }
 
     private final ClipCascadeProperties clipCascadeProperties;
@@ -32,6 +32,7 @@ public class FileShareController {
     @GetMapping("/file-sharing")
     public FileSharing fileSharing() {
         return new FileSharing(FileShareWebSocketHandler.VERSION, clipCascadeProperties.getFileRelayLimitInBytes(),
-                new Held(heldFiles.accountBytes(), HeldFiles.HOURS, heldLinks.isOn()));
+                new Held(heldFiles.accountBytes(), heldFiles.linkBytes(), heldFiles.inboxBytes(), HeldFiles.HOURS,
+                        heldLinks.isOn()));
     }
 }

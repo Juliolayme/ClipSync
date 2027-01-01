@@ -72,7 +72,7 @@ public class HeldLinksController {
     public ResponseEntity<Map<String, Object>> link(@PathVariable String id) {
         HeldParcel parcel = links.link(id);
         return answer(Map.of("note", parcel.note(), "plainBytes", parcel.plainBytes(), "secondsLeft", held.secondsLeft(parcel)),
-                held.usedUp(parcel.username(), parcel.heldBytes()));
+                held.usedUpForVisitors(parcel.username(), parcel.heldBytes()));
     }
 
     @PostMapping("/open/links/{id}/downloads")
@@ -112,7 +112,7 @@ public class HeldLinksController {
     public ResponseEntity<Map<String, Object>> inbox(@PathVariable String id) {
         HeldInbox inbox = links.inbox(id);
         return answer(Map.of("secondsLeft", held.secondsLeft(inbox), "bytesLeft", links.bytesLeft(inbox)),
-                held.usedUp(inbox.username(), HeldParcel.RECORD_BYTES));
+                held.usedUpForVisitors(inbox.username(), HeldParcel.RECORD_BYTES));
     }
 
     @PostMapping("/open/inboxes/{inbox}/parcels")
