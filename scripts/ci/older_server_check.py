@@ -116,17 +116,22 @@ def main():
                  "back on the older server binh notices nothing")
             need(not lan.sign_in(keys.fast_form(LAN)) and not lan.sign_in(keys.fast_form(NEW)),
                  "an app from before the keys cannot sign lan in")
-            knows_keys = "json" in requests.get(URL + "/sign-in-parameters", params={"username": "lan"}).headers.get("Content-Type", "")
-            need(lan.sign_in(keys.proof(stretched)) == knows_keys,
-                 "one that knows them can" if knows_keys else "and neither can a newer one, because this server does not know them")
-            need(admin.send("PUT", "/admin/update-user-password",
-                            {"username": "lan", "newPassword": keys.fast_form(LATER)}).ok
-                 and lan.sign_in(keys.fast_form(LATER)), "until the administrator sets a new password")
+            settings = requests.get(URL + "/sign-in-parameters", params={"username": "lan"})
+            knows_keys = "json" in settings.headers.get("Content-Type", "")  # From 3.13.0 on. Before, it is the sign-in page.
+            if knows_keys:
+                need(lan.sign_in(keys.proof(stretched)) and lan.get("/account-protection")["v"] == 2, "a newer one can, the key is still there")
+            else:
+                need(admin.send("PUT", "/admin/update-user-password",
+                                {"username": "lan", "newPassword": keys.fast_form(LATER)}).ok
+                     and lan.sign_in(keys.fast_form(LATER)), "until the administrator sets a new password")
 
         with server(this, folder):
-            need(lan.signed_in() and lan.get("/account-protection")["v"] == 1, "updated again, that account is an older one")
-            need(requests.get(URL + "/sign-in-parameters", params={"username": "lan"}).json() == {"v": 1}
-                 and lan.sign_in(keys.fast_form(LATER)), "and its password counts")
+            if knows_keys:
+                need(lan.signed_in() and lan.get("/account-protection")["v"] == 2, "updated again, lan is still signed in, with the key")
+            else:
+                need(lan.signed_in() and lan.get("/account-protection")["v"] == 1, "updated again, that account is an older one")
+                need(requests.get(URL + "/sign-in-parameters", params={"username": "lan"}).json() == {"v": 1}
+                     and lan.sign_in(keys.fast_form(LATER)), "and its password counts")
             need(binh.signed_in(), "binh is still signed in")
             need([one["id"] for one in laptop.get("/held")["mine"]] == [parcel], "and the file is still kept")
 
