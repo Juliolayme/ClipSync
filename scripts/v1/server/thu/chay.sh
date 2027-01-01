@@ -166,6 +166,21 @@ run_caddy() {
   [ "$count" = 7 ] || fail "$count backups are kept"
   sudo test -f "$saved" || fail "a new backup went before the old ones"
   pass "seven backups are kept, the newest ones"
+  # Docker refuses the first two starts: the server must still come back after the copy.
+  mkdir -p "$THU_WORK/shim" && echo 0 > "$THU_WORK/shim/tries"
+  cat > "$THU_WORK/shim/docker" <<H
+#!/usr/bin/env bash
+if [[ " \$* " == *" start clipcascade "* ]]; then
+  n=\$(cat "$THU_WORK/shim/tries"); echo \$((n + 1)) > "$THU_WORK/shim/tries"
+  if [ "\$n" -lt 2 ]; then echo "port is already allocated" >&2; exit 1; fi
+fi
+exec "$(command -v docker)" "\$@"
+H
+  chmod +x "$THU_WORK/shim/docker"
+  sudo env PATH="$THU_WORK/shim:$PATH" CHO_BAT_LAI=1 $APP/sao-luu.sh > "$THU_WORK/out" 2>&1 || { cat "$THU_WORK/out"; fail "a refused start stopped the backup"; }
+  expect "Chưa bật lại được máy chủ (lần 2)" "$THU_WORK/out"
+  expect "Máy chủ đã chạy lại" "$THU_WORK/out"
+  client can --user lan --password="mat khau cua lan"
 
   title "Move from the server at home"
   mkdir "$THU_WORK/nha"
