@@ -1,0 +1,57 @@
+# The look: clear panes over colour ("kính mờ, màu biển")
+
+Chosen by the owner on 1 January 2027 from the mock-up in `mockup/` (open `mockup/index.html` through any small web server).
+The mock-up is the reference for shapes, sizes and motion. This page says what has to be the same everywhere.
+It replaces the colours, the radius and the look in `DESIGN.md`. The wording, languages, history rules and 48dp touch areas there stay.
+
+## Three layers
+
+1. **Wall.** One still picture of soft colour behind everything. Never moves, never scrolls with the content.
+2. **Tile.** What lies on the page: cards, rows, fields. A see-through fill and a bright rim. **Never a blur**, so a list of 500 rows scrolls as before.
+3. **Glass.** Only what floats above content that moves: tab bar, top bar on the web, sheets, dialogs, menus, notes, the tray panel. A real blur of what is behind, where the device can. At most three at a time.
+
+## Colours
+
+| Name | Light | Dark |
+|---|---|---|
+| wall, ground | `#dfeefc` | `#0a1426` |
+| wall spots: top left, right, lower left, bottom right | `#8fd0ff` `#7fe3dc` `#a9b9ff` `#fff3dc` | `#12508f` `#0d6a74` `#37409a` `#14233f` |
+| ink | `#0e1c33` | `#f2f6fc` |
+| muted | `#43536b` | `#c6d0e0` |
+| accent, and its lighter top | `#0b5fd6` `#1a86ee` | `#1863cf` `#2f7fe6` |
+| tint (words and icons in colour) | `#0a56c2` | `#a9d0ff` |
+| ok / warn / bad | `#0c6b43` `#8a4b00` `#b3261e` | `#6ee0ad` `#ffcb6b` `#ffa69e` |
+| tile / raised tile | white 56% / 78% | white 8.5% / 15% |
+| well (fields, tracks) | `rgb(20 45 90 / 7%)` | black 24% |
+| glass | white 58%, blur 26, saturation 1.7 | `rgb(34 46 70 / 58%)`, blur 26, saturation 1.5 |
+| plain pane (see below) | `#fbfdff` | `#1a2438` |
+| line | `rgb(20 40 80 / 10%)` | white 11% |
+
+Rim: one pixel, light from the upper left: strong, nearly nothing in the middle, medium at the lower right. Light: 95%, 25%, 70% white. Dark: 50%, 6%, 24%.
+Words need 4.5 to 1 against the real pixels behind them (3 to 1 from 24px, or bold from 19px). Measured, not guessed.
+
+## Shapes
+
+Bars, buttons, search and tabs are round at the ends. Tiles 22, large cards 26 to 32, sheets 38 on the phone and 30 on the computer. A shape inside another has the outer radius less the gap.
+Title 31 on the phone, 27 on the computer, bold 700. Section 16, 600. Body 15, small 13 and never smaller. Letters: Be Vietnam Pro (OFL, its licence goes along), 400 500 600 700, with the system's own as the fallback.
+One accent button a screen. Icons are line icons of 1.8 from the sprite. No pictures, letters or icons of Apple.
+
+## Motion
+
+- The drop under the chosen tab slides and overshoots a little (about 450 ms, `cubic-bezier(.3,1.35,.45,1)`). Sheets rise in 400 ms, notes pop in 350 ms, a page comes in within 300 ms after the press (rows may follow by 30 ms each, five at most). A pressed thing shrinks to 96%.
+- Only `transform` and `opacity` move. Nothing moves for ever except the one ring while sync is running, and that stops in the background.
+
+## The plain version
+
+The same screens with the plain pane in place of glass and no blur. Used by itself when the person asks their system for less transparency or more contrast, when the system cannot blur, in battery saver, and when the device is weak. With less motion asked for, everything is simply there. Both are separate switches: one may be on without the other.
+
+## Words
+
+- A screen says what it is for in its title and does not explain itself twice. Long help goes behind "Chi tiết" or into the empty state.
+- Every button has a verb. Two actions of the same weight are never stacked as equal buttons: one is the accent, the others are quiet.
+- Empty, loading, offline and failed each have their own picture on the screen (see "Lúc" in the mock-up), with what to do next. Loading shows the shape of what comes, not a turning wheel, when it takes longer than 300 ms.
+- No function of today disappears. What no longer stands on the first screen has a place one press away, and this page lists it.
+
+## How it merges
+
+Work is on `feat/ui-glass` and its branches `feat/ui-glass-web`, `-android`, `-windows`. Others are changing screens on `feat/next3`, `feat/hold*`, `feat/links*`, `feat/ocr-android`. So: the look lives in the shared pieces (`app.css`; `theme.js` and `components/`; `gui/theme.py`), keeps the names those pieces already have, and edits to a screen are small and explained in the commit. The workflow `ui-pictures.yml` and `scripts/v1/ui/` help only this work and may go after the merge.
