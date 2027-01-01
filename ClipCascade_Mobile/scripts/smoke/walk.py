@@ -4627,7 +4627,7 @@ class Walk:
     # The text on pictures, docs/v1/OCR_PLAN.md. The pictures are those of docs/v1/ocr_trial, made up like their texts.
 
     def a_picture_arrives(self, kind, name, change=None):
-        """One of the trial, as a PNG or as `change` makes it. Returns what it says on it and its name in the history."""
+        """One of the trial, as a PNG or as `change` makes it, which the server passes on up to 1 MiB. Returns what it says on it and its name in the history."""
         import io
         from PIL import Image
 
@@ -4657,9 +4657,15 @@ class Walk:
 
     def ask_for_the_text(self, called):
         open_tab("history")
-        if not find(read_nodes(), t("history.readPicture")):
+        row = reveal(called)
+        below = [n for n in read_nodes() if n.text == t("history.readPicture") and 0 < n.center[1] - row.center[1] < 450]
+        if not below:  # Not unfolded yet. Another row may be, so this only looks for what belongs to this one.
             self.more_of(called)
-        tap_node(reveal(t("history.readPicture")))
+            row = reveal(called)
+            below = [n for n in read_nodes() if n.text == t("history.readPicture") and 0 < n.center[1] - row.center[1] < 450]
+        if not below:
+            fail("There is no button to get the text from the picture")
+        tap_node(below[0])
         wait_for(t("read.title"))
 
     def text_read(self, timeout=40):
@@ -4735,7 +4741,8 @@ class Walk:
         def lying(picture, file):
             exif = Image.Exif()
             exif[0x0112] = 6
-            picture.transpose(Image.Transpose.ROTATE_90).save(file, "JPEG", quality=90, exif=exif)
+            picture.resize((picture.width // 2, picture.height // 2), Image.Resampling.LANCZOS) \
+                .transpose(Image.Transpose.ROTATE_90).save(file, "JPEG", quality=70, exif=exif)
 
         def on_nothing(picture, file):
             grey = picture.convert("L")
@@ -4786,14 +4793,14 @@ class Walk:
         from PIL import Image
 
         def many(picture, file):
-            sheet = Image.new("RGB", (picture.width * 2, picture.height * 2), "white")
-            for place in ((0, 0), (picture.width, 0), (0, picture.height), (picture.width, picture.height)):
-                sheet.paste(picture, place)
-            sheet.save(file, "JPEG", quality=85)
+            sheet = Image.new("RGB", (picture.width * 3, picture.height * 6), "white")
+            for place in range(18):
+                sheet.paste(picture, (place % 3 * picture.width, place // 3 * picture.height))
+            sheet.save(file, "PNG")
 
         as_root()
         services_before = shell("pidof", APP).split()
-        _, called = self.a_picture_arrives("pages", "story", many)
+        _, called = self.a_picture_arrives("screens", "article", many)
         self.ask_for_the_text(called)
         wait_until(lambda _: self.readers(), "the process that reads", timeout=20)
         owner = shell("ps", "-o", "USER", "-p", self.readers()[0]).split()[-1]
