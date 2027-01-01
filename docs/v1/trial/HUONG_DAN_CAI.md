@@ -83,10 +83,10 @@ App có thể hỏi **Đăng nhập theo cách cũ?** khi bạn dùng tên này 
 - Muốn tắt: trên máy tính, bỏ chọn **Đồng bộ mục đã ghim** ở khay. Trên điện thoại, mục này nằm ở phần lịch sử trong **Cài đặt**.
 - Mọi máy cần bản 3.13.0. Tài khoản đang tắt mã hóa thì không đồng bộ mục ghim.
 
-## Lấy chữ từ ảnh, chỉ có trên máy tính Windows
+## Lấy chữ từ ảnh, trên máy tính Windows và điện thoại
 
-1. Mở lịch sử, bấm chuột phải vào một ảnh rồi chọn **Lấy chữ từ ảnh…**.
-2. Xem lại chữ, sửa chỗ sai rồi bấm **Sao chép**. Chữ đó cũng sang các máy khác như mọi lần chép.
+1. Trên máy tính: mở lịch sử, bấm chuột phải vào một ảnh rồi chọn **Lấy chữ từ ảnh…**. Trên điện thoại: mở tab **Lịch sử**, bấm dấu ba chấm cạnh ảnh rồi chọn **Lấy chữ từ ảnh**.
+2. Xem lại chữ, sửa chỗ sai rồi bấm **Sao chép** (trên điện thoại là **Sao chép chữ**). Chữ đó cũng sang các máy khác như mọi lần chép.
 
 - **Đọc tốt:** ảnh chụp màn hình, tin nhắn, trang quét thẳng, chữ in tiếng Việt và tiếng Anh.
 - **Hay sai:** ảnh mờ, chụp nghiêng, hóa đơn in mờ, số 0 có gạch bên trong.

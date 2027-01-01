@@ -1,11 +1,14 @@
 // The text on a picture of the history. It is read on this phone, and nothing
 // is copied before somebody has seen it and could correct it.
 import {useEffect, useState} from 'react';
-import {ActivityIndicator, Image, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, ActivityIndicator, Image, StyleSheet, View} from 'react-native';
 import {Banner, Body, Button, Card, Field, PageHeader, Screen, useSpokenFirst} from '../components/ui';
 import {historyThumbnail, readPicture, stopReading} from '../ClipboardHistory';
 import {useT} from '../I18n';
 import {RADIUS, useTheme} from '../theme';
+
+// What somebody corrected and then left with Back, until the app ends. Opening the same picture brings it back.
+let corrected = {id: '', text: ''};
 
 export default function ReadPictureScreen({entry, onCopy, onBack}) {
   const t = useT();
@@ -20,14 +23,21 @@ export default function ReadPictureScreen({entry, onCopy, onBack}) {
     historyThumbnail(entry.id).then(value => { if (open) setUri(value); }, () => {});
     readPicture(entry.id).catch(() => ({state: 'failed', text: ''})).then(answer => {
       if (!open) return;
-      setText(answer.text);
-      setState(answer.state === 'done' && !answer.text ? 'nothing' : answer.state);
+      const found = answer.state === 'done' && !!answer.text;
+      setText(found && corrected.id === entry.id ? corrected.text : answer.text);
+      setState(answer.state === 'done' && !found ? 'nothing' : answer.state);
+      if (found) AccessibilityInfo.announceForAccessibility(t('read.found'));
     });
     return () => {
       open = false;
       stopReading();
     };
-  }, [entry.id]);
+  }, [entry.id, t]);
+
+  const correct = value => {
+    corrected = {id: entry.id, text: value};
+    setText(value);
+  };
 
   return (
     <Screen>
@@ -46,9 +56,10 @@ export default function ReadPictureScreen({entry, onCopy, onBack}) {
         </Card>
       ) : state === 'done' ? (
         <>
-          <Field label={t('read.found')} help={t('read.check')} value={text} onChangeText={setText} tall
-            autoCorrect={false} spellCheck={false} />
+          {/* Above the text, which can be longer than the screen. */}
+          <Body muted style={styles.check}>{t('read.check')}</Body>
           <Button kind="accent" label={t('read.copy')} disabled={!text.trim()} onPress={() => onCopy(text)} />
+          <Field label={t('read.found')} value={text} onChangeText={correct} tall autoCorrect={false} spellCheck={false} />
         </>
       ) : (
         <Banner tone={state === 'nothing' ? 'info' : 'warn'}>{t(`read.${state === 'stopped' ? 'failed' : state}`)}</Banner>
@@ -59,6 +70,7 @@ export default function ReadPictureScreen({entry, onCopy, onBack}) {
 
 const styles = StyleSheet.create({
   picture: {width: '100%', height: 200, borderWidth: 1, borderRadius: RADIUS},
+  check: {marginTop: 12},
   reading: {flexDirection: 'row', alignItems: 'center'},
   readingText: {flex: 1, marginLeft: 12},
 });

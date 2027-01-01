@@ -3,11 +3,13 @@ package com.clipcascade.reading
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 /** From the file of a picture to the text on it. */
 internal object AndroidPictures {
     private const val ROWS = 64
+    private val unpackedByServices = setOf("image/heif", "image/heic", "image/avif")
 
     fun textOn(file: ByteArray, language: ByteArray): String {
         val bitmap = decode(file)
@@ -20,9 +22,22 @@ internal object AndroidPictures {
         }
     }
 
+    /**
+     * For the app itself: Android unpacks these kinds of photos with services that an isolated process may not ask,
+     * so they are handed over as a JPEG. The app has unpacked the same file before, for the small picture in the list.
+     */
+    fun forIsolatedProcess(file: ByteArray): ByteArray {
+        if (sizeOf(file).outMimeType !in unpackedByServices) return file
+        return ByteArrayOutputStream().also { decode(file).compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+    }
+
+    private fun sizeOf(file: ByteArray) = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+        BitmapFactory.decodeByteArray(file, 0, file.size, this)
+    }
+
     private fun decode(file: ByteArray): Bitmap {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(file, 0, file.size, options)
+        val options = sizeOf(file)
         // Photos can have many times the points that are read in the end, more than a phone can hold.
         val points = options.outWidth.toLong() * options.outHeight
         options.inJustDecodeBounds = false
@@ -45,7 +60,7 @@ internal object AndroidPictures {
     /** A phone held upright saves the photo lying down, with a note how it was held. */
     private fun orientation(file: ByteArray): Int = try {
         ExifInterface(file.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
-    } catch (_: IOException) {
+    } catch (_: Exception) { // Whatever it says about damaged notes beside the picture.
         1
     }
 }

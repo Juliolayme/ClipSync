@@ -20,9 +20,14 @@ class AndroidReadingModule(private val context: ReactApplicationContext) : React
             putString("state", state.name.lowercase())
             putString("text", text)
         })
+        val number = reader.begin()
         Thread({
             try {
-                reader.read(HistoryStore.readImage(context, id), ::answer)
+                if (reader.isWanted(number)) {
+                    reader.read(number, AndroidPictures.forIsolatedProcess(HistoryStore.readImage(context, id)), ::answer)
+                } else {
+                    answer(AndroidPictureReader.State.STOPPED, "")
+                }
             } catch (_: Exception) {
                 answer(AndroidPictureReader.State.FAILED, "")
             } catch (_: OutOfMemoryError) {

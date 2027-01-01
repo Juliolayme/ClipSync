@@ -121,6 +121,10 @@ jobs:
           cp docs/v1/trial/*.md "$kit/"
           cp LICENSE "$kit/LICENSE.txt"
           python ClipCascade_Desktop/src/packaging/reading_licences.py "$kit/Giay phep/Doc chu tren anh"
+          phone="$kit/Giay phep/Doc chu tren anh, dien thoai"
+          mkdir -p "$phone"
+          cp ClipCascade_Mobile/src/android/reading/licences/* "$phone/"
+          cp ClipCascade_Desktop/src/tessdata/LICENSE "$phone/apache-2.0.txt"
           jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
             --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$kit/May chu/runtime"
           du -sh "$kit"/* "$kit/May chu"/*

@@ -388,7 +388,7 @@ test('the text on a picture is read when asked, corrected, copied and found agai
   await gone('a text');
   await shows(translate('en', 'history.imageSize', {width: 1, height: 1}));
   await openPicture();
-  await until(() => found() === INVOICE, 'the text, this time at once');
+  await until(() => found() === 'HÓA ĐƠN đã sửa', 'the text, this time at once and as it was corrected');
   expect(PictureReading.read).toHaveBeenCalledTimes(1);
 });
 
@@ -410,9 +410,10 @@ test('a long text of a picture is kept whole in its own file', async () => {
   // Without the file the picture is read again.
   await back();
   delete phone.history.texts[entry.id];
-  phone.onPicture = {state: 'done', text: INVOICE};
   await openPicture();
-  await until(() => found() === INVOICE, 'the picture to be read again');
+  await until(() => found() === long, 'the picture to be read again');
+  expect(phone.history.texts[entry.id]).toBe(long);
+  expect(entries()[0].bytes).toBe(entry.bytes);
 });
 
 test('nothing found and what goes wrong are said, and not kept', async () => {
@@ -465,6 +466,48 @@ test('leaving stops the reading, by the button, by Back and by another tab', asy
   await tab('home');
   await until(() => PictureReading.stop.mock.calls.length === 3, 'the third stop');
   expect(phone.clipboard).toEqual([]);
+});
+
+test('Stop also holds while the history is still busy', async () => {
+  const {PictureReading, ClipboardHistory} = NativeModules;
+  phone.onPicture = {state: 'done', text: INVOICE};
+  await picture('an invoice');
+  await openHistory();
+  await press(en['history.more']);
+  let goOn;
+  const {putText} = ClipboardHistory;
+  ClipboardHistory.putText = () => new Promise(resolve => { goOn = () => resolve({hash: 'x', bytes: 1}); });
+  try {
+    const busy = recordHistory({type: 'text', source: 'remote', content: 'x'.repeat(2000)});
+    await until(() => goOn, 'the history to be busy');
+    await press(en['history.readPicture']);
+    await shows(en['read.working']);
+    await press(en['read.stop']);
+    await act(async () => { goOn(); await busy; });
+    await wait(50);
+  } finally {
+    ClipboardHistory.putText = putText;
+  }
+  expect(PictureReading.read).not.toHaveBeenCalled();
+  expect(entries().find(({type: kind}) => kind === 'image').found).toBeUndefined();
+});
+
+test('what was corrected is still there after a look at the list', async () => {
+  phone.onPicture = {state: 'done', text: INVOICE};
+  await picture('an invoice');
+  await picture('another one');
+  await openHistory();
+  await press(en['history.more'], 1);
+  await press(en['history.readPicture']);
+  await until(() => found() === INVOICE, 'the text');
+  await type(en['read.found'], 'corrected');
+  await back();
+  await press(en['history.readPicture']);
+  await until(() => found() === 'corrected', 'the correction');
+  await back();
+  await press(en['history.more'], 0);
+  await press(en['history.readPicture']);
+  await until(() => found() === INVOICE, 'the text of the other picture, as it was read');
 });
 
 test('without room on the disk the text is still shown', async () => {

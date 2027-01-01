@@ -4629,7 +4629,9 @@ class Walk:
     def a_picture_arrives(self, kind, name, change=None):
         """One of the trial, as a PNG or as `change` makes it. Returns what it says on it and its name in the history."""
         import io
+        from PIL import Image
 
+        self.leave_the_text()
         sys.path.insert(0, str(SOURCES.parents[1] / "docs/v1/ocr_trial"))
         import pictures
 
@@ -4640,12 +4642,18 @@ class Walk:
             else:
                 picture.save(file, "PNG")
             self.peer.send(file.getvalue(), "image")
-            from PIL import Image
             width, height = Image.open(file).size
         open_tab("history")
         called = t("history.imageSize", width=width, height=height)
         wait_for(called, timeout=40)
         return says, called
+
+    @staticmethod
+    def leave_the_text():
+        hide_keyboard()
+        if find(read_nodes(), t("read.title")):
+            shell("input", "keyevent", "4")
+            wait_gone(t("read.title"))
 
     def ask_for_the_text(self, called):
         open_tab("history")
@@ -4674,6 +4682,7 @@ class Walk:
 
     def the_text_on_a_picture_is_read(self):
         says, called = self.a_picture_arrives("screens", "phone ticket")
+        self.read_before = {called: says}
         self.more_of(called)
         reveal(t("history.readPicture"))
         screen("read-more", "light")
@@ -4691,24 +4700,30 @@ class Walk:
         looks("read-picture", lambda: (open_tab("history"), self.ask_for_the_text(called), self.text_read()))
         check_names("read-picture")
         self.peer.forget()
-        enter(t("read.found"), "Da sua lai 42")
+        tap_node(reveal(t("read.found"), "EditText"))
+        shell("input", "text", "Sua42")
+        time.sleep(1)
         check_keyboard()
         hide_keyboard()
+        corrected = self.text_read()
+        if "Sua42" not in corrected or len(corrected) != len(read) + 5:
+            problem(f"Could not write into the text: {corrected!r}")
         tap_node(reveal(t("read.copy")))
-        expect_peer(self.peer, "Da sua lai 42", "the corrected text of a picture")
-        if clipboard() != "Da sua lai 42":
+        expect_peer(self.peer, corrected, "the corrected text of a picture")
+        if clipboard() != corrected:
             problem("The corrected text is not in the clipboard")
-        self.read_before = {called: says}
 
     def a_search_finds_the_picture(self):
         called, says = next(iter(self.read_before.items()))
+        self.peer.send("Something else")
         open_tab("history")
+        wait_for("Something else")
         from read_trial import without_marks
 
         word = max((word for word in without_marks(says).split() if word.isalpha()), key=len).lower()
         enter(t("history.search"), word)
         hide_keyboard()
-        wait_until(lambda nodes: find(nodes, called) and not find(nodes, "Da sua lai 42"), f"only the picture with {word!r}")
+        wait_until(lambda nodes: find(nodes, called) and not find(nodes, "Something else"), f"only what has {word!r} on it")
         screen("read-found-by-search", "light")
         tap(t("history.clearSearch"))
         hide_keyboard()
@@ -4728,7 +4743,13 @@ class Walk:
             letters.putalpha(grey.point([255 - level for level in range(256)]))
             letters.save(file, "PNG")
 
-        for kind, name, change, most in (("chats", "chat trip", None, 3), ("pages", "letter", lying, 5), ("screens", "article", on_nothing, 5)):
+        def newer(picture, file):  # Like the HEIC of many phones it is unpacked by a service of Android.
+            picture.save(file, "AVIF", quality=90)
+
+        cases = [("chats", "chat trip", None, 3), ("pages", "letter", lying, 5), ("screens", "article", on_nothing, 5)]
+        if SDK >= 31:
+            cases.append(("chats", "chat family", newer, 5))
+        for kind, name, change, most in cases:
             says, called = self.a_picture_arrives(kind, name, change)
             started = time.time()
             self.ask_for_the_text(called)
@@ -4741,6 +4762,7 @@ class Walk:
             wait_gone(t("read.title"))
 
     def nothing_on_it_and_too_large(self):
+        self.leave_the_text()
         open_tab("history")
         self.peer.send(gradient_png(300, 210), "image")
         called = t("history.imageSize", width=300, height=210)
@@ -4767,7 +4789,7 @@ class Walk:
             sheet = Image.new("RGB", (picture.width * 2, picture.height * 2), "white")
             for place in ((0, 0), (picture.width, 0), (0, picture.height), (picture.width, picture.height)):
                 sheet.paste(picture, place)
-            sheet.save(file, "PNG")
+            sheet.save(file, "JPEG", quality=85)
 
         as_root()
         services_before = shell("pidof", APP).split()
@@ -4803,7 +4825,7 @@ class Walk:
         as_root()
         called, says = next(iter(self.read_before.items()))
         line = max(says.splitlines(), key=len)
-        for needle in (line, "Da sua lai 42"):
+        for needle in (line, "Sua42"):
             if (found := shell("grep", "-rlF", needle, self.folder).strip()):
                 problem(f"Readable text of a picture on disk: {found}")
             if needle in check_log():

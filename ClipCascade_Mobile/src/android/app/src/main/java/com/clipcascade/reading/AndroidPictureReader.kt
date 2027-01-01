@@ -8,22 +8,36 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Has one picture at a time read by [AndroidReadingService]. A new one ends the one before. */
 internal class AndroidPictureReader(private val context: Context) {
     enum class State { DONE, STOPPED, SLOW, FAILED }
 
     private val main = Handler(Looper.getMainLooper())
+    private val newest = AtomicInteger()
     private var job: Job? = null // Only for the main thread, like everything in a job.
 
-    fun read(file: ByteArray, onEnd: (State, String) -> Unit) {
+    /** To be called when somebody asks, before the picture is loaded: what comes after it ends this reading. */
+    fun begin(): Int = newest.incrementAndGet()
+
+    fun isWanted(number: Int): Boolean = number == newest.get()
+
+    /** [number] is from [begin]. */
+    fun read(number: Int, file: ByteArray, onEnd: (State, String) -> Unit) {
         main.post {
-            job?.end(State.STOPPED)
-            job = Job(file, onEnd).also { it.begin() }
+            if (isWanted(number)) {
+                job?.end(State.STOPPED)
+                job = Job(file, onEnd).also { it.begin() }
+            } else {
+                onEnd(State.STOPPED, "")
+            }
         }
     }
 
+    /** Ends what is read, and what is still on its way to be read. */
     fun stop() {
+        newest.incrementAndGet()
         main.post { job?.end(State.STOPPED) }
     }
 

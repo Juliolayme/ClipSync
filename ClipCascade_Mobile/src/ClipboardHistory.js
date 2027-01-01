@@ -130,11 +130,16 @@ export const recordHistory = ({type, content, source, sensitive = false, whilePa
 // The whole text of an entry. The list may hold only its beginning.
 export const readEntry = async entry => (entry.hash ? store.readText(entry.id) : entry.text);
 
+let asked = 0; // Goes up with each picture to read and each stop.
+
 // The text on a picture, as {state, text}. Read on this phone and only when
 // somebody asks; then it is kept with the picture, so that a search finds it.
 // state: 'done', 'stopped', 'slow', 'failed', or 'gone' without a picture.
 export const readPicture = async id => {
+  const mine = ++asked;
+  const stopped = {state: 'stopped', text: ''};
   const entry = (await enqueue(load)).find(item => item.id === id);
+  if (mine !== asked) return stopped; // The history was busy for a while.
   if (!entry) return {state: 'gone', text: ''};
   if (entry.found) {
     // Without the rest of it the picture is read once more.
@@ -142,6 +147,7 @@ export const readPicture = async id => {
     if (text) return {state: 'done', text};
   }
   const answer = await reading.read(id);
+  if (mine !== asked) return stopped;
   // "Nothing found" is not kept, so that a later version can find more.
   if (answer.state !== 'done' || !answer.text) return answer;
   const isThere = await keepFound(id, answer.text).catch(() => {
@@ -151,14 +157,17 @@ export const readPicture = async id => {
   return isThere ? answer : {state: 'gone', text: ''};
 };
 
-export const stopReading = () => reading.stop();
+export const stopReading = () => {
+  asked += 1;
+  reading.stop();
+};
 
 const keepFound = (id, text) => enqueue(async () => {
   const entries = await load();
   const entry = entries.find(item => item.id === id);
   if (!entry) return false; // Deleted while it was read.
-  if (entry.found) return true;
   const bytes = text.length > INLINE_TEXT ? (await store.putText(id, text)).bytes : 0;
+  if (entry.found) return true; // Only its file was lost, or it was read twice.
   await save(addFound(entries, id, text, bytes));
   return true;
 });

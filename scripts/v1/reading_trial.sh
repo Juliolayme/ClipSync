@@ -8,7 +8,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$2"
-WORK=${3:-$ROOT/ClipCascade_Mobile/src/android/reading/build/computer}
+WORK=$(realpath -m "${3:-$ROOT/ClipCascade_Mobile/src/android/reading/build/computer}")
 cmake -S "$ROOT/ClipCascade_Mobile/src/android/reading/src/main/cpp" -B "$WORK" -G Ninja -DSOURCES="$WORK-sources" >/dev/null
 ninja -C "$WORK" reading | tail -1
 "$ROOT/scripts/v1/android_core_tests.sh" --reading "$WORK/libreading.so" "$1" "$2"

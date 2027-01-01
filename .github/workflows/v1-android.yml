@@ -79,7 +79,7 @@ jobs:
               -e 's|^MYAPP_UPLOAD_STORE_PASSWORD=.*|MYAPP_UPLOAD_STORE_PASSWORD=android|' \
               -e 's|^MYAPP_UPLOAD_KEY_PASSWORD=.*|MYAPP_UPLOAD_KEY_PASSWORD=android|' \
               gradle.properties.ci > gradle.properties
-          ./gradlew --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64 :app:assembleRelease
+          ./gradlew --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64 :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ClipCascade-trial.apk"
           ls -l "$RUNNER_TEMP/ClipCascade-trial.apk"
           unzip -v "$RUNNER_TEMP/ClipCascade-trial.apk" | grep -E "lib/|assets/" | sort -n

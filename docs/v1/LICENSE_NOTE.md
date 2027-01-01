@@ -33,6 +33,8 @@ Danh sách chính, không phải toàn bộ. Giấy phép lấy từ thông tin 
 
 **Trang web.** `sha3.min.js` tự ghi MIT. `stomp.umd.min.js` không có dòng giấy phép trong tệp, cần bổ sung sau khi xem dự án StompJS. Phông Roboto Mono theo SIL OFL 1.1, có tệp `OFL.txt` đi kèm.
 
+**App Android, phần đọc chữ trên ảnh.** Tesseract và dữ liệu tiếng Việt theo Apache-2.0, Leptonica theo giấy phép riêng kiểu BSD-2-Clause. Cả ba giữ nguyên, không sửa. Lời ghi nằm trong app (`assets/reading/licences`) và trong thư mục `Giay phep` của gói dùng thử.
+
 **App máy tính.**
 
 | Thư viện | Giấy phép tự khai trên PyPI |

@@ -11,8 +11,9 @@ import kotlin.math.round
 import kotlin.math.sin
 
 /**
- * A picture of grey levels, 0 is black. What is done to it counts exactly as in Pillow, which the desktop app
- * uses, so that both apps see the same and the trial in docs/v1/ocr_trial speaks for both.
+ * A picture of grey levels, 0 is black. What is done to it counts as in Pillow, which the desktop app uses, so
+ * that both apps see the same and the trial in docs/v1/ocr_trial speaks for both. Each step for every point avoids
+ * making objects: reading starts in a new process, where Android has not made the code fast yet.
  */
 internal class Grey(val width: Int, val height: Int, val levels: ByteArray = ByteArray(width * height)) {
     init {
@@ -149,26 +150,32 @@ internal class Grey(val width: Int, val height: Int, val levels: ByteArray = Byt
     }
 
     private fun between4(x: Double, y: Double): Int {
-        val (column, row) = floor(x).toInt() to floor(y).toInt()
-        val (partX, partY) = x - column to y - row
-        val (left, right) = max(column, 0) to min(column + 1, width - 1)
-        fun onRow(at: Int) = get(left, at) + (get(right, at) - get(left, at)) * partX
-        val upper = onRow(max(row, 0))
-        val lower = if (row + 1 < height) onRow(row + 1) else upper
-        return (upper + (lower - upper) * partY).toInt()
+        val column = floor(x).toInt()
+        val row = floor(y).toInt()
+        val left = max(column, 0)
+        val right = min(column + 1, width - 1)
+        val upper = onRow(left, right, max(row, 0), x - column)
+        val lower = if (row + 1 < height) onRow(left, right, row + 1, x - column) else upper
+        return (upper + (lower - upper) * (y - row)).toInt()
     }
 
+    private fun onRow(left: Int, right: Int, y: Int, part: Double): Double =
+        get(left, y) + (get(right, y) - get(left, y)) * part
+
     private fun between16(x: Double, y: Double): Int {
-        val (column, row) = floor(x).toInt() to floor(y).toInt()
-        val (partX, partY) = x - column to y - row
-        fun point(at: Int, line: Int) = get((column + at).coerceIn(0, width - 1), line).toDouble()
-        fun onRow(line: Int) = curve(point(-1, line), point(0, line), point(1, line), point(2, line), partX)
-        val first = onRow((row - 1).coerceIn(0, height - 1))
-        val second = if (row in 0 until height) onRow(row) else first
-        val third = if (row + 1 < height) onRow(row + 1) else second
-        val fourth = if (row + 2 < height) onRow(row + 2) else third
-        return curve(first, second, third, fourth, partY).coerceIn(0.0, 255.0).toInt()
+        val column = floor(x).toInt()
+        val row = floor(y).toInt()
+        val part = x - column
+        val first = curveOnRow(column, (row - 1).coerceIn(0, height - 1), part)
+        val second = if (row in 0 until height) curveOnRow(column, row, part) else first
+        val third = if (row + 1 < height) curveOnRow(column, row + 1, part) else second
+        val fourth = if (row + 2 < height) curveOnRow(column, row + 2, part) else third
+        return curve(first, second, third, fourth, y - row).coerceIn(0.0, 255.0).toInt()
     }
+
+    private fun curveOnRow(column: Int, y: Int, part: Double): Double = curve(
+        get(max(column - 1, 0), y).toDouble(), get(column.coerceIn(0, width - 1), y).toDouble(),
+        get(min(column + 1, width - 1), y).toDouble(), get(min(column + 2, width - 1), y).toDouble(), part)
 
     private fun curve(one: Double, two: Double, three: Double, four: Double, part: Double): Double =
         two + part * (three - one + part * (2 * (one - two) + three - four + part * (two - one - three + four)))
@@ -178,9 +185,10 @@ internal class Grey(val width: Int, val height: Int, val levels: ByteArray = Byt
         if (orientation !in 2..8) return this
         val sideways = orientation >= 5
         val result = if (sideways) Grey(height, width) else Grey(width, height)
+        val right = width - 1
+        val bottom = height - 1
         for (y in 0 until result.height) {
             for (x in 0 until result.width) {
-                val (right, bottom) = width - 1 to height - 1
                 result.levels[y * result.width + x] = when (orientation) {
                     2 -> get(right - x, y)
                     3 -> get(right - x, bottom - y)
