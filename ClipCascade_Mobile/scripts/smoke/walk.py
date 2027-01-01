@@ -4551,6 +4551,9 @@ class Walk:
             saved = adb("exec-out", "cat /sdcard/Download/ClipCascade-report*").decode(errors="replace")
             if "== " not in saved or self.digits in saved or "10.0.2.2" in saved:
                 problem(f"The saved file is not the report: {saved[:300]!r}")
+        open_tab("settings")
+        shell("input", "keyevent", "4")
+        wait_gone(t("report.all"))
         open_tab("home")
 
     def the_same_in_english(self):
