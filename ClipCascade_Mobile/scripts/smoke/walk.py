@@ -4286,6 +4286,7 @@ class Walk:
         open_tab("history")
         wait_for(link)
         nodes = screen("history-filter", "light")
+        print_screen()
         if find(nodes, note):
             problem("The filter was forgotten on the way to another tab")
         tap(t("filter.all"))
@@ -4316,6 +4317,7 @@ class Walk:
         undo = wait_for(t("history.undo"))
         if SDK >= 29:
             nodes = screen("history-undo", "light")
+            print_screen()
             if find(nodes, pinned):
                 problem("A deleted item is still in the list")
         tap_node(undo)
@@ -4377,6 +4379,9 @@ class Walk:
         if find(nodes, t("history.toSnippet")) or not any(t("sensitive.leaves.one").split(" 1 ")[0] in n.text for n in nodes):
             problem("A hidden item offers what would show it, or does not say when it goes")
         looks("history-hidden", open_hidden)
+        dark(True)
+        print_screen()
+        dark(False)
         self.says_nothing(read_nodes(), "with its choices open")
         enter(t("history.search"), self.digits)
         hide_keyboard()
@@ -4429,6 +4434,7 @@ class Walk:
         open_tab("settings")
         reveal(t("sensitive.limits"))
         screen("settings-sensitive", "light")
+        print_screen()
         self.choose_for_sensitive("skip")
         code = "Your verification code is 571 204"
         self.peer.forget()
@@ -4437,6 +4443,7 @@ class Walk:
             open_tab("home")
             wait_for(t("sensitive.notSentText"))
             screen("home-not-sent", "light")
+            print_screen()
             self.wait_notification(t("sensitive.notSent"))
             if "571" in self.notification_of_sync():
                 problem("The notification holds the code")
@@ -4507,6 +4514,7 @@ class Walk:
                 problem(f"In the report: {secret}")
         if "FileSharing: Connected" not in report:
             problem("The log of the app is not in the report")
+        print_screen()
         looks("report", open_report)
         tap_node(reveal(t("report.share")))
         wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the share sheet")
@@ -4529,6 +4537,30 @@ class Walk:
             if "== " not in saved or self.digits in saved or "10.0.2.2" in saved:
                 problem(f"The saved file is not the report: {saved[:300]!r}")
         open_tab("home")
+
+    def the_same_in_english(self):
+        if SDK < 33:
+            print("NOT TESTED on this Android version: it has no language for each app")
+            return
+        self.peer.send("4242 4242 4242 4242")
+        self.peer.send("https://example.com/english")
+        set_language("en-US")
+        time.sleep(3)
+        try:
+            for name, place, wanted in (("history", "history", "sensitive.kind.card"), ("settings", "sensitive", "sensitive.limits"), ("settings", "report", "report.open")):
+                if not find(read_nodes(), text("en", f"tab.{name}")):
+                    launch()
+                tap(text("en", f"tab.{name}"), timeout=60)
+                reveal(text("en", wanted))
+                screen(f"{place}-en", "light")
+                print_screen()
+            tap_node(reveal(text("en", "report.open")))
+            wait_for(text("en", "report.all"), timeout=40)
+            screen("report-en", "light")
+            shell("input", "keyevent", "4")
+        finally:
+            set_language("vi-VN")
+            time.sleep(3)
 
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
@@ -5587,6 +5619,7 @@ class Walk:
         nothing_sensitive_is_sent_or_kept,
         it_leaves_after_ten_minutes_also_while_the_app_is_closed,
         a_file_for_reporting_a_fault,
+        the_same_in_english,
     ]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
