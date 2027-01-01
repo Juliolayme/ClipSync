@@ -7,6 +7,8 @@ For the Android app (rules):
 - How to use them is in "about" of the rules file. JavaScript: flag `u`, `g` where all matches are wanted.
 - "max_chars" counts code points. Cheap way: `text.length > 8000` is too long for sure, else `[...text].length`.
 - Later changes to the two files are listed here:
+  - Second version: "your Instagram code", units after six digits, round numbers (000 at the end) are amounts,
+    `id = 1234`, contract numbers. 10 more examples. The way to use the file is the same.
 
 
 What the computer does where the specification leaves it open (so that both apps agree):
