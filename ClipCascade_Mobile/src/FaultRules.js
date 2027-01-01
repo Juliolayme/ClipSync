@@ -48,7 +48,7 @@ const room = bytes => (!(bytes >= 0) ? '?' : ROOM.find(([limit]) => bytes < limi
 const MESSAGES = [
   // JavaScript
   'Could not add an item to the copy history', 'Could not shorten the copy history', 'Could not tidy up the copy history',
-  'Could not finish deleting from the copy history', 'Could not keep the text of a picture', 'A pinned item could not be read', 'A pinned item was damaged on its way',
+  'Could not finish deleting from the copy history', 'Could not keep the text of a picture', 'Could not forget the text of a picture', 'A pinned item could not be read', 'A pinned item was damaged on its way',
   'Pinned items could not be compared', 'Could not count what came during the pause', 'Could not end the pause',
   'Could not change the notification', 'Could not check foreground service flags', 'Could not show download notification',
   'Could not read initial download notification', 'Could not show a file notification', 'Could not show a notification about sharing',
@@ -121,8 +121,16 @@ function cleanLog(lines) {
 
 /* The last kinds of error */
 
+// Why a sign-in failed, as the screen says it (login.error in Strings.js), and what else can end one with a
+// code from the computer (link.error). A form that was not filled in is no fault.
+const SIGN_IN = ['address', 'credentials', 'maybeLocked', 'locked', 'tooMany', 'offline', 'unknownHost', 'refused', 'timeout', 'unreachable',
+  'tlsUntrusted', 'tlsHostname', 'tlsExpired', 'tlsNotSupported', 'tlsOther', 'notSecure', 'signedOut', 'signInLost', 'notClipCascade',
+  'serverError', 'rejected', 'unverified', 'encryptionKey', 'limit', 'stranger', 'unknown', 'accountChanged', 'movedElsewhere', 'wait', 'askedTooOften'];
+const CODE = ['incomplete', 'taken', 'expired', 'interrupted', 'unreadable', 'olderCode', 'replacedKey', 'unreachableAtHome'];
+
 // As in SyncStatus.js. 'loading…' is none.
-const FAULTS = ['accountChanged', 'olderServer', 'encryption', 'tooLargeToSend', 'tooLargeToReceive', 'tooLargeForAndroid',
+const FAULTS = [...SIGN_IN.map(reason => `signIn.${reason}`), ...[...SIGN_IN, ...CODE].map(reason => `code.${reason}`),
+  'accountChanged', 'olderServer', 'encryption', 'tooLargeToSend', 'tooLargeToReceive', 'tooLargeForAndroid',
   'receiveFailed', 'sendFailed', 'signInExpired', 'busy', 'stranger', 'cannotReach', 'unknown'];
 const MAX_FAULTS = 10;
 

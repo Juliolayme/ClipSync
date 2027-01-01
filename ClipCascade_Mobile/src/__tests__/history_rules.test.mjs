@@ -165,6 +165,9 @@ test('the text that was read on a picture is found, kept and counted', () => {
   assert.deepEqual(rules.longTextsToSearch(list, 'dieu 1'), []);
   assert.deepEqual(ids(rules.searchEntries(list, 'dieu 9', new Set(['b']))), ['b']);
 
+  const [, without] = rules.removeFound(list, 'b', 4000);
+  assert.deepEqual([without.found, without.foundMore, without.bytes], [undefined, undefined, 1000]);
+
   // Saved, read again, pinned and copied once more, it stays.
   list = rules.parseEntries(rules.serializeEntries(list));
   list = rules.togglePin(list, 'a', NOW);

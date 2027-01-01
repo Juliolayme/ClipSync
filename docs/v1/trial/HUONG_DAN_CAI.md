@@ -209,7 +209,7 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 
 **App trên máy tính:** bấm chuột phải vào biểu tượng ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**. Chưa đăng nhập được thì nút này nằm cuối **Cài đặt nâng cao** ở cửa sổ đăng nhập. App cho bạn xem hết nội dung trước, rồi bạn bấm **Lưu…** và tự gửi tệp đi. Làm ngay sau khi gặp lỗi, vì mỗi lần mở app là nhật ký bắt đầu lại.
 
-**App trên điện thoại:** vào **Cài đặt**, kéo xuống cuối và bấm **Tạo tệp báo lỗi**. Xem nội dung tệp, rồi bấm **Lưu tệp** hoặc **Chia sẻ tệp**.
+**App trên điện thoại:** vào **Cài đặt**, kéo xuống cuối và bấm **Tạo tệp báo lỗi**. Chưa đăng nhập được thì nút này nằm cuối màn hình đăng nhập. Xem nội dung tệp, rồi bấm **Lưu tệp** hoặc **Chia sẻ tệp**.
 
 Hai tệp đó không có nội dung bạn chép, tên tệp, tên tài khoản, mật khẩu hay địa chỉ máy chủ.
 

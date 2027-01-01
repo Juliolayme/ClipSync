@@ -51,7 +51,7 @@ import {
   waitForPreferenceWrites,
 } from './DevicePreferences';
 import {clearHistory, refreshHistory, showSensitive, useUndo} from './ClipboardHistory';
-import {noteStatus} from './FaultReport';
+import {noteSignIn, noteStatus} from './FaultReport';
 import {fileErrorKey} from './FileErrors';
 import {forgetHeldBack, useHeldBack} from './HeldBack';
 import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
@@ -159,6 +159,7 @@ const isCancel = error =>
  *
  * Android native code
  * (file) android/app/src/main/aidl/com/clipcascade/IPermissionGrantService.aidl
+ * (folder) android/app/src/main/aidl/com/clipcascade/reading/
  * (file) android/app/src/main/java/com/clipcascade/AppLanguage.kt
  * (file) android/app/src/main/java/com/clipcascade/AppToolsModule.kt
  * (file) android/app/src/main/java/com/clipcascade/AsyncStorageBridge.kt
@@ -197,6 +198,7 @@ const isCancel = error =>
  * (folder) android/app/src/main/java/com/clipcascade/keys/
  * (folder) android/app/src/main/java/com/clipcascade/link/
  * (folder) android/app/src/main/java/com/clipcascade/pause/
+ * (folder) android/app/src/main/java/com/clipcascade/reading/
  * (folder) android/app/src/main/java/com/clipcascade/report/
  * (folder) android/app/src/main/java/com/clipcascade/scan/
  * (folder) android/app/src/main/java/com/clipcascade/share/
@@ -211,6 +213,8 @@ const isCancel = error =>
  * (folder) android/app/src/main/res/
  * (file) android/app/build.gradle
  * (file) android/build.gradle
+ * (file) android/settings.gradle
+ * (folder) android/reading/ (also takes ClipCascade_Desktop/src/tessdata of this repository)
  * (file) android/gradle.properties.ci
  *
  */
@@ -438,6 +442,10 @@ export default function App() {
       }
       if (scanShownRef.current) {
         setScanning(false);
+        return true;
+      }
+      if (phase === 'signIn' && reportOpen) {
+        setReportOpen(false);
         return true;
       }
       if (phase !== 'main') return false;
@@ -810,6 +818,10 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginFailure, setLoginFailure] = useState(null);
+  const ended = link?.step === 'ended' ? link.reason : '';
+  // For a fault report.
+  useEffect(() => { if (loginFailure) noteSignIn(loginFailure.reason); }, [loginFailure]);
+  useEffect(() => { if (ended) noteSignIn(ended, true); }, [ended]);
   const refusals = useRef({account: '', count: 0});
   // What "Remember the password" kept, after this phone was signed out. It
   // never signs in by itself: that would undo a sign-out on another device.
@@ -877,6 +889,7 @@ export default function App() {
     setData(values);
     setSyncMessage('');
     setDirectMessage('');
+    setReportOpen(false);
     setTab('home');
     setPhase('main');
   };
@@ -1739,6 +1752,8 @@ export default function App() {
         onClose={() => setScanning(false)}
       />
     );
+  } else if (phase === 'signIn' && reportOpen) {
+    content = <FaultReportScreen server={parseServerAddress(data.server_url)?.url} onBack={() => setReportOpen(false)} notify={notify} />;
   } else if (phase === 'signIn') {
     content = (
       <SignInScreen
@@ -1752,6 +1767,7 @@ export default function App() {
         making={makingKey}
         onSubmit={() => signIn()}
         onScan={canScan ? () => setScanning(true) : undefined}
+        onOpenReport={() => setReportOpen(true)}
         settings={settings}
         nearby={serversToOffer(nearby, data.server_url)}
       />

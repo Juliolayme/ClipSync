@@ -8,12 +8,12 @@ import {legacyContent} from './BinaryProtocol';
 import {base64ContentSize} from './TransferLimits';
 import {isClipboardSyncEnabled, readSensitiveMode} from './DevicePreferences';
 import {getDataFromAsyncStorage} from './AsyncStorageManagement';
-import {findSensitive} from './SensitiveRules';
+import {findSensitive, findSensitiveOnPicture} from './SensitiveRules';
 import {UNDO_MS, hides, isReleased, markDeleted, markKept, markNotSensitive, nextOver, showAll} from './HistoryMarks';
 import * as rules from './PinRules';
 import {
   INLINE_TEXT, addEntry, addFound, addPinned, canRecord, hasMoreText, longTextsToSearch, normalizeSearch, parseEntries,
-  pruneEntries, sameContent, searchEntries, searchText, serializeEntries, setPinned, togglePin, touchEntry,
+  pruneEntries, removeFound, sameContent, searchEntries, searchText, serializeEntries, setPinned, togglePin, touchEntry,
 } from './HistoryRules';
 
 const store = NativeModules.ClipboardHistory;
@@ -165,14 +165,14 @@ export const readEntry = async entry => (entry.hash ? store.readText(entry.id) :
 
 /* What may be sensitive, docs/v1/GROUP5.md */
 
-const sensitiveKind = async text => {
-  const kind = findSensitive(text);
+const sensitiveKind = async (text, find = findSensitive) => {
+  const kind = find(text);
   return kind && (await readSensitiveMode()) !== 'normal' ? kind : null;
 };
 
 // What a text may be: 'otp', 'card', 'key', or null, also when the person has said that this one is none.
-export const kindOf = async text => {
-  const kind = await sensitiveKind(text);
+export const kindOf = async (text, find) => {
+  const kind = await sensitiveKind(text, find);
   if (!kind) return null;
   return await enqueue(async () => isReleased(await load(), text)).catch(() => false) ? null : kind;
 };
@@ -193,8 +193,9 @@ export const showSensitive = () => enqueue(async () => {
 
 let asked = 0; // Goes up with each picture to read and each stop.
 
-// The text on a picture, as {state, text}. Read on this phone and only when
+// The text on a picture, as {state, text, kind}. Read on this phone and only when
 // somebody asks; then it is kept with the picture, so that a search finds it.
+// With a `kind` it may hold a code or the like: shown to who asked, and not kept (D266).
 // state: 'done', 'stopped', 'slow', 'failed', or 'gone' without a picture.
 export const readPicture = async id => {
   const mine = ++asked;
@@ -205,14 +206,21 @@ export const readPicture = async id => {
   if (entry.found) {
     // Without the rest of it the picture is read once more.
     const text = entry.foundMore ? await store.readText(id).catch(() => '') : entry.found;
-    if (text) return {state: 'done', text};
+    if (text) {
+      const kind = await kindOf(text, findSensitiveOnPicture);
+      if (kind) await forgetFound(id, text); // Kept while the setting was another one.
+      return {state: 'done', text, kind};
+    }
   }
   const answer = await reading.read(id);
   if (mine !== asked) return stopped;
   // "Nothing found" is not kept, so that a later version can find more.
   if (answer.state !== 'done' || !answer.text) return answer;
-  // A code or a card number on a picture is shown to who asked, and not kept (D266).
-  if (await sensitiveKind(answer.text)) return answer;
+  const kind = await kindOf(answer.text, findSensitiveOnPicture);
+  if (kind) {
+    if (entry.found) await forgetFound(id, '');
+    return {...answer, kind};
+  }
   const isThere = await keepFound(id, answer.text).catch(() => {
     console.warn('Could not keep the text of a picture');
     return true;
@@ -234,6 +242,14 @@ const keepFound = (id, text) => enqueue(async () => {
   await save(addFound(entries, id, text, bytes));
   return true;
 });
+
+const forgetFound = (id, text) => enqueue(async () => {
+  const entries = await load();
+  const entry = entries.find(item => item.id === id);
+  if (!entry?.found) return;
+  if (entry.foundMore) await store.putText(id, ''); // The file goes with the picture.
+  await save(removeFound(entries, id, entry.foundMore ? new TextEncoder().encode(text).length : 0));
+}).catch(() => { console.warn('Could not forget the text of a picture'); });
 
 // Puts an entry back on the clipboard and to the top of the list.
 export const copyFromHistory = async entry => {

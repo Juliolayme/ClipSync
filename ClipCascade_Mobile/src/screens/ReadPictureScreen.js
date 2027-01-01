@@ -3,6 +3,7 @@
 import {useEffect, useState} from 'react';
 import {AccessibilityInfo, ActivityIndicator, Image, StyleSheet, View} from 'react-native';
 import {Banner, Body, Button, Card, Field, PageHeader, Screen, useSpokenFirst} from '../components/ui';
+import {usePrivateScreen} from '../components/history';
 import {historyThumbnail, readPicture, stopReading} from '../ClipboardHistory';
 import {useT} from '../I18n';
 import {RADIUS, useTheme} from '../theme';
@@ -17,6 +18,8 @@ export default function ReadPictureScreen({entry, onCopy, onBack}) {
   const [uri, setUri] = useState('');
   const [state, setState] = useState('reading');
   const [text, setText] = useState('');
+  const [isSensitive, setSensitive] = useState(false);
+  usePrivateScreen(isSensitive);
 
   useEffect(() => {
     let open = true;
@@ -24,6 +27,7 @@ export default function ReadPictureScreen({entry, onCopy, onBack}) {
     readPicture(entry.id).catch(() => ({state: 'failed', text: ''})).then(answer => {
       if (!open) return;
       const found = answer.state === 'done' && !!answer.text;
+      setSensitive(!!answer.kind);
       setText(found && corrected.id === entry.id ? corrected.text : answer.text);
       setState(answer.state === 'done' && !found ? 'nothing' : answer.state);
       if (found) AccessibilityInfo.announceForAccessibility(t('read.found'));
