@@ -265,7 +265,7 @@ class Application:
 
         paster = None
         if PLATFORM == WINDOWS:
-            paster = Paster(self.config, clipboard_manager.clipboard_monitor.find_copied)
+            paster = Paster(self.config, lambda copied: clipboard_manager.clipboard_monitor.find_copied(copied))
             self.hotkeys = Hotkeys(self.config)
             self.hotkeys_panel = HotkeysPanel(self.hotkeys)
         self.history_panel = HistoryPanel(

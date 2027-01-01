@@ -45,15 +45,21 @@ def character_typed_by(modifiers, key, layouts=None):
     if layouts is None:
         found = (ctypes.c_void_p * 64)()
         layouts = found[:user32.GetKeyboardLayoutList(len(found), found)]
-    down = (ctypes.c_ubyte * 256)()
-    for held in (_VK_CONTROL, _VK_MENU, *((_VK_SHIFT,) if modifiers & MODIFIERS["shift"] else ())):
-        down[held] = 0x80
-    for layout in layouts:
-        typed = ctypes.create_unicode_buffer(9)
+
+    def typed(layout, *held):
+        down, text = (ctypes.c_ubyte * 256)(), ctypes.create_unicode_buffer(9)
+        for one in held:
+            down[one] = 0x80
         count = user32.ToUnicodeEx(
-            key, user32.MapVirtualKeyExW(key, 0, layout), down, typed, 8, _LEAVE_KEYBOARD_ALONE, layout)
-        text = typed.value[:abs(count)]
-        if count and text.strip() and text.isprintable():
+            key, user32.MapVirtualKeyExW(key, 0, layout), down, text, 8, _LEAVE_KEYBOARD_ALONE, layout)
+        text = text.value[:abs(count)]
+        return text if text.strip() and text.isprintable() else ""
+
+    shift = (_VK_SHIFT,) if modifiers & MODIFIERS["shift"] else ()
+    for layout in layouts:
+        text = typed(layout, _VK_CONTROL, _VK_MENU, *shift)
+        # The Vietnamese layout types the letter itself, and nobody needs AltGr for that.
+        if text and text.lower() != typed(layout).lower():
             return text
     return ""
 

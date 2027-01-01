@@ -209,9 +209,10 @@ def test_again_with_the_window_that_waits_ready(app, box):
         app.open()
         press(DOWN)
         press(ENTER)
-        # The chosen one is the first of the list now, so the second time it is the other one.
         wait(lambda: len(app.ended) == count, what="for the end of pasting")
         wait(lambda: not app.panel.is_open)
+        # The chosen one is the first of the list then, so the second time it is the other one.
+        wait(lambda: app.history.list()[0]["text"] == TEXTS[2 - count], what="for the list")
     assert app.ended == ["pasted", "pasted"]
     wait(lambda: box.listen().text == TEXTS[1] + TEXTS[0])
 
