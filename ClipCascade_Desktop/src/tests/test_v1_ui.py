@@ -630,6 +630,7 @@ class TestHistoryWindow(WindowCase):
             app.answer(search, "shopping list", "shop")
             pump(window.root, lambda: app.asked(operation))
             self.assertEqual([request["id"] for request in app.asked(operation)], ["shopping list"])
+            app.inbox.append({"reply": app.asked(operation)[0]["seq"], "value": None if operation == "copy" else True})
 
             # The search has been sent this time, but not answered.
             self.type(window, " x")
