@@ -32,12 +32,15 @@
   function applyTheme() {
     const dark = isDark();
     root.dataset.theme = dark ? "dark" : "light";
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0a1426" : "#dfeefc");
     for (const toggle of document.querySelectorAll("[data-theme-toggle]")) {
       toggle.setAttribute("aria-checked", String(dark));
       toggle.querySelector("use").setAttribute("href", `/assets/images/icons.svg#${dark ? "sun" : "moon"}`);
     }
   }
 
+  // Little memory means a weak graphics chip too. Then nothing is see-through, as app.css says under "plain".
+  if (navigator.deviceMemory <= 2) root.dataset.glass = "plain";
   applyTheme();
   systemTheme.addEventListener("change", applyTheme);
   document.addEventListener("DOMContentLoaded", () => {

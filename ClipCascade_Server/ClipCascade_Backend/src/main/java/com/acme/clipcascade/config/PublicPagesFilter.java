@@ -47,7 +47,7 @@ class PublicPagesFilter extends OncePerRequestFilter {
 
     // With what is in it in its name, see spring.web.resources.chain in application.properties.
     private static final Pattern NEVER_CHANGES = Pattern.compile("/assets/.+-[0-9a-f]{32}\\.(?:js|css)");
-    private static final Pattern RARELY_CHANGES = Pattern.compile("/assets/images/.+");
+    private static final Pattern RARELY_CHANGES = Pattern.compile("/assets/(?:fonts|images)/.+");
     /** What people do with links, see HeldLinks. All of it counts, but for the files themselves the account pays. */
     private static final String OPEN = "/open/";
 
