@@ -20,13 +20,19 @@ Từ 01/01/2027, mỗi lần dựng gói thì máy tự liệt kê mọi phần 
 - App: **Trợ giúp**, **Giấy phép…** trên máy tính. **Cài đặt**, **Giới thiệu**, **Giấy phép** trên điện thoại.
 - Gói dùng thử: thư mục `Giay phep`. Gói máy thuê: `GIAY_PHEP_THU_VIEN.txt`.
 
-@@COUNTS@@
+| Gói | Số phần | Số giấy phép khác nhau về câu chữ | Dung lượng chữ |
+|---|---|---|---|
+| App Windows | 155 | 108 | 810 KB |
+| App Android | 219 | 102 | 320 KB |
+| Máy chủ | 114 | 59 | 343 KB |
+
+Số đo ngày 01/01/2027, sẽ đổi theo từng bản.
 
 Phần lớn là MIT, BSD, ISC, Apache-2.0 và những giấy phép cùng loại, chỉ yêu cầu kèm lời ghi bản quyền. Bảng dưới đây chỉ gồm những phần **không** thuộc loại đó.
 
 ### App máy tính (`ClipCascade.exe`)
 
-Mọi thứ được gói thành một tệp `.exe`. Khi chạy, tệp này bung ra thư mục tạm rồi mới nạp từng thư viện.
+Mọi thứ được gói thành một tệp `.exe`. Khi chạy, tệp này bung ra thư mục tạm rồi mới nạp từng thư viện. App cho macOS cũng có FFmpeg, x264, x265, LAME, TwoLAME và GMP như vậy.
 
 | Thành phần | Giấy phép | Nằm trong app thế nào | Điều cần để ý |
 |---|---|---|---|
@@ -49,7 +55,7 @@ Mọi thứ được gói thành một tệp `.exe`. Khi chạy, tệp này bung
 | react-native-html-parser | Tự khai cả MIT lẫn LGPL | Mã JavaScript, gói chung | Tệp `LICENSE` của gói là LGPL-2.1, tệp `LICENSE 2` viết "You can choose any one of those" và có MIT |
 | WebRTC của Google, bản dựng sẵn của Jitsi | BSD-3-Clause, kèm khoảng 25 phần khác | Một thư viện dựng sẵn, dự án này không tự dựng | Tệp tải về không kèm danh sách giấy phép. Danh sách trong app được lập theo công cụ của chính dự án WebRTC |
 | Notifee, phần lõi | Apache-2.0 theo dự án | Thư viện dựng sẵn trong gói npm | Bản thân tệp dựng sẵn không ghi giấy phép |
-@@PHONE@@
+| bolts-tasks, React Native dùng | BSD-3-Clause, kèm "Additional Grant of Patent Rights Version 2" của Facebook | Thư viện Java, gói chung | Quyền về bằng sáng chế trong văn bản kèm theo có điều kiện chấm dứt. Các bản sau của Bolts đã đổi sang MIT |
 
 ### Máy chủ (tệp `.jar`)
 
@@ -65,7 +71,6 @@ Mỗi thư viện là một tệp `.jar` nguyên vẹn nằm trong tệp `.jar` 
 | Jakarta Persistence | EPL-2.0 hoặc BSD-3-Clause | Tệp `.jar` riêng, không sửa | Được chọn một trong hai |
 | JNA | Apache-2.0 hoặc LGPL-2.1 trở lên | Hai tệp `.jar` riêng, không sửa | Được chọn một trong hai |
 | Java (Eclipse Temurin), chỉ trong gói Windows | GPL-2.0 kèm Classpath Exception | Thư mục `May chu/runtime`, chương trình riêng | Giấy phép nằm trong `runtime/legal`. Bộ cài cho máy thuê thì tải Java và Caddy từ Docker Hub, không kèm trong gói |
-@@SERVER@@
 
 **Trang web.** Trình duyệt tải về `sha3.min.js` (MIT, có ghi trong tệp) và `stomp.umd.min.js` (Apache-2.0, trong tệp không có dòng nào về giấy phép). Cả hai có trong tệp giấy phép của máy chủ.
 

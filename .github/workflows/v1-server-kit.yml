@@ -47,15 +47,12 @@ jobs:
           python3 .github/scripts/apply_app_version.py server
           build
           cp "$jar" parts/newer.jar
+          python3 scripts/licences/server.py parts/newer.jar parts/newer-licences.txt
       - name: What is inside the server, as its text about licences says
         run: |
           tar -xzOf kit/clipcascade-may-chu.tar.gz clipcascade-may-chu/GIAY_PHEP_THU_VIEN.txt | sed '/^For: /,$d'
-      - name: TEMPORARY, the image
-        run: |
-          cd ClipCascade_Server/ClipCascade_Backend
-          docker build -q -t without . && docker run --rm --entrypoint ls without -l /licences
-          tar -xzOf ../../kit/clipcascade-may-chu.tar.gz clipcascade-may-chu/GIAY_PHEP_THU_VIEN.txt > target/licences.txt
-          docker build -q -t with . && docker run --rm --entrypoint ls with -l /licences
+      - name: TEMPORARY, AspectJ
+        run: awk '/^For: org.aspectj/{n=260} n-->0' parts/newer-licences.txt
       - uses: actions/upload-artifact@v4
         with:
           name: ClipCascade-may-chu

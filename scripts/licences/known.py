@@ -241,6 +241,10 @@ INSIDE = {
         part("dtoa", "MIT", "dtoa", url="https://netlib.org/fp/"),
         part("zip and miniz", "Unlicense", "zip", url="https://github.com/kuba--/zip"),
     ],
+    "maven:com.facebook.fresco:nativeimagetranscoder": [
+        part("libjpeg-turbo", "IJG AND BSD-3-Clause AND Zlib", "libjpeg-ijg", "libjpeg-turbo",
+             url="https://libjpeg-turbo.org"),
+    ],
     # The list of WebRTC's own tool for this, tools_webrtc/libs/generate_licenses.py, without what only builds it.
     "maven:org.jitsi:webrtc": [
         part("Abseil", "Apache-2.0", url="https://abseil.io"),
@@ -274,3 +278,9 @@ INSIDE = {
     ],
     "maven:net.java.dev.jna:jna": [part("libffi", "MIT", "libffi", url="https://github.com/libffi/libffi")],
 }
+
+# Libraries for Java that bring compiled code (.so, .dll) along, where somebody has looked at what was compiled in.
+NATIVE = (
+    "maven:com.facebook.react:*", "maven:com.facebook.fbjni:fbjni", "maven:com.facebook.fresco:*",
+    "maven:org.jitsi:webrtc", "maven:net.java.dev.jna:jna", "maven:io.netty:*",
+)

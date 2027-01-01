@@ -17,6 +17,7 @@ The message names every part that is missing something. Look it up at the projec
 - **unknown licence**: a new way of writing a licence goes into `NAMES`. A licence that is new here goes into `IDS`, and if its words are the same for everybody also into `STANDARD`, with its text in `texts/`. First ask whether it can go along with the GPL-3.0, and write it down in `docs/v1/LICENSE_NOTE.md` if that is not plain.
 - **no text for MIT** (or another one with a line about copyright): put the project's own text into `texts/` and name it in `COMPONENTS`.
 - **nobody has looked up x.dll**: a library inside a pip package. Add it to `INSIDE`.
+- **nobody has looked at what is compiled into x.so**: look at the project's sources, add what comes from others to `INSIDE` and the library to `NATIVE`.
 
 Some packages are not pinned to one version, `cryptography` for example. A new version can then bring a new part and stop a build of the same source. That is on purpose.
 
@@ -26,4 +27,4 @@ What is compiled into a library without a trace is written by hand in `INSIDE`: 
 
 ## Where the texts come from
 
-The well-known licences are those of Debian (`/usr/share/common-licenses`) and SPDX (`spdx/license-list-data`). Every other text is the unchanged licence file of the project with that name, taken from its repository on GitHub on 1 January 2027, or from its mirror there. `spongycastle.txt` was a web page and lost its tags, `dtoa.txt` is the beginning of `external/dtoa/dtoa.c` in Hermes, `python-more.txt` is `Doc/license.rst` of Python 3.12.10.
+The well-known licences are those of Debian (`/usr/share/common-licenses`) and SPDX (`spdx/license-list-data`). Every other text is the unchanged licence file of the project with that name, taken from its repository on GitHub on 1 January 2027, or from its mirror there. `spongycastle.txt` was a web page and lost its tags, `dtoa.txt` is the beginning of `external/dtoa/dtoa.c` in Hermes, `libjpeg-ijg.txt` is a section of `README.ijg` in libjpeg-turbo, `python-more.txt` is `Doc/license.rst` of Python 3.12.10.

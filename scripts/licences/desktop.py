@@ -3,6 +3,7 @@
     import desktop
     a.datas += desktop.licences(a, "build/licences.txt")
 """
+import fnmatch
 import importlib.metadata
 import json
 import os
@@ -86,18 +87,16 @@ def homepage(distribution):
 
 def add_package(book, key, distribution, files, vendored=()):
     found = list(texts_of(distribution))
-    extra = known.INSIDE.get(key, ())
-    shared = tuple(pattern.split("/")[0] + "/" for facts in extra for pattern in facts["own"] if "/" in pattern)
-    wheel = [(path, text) for path, text in found if shared and "/" in path]
-    component = book.add(Component(
-        key, distribution.metadata["Name"], distribution.version, licence_of(distribution),
-        [pair for pair in found if pair not in wheel], homepage(distribution)))
 
     def own(pattern):
-        if "/" not in pattern:
-            return [pair for pair in found if pair[0] == pattern]
-        folder = re.compile(re.escape(pattern[:pattern.index("/")]).replace(r"\*", "[^/]*") + "/")
-        return [pair for pair in wheel if folder.match(pair[0])]
+        return [pair for pair in found if fnmatch.fnmatchcase(pair[0], pattern)]
+
+    # Some packages have a folder with the licence of each library in them. Those go with the library.
+    folders = [pattern for facts in known.INSIDE.get(key, ()) for pattern in facts["own"] if "/" in pattern]
+    of_others = [pair for pattern in folders for pair in own(pattern)]
+    component = book.add(Component(
+        key, distribution.metadata["Name"], distribution.version, licence_of(distribution),
+        [pair for pair in found if pair not in of_others], homepage(distribution)))
 
     book.add_inside(component, files, own)
     if vendored:  # setuptools brings copies of other packages along.

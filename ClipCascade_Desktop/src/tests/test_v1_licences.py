@@ -204,6 +204,7 @@ class TestJars(Case):
             "says": ({"META-INF/LICENSE": "See apache.org", "META-INF/licenses/ASM": "ASM: Copyright (c) INRIA"}, apache),
             "silent": ({"a.class": "x"}, above),
             "unknown": ({"a.class": "x"}, ""),
+            "compiled": ({"linux/libx.so": "x"}, apache),
         }
         self.file("m2/org/example/all/1.0/all-1.0.pom", POM.format("all", apache))
         packed = {f"BOOT-INF/classes/{file}": "x" for file, *_ in server.OWN}
@@ -217,7 +218,9 @@ class TestJars(Case):
         listed = self.listed()
         self.assertEqual((listed["org.example:says"], listed["org.example:silent"]), ("Apache-2.0", "Apache-2.0"))
         self.assertEqual(listed["Roboto Mono"], "OFL-1.1")
-        self.assertEqual(len(self.book.problems), 2, self.book.problems)
+        self.assertEqual(len(self.book.problems), 3, self.book.problems)
+        self.assertIn("org.example:compiled 1.0: nobody has looked at what is compiled into libx.so",
+                      self.book.problems.pop(0))
         self.assertIn("nowhere-1.0.jar", self.book.problems[0])
         self.assertIn("org.example:unknown 1.0: unknown licence ''", self.book.problems[1])
         self.book.problems = []

@@ -17,8 +17,13 @@ cp "$here"/{chung,kiem-tra,cai-dat,sao-luu,khoi-phuc,dat-lai-mat-khau,cap-nhat,g
 cp "$repo/docs/v1/server/HUONG_DAN_LIGHTSAIL.md" "$kit/"
 cp "$repo/LICENSE" "$kit/LICENSE.txt"
 cp "$jar" "$kit/ClipCascade-Server-JRE_21.jar"
-# What is inside the jar, and the licences of it. Stops here if one is missing.
-python3 -B "$repo/scripts/licences/server.py" "$jar" "$kit/GIAY_PHEP_THU_VIEN.txt"
+# What is inside the jar, and the licences of it. Stops here if one is missing. Only the machine that built the jar
+# can tell, so a text that it has put beside the jar is taken as it is.
+if [ -f "${jar%.jar}-licences.txt" ]; then
+  cp "${jar%.jar}-licences.txt" "$kit/GIAY_PHEP_THU_VIEN.txt"
+else
+  python3 -B "$repo/scripts/licences/server.py" "$jar" "$kit/GIAY_PHEP_THU_VIEN.txt"
+fi
 commit=${GITHUB_SHA:-$(git -C "$repo" rev-parse HEAD)}
 cat > "$kit/PHIEN_BAN.txt" <<TXT
 Máy chủ ClipCascade cho máy thuê

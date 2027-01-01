@@ -1,10 +1,12 @@
 """What a .jar or .aar says of its licence: in the files inside it and in the .pom that Maven and Gradle fetched with it."""
+import fnmatch
 import io
 import os
 import re
 import zipfile
 from xml.etree import ElementTree
 
+import known
 from book import Component, decode, is_licence_file, spdx
 
 
@@ -38,7 +40,7 @@ class Pom:
     @property
     def url(self):
         address = self.value("url")
-        return address if address.startswith("http") and "${" not in address else ""
+        return address if address.startswith("http") and "${" not in address and "maven.apache.org" not in address else ""
 
 
 def stated(pom, above):
@@ -60,7 +62,7 @@ class Archive:
     """The texts about licences in a .jar or .aar, and the parts that were built into it under their own name."""
 
     def __init__(self, source):
-        self.texts, self.parts, self.manifest, self.libraries = [], [], "", []
+        self.texts, self.parts, self.manifest, self.compiled = [], [], "", []
         self._read(source, "")
 
     def _read(self, source, where):
@@ -72,8 +74,8 @@ class Archive:
                     continue
                 if name.endswith(".jar") and (name == "classes.jar" or name.startswith("libs/")):
                     self._read(io.BytesIO(archive.read(name)), f"{where}{name}!/")
-                elif name.endswith(".so"):
-                    self.libraries.append(base)
+                elif re.search(r"\.(so|dll|jnilib|dylib)$", base):
+                    self.compiled.append(base)
                 elif name.upper() == "META-INF/MANIFEST.MF":
                     words = re.sub(r"\n ", "", decode(archive.read(name)))
                     line = re.search(r"^Bundle-License: *(.+)$", words, re.M)
@@ -100,6 +102,9 @@ def add_archive(book, group, artifact, version, source, pom, above):
     component = book.add(Component(f"maven:{group}:{artifact}", f"{group}:{artifact}", version,
                                    licence or archive.manifest, archive.texts, url))
     book.add_inside(component)
+    if archive.compiled and not any(fnmatch.fnmatchcase(component.key, name) for name in known.NATIVE):
+        book.problems.append(f"{component.key} {version}: nobody has looked at what is compiled into "
+                             f"{', '.join(sorted(set(archive.compiled)))}, see NATIVE")
     for (inner_group, inner_artifact), inner in sorted(versions.items()):
         inner_licence, inner_url = stated(inner, above)
         inner_version = inner.value("version") or (inner.parent or ("", "", ""))[2]

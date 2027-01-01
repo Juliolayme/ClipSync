@@ -1,7 +1,7 @@
 // What is inside the app, and the licences of all of it. The build writes the text, see scripts/licences.
 // It is long, so it is cut into pieces and only those near the screen are drawn.
 import {useEffect, useState} from 'react';
-import {ActivityIndicator, FlatList, Linking, NativeModules, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, FlatList, Linking, NativeModules, StyleSheet} from 'react-native';
 import {Body, Heading, PageHeader, Small, TextButton, useSpokenFirst} from '../components/ui';
 import {listStyle} from '../components/ListRow';
 import {useT} from '../I18n';
@@ -61,14 +61,16 @@ export default function LicencesScreen({onBack, notify}) {
       initialNumToRender={8}
       maxToRenderPerBatch={12}
       windowSize={7}
+      // The button for going back begins further out, and a tap counts only inside what is around it.
+      ListHeaderComponentStyle={styles.top}
       ListHeaderComponent={
-        <View>
+        <>
           <PageHeader title={t('licences.title')} view={heading} onBack={onBack} />
           <Body>{t('licences.intro')}</Body>
           <TextButton label={t('licences.source')} onPress={() => Linking.openURL(source).catch(() => notify(t('settings.openFailed'), 'info'))} />
           {failed && <Body>{t('licences.missing')}</Body>}
           {!shown && !failed && <ActivityIndicator style={styles.waiting} color={theme.link} />}
-        </View>
+        </>
       }
       renderItem={({item}) => (item.title
         ? <Heading level="section" style={styles.title}>{item.title}</Heading>
@@ -78,6 +80,7 @@ export default function LicencesScreen({onBack, notify}) {
 }
 
 const styles = StyleSheet.create({
+  top: {marginHorizontal: -16, paddingHorizontal: 16},
   waiting: {marginTop: 24},
   title: {marginTop: 28, marginBottom: 4},
   text: {marginTop: 8},

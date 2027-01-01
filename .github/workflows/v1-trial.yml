@@ -132,7 +132,8 @@ jobs:
           cp scripts/licences/kit.txt "$kit/Giay phep/DOC_TRUOC.txt"
           cp ClipCascade_Desktop/src/build/licences.txt "$kit/Giay phep/App may tinh.txt"
           cp parts/trial-jar/licences.txt "$kit/Giay phep/May chu.txt"
-          unzip -p "$kit/ClipCascade.apk" assets/licences.txt > "$kit/Giay phep/App dien thoai.txt"
+          python -c "import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read('assets/licences.txt'))" \
+            "$kit/ClipCascade.apk" > "$kit/Giay phep/App dien thoai.txt"
           jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
             --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$kit/May chu/runtime"
           test -s "$kit/May chu/runtime/legal/java.base/LICENSE"  # DOC_TRUOC.txt says that it is there.
