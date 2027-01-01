@@ -265,9 +265,9 @@ def reveal(wanted, kind=None):
 def type_over(value):
     """Replaces what is in the box that has the focus. A slow emulator sometimes
     drops letters, so this looks at what arrived; a password shows as dots."""
-    # Ctrl+A, then the new text replaces the old one. Before Android 12 there
+    # Ctrl+A, then the new text replaces the old one. Before Android 13 there
     # is no such command: go to the end and delete backwards.
-    clear = "input keycombination 113 29" if SDK >= 31 else "input keyevent 123" + " 67" * 80
+    clear = "input keycombination 113 29" if SDK >= 33 else "input keyevent 123" + " 67" * 80
     for _ in range(4):
         adb("shell", f"{clear}; " + shlex.join(["input", "text", value.replace(" ", "%s")]))
         time.sleep(0.4)
@@ -4490,6 +4490,18 @@ class Walk:
         dark(True)
         screen("look-sheet-item-dark", "dark")
         dark(False)
+        # With the sheet gone: everything behind it has to have changed its colours as well.
+        self.close_the_sheet()
+        dark(True)
+        for _ in range(4):
+            scroll(down=False)
+        dark(False)
+        screen("look-history-light-again", "light")
+        dark(True)
+        screen("look-history-dark-again", "dark")
+        dark(False)
+        tap_node([n for n in read_nodes() if n.label == t("history.more")][1])
+        wait_for(t("history.cleanLink"), t("history.toSnippet"))
         turn(1)
         screen("look-sheet-item-turned")
         reveal(t("history.delete"))
@@ -4628,25 +4640,35 @@ class Walk:
             shell("wm", "density", size)
             is_whole(f"made anew at {size}")
         shell("wm", "density", "reset")
+        as_root()
+        shell("kill", "-10", shell("pidof", APP).strip())  # asks the app to throw away what nobody holds any more
+        time.sleep(5)
         left = re.search(r"Activities:\s+(\d+)", shell("dumpsys", "meminfo", APP))
+        print("screens that are still held:", left and left.group(1))
         if left and int(left.group(1)) > 2:
             problem(f"Screens from before are still there: {left.group(0)}")
         launch()
         open_tab("history")
-        for name, overlay in (("three-buttons", "threebutton"), ("gestures", "gestural")):
-            shell("cmd", "overlay", "enable-exclusive", "--category", f"com.android.internal.systemui.navbar.{overlay}")
+        bars = "com.android.internal.systemui.navbar."
+        try:
+            shell("cmd", "overlay", "enable-exclusive", "--category", bars + "threebutton")
             time.sleep(5)
-            if overlay == "threebutton":
-                launch()
-                open_tab("history")
-                screen(f"look-{name}", "light")
-                turn(1)
-                screen(f"look-{name}-turned")
-                tap_node(reveal(t("history.more")))
-                wait_for(t("history.copy"))
-                screen(f"look-{name}-turned-sheet")
-                self.close_the_sheet()
-                turn(0)
+            launch()
+            open_tab("history")
+            screen("look-three-buttons", "light")
+            turn(1)
+            screen("look-three-buttons-turned")
+            turn(0)
+            tap_node(reveal(t("history.more")))
+            wait_for(t("history.copy"))
+            turn(1)
+            screen("look-three-buttons-turned-sheet")
+        finally:
+            turn(0)
+            self.close_the_sheet()
+            shell("cmd", "overlay", "enable-exclusive", "--category", bars + "gestural")
+            time.sleep(5)
+            launch()
         if SDK >= 31:
             self.glass_says("blurs")
 

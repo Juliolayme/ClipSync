@@ -202,7 +202,7 @@ export function SecuritySettings({settings}) {
       )}
       {older && preference(settings, 'save_password', 'check', t('settings.savePassword'), t('settings.savePasswordHelp'))}
       <RowBlock key="certificate" icon="file" label={t('settings.ca')}>
-        <Small numberOfLines={1} ellipsizeMode="middle">
+        <Small {...(data.ssl_ca_bundle && {numberOfLines: 1, ellipsizeMode: 'middle'})}>
           {data.ssl_ca_bundle ? data.ssl_ca_bundle_name || t('settings.caName') : t('settings.caDefault')}
         </Small>
         <Small>{t('settings.caHelp')}</Small>

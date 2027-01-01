@@ -1,14 +1,14 @@
 // Parts of the history screen of their own, docs/v1/GROUP5.md: the filter above the list,
 // the note after deleting an item, and what stands in place of content that may be sensitive.
 import {memo, useCallback, useEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, AppState, NativeModules, Pressable, StyleSheet, View} from 'react-native';
-import {Pane} from './Glass';
+import {AccessibilityInfo, AppState, NativeModules, StyleSheet, View} from 'react-native';
+import {Pane, Press} from './Glass';
 import {useSheetOpen} from './Sheet';
-import {Body, TextButton} from './ui';
+import {Body, Fill, TextButton} from './ui';
 import {undoDelete} from '../ClipboardHistory';
 import {FILTERS, UNDO_MS} from '../HistoryMarks';
 import {useT} from '../I18n';
-import {SHAPE, TOUCH, useTheme} from '../theme';
+import {TOUCH, useTheme} from '../theme';
 
 // Narrower than the choices in the settings, so that all five fit beside each other on most phones.
 // Not drawn again with each letter of a search.
@@ -20,17 +20,17 @@ export const FilterBar = memo(function FilterBar({filter, onFilter}) {
       {FILTERS.map(name => {
         const checked = name === filter;
         return (
-          <Pressable
+          <Press
             key={name}
             accessibilityRole="radio"
             accessibilityState={{checked}}
             accessibilityLabel={t(`filter.${name}`)}
             onPress={() => onFilter(name)}
-            android_ripple={{color: theme.hover}}
-            style={[styles.filter, {backgroundColor: checked ? theme.raised : theme.surface, borderColor: checked ? theme.link : 'transparent'}]}
+            style={styles.filter}
           >
+            <Fill color={checked ? theme.raised : theme.surface} ring={checked && theme.link} />
             <Body color={checked && !theme.dark ? theme.link : theme.text} style={styles.filterText}>{t(`filter.${name}`)}</Body>
-          </Pressable>
+          </Press>
         );
       })}
     </View>
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   filters: {flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10},
   filter: {
     minHeight: TOUCH, minWidth: TOUCH, flexGrow: 1, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderRadius: SHAPE.round, paddingHorizontal: 9, paddingVertical: 8, overflow: 'hidden',
+    paddingHorizontal: 11, paddingVertical: 10,
   },
   filterText: {fontSize: 14, lineHeight: 21, fontWeight: '600', textAlign: 'center'},
   kind: {fontWeight: '500'},

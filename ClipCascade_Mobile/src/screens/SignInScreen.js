@@ -3,7 +3,7 @@ import {Pressable, StyleSheet, View} from 'react-native';
 import PasswordField from '../components/PasswordField';
 import {Pane} from '../components/Glass';
 import Icon from '../components/Icon';
-import {Banner, Body, Button, Card, Field, Heading, Kind, Screen, Small, TextButton} from '../components/ui';
+import {Banner, Body, Button, Card, Field, Fill, Heading, Kind, Screen, Small, TextButton} from '../components/ui';
 import {
   BackgroundSettings, ClipboardSettings, NotificationSettings, SecuritySettings,
 } from '../components/settings';
@@ -92,8 +92,9 @@ export default function SignInScreen({
                   accessibilityLabel={t('login.foundUse', {name: title, address})}
                   android_ripple={{color: theme.hover}}
                   onPress={() => onChange('server_url', url)}
-                  style={[styles.server, {backgroundColor: theme.found}]}
+                  style={styles.server}
                 >
+                  <Fill color={theme.found} corner={RADIUS} />
                   {words}
                 </Pressable>
               );

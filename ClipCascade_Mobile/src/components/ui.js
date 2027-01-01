@@ -421,6 +421,16 @@ export function SwitchRow({label, help, icon, value, onChange, disabled}) {
   );
 }
 
+// The ground of something round that can be pressed. A view of its own: Android went on drawing the colours from before
+// when they belonged to the pressable itself and the theme or the language changed.
+export const Fill = ({color, ring, corner = SHAPE.round}) => (
+  <View
+    key={`${color} ${ring}`}
+    pointerEvents="none"
+    style={[StyleSheet.absoluteFill, {backgroundColor: color, borderRadius: corner, borderWidth: ring ? 2 : 0, borderColor: ring || 'transparent'}]}
+  />
+);
+
 export function Choices({label, options, value, onChange}) {
   const theme = useTheme();
   return (
@@ -428,19 +438,17 @@ export function Choices({label, options, value, onChange}) {
       {options.map(option => {
         const checked = option.value === value;
         return (
-          <Pressable
+          <Press
             key={option.value}
             accessibilityRole="radio"
             accessibilityState={{checked}}
             accessibilityLabel={option.label}
             onPress={() => onChange(option.value)}
-            android_ripple={{color: theme.hover}}
-            style={[styles.choice, {backgroundColor: theme.inset}]}
+            style={styles.choice}
           >
-            {/* A view of its own. Seen after another language was chosen: Android went on drawing the colours from before. */}
-            {checked && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.chosen, {backgroundColor: theme.raised, borderColor: theme.link}]} />}
+            <Fill color={checked ? theme.raised : theme.inset} ring={checked && theme.link} />
             <Text style={[styles.letters, styles.buttonText, {color: checked && !theme.dark ? theme.link : theme.text}]}>{option.label}</Text>
-          </Pressable>
+          </Press>
         );
       })}
     </View>
@@ -583,7 +591,7 @@ const styles = StyleSheet.create({
   tall: {minHeight: 132, textAlignVertical: 'top'},
   tabs: {flexDirection: 'row', padding: 3, borderRadius: SHAPE.tile + 3, marginTop: 10},
   tab: {flex: 1, minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 6, paddingVertical: 8},
-  tabText: {fontSize: 14, lineHeight: 21, fontWeight: '600', textAlign: 'center'},
+  tabText: {fontSize: 14, lineHeight: 21, fontWeight: '600', textAlign: 'center', textAlignVertical: 'center'},
   pageHeader: {flexDirection: 'row', alignItems: 'center', minHeight: 52, marginBottom: 4},
   pageTitle: {flex: 1, marginLeft: 10},
   search: {flexDirection: 'row', alignItems: 'center', minHeight: TOUCH, paddingLeft: 16, marginTop: 12},
@@ -608,12 +616,9 @@ const styles = StyleSheet.create({
     minHeight: TOUCH,
     minWidth: 72,
     justifyContent: 'center',
-    borderRadius: SHAPE.round,
     paddingHorizontal: 18,
     paddingVertical: 10,
-    overflow: 'hidden',
   },
-  chosen: {borderWidth: 2, borderRadius: SHAPE.round},
   banner: {marginTop: 12},
   bannerPane: {flexDirection: 'row', padding: 14},
   bannerIcon: {marginRight: 10},
