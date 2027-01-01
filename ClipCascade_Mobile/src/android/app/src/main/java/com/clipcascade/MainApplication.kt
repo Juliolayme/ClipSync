@@ -3,6 +3,7 @@ package com.clipcascade
 
 import android.app.Application
 import com.clipcascade.find.AndroidHomeServer
+import com.clipcascade.reading.AndroidReadingService
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -37,6 +38,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    if (AndroidReadingService.isItsProcess()) return
     AndroidHomeServer.install(this)
     ServerTls.install()
     SoLoader.init(this, OpenSourceMergedSoMapping)

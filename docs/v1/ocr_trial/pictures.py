@@ -229,11 +229,20 @@ CHAT_LOOKS = {
 }
 
 
-def pictures(practice=False):
-    """Yield (kind, name, picture, the text on it)."""
-    of = texts.PRACTICE if practice else {
+def _texts(practice=False):
+    return texts.PRACTICE if practice else {
         "screens": texts.SCREENS, "chats": texts.CHATS, "receipts": texts.RECEIPTS,
         "pages": texts.PAGES, "photos": texts.PHOTOS}
+
+
+def what_they_say():
+    """(kind, name, the text on it) of each picture, without drawing it."""
+    return [(kind, name, expected(lines)) for kind, some in _texts().items() for name, lines in some]
+
+
+def pictures(practice=False):
+    """Yield (kind, name, picture, the text on it)."""
+    of = _texts(practice)
     for name, lines in of["screens"]:
         yield "screens", name, screen(lines, **SCREEN_LOOKS[name]), expected(lines)
     for name, lines in of["chats"]:

@@ -10,11 +10,13 @@ import {isClipboardSyncEnabled} from './DevicePreferences';
 import {getDataFromAsyncStorage} from './AsyncStorageManagement';
 import * as rules from './PinRules';
 import {
-  INLINE_TEXT, addEntry, addPinned, canRecord, longTextsToSearch, normalizeSearch, parseEntries, pruneEntries, removeEntry,
+  INLINE_TEXT, addEntry, addFound, addPinned, canRecord, hasMoreText, longTextsToSearch, normalizeSearch, parseEntries,
+  pruneEntries, removeEntry,
   searchEntries, searchText, serializeEntries, setPinned, togglePin, touchEntry,
 } from './HistoryRules';
 
 const store = NativeModules.ClipboardHistory;
+const reading = NativeModules.PictureReading;
 
 let state = {status: 'loading', entries: []};
 const listeners = new Set();
@@ -127,6 +129,39 @@ export const recordHistory = ({type, content, source, sensitive = false, whilePa
 
 // The whole text of an entry. The list may hold only its beginning.
 export const readEntry = async entry => (entry.hash ? store.readText(entry.id) : entry.text);
+
+// The text on a picture, as {state, text}. Read on this phone and only when
+// somebody asks; then it is kept with the picture, so that a search finds it.
+// state: 'done', 'stopped', 'slow', 'failed', or 'gone' without a picture.
+export const readPicture = async id => {
+  const entry = (await enqueue(load)).find(item => item.id === id);
+  if (!entry) return {state: 'gone', text: ''};
+  if (entry.found) {
+    // Without the rest of it the picture is read once more.
+    const text = entry.foundMore ? await store.readText(id).catch(() => '') : entry.found;
+    if (text) return {state: 'done', text};
+  }
+  const answer = await reading.read(id);
+  // "Nothing found" is not kept, so that a later version can find more.
+  if (answer.state !== 'done' || !answer.text) return answer;
+  const isThere = await keepFound(id, answer.text).catch(() => {
+    console.warn('Could not keep the text of a picture');
+    return true;
+  });
+  return isThere ? answer : {state: 'gone', text: ''};
+};
+
+export const stopReading = () => reading.stop();
+
+const keepFound = (id, text) => enqueue(async () => {
+  const entries = await load();
+  const entry = entries.find(item => item.id === id);
+  if (!entry) return false; // Deleted while it was read.
+  if (entry.found) return true;
+  const bytes = text.length > INLINE_TEXT ? (await store.putText(id, text)).bytes : 0;
+  await save(addFound(entries, id, text, bytes));
+  return true;
+});
 
 // Puts an entry back on the clipboard and to the top of the list.
 export const copyFromHistory = async entry => {
@@ -363,12 +398,12 @@ const subscribe = listener => {
 // Gets everything ready for a search while the person still looks at the list,
 // a little at a time so that nothing else has to wait for it.
 const prepareSearch = async isWanted => {
-  const texts = state.entries.filter(entry => entry.type === 'text');
+  const texts = state.entries.filter(entry => entry.type === 'text' || entry.found);
   for (let at = 0; at < texts.length && isWanted(); at += 20) {
     await new Promise(resolve => setTimeout(resolve, 20));
     const some = texts.slice(at, at + 20);
     some.forEach(searchText);
-    const long = some.filter(entry => entry.hash).map(entry => entry.id);
+    const long = some.filter(hasMoreText).map(entry => entry.id);
     if (long.length) await store.prepareSearch(long);
   }
 };

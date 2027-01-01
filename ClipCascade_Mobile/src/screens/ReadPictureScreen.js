@@ -1,0 +1,64 @@
+// The text on a picture of the history. It is read on this phone, and nothing
+// is copied before somebody has seen it and could correct it.
+import {useEffect, useState} from 'react';
+import {ActivityIndicator, Image, StyleSheet, View} from 'react-native';
+import {Banner, Body, Button, Card, Field, PageHeader, Screen, useSpokenFirst} from '../components/ui';
+import {historyThumbnail, readPicture, stopReading} from '../ClipboardHistory';
+import {useT} from '../I18n';
+import {RADIUS, useTheme} from '../theme';
+
+export default function ReadPictureScreen({entry, onCopy, onBack}) {
+  const t = useT();
+  const theme = useTheme();
+  const first = useSpokenFirst();
+  const [uri, setUri] = useState('');
+  const [state, setState] = useState('reading');
+  const [text, setText] = useState('');
+
+  useEffect(() => {
+    let open = true;
+    historyThumbnail(entry.id).then(value => { if (open) setUri(value); }, () => {});
+    readPicture(entry.id).catch(() => ({state: 'failed', text: ''})).then(answer => {
+      if (!open) return;
+      setText(answer.text);
+      setState(answer.state === 'done' && !answer.text ? 'nothing' : answer.state);
+    });
+    return () => {
+      open = false;
+      stopReading();
+    };
+  }, [entry.id]);
+
+  return (
+    <Screen>
+      <PageHeader title={t('read.title')} view={first} onBack={onBack} />
+      {!!uri && (
+        <Image source={{uri}} style={[styles.picture, {backgroundColor: theme.inset, borderColor: theme.border}]}
+          resizeMode="contain" accessible={false} />
+      )}
+      {state === 'reading' ? (
+        <Card>
+          <View style={styles.reading} accessibilityLiveRegion="polite">
+            <ActivityIndicator color={theme.link} />
+            <Body style={styles.readingText}>{t('read.working')}</Body>
+          </View>
+          <Button label={t('read.stop')} onPress={onBack} />
+        </Card>
+      ) : state === 'done' ? (
+        <>
+          <Field label={t('read.found')} help={t('read.check')} value={text} onChangeText={setText} tall
+            autoCorrect={false} spellCheck={false} />
+          <Button kind="accent" label={t('read.copy')} disabled={!text.trim()} onPress={() => onCopy(text)} />
+        </>
+      ) : (
+        <Banner tone={state === 'nothing' ? 'info' : 'warn'}>{t(`read.${state === 'stopped' ? 'failed' : state}`)}</Banner>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  picture: {width: '100%', height: 200, borderWidth: 1, borderRadius: RADIUS},
+  reading: {flexDirection: 'row', alignItems: 'center'},
+  readingText: {flex: 1, marginLeft: 12},
+});

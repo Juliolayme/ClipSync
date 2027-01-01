@@ -361,6 +361,12 @@ NativeModules.ClipboardHistory = {
   clear: jest.fn(async () => { phone.history.index = null; phone.history.cleared += 1; }),
 };
 
+// Answers like AndroidReadingModule.kt. `phone.onPicture` is what a picture says: {state, text}, or a promise of it.
+NativeModules.PictureReading = {
+  read: jest.fn(async () => phone.onPicture),
+  stop: jest.fn(),
+};
+
 NativeModules.Snippets = {
   read: async () => {
     if (phone.snippetsBroken === 'read') throw new Error('Snippets are unavailable');
