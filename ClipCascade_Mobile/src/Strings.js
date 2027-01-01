@@ -20,7 +20,7 @@ const en = {
   'home.devices': 'Your devices',
   'home.allDevices': 'See all',
   'home.deviceOn': 'Connected',
-  'home.alone': 'No other device is connected. Open ClipCascade there, sign in to the same account and start sync.',
+  'home.alone': 'No other device seen yet. Open ClipCascade there, sign in to the same account and start sync.',
   'home.latest': 'Just copied',
 
   'start.loading': 'Opening…',
@@ -897,7 +897,7 @@ const vi = {
   'home.devices': 'Thiết bị của bạn',
   'home.allDevices': 'Xem tất cả',
   'home.deviceOn': 'Đang kết nối',
-  'home.alone': 'Chưa có máy nào khác đang kết nối. Mở ClipCascade trên máy kia, đăng nhập cùng tài khoản và bật đồng bộ.',
+  'home.alone': 'Chưa thấy máy nào khác. Mở ClipCascade trên máy kia, đăng nhập cùng tài khoản và bật đồng bộ.',
   'home.latest': 'Vừa chép',
 
   'start.loading': 'Đang mở…',

@@ -240,7 +240,12 @@ def is_comfortable(node):
     """Well on the screen, above the tabs."""
     # A sheet stands at the lower end and is there as a whole, or it scrolls.
     limit = 2250 if node.part == "sheet" else min(1980, node.cover[1] - 40) if node.cover else 1980
-    return 120 < node.center[1] < limit
+    return is_drawn(node) and 120 < node.center[1] < limit
+
+
+def is_drawn(node):
+    """What a list has moved past its upper end is still listed, with its lower edge above its upper one."""
+    return node.size[1] > 20
 
 
 def reveal(wanted, kind=None):
@@ -250,7 +255,7 @@ def reveal(wanted, kind=None):
         for _ in range(12):
             node = find(read_nodes(), wanted, kind)
             # At the end of a page it stays where it is, however low.
-            if node and (is_comfortable(node) or node.box == before and not is_covered(node)):
+            if node and (is_comfortable(node) or node.box == before and is_drawn(node) and not is_covered(node)):
                 return node
             before = node and node.box
             scroll(down)
@@ -3798,6 +3803,7 @@ class Walk:
             tap_node(reveal(t("send.action")))
             expect_peer(computer, "Straight, while paused", "a tap in direct mode while paused")
             tap_node(reveal(t("pause.resume")))
+            scroll(down=False)  # The state stands at the top, and the button may have been further down.
             wait_for(t("sync.connected"))
         finally:
             computer.disconnect()
@@ -4170,9 +4176,9 @@ class Walk:
         # How that is divided for the last frames: the app's own work, which is the same on a phone, and the drawing.
         rows = [line.split(",") for line in shell("dumpsys", "gfxinfo", APP, "framestats").splitlines() if line.count(",") > 12]
         heads = next((row for row in rows if "IntendedVsync" in row), None)
-        frames = [dict(zip(heads, map(int, row))) for row in rows if heads and row[0] == "0" and len(row) == len(heads)]
+        frames = [{head: int(value) for head, value in zip(heads, row) if value.strip().isdigit()} for row in rows if heads and row[0] == "0" and len(row) == len(heads)]
         for key, start, end in (("app ms", "HandleInputStart", "SyncQueued"), ("recording ms", "DrawStart", "SyncQueued"), ("drawing ms", "IssueDrawCommandsStart", "FrameCompleted")):
-            spent = sorted((frame[end] - frame[start]) / 1e6 for frame in frames)
+            spent = sorted((frame[end] - frame[start]) / 1e6 for frame in frames if start in frame and end in frame)
             values[key] = f"{spent[len(spent) // 2]:.1f} (90%: {spent[len(spent) * 9 // 10]:.1f})" if spent else "-"
         memory = shell("dumpsys", "meminfo", APP)
         for key, pattern in (("PSS MB", r"TOTAL PSS:\s+(\d+)"), ("Graphics MB", r"Graphics:\s+(\d+)"), ("Java MB", r"Java Heap:\s+(\d+)"), ("Native MB", r"Native Heap:\s+(\d+)")):

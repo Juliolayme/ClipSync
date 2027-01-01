@@ -351,7 +351,8 @@ export default function HomeScreen({
         </Card>
       )}
 
-      {sharing.available && <Devices sharing={sharing.all} onAll={onDevices} />}
+      {/* In direct mode an older device is connected without being in this list. */}
+      {sharing.available && (sharing.all.devices.length > 0 || !directStatus(sync.direct)?.peers) && <Devices sharing={sharing.all} onAll={onDevices} />}
       <Latest notify={notify} resend={resend} onAll={onHistory} />
       <OtherApps />
     </Screen>
