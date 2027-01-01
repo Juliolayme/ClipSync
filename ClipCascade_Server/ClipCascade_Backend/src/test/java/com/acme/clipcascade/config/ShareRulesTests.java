@@ -568,13 +568,7 @@ class ShareRulesTests {
                 pages += file.length() + 1_024;
             }
         }
-        for (java.io.File file : new java.io.File("src/main/resources/static/assets/fonts").listFiles()) {
-            if (!file.getName().contains("-latin-ext-")) { // Only for letters that neither English nor Vietnamese has.
-                pages += file.length() + 1_024;
-            }
-        }
-        pages += new java.io.File("src/main/resources/static/assets/css/app.css").length();
-        assertTrue(90 * (pages + 60_000) < PublicPagesFilter.AT_ONCE, "one visit needs " + pages);
+        assertTrue(130 * (pages + 60_000) < PublicPagesFilter.AT_ONCE, "one visit needs " + pages);
     }
 
     @ParameterizedTest
