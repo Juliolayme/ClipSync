@@ -81,18 +81,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 28, part: pause, n: -old-1}
-          - {api: 28, part: pause, n: -old-2}
-          - {api: 28, part: pause, n: -old-3}
-          - {api: 28, part: pause, n: -old-4}
-          - {api: 28, part: pause, n: -old-5}
-          - {api: 28, part: pause, n: -old-6}
+          - {api: 28, part: pause, n: -walkA-appB-1, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
+          - {api: 28, part: pause, n: -walkA-appB-2, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
+          - {api: 28, part: pause, n: -walkA-appB-3, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
+          - {api: 28, part: pause, n: -walkA-appB-4, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
+          - {api: 28, part: pause, n: -walkA-appB-5, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
+          - {api: 28, part: pause, n: -walkB-appA-1, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
+          - {api: 28, part: pause, n: -walkB-appA-2, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
+          - {api: 28, part: pause, n: -walkB-appA-3, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
+          - {api: 28, part: pause, n: -walkB-appA-4, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
+          - {api: 28, part: pause, n: -walkB-appA-5, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
     steps:
       # The app and the walk from before this look, to compare.
       - uses: actions/checkout@v4
-        with: {ref: 6af600e527e3f04349fd298e690d84505a5e2b56}
+        with: {ref: "${{ matrix.ref }}"}
       - uses: actions/download-artifact@v4
-        with: {name: clipcascade-android-trial, path: apks, run-id: 53004062150, github-token: "${{ github.token }}"}
+        with: {name: look-apk, path: apks, run-id: "${{ matrix.run }}", github-token: "${{ github.token }}"}
       - uses: actions/download-artifact@v4
         with: {name: look-server, path: server}
       # The app as it was before this look.
