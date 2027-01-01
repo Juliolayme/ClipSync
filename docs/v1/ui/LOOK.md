@@ -83,7 +83,16 @@ Work is on `feat/ui-glass` and its branches `feat/ui-glass-web`, `-android`, `-w
   - The corners and the rim of a surface are drawn once for each size, kind and theme and then copied (`Edges`); the middle is one plain rectangle. So a tile has one fill and no shadow.
   - The ends of a page, where it fades into the wall, are pictures too.
   - A row cuts nothing off at its round corners, except for a moment after a tap, for the spreading colour.
-- Numbers from the emulator of the workflow, which draws without a graphics chip, in milliseconds. The app before this look, this look as it was first (from an earlier run), and now, in turn with the app before on two machines (run 53186315141). The median of a frame while 500 rows are scrolled: 65 to 73, 121 to 150, 81 to 89; of the drawing alone: 37 to 43, about 75, 48 to 53. While the tabs are changed: 32 to 48, 150, 77 to 89; the drawing 29 to 35, 76, 47 to 53. What is left is the look itself: the blur takes about 6 of the 10 to 12 ms, the rest is the wall and seeing it through the tiles. Changing tabs also draws three times as many frames, because the drop, the button and the page move. On a phone with a graphics chip nobody has measured it yet.
+- Numbers from the emulator of the workflow, which draws without a graphics chip, in milliseconds, the app before this look and now on the same machine (three machines, runs 53186315141 and 53190592130; "first" is this look before this work, from an earlier run):
+
+  | Median | Before | First | Now |
+  |---|---|---|---|
+  | A frame while 500 rows are scrolled | 65 to 81 | 121 to 150 | 81 to 101 |
+  | Only the drawing of it | 37 to 50 | about 75 | 48 to 61 |
+  | A frame while the tabs are changed | 32 to 48 | 150 | 77 to 105 |
+  | Only the drawing of it | 29 to 37 | about 76 | 47 to 62 |
+
+  So scrolling still takes a fifth to a quarter longer than before, and that is the look itself: without any blur ("plain pane") it is 15 to 20 percent, and the rest is the wall and seeing it through the tiles. Changing tabs draws three times as many frames, because the drop, the button and the page move. Nobody has measured it yet on a phone, where a graphics chip does this work.
 - What did not help: hardware layers while a page comes in, a wall without transparency or in full size, a blur from an eighth of the size, and a picture in place of Android's shadow under the glass.
 - The plain pane: before Android 12, in battery saver, with high contrast text or more contrast, when blur is switched off for windows, on a device with little memory, and after an error. `adb logcat -s ClipLook` says which.
 - The ring on the first tab runs twice when the phone gets connected and then rests, also when somebody comes back to the tab. One that runs for ever would draw the glass of the tabs again and again.
