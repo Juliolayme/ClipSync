@@ -19,7 +19,6 @@ concurrency:
 
 jobs:
   tests:
-    if: false
     name: tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -33,7 +32,6 @@ jobs:
         working-directory: ClipCascade_Mobile/src
 
   build:
-    if: false
     name: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -74,42 +72,55 @@ jobs:
 
   walk:
     name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}${{ matrix.n }}
-    needs: [server]
+    needs: [build, server]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, part: full-history, n: -old-1}
-          - {api: 34, part: full-history, n: -old-2}
-          - {api: 34, part: full-history, n: -old-3}
-          - {api: 34, part: full-history, n: -old-4}
-          - {api: 34, part: full-history, n: -old-5}
-          - {api: 34, part: full-history, n: -old-6}
+          - {api: 34, part: ideas, n: -1, ideas: "none pic wall fade noclip layer pic,wall,fade,noclip,layer notile norim nowall noblur noshadow nodecor before none"}
+          - {api: 34, part: ideas, n: -2, ideas: "pic,wall,fade,noclip,layer none pic,wall,fade,noclip,layer,bigwall pic,wall,fade,noclip,layer,noblur pic,wall,fade,noclip,layer,notile pic,wall,fade,noclip,layer,nowall pic,wall,fade,noclip,layer,noshadow pic,wall,fade,noclip,layer,nodecor pic,wall,fade,noclip,noenter before pic,wall,fade,noclip,layer"}
+          - {api: 34, part: more}
+          - {api: 28, part: links}
+          - {api: 34, part: look}
+          - {api: 28, part: more}
+          - {api: 34, part: reading}
+          - {api: 34, part: snippets}
+          - {api: 30, part: short}
+          - {api: 34, part: screens}
     steps:
-      # The app and the walk from before this look, to compare.
       - uses: actions/checkout@v4
-        with: {ref: 6af600e527e3f04349fd298e690d84505a5e2b56}
       - uses: actions/download-artifact@v4
-        with: {name: clipcascade-android-trial, path: apks, run-id: 53004062150, github-token: "${{ github.token }}"}
+        with: {name: look-apk, path: apks}
       - uses: actions/download-artifact@v4
         with: {name: look-server, path: server}
-      # The app as it was before this look.
+      # The app as it is without this look, feat/next3.
       - uses: actions/download-artifact@v4
-        if: matrix.part == 'smooth'
-        with: {name: clipcascade-android-trial, path: before, run-id: 53004062150, github-token: "${{ github.token }}"}
+        if: matrix.part == 'smooth' || matrix.part == 'ideas'
+        with: {name: clipcascade-android-trial, path: before, run-id: 53137138566, github-token: "${{ github.token }}"}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "21"}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
       - run: pip install -q pillow -r ClipCascade_Desktop/src/requirements_linux_cli.txt
+      - name: What the pictures with text are made with
+        if: matrix.part == 'reading'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy fonts-noto-core fonts-liberation fonts-roboto-unhinted >/dev/null
+          pip install -q $(grep -E '^(Pillow|tesserocr)==' ClipCascade_Desktop/src/requirements_win.txt | cut -d';' -f1)
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Walk
-        continue-on-error: true
         env:
-          APK_BEFORE: ${{ matrix.part == 'smooth' && 'before/ClipCascade-trial.apk' || '' }}
+          APK_BEFORE: ${{ (matrix.part == 'smooth' || matrix.part == 'ideas') && 'before/ClipCascade-trial.apk' || '' }}
+          IDEAS: ${{ matrix.ideas }}
         run: scripts/v1/android_smoke.sh ${{ matrix.api }} apks/*.apk screens server/ClipCascade-Server-JRE_21.jar ${{ matrix.part }}
+      - name: Pictures
+        if: always()
+        run: python scripts/v1/ui/pictures_to_log.py screens "${{ matrix.part == 'look' && '.' || 'light|dark|large|200|more|sheet|undo|read|link|report|licen' }}" 1000
