@@ -130,7 +130,7 @@ class WebPagesTests {
     void anonymousVisitorsGetTheSignInPageAndItsFiles() throws Exception {
         assertEquals("/login", get("/").uri().getPath());
         for (String file : List.of("css/app.css", "js/strings.js", "js/i18n.js", "js/theme.js", "js/ui.js",
-                "js/login.js", "js/signup.js", "js/sha3.min.js", "images/icons.svg", "manifest.webmanifest")) {
+                "js/login.js", "js/signup.js", "js/sha3.min.js", "images/icons.svg", "manifest.webmanifest", "fonts/be-vietnam-pro-vietnamese-400.woff2", "fonts/OFL.txt")) {
             HttpResponse<String> response = get("/assets/" + file);
             assertEquals(200, response.statusCode(), file);
             assertEquals("/assets/" + file, response.uri().getPath(), file);
