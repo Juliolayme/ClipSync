@@ -29,6 +29,16 @@ const row = clip => {
 };
 
 let latest = 0;
+// Counts the frames from `first` to `last`, for the measurements.
+function countFrames(target, what, first, last) {
+  let times = null;
+  const step = now => { if (times) { times.push(now); requestAnimationFrame(step); } };
+  target.addEventListener(first, () => { if (!times) { times = []; requestAnimationFrame(step); } });
+  target.addEventListener(last, () => {
+    const done = times; times = null;
+    if (done?.length > 4) ask('frames', {what, count: done.length, seconds: (done.at(-1) - done[0]) / 1000, longest: Math.max(...done.slice(1).map((t, i) => t - done[i])) / 1000});
+  });
+}
 async function search() {
   const mine = ++latest, clips = await ask('list', {query: $('#query').value});
   if (mine === latest) { $('#list').replaceChildren(...clips.map(row)); document.documentElement.scrollTop = 0; $('.view').scrollTop = 0; open(clips[0]); }
@@ -47,6 +57,7 @@ function buildWindow({rail, actions}) {
   });
   $('.peek').append(el('button', {className: 'btn cta'}, icon('copy'), 'Sao chép'),
     el('div', {className: 'acts'}, ...actions.map(([name, text]) => el('button', name === 'trash' ? {className: 'bad'} : {}, icon(name), text))));
+  countFrames($('.drop-h'), 'drop', 'transitionrun', 'transitionend'); countFrames($('.view'), 'scroll', 'scroll', 'scrollend');
   $('#query').oninput = search;
   $('#list').onclick = event => { const clicked = event.target.closest('li'); if (clicked) open(clicked.clip); };
   return search();

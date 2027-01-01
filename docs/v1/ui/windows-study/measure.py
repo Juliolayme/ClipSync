@@ -62,13 +62,21 @@ class Eye:
 def until_still(eye, since, calm=1.2, limit=60, before=None, alive=lambda: True):
     """Seconds until the last picture was on the screen, and until the first change."""
     seen, last = [], before or eye.look()
+
+    def changed(one, other):
+        """The share of the points that differ. A blinking cursor stays below the limits."""
+        difference = ImageChops.difference(eye.picture(one).convert("L"), eye.picture(other).convert("L"))
+        return difference.point(lambda value: 255 * (value > 24)).histogram()[255] / (eye.size[0] * eye.size[1])
+    settled = time.perf_counter()
     while time.perf_counter() - since < limit:
         data = eye.look()
         now = time.perf_counter()
         if data != last:
-            seen.append((now, data))
+            if changed(data, last) > .0015:
+                settled = now
+                seen.append((now, data))
             last = data
-        elif seen and now - seen[-1][0] > calm:
+        elif seen and now - settled > calm:
             break
         elif not seen:
             if not alive():
@@ -76,14 +84,8 @@ def until_still(eye, since, calm=1.2, limit=60, before=None, alive=lambda: True)
             time.sleep(.001)
     if not seen:
         return None, None
-    final = eye.picture(seen[-1][1]).convert("L")
-    everything = final.size[0] * final.size[1]
-
-    def differs(data):
-        changed = ImageChops.difference(eye.picture(data).convert("L"), final).point(lambda value: 255 * (value > 24))
-        return changed.histogram()[255] / everything > .004  # A blinking cursor does not count.
     done = len(seen) - 1
-    while done > 0 and not differs(seen[done - 1][1]):
+    while done > 0 and changed(seen[done - 1][1], last) > .004:
         done -= 1
     return seen[done][0] - since, seen[0][0] - since
 
@@ -397,11 +399,25 @@ def measure(name, executable, out):
                 with part("panel spoken"):
                     result["panel spoken"] = read_aloud(window(win.TRAY_TITLE), out / f"{name}-tray-spoken.txt")
     if name == "web":
+        with part("rest"), Program(executable, log, "--hidden", "--rest") as program:
+            time.sleep(14)
+            result["memory hidden, resting"] = memory(program.process.pid)
+            shown = []
+            for _ in range(5):
+                before = eye.look()
+                drawn, first = until_still(eye, signal("show"), before=before, limit=15)
+                shown.append((round(1000 * first), round(1000 * drawn)))
+                signal("hide")
+                time.sleep(5)
+            result["show from rest ms"] = shown
+            result["memory hidden again, resting"] = memory(program.process.pid)
         with part("without WebView2"), Program(executable, log, WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="C:\\none"):
             time.sleep(8)
             ImageGrab.grab().save(out / "web-no-runtime.png")
+    words = log.read_text(encoding="utf-8", errors="replace")
+    result["own count"] = [line[7:] for line in words.splitlines() if line.startswith("FRAMES")]
     print("--- log of", name, "---", flush=True)
-    print(log.read_text(encoding="utf-8", errors="replace")[-6000:], flush=True)
+    print(words[-3500:], flush=True)
     return result
 
 

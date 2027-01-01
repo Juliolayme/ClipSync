@@ -48,13 +48,17 @@ jobs:
         working-directory: docs/v1/ui/windows-study
         run: |
           mkdir -p web/look && cp -r ../mockup/look.css ../mockup/screens.css ../mockup/fonts.css ../mockup/fonts web/look/
+          mkdir -p "$RUNNER_TEMP/work"
           pack() { python -m PyInstaller --onefile --console --noconfirm --log-level WARN --distpath "$RUNNER_TEMP/exe" --workpath "$RUNNER_TEMP/work" --specpath "$RUNNER_TEMP/work" "$@"; }
           here=$(cygpath -w "$PWD")
           pack --name study-now --paths ../../../../ClipCascade_Desktop/src now.py &
           pack --name study-tk --add-data "$here\\icons;icons" tk_glass.py &
           pack --name study-web --add-data "$here\\web;web" web_glass.py &
-          pack --name study-qt --add-data "$here\\icons;icons" qt_glass.py &
+          pack --name study-qt-whole --add-data "$here\\icons;icons" qt_glass.py &
           wait
+          # The same without the parts of Qt that no window here uses.
+          sed "s#study-qt-whole#study-qt#; s#^pyz = #import sys; sys.path.insert(0, '$(cygpath -m "$PWD")'); import qt_parts; a.binaries, a.datas = qt_parts.needed(a.binaries), qt_parts.needed(a.datas)\n&#" "$RUNNER_TEMP/work/study-qt-whole.spec" > "$RUNNER_TEMP/work/study-qt.spec"
+          python -m PyInstaller --noconfirm --log-level WARN --distpath "$RUNNER_TEMP/exe" --workpath "$RUNNER_TEMP/work" "$RUNNER_TEMP/work/study-qt.spec"
           ls -l "$RUNNER_TEMP/exe"
           for name in web qt; do echo "--- largest in $name"; pyi-archive_viewer -l "$RUNNER_TEMP/exe/study-$name.exe" | sort -t, -k2 -n -r | head -14; done
       - name: Measure them
@@ -94,7 +98,8 @@ jobs:
           - {with: nothing, modules: ""}
           - {with: web, modules: "'webview', 'webview.platforms.winforms', 'webview.platforms.edgechromium',"}
           - {with: qt-widgets, modules: "'PySide6.QtWidgets',"}
-          - {with: qt-quick, modules: "'PySide6.QtWidgets', 'PySide6.QtQuick', 'PySide6.QtQuickEffects',"}
+          - {with: qt-widgets-needed, modules: "'PySide6.QtWidgets',", trim: "yes"}
+          - {with: qt-quick, modules: "'PySide6.QtWidgets', 'PySide6.QtQuick',"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -106,11 +111,13 @@ jobs:
         working-directory: ClipCascade_Desktop/src
         env:
           MODULES: ${{ matrix.modules }}
+          TRIM: ${{ matrix.trim }}
         run: |
           python -m pip install -q --upgrade pip
           pip install -q pyinstaller -r requirements_win.txt
           if [ -n "$MODULES" ]; then pip install -q -r ../../docs/v1/ui/windows-study/requirements.txt; fi
           sed -i "s/hiddenimports=\[/hiddenimports=[$MODULES/" ClipCascade_win.spec
+          if [ -n "$TRIM" ]; then sed -i "s#^pyz = #import sys; sys.path.insert(0, '../../docs/v1/ui/windows-study'); import qt_parts; a.binaries, a.datas = qt_parts.needed(a.binaries), qt_parts.needed(a.datas)\n&#" ClipCascade_win.spec; fi
           grep hiddenimports ClipCascade_win.spec
           python -m PyInstaller ClipCascade_win.spec --noconfirm --log-level ERROR
           echo "SIZE ${{ matrix.with }} $(stat -c %s dist/ClipCascade.exe)"

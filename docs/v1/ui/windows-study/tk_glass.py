@@ -72,7 +72,7 @@ class Rows(tk.Canvas):
         self.badges["image"] = look.photo("kind image", draw.landscape())
         self.pins = {on: look.photo(f"pin {on}", draw.icon("pin", 20, win.rgb(look.colors["tint" if on else "muted"])))
                      for on in (True, False)}
-        self.items, self.offset, self.fitted = [], 0, {}
+        self.items, self.offset, self.fitted, self.frames = [], 0, {}, win.Frames("scroll")
 
     def show(self, items):
         self.items, self.offset = items, 0
@@ -82,6 +82,8 @@ class Rows(tk.Canvas):
         limit = max(0, len(self.items) * (ROW + GAP) - self.place_at[3])
         self.offset = max(0, min(limit, self.offset + pixels))
         self.redraw()
+        self.update_idletasks()
+        self.frames.tick()
 
     def redraw(self):
         self.delete("row")
@@ -124,6 +126,7 @@ class History:
         drop, out = draw.pane((170, 46), 16, colors["tile2"], dark, rim=False)
         self.drop_top = 70 - out
         self.at = 1.0
+        self.frames = win.Frames("drop")
         self.drop = page.create_image(10 - out, self.drop_top + 46, anchor="nw", image=look.photo("drop", drop))
         self.parts = []
         for number, (name, text) in enumerate(RAIL):
@@ -166,7 +169,7 @@ class History:
         self.choose(1)
         self.search()
         root.update_idletasks()
-        self.handle = win.user32.GetParent(root.winfo_id())
+        self.handle = int(root.wm_frame(), 16)  # GetParent does not know it yet while the window is hidden.
         root.resizable(False, False)  # Every picture would have to be drawn again at every step of a resize.
         win.dress(self.handle, dark, caption=wall.getpixel((400, 0)))
 
@@ -189,6 +192,8 @@ class History:
             share = min(1, (time.perf_counter() - since) / SLIDE)
             self.at = start + (end - start) * (draw.ease(share) if share < 1 else 1)
             self.page.coords(self.drop, 2, self.drop_top + round(46 * self.at))
+            self.page.update_idletasks()
+            self.frames.tick()
             if share < 1:
                 self.root.after(4, step)
         step()

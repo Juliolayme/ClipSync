@@ -14,5 +14,5 @@ for number in range(0, width, 90):
     page.create_rectangle(number, 0, number + 90, height, fill=COLORS[number // 90 % len(COLORS)], width=0)
 for line in range(0, height, 46):
     page.create_text(20 + line % 70, line, anchor="nw", text="Nội dung của cửa sổ phía sau " * 9, font=("Segoe UI", 15), fill="#111111")
-root.lower()
+root.lift()
 root.mainloop()

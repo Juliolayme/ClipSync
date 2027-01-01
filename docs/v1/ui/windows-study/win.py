@@ -2,6 +2,7 @@
 import argparse
 import ctypes
 import threading
+import time
 from ctypes import wintypes
 
 user32, kernel32, dwmapi = ctypes.windll.user32, ctypes.windll.kernel32, ctypes.windll.dwmapi
@@ -33,6 +34,7 @@ def options():
     parser.add_argument("--hidden", action="store_true", help="wait for the event before showing anything")
     parser.add_argument("--tray", choices=("acrylic", "still"), default="still",
                         help="what is behind the panel: Windows' own acrylic, or a still picture of the screen, blurred")
+    parser.add_argument("--rest", action="store_true", help="web only: a hidden window gives back memory")
     return parser.parse_args()
 
 
@@ -75,6 +77,29 @@ def on_event(name, action):
         while kernel32.WaitForSingleObject(handle, 0xFFFFFFFF) == 0:
             action()
     threading.Thread(target=wait, daemon=True).start()
+
+
+class Frames:
+    """Counts what was drawn in one go, and says so once nothing has moved for a while."""
+
+    def __init__(self, name):
+        self.name, self.times = name, []
+
+    def tick(self):
+        self.times.append(time.perf_counter())
+        if len(self.times) == 1:
+            threading.Thread(target=self._tell, daemon=True).start()
+
+    def _tell(self):
+        while time.perf_counter() - self.times[-1] < .3:
+            time.sleep(.05)
+        times, self.times = self.times, []
+        tell_frames(self.name, len(times), times[-1] - times[0], max((b - a for a, b in zip(times, times[1:])), default=0))
+
+
+def tell_frames(name, count, seconds, longest):
+    if count > 4:
+        print(f"FRAMES {name} {count} in {seconds:.2f} s: {(count - 1) / seconds:.0f} a second, longest gap {1000 * longest:.0f} ms", flush=True)
 
 
 def tray_place():

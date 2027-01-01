@@ -7,6 +7,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import threading
 import time
 
 import win
@@ -28,15 +29,18 @@ def main():
     from webview.platforms import edgechromium
     from System import Action
     from System.Drawing import Color
-    from Microsoft.Web.WebView2.Core import CoreWebView2HostResourceAccessKind as Access
+    from Microsoft.Web.WebView2.Core import CoreWebView2HostResourceAccessKind as Access, CoreWebView2MemoryUsageTargetLevel as Level
 
     ready = edgechromium.EdgeChrome.on_webview_ready
     windows = {}
 
     def on_webview_ready(self, sender, args):
         if not args.IsSuccess:
-            print("WebView2 did not start:", args.InitializationException, flush=True)
-            return ready(self, sender, args)
+            # It is registered but broken, or an administrator has forbidden it. pywebview would leave an empty window.
+            print("WebView2 did not start:", str(args.InitializationException)[:200], flush=True)
+            self.form.Hide()
+            win.user32.MessageBoxW(None, "WebView2 không mở được. App sẽ dùng cửa sổ kiểu cũ.", "ClipCascade study", 0x40)
+            os._exit(3)
         core = sender.CoreWebView2
         core.SetVirtualHostNameToFolderMapping(HOST, str(PAGES), Access.DenyCors)
         ready(self, sender, args)
@@ -71,6 +75,8 @@ def main():
             return find(str(request.get("query", "")))
         if operation == "drawn":
             print(f"drawn {time.time() - STARTED:.3f} s after the first line; an attack gets {request['probe']}", flush=True)
+        elif operation == "frames":
+            win.tell_frames(request["what"], request["count"], request["seconds"], request["longest"])
         elif operation == "ready":
             form = browser.form
             form.Show()
@@ -82,7 +88,11 @@ def main():
         window.native.BeginInvoke(Action(action))
 
     def tell(window, **message):
-        later(window, lambda: window.native.webview.CoreWebView2.PostWebMessageAsJson(json.dumps(message)))
+        def send():
+            core = window.native.webview.CoreWebView2
+            if core is not None:  # Otherwise the page is still to come, and puts the focus right itself.
+                core.PostWebMessageAsJson(json.dumps(message))
+        later(window, send)
 
     wall = win.LOOK[options.dark]["walls"]
     # The title bar takes the colour that the wall has below it.
@@ -113,8 +123,24 @@ def main():
     main_window.events.before_show += dress_main
     tray.events.before_show += dress_tray
 
+    def rest(window):
+        """A hidden window gives back what it can. Showing it wakes it up again."""
+        def act():
+            core = window.native.webview.CoreWebView2
+            if options.rest and core is not None and not window.native.Visible:
+                core.MemoryUsageTargetLevel = Level.Low
+                core.TrySuspendAsync()
+        threading.Timer(3, lambda: later(window, act)).start()
+
+    def wake(window):
+        core = window.native.webview.CoreWebView2
+        if options.rest and core is not None:
+            core.Resume()
+            core.MemoryUsageTargetLevel = Level.Normal
+
     def show():
         def act():
+            wake(main_window)
             main_window.native.Show()
             main_window.native.Activate()
             main_window.native.webview.Focus()
@@ -122,6 +148,7 @@ def main():
         tell(main_window, event="focus")
 
     def show_tray():
+        later(tray, lambda: wake(tray))
         picture = None
         if options.tray == "still":
             with io.BytesIO() as packed:
@@ -132,6 +159,7 @@ def main():
     def hide():
         for window in windows.values():
             later(window, window.native.Hide)
+            rest(window)
 
     win.on_event("show", show)
     win.on_event("tray", show_tray)
@@ -141,6 +169,10 @@ def main():
         if not options.hidden:
             main_window.events.shown.wait(20)
             show()
+        elif options.rest:
+            time.sleep(3)
+            rest(main_window)
+            rest(tray)
 
     storage = os.path.join(tempfile.gettempdir(), "ccstudy-webview")
     webview.start(begin, gui="edgechromium", private_mode=True, storage_path=storage)

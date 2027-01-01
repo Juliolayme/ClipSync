@@ -118,10 +118,13 @@ class Pane(QWidget):
         super().__init__(parent)
         self.setGeometry(*place)
         self.radius, self.fill, self.dark, self.rim = radius, fill, dark, rim
+        self.frames = None
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         paint_pane(painter, self.rect(), self.radius, self.fill, self.dark, self.rim)
+        if self.frames:
+            self.frames.tick()
 
 
 def label(parent, text, x, y, made, color, width=None):
@@ -137,8 +140,18 @@ def label(parent, text, x, y, made, color, width=None):
     return words
 
 
+class Rows(QListView):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.frames = win.Frames("scroll")
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        self.frames.tick()
+
+
 def rows_view(parent, place, delegate, rows):
-    view = QListView(parent)
+    view = Rows(parent)
     view.setGeometry(*place)
     model = Model()
     model.show(rows)
@@ -164,6 +177,7 @@ class History(QWidget):
         half, body, small = font(15, QFont.Weight.DemiBold), font(15), font(13)
         label(self, "ClipCascade", 60, 25, half, colors["ink"])
         self.drop = Pane(self, (10, 116, 170, 46), 16, colors["tile2"], dark, rim=False)
+        self.drop.frames = win.Frames("drop")
         self.parts = []
         for number, (name, text) in enumerate(RAIL):
             button = QPushButton(text, self)
