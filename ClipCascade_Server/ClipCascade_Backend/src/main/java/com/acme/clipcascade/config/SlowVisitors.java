@@ -47,6 +47,9 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
     private static final long UNWANTED_WAIT = Duration.ofSeconds(10).toNanos();
     private static final long MOST_UNWANTED = 9 << 20;
 
+    /** The longest name there is. An answer that leads to another page repeats it, and has to fit on its way unread. */
+    private static final int LONGEST_HOST = 253;
+
     static final String RETRY_AFTER_SECONDS = "5";
     private static final String VISIT = SlowVisitors.class.getName();
 
@@ -63,12 +66,18 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
 
     @Override
     public void customize(TomcatServletWebServerFactory factory) {
-        factory.addConnectorCustomizers(connector -> connector.addLifecycleListener(event -> {
-            if (Lifecycle.AFTER_INIT_EVENT.equals(event.getType())) {
-                ProtocolHandler protocol = connector.getProtocolHandler();
-                protocol.setAdapter(new Door(protocol.getAdapter()));
-            }
-        }));
+        factory.addConnectorCustomizers(connector -> {
+            connector.addLifecycleListener(event -> {
+                if (Lifecycle.AFTER_INIT_EVENT.equals(event.getType())) {
+                    ProtocolHandler protocol = connector.getProtocolHandler();
+                    protocol.setAdapter(new Door(protocol.getAdapter()));
+                }
+            });
+            // Words around the pieces of a body. Nobody needs them, and Tomcat reads all of them, 8 KiB, before a Visit
+            // sees how long it took. 1 is the least for those at the end, because 0 is no limit there.
+            connector.setProperty("maxExtensionSize", "0");
+            connector.setProperty("maxTrailerSize", "1");
+        });
     }
 
     /**
@@ -114,7 +123,7 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
         private boolean takesPlace() {
             if (place == null) {
                 request.action(ActionCode.REQ_HOST_ADDR_ATTRIBUTE, request);
-                String address = ipAddressResolver.limitKey(request.remoteAddr().toString(),
+                String address = ipAddressResolver.placeKey(request.remoteAddr().toString(),
                         Collections.list(request.getMimeHeaders().values(IpAddressResolver.HEADER)));
                 place = enter(address) ? address : null;
             }
@@ -208,12 +217,14 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
         @Override
         public void service(Request request, Response response) throws Exception {
             Visit visit = new Visit(request, response);
+            if (request.serverName().getLength() > LONGEST_HOST) {
+                refuse(request, response, HttpStatus.BAD_REQUEST);
+                return;
+            }
             if (!request.isFinished() && !visit.takesPlace()) { // Before anybody makes a session for it.
-                response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
                 response.setHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
-                response.setContentLength(0);
-                request.action(ActionCode.DISABLE_SWALLOW_INPUT, null);
-                return; // Tomcat sends it, and closes the connection without reading the body.
+                refuse(request, response, HttpStatus.SERVICE_UNAVAILABLE);
+                return;
             }
             request.setInputBuffer(visit);
             request.setAttribute(VISIT, visit);
@@ -224,6 +235,13 @@ public class SlowVisitors implements WebServerFactoryCustomizer<TomcatServletWeb
                 request.setInputBuffer(visit.body); // Tomcat uses it again for the next request.
                 visit.leaves();
             }
+        }
+
+        /** Tomcat sends it, and closes the connection when there is a body, without reading that. */
+        private static void refuse(Request request, Response response, HttpStatus status) {
+            response.setStatus(status.value());
+            response.setContentLength(0);
+            request.action(ActionCode.DISABLE_SWALLOW_INPUT, null);
         }
 
         @Override

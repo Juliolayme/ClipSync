@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
@@ -152,12 +153,19 @@ class SlowVisitorsTests {
         }
     }
 
-    @Test
-    void whoeverNeverReadsTakesNobodyTheServer() throws Exception {
+    static List<String> requestsWithLongAnswers() {
+        return List.of("GET /assets/images/logo.png HTTP/1.1\r\nHost: localhost\r\n",
+                // Any cookie passes for a sign-in at first, and the way to the sign-in page names the host.
+                "GET /held HTTP/1.1\r\nCookie: a=b\r\nHost: " + "a".repeat(6_000) + "\r\n");
+    }
+
+    @ParameterizedTest
+    @MethodSource("requestsWithLongAnswers")
+    void whoeverNeverReadsTakesNobodyTheServer(String request) throws Exception {
         start();
-        String picture = "GET /assets/images/logo.png HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.1\r\n\r\n";
+        String one = request + "X-Forwarded-For: 203.0.113.1\r\n\r\n";
         for (int i = 0; i < SOCKETS; i++) {
-            sockets.add(ask("203.0.113.1", picture.repeat(20) + HEALTH, ""));
+            sockets.add(ask("203.0.113.1", one.repeat(20) + HEALTH, ""));
         }
         for (int i = 0; i < 4; i++) {
             Thread.sleep(1_000);
@@ -196,6 +204,19 @@ class SlowVisitorsTests {
         Thread.sleep(1_000);
         answersAtOnce("200", "192.0.2.1", HEALTH, "");
         assertEquals(0, ReflectionTestUtils.getField(server.getBean(SlowVisitors.class), "takenByAll"));
+    }
+
+    /** A line at home often gets 256 networks of IPv6, and a rented server even more. All of them are one visitor here. */
+    @Test
+    void manyNetworksOfOneLineAreOneAddress() throws Exception {
+        start();
+        for (int i = 0; i < SOCKETS; i++) {
+            sockets.add(ask("2001:db8:0:" + Integer.toHexString(i) + "::1", LOGIN + "Content-Length: 1000000\r\n", "x"));
+        }
+        drip();
+        Thread.sleep(2_000);
+        answersAtOnce("200", "192.0.2.1", HEALTH, "");
+        answersAtOnce("200", "2001:db8:1::1", HEALTH, "");
     }
 
     /** People in one mobile network, whose body comes a moment after the head. */
@@ -243,6 +264,20 @@ class SlowVisitorsTests {
             String said = said(slow);
             assertTrue(said.startsWith("HTTP/1.1 302"), said);
             assertEquals("", said(crawling), "cut like a line that breaks");
+        }
+    }
+
+    /** Around the pieces of a body there is room for words that nobody needs. Those are read in one go, however slowly they come. */
+    @ParameterizedTest
+    @ValueSource(strings = { "1;", "1\r\na\r\n0\r\nX-A: " })
+    void whatStandsAroundABodyMayNotTakeLongerThanTheBody(String beginning) throws Exception {
+        start();
+        ReflectionTestUtils.setField(server.getBean(SlowVisitors.class), "longestWait", Duration.ofSeconds(2).toNanos());
+        try (Socket crawling = ask("192.0.2.1", LOGIN + "Transfer-Encoding: chunked\r\n", beginning)) {
+            sockets.add(crawling);
+            drip();
+            String said = said(crawling);
+            assertFalse(said.startsWith("still open"), said);
         }
     }
 

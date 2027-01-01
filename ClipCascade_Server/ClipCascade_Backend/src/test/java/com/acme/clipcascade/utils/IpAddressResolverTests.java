@@ -2,6 +2,8 @@ package com.acme.clipcascade.utils;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.List;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -130,6 +132,14 @@ class IpAddressResolverTests {
     void addressesOfOneConnectionCountAsOne(String one, String other, boolean same) {
         IpAddressResolver resolver = new IpAddressResolver("", "none");
         assertEquals(same, resolver.limitKey(request(one)).equals(resolver.limitKey(request(other))));
+    }
+
+    @Test
+    void forPlacesAllNetworksOfOneLineCountAsOne() {
+        IpAddressResolver resolver = new IpAddressResolver("", "none");
+        assertEquals("2001:db8:1::/48", resolver.placeKey("2001:db8:1:2::1", List.of()));
+        assertEquals("2001:db8:1::/48", resolver.placeKey("127.0.0.1", List.of("2001:db8:9::9, 2001:db8:1:ff::1")));
+        assertEquals("203.0.113.7", resolver.placeKey("203.0.113.7", List.of("192.0.2.1")));
     }
 
     @Test
