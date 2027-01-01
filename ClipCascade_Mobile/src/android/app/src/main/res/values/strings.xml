@@ -13,6 +13,7 @@
     <string name="quick_send_not_connected">Not sent: the phone is not connected to the server yet. Try again in a moment.</string>
     <string name="quick_send_empty">There is nothing to send. Copy something first.</string>
     <string name="quick_send_sensitive">The app you copied from marked this as private, for example a password. Send it to your other devices? It will not be kept in the history.</string>
+    <string name="quick_send_maybe_sensitive">This may be a one-time code, a card number or a key, and your settings keep such content here. Send it to your other devices? It will not be kept in the history.</string>
     <string name="quick_send_no_device">Not sent: none of your other devices is connected right now.</string>
     <string name="quick_send_too_large">Not sent: this is larger than the size limit.</string>
     <string name="quick_send_type_off">Not sent: sending this kind of content is turned off in Settings.</string>

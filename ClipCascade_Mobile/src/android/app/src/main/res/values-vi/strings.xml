@@ -11,6 +11,7 @@
     <string name="quick_send_not_connected">Chưa gửi: điện thoại chưa kết nối xong với máy chủ. Thử lại sau giây lát.</string>
     <string name="quick_send_empty">Chưa có gì để gửi. Hãy chép nội dung trước.</string>
     <string name="quick_send_sensitive">Ứng dụng bạn vừa chép đánh dấu nội dung này là riêng tư, ví dụ mật khẩu. Gửi sang thiết bị khác của bạn? Nội dung sẽ không lưu vào lịch sử.</string>
+    <string name="quick_send_maybe_sensitive">Nội dung này có thể là mã OTP, số thẻ hoặc khóa. Cài đặt của bạn đang giữ nội dung như vậy lại trên máy này. Vẫn gửi sang thiết bị khác của bạn? Nội dung sẽ không lưu vào lịch sử.</string>
     <string name="quick_send_no_device">Chưa gửi: hiện không có thiết bị nào khác của bạn đang kết nối.</string>
     <string name="quick_send_too_large">Chưa gửi: nội dung vượt giới hạn dung lượng.</string>
     <string name="quick_send_all_off">Chưa gửi: bạn đã tắt gửi trong Cài đặt.</string>

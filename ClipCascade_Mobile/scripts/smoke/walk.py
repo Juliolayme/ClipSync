@@ -4232,6 +4232,115 @@ class Walk:
         tap_dialog(t("snippets.delete"))
         wait_gone("Hen gap")
 
+    # The filter, undo, content that may be sensitive, and the file for reporting a fault (docs/v1/GROUP5.md).
+
+    def history_files(self):
+        return shell("ls", f"{self.folder}/no_backup/history").split()
+
+    def only_some_of_the_history(self):
+        note, pinned, link = "Mua sữa và bánh mì", "Số nhà 12 ngõ 5", "https://example.com/bai-viet"
+        size = t("history.imageSize", width=90, height=60)
+        for value in (note, pinned, link):
+            self.peer.send(value)
+        self.peer.send(gradient_png(90, 60), "image")
+        open_tab("history")
+        wait_for(size)
+        tap_node(self.pin_button(pinned, "history.pin"))
+        wait_until(lambda nodes: any(n.text.startswith(t("history.pinned")) for n in nodes), "the pin")
+        shown = {"all": (note, pinned, link, size), "text": (note, pinned), "link": (link,), "image": (size,), "pinned": (pinned,)}
+        for name in ("text", "link", "image", "pinned", "all"):
+            tap(t(f"filter.{name}"))
+            wait_until(lambda nodes: {one for one in shown["all"] if find(nodes, one)} == set(shown[name]), f"only {name}")
+            print("ok: the filter", name)
+        # Together with the search, and a way out of an empty result.
+        tap(t("filter.image"))
+        enter(t("history.search"), "sua")
+        hide_keyboard()
+        wait_for(t("filter.on", filter=t("filter.image")))
+
+        def nothing_found():
+            open_tab("history")  # For another size of text Android opens the screens anew, with everything shown.
+            tap_node(reveal(t("filter.image")))
+            enter(t("history.search"), "zzzz")
+            hide_keyboard()
+            reveal(t("filter.off"))
+
+        nothing_found()
+        looks("history-filter-empty", nothing_found)
+        enter(t("history.search"), "sua")
+        hide_keyboard()
+        tap_node(reveal(t("filter.off")))
+        reveal(note)
+        tap_node(reveal(t("history.clearSearch")))
+        hide_keyboard()
+        # It is still chosen after a look at another tab.
+        tap_node(reveal(t("filter.link")))
+        open_tab("home")
+        open_tab("history")
+        wait_for(link)
+        nodes = screen("history-filter", "light")
+        if find(nodes, note):
+            problem("The filter was forgotten on the way to another tab")
+        tap(t("filter.all"))
+        wait_for(note)
+
+    def delete(self, item):
+        self.more_of(item)
+        tap(t("history.delete"))
+
+    def deleting_can_be_taken_back(self):
+        # So that there is time to read the screen. Before Android 10 it stays at 8 seconds.
+        shell("settings", "put", "secure", "accessibility_interactive_ui_timeout_ms", "30000")
+        try:
+            self.delete_and_take_back()
+        finally:
+            shell("settings", "put", "secure", "accessibility_interactive_ui_timeout_ms", "8000")
+
+    def delete_and_take_back(self):
+        pinned, long = "Số nhà 12 ngõ 5", "Biên bản " + "cuộc họp buổi sáng " * 90
+        self.peer.send(long)
+        open_tab("home")
+        open_tab("history")  # The time is asked for when the list opens.
+        wait_until(lambda nodes: any(n.text.startswith("Biên bản") for n in nodes), "the long text")
+        as_root()
+        kept = {name for name in self.history_files() if name.endswith(".txt")}
+        before = [n.text for n in read_nodes() if n.text in (pinned, "Mua sữa và bánh mì")]
+        self.delete(pinned)
+        undo = wait_for(t("history.undo"))
+        if SDK >= 29:
+            nodes = screen("history-undo", "light")
+            if find(nodes, pinned):
+                problem("A deleted item is still in the list")
+        tap_node(undo)
+        wait_for(pinned)
+        wait_gone(t("history.undo"))
+        nodes = read_nodes()
+        if [n.text for n in nodes if n.text in before] != before or not any(n.text.startswith(t("history.pinned")) for n in nodes):
+            problem("An item that was brought back is not in its place, or not pinned any more")
+        # Without that it goes for good, file and all.
+        start = next(n.text for n in nodes if n.text.startswith("Biên bản"))
+        self.delete(start)
+        wait_for(t("history.undo"))
+        if {name for name in self.history_files() if name.endswith(".txt")} != kept:
+            problem("The file of a deleted item went before the time was over")
+        wait_gone(t("history.undo"), timeout=45)
+        gone = kept - set(self.history_files())
+        if len(gone) != 1 or find(read_nodes(), start):
+            problem(f"Not deleted after the time was over: {gone}")
+        # Android ends the app while the line is there: it is deleted, and not back.
+        self.delete(pinned)
+        wait_for(t("history.undo"))
+        shell("kill", "-9", shell("pidof", APP).strip())
+        time.sleep(1)
+        launch()
+        open_tab("history")
+        wait_for("Mua sữa và bánh mì", timeout=60)
+        if find(read_nodes(), pinned) or find(read_nodes(), t("history.undo")):
+            problem("What was deleted just before the app ended is back")
+        print("ok: deleted also when the app ends meanwhile")
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
 
@@ -5281,6 +5390,7 @@ class Walk:
         the_pause_runs_out_by_itself,
         snippets_survive_everything,
     ]
+    PARTS["more"] = [sign_in_and_start_sync, only_some_of_the_history, deleting_can_be_taken_back]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,

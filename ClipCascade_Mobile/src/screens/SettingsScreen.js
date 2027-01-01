@@ -3,6 +3,7 @@ import {Alert, Linking} from 'react-native';
 import notifee from '@notifee/react-native';
 import {Banner, Body, Button, Card, Choices, Heading, Screen, Small, SwitchRow, TextButton} from '../components/ui';
 import {BackgroundSettings, ClipboardSettings, FileSharingSettings, NotificationSettings} from '../components/settings';
+import SensitiveSettings from '../components/sensitive';
 import {setLanguage, useLanguage, useT} from '../I18n';
 import {APP_VERSION} from '../AppVersion';
 
@@ -15,7 +16,7 @@ const updateResult = ({result, newer, version}, t) => {
 };
 
 export default function SettingsScreen({
-  settings, account, history, sharing, tile, restart, update, links, notify, onSignOut, onMove, onOpenDevices, onOpenGuide, advancedOpen, onAdvanced,
+  settings, account, history, sensitive, sharing, tile, restart, update, links, notify, onSignOut, onMove, onOpenDevices, onOpenGuide, advancedOpen, onAdvanced,
 }) {
   const t = useT();
   const {override} = useLanguage();
@@ -107,6 +108,7 @@ export default function SettingsScreen({
         )}
       </Card>
 
+      <SensitiveSettings sensitive={sensitive} />
       <ClipboardSettings settings={settings} />
       <FileSharingSettings settings={settings} sharing={sharing} />
       <NotificationSettings settings={settings} />

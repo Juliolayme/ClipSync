@@ -80,6 +80,7 @@ NativeModules.NativeBridgeModule = {
   // Clipboard and shares
   cancelClipboardReadsSync: () => 0,
   copyTextToClipboard: jest.fn(async text => { phone.clipboard.push(text); }),
+  copySensitiveTextToClipboard: jest.fn(async text => { phone.clipboard.push(text); }),
   copyBase64ImageToClipboardUsingCache: jest.fn(async () => {}),
   copyHistoryImageToClipboard: jest.fn(async () => {}),
   forgetClipboardImage: jest.fn(async () => {}),
@@ -119,6 +120,7 @@ NativeModules.AppTools = {
   setLanguage: jest.fn(async () => {}),
   sendClipboard: jest.fn(async () => 'sent'),
   finishSend: (id, result) => { phone.finishedSends[id] = result; },
+  setScreenPrivate: jest.fn(),
   requestAddTile: jest.fn(async () => 'added'),
 };
 
