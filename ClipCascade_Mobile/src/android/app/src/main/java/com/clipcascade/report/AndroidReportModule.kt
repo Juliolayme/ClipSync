@@ -74,7 +74,13 @@ class AndroidReportModule(private val context: ReactApplicationContext) : ReactC
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && isGranted(Manifest.permission.READ_LOGS)) return@run null
         val process = ProcessBuilder("logcat", "-d", "-v", "threadtime", "--pid=${Process.myPid()}", "-t", "$MAX_LINES")
             .redirectErrorStream(true).start()
-        val stop = thread(isDaemon = true) { if (!process.waitFor(WAIT_SEC, TimeUnit.SECONDS)) process.destroy() }
+        val stop = thread(isDaemon = true) {
+            try {
+                if (!process.waitFor(WAIT_SEC, TimeUnit.SECONDS)) process.destroy()
+            } catch (_: InterruptedException) {
+                // The log has been read.
+            }
+        }
         try {
             val lines = Arguments.createArray()
             process.inputStream.bufferedReader().useLines { all -> all.forEach { lines.pushString(it.take(MAX_LENGTH)) } }

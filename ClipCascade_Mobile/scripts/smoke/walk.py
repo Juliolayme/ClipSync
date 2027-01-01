@@ -4469,7 +4469,7 @@ class Walk:
 
     def it_leaves_after_ten_minutes_also_while_the_app_is_closed(self):
         kind, card = t("sensitive.kind.otp"), t("sensitive.kind.card")
-        self.peer.send("Your verification code is 571 204")
+        self.peer.send("Your verification code is 604 218")  # another one: what it has just sent is no news to the phone
         self.peer.send("4242 4242 4242 4242")
         open_tab("history")
         wait_for(card)
@@ -4509,7 +4509,7 @@ class Walk:
         for wanted in [t(f"report.part.{name}") for name in ("version", "system", "language", "settings", "connection", "errors", "permissions", "room", "log")]:
             if f"== {wanted}\n" not in report:
                 problem(f"Not in the report: {wanted}")
-        for secret in ("10.0.2.2", "admin", self.password, self.digits, "571", "Ở giữa", shell("getprop", "ro.product.model").strip()):
+        for secret in ("10.0.2.2", "admin", self.password, self.digits, "571", "604 218", "Ở giữa", shell("getprop", "ro.product.model").strip()):
             if secret in report:
                 problem(f"In the report: {secret}")
         if "FileSharing: Connected" not in report:
