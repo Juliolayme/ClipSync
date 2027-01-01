@@ -4,7 +4,7 @@ name: V1 Reading trial
 on:
   workflow_dispatch:
   push:
-    branches: [feat/v1-app, feat/next3, feat/review-3150-phone]
+    branches: [feat/v1-app, feat/next3, feat/kit-3150]
     paths:
       - "ClipCascade_Desktop/src/ocr/**"
       - "ClipCascade_Desktop/src/tessdata/**"
