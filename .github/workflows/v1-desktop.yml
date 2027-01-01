@@ -11,6 +11,7 @@ on:
       - "docs/v1/pins_vectors.json"
       - "docs/v1/sensitive_*.json"
       - "docs/v1/common_passwords.txt"
+      - "scripts/licences/**"
       # What is bold in there has to be on a screen, see test_v1_i18n.py.
       - "docs/v1/trial/*.md"
       - ".github/workflows/v1-desktop.yml"
@@ -155,10 +156,10 @@ jobs:
           if (Test-Path $defender) { & $defender -Scan -ScanType 3 -File $app.FullName -DisableRemediation }
           "Defender ended with code $LASTEXITCODE"
           exit 0
-      - name: The licences that go into the kit beside it
+      - name: The licences are inside, and what they say is inside
         run: |
-          python packaging/reading_licences.py "$RUNNER_TEMP/licences"
-          (cd "$RUNNER_TEMP/licences" && find . -type f | sort)
+          pyi-archive_viewer --list dist/ClipCascade.exe | grep "'licences.txt'"
+          sed '/^For: /,$d' build/licences.txt
       - name: Start it and look at it
         env:
           PYTHONUTF8: "1"

@@ -33,6 +33,7 @@ on:
       - "ClipCascade_Desktop/src/tests/fake_key_server.py"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/qr.js"
+      - "scripts/licences/**"
       - ".github/workflows/v1-android.yml"
 
 permissions:
@@ -87,6 +88,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ClipCascade-trial.apk"
           ls -l "$RUNNER_TEMP/ClipCascade-trial.apk"
           unzip -v "$RUNNER_TEMP/ClipCascade-trial.apk" | grep -E "lib/|assets/" | sort -n
+          unzip -p "$RUNNER_TEMP/ClipCascade-trial.apk" assets/licences.txt | sed '/^For: /,$d'
       # For the part "updates" of the walk: the same app, but it asks a stand-in on the runner which
       # version is the newest. The address is changed in the source, so the real app has no switch for it.
       - name: Build an APK for the check of new versions

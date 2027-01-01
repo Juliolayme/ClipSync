@@ -9,6 +9,7 @@ on:
     paths:
       - "docs/v1/trial/**"
       - "scripts/v1/trial/**"
+      - "scripts/licences/**"
       - ".github/workflows/v1-trial.yml"
 
 permissions:
@@ -36,10 +37,15 @@ jobs:
           cache: maven
       - working-directory: ClipCascade_Server/ClipCascade_Backend
         run: ./mvnw -B -DskipTests package
+      - name: What is inside it, with the licences
+        working-directory: ClipCascade_Server/ClipCascade_Backend/target
+        run: python3 ../../../scripts/licences/server.py ClipCascade-Server-JRE_21.jar licences.txt
       - uses: actions/upload-artifact@v4
         with:
           name: trial-jar
-          path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+          path: |
+            ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+            ClipCascade_Server/ClipCascade_Backend/target/licences.txt
           retention-days: 1
           if-no-files-found: error
 
@@ -120,22 +126,20 @@ jobs:
           cp parts/trial-jar/ClipCascade-Server-JRE_21.jar scripts/v1/trial/*.bat "$kit/May chu/"
           cp docs/v1/trial/*.md "$kit/"
           cp LICENSE "$kit/LICENSE.txt"
-          python ClipCascade_Desktop/src/packaging/reading_licences.py "$kit/Giay phep/Doc chu tren anh"
-          phone="$kit/Giay phep/Doc chu tren anh, dien thoai"
-          mkdir -p "$phone"
-          cp ClipCascade_Mobile/src/android/reading/licences/* "$phone/"
-          cp ClipCascade_Desktop/src/tessdata/LICENSE "$phone/apache-2.0.txt"
-          # The same texts have to be inside the phone's app. Git on Windows changes the ends of lines.
-          python - "$kit/ClipCascade.apk" "$phone" <<'END'
-          import pathlib, sys, zipfile
-          app, folder = zipfile.ZipFile(sys.argv[1]), pathlib.Path(sys.argv[2])
-          for name in ("README.txt", "leptonica.txt", "apache-2.0.txt"):
-              inside = app.read(f"assets/reading/licences/{name}")
-              assert inside and inside.splitlines() == (folder / name).read_bytes().splitlines(), name
-          print("The phone's app has the same licences inside.")
-          END
+          # Each text was made while its part was built, and the build stops when one is missing. The ones of the
+          # two apps are inside the apps as well, where people read them.
+          mkdir -p "$kit/Giay phep"
+          cp scripts/licences/kit.txt "$kit/Giay phep/DOC_TRUOC.txt"
+          cp ClipCascade_Desktop/src/build/licences.txt "$kit/Giay phep/App may tinh.txt"
+          cp parts/trial-jar/licences.txt "$kit/Giay phep/May chu.txt"
+          python -c "import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read('assets/licences.txt'))" \
+            "$kit/ClipCascade.apk" > "$kit/Giay phep/App dien thoai.txt"
           jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
             --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$kit/May chu/runtime"
+          test -s "$kit/May chu/runtime/legal/java.base/LICENSE"  # DOC_TRUOC.txt says that it is there.
+          for text in "$kit/Giay phep"/A*.txt "$kit/Giay phep"/M*.txt; do
+            grep -q "GNU GENERAL PUBLIC LICENSE" "$text"; grep "ClipSync/tree/" "$text"; wc -c "$text"
+          done
           du -sh "$kit"/* "$kit/May chu"/*
       - name: Use the kit as the guide says
         shell: pwsh

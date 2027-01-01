@@ -4600,6 +4600,33 @@ class Walk:
         wait_gone(t("report.all"))
         open_tab("home")
 
+    def the_licences_are_there(self):
+        def open_licences():
+            open_tab("settings")
+            if not find(read_nodes(), t("licences.source")):
+                tap_node(reveal(t("licences.title")))
+            wait_for(t("licences.source"), timeout=20)
+
+        open_licences()
+        wait_until(lambda nodes: any(n.text.startswith("ClipCascade ") and ", app for Android" in n.text for n in nodes),
+                   "the beginning of the licences", timeout=20)
+        shown = "\n".join(n.text for n in read_nodes())
+        for wanted in ("https://github.com/Sathvik-Rao/ClipCascade", "https://github.com/Juliolayme/ClipSync/tree/"):
+            if wanted not in shown:
+                problem(f"Not at the beginning of the licences: {wanted}")
+        looks("licences", open_licences)
+        for _ in range(12):
+            scroll()
+        later = "\n".join(n.text for n in read_nodes())
+        print(later[:1500])
+        if len(later) < 200 or "app for Android" in later:
+            problem("The licences do not move, or are empty further down")
+        screen("licences-further-down", layout=False)
+        open_tab("settings")
+        shell("input", "keyevent", "4")
+        wait_gone(t("licences.source"))
+        open_tab("home")
+
     def the_same_in_english(self):
         if SDK < 33:
             print("NOT TESTED on this Android version: it has no language for each app")
@@ -6071,6 +6098,7 @@ class Walk:
         nothing_sensitive_is_sent_or_kept,
         it_leaves_after_ten_minutes_also_while_the_app_is_closed,
         a_file_for_reporting_a_fault,
+        the_licences_are_there,
         the_same_in_english,
     ]
     PARTS["reading"] = [
@@ -6085,6 +6113,7 @@ class Walk:
         a_picture_goes_with_its_text,
         the_pictures_of_the_trial,
     ]
+    PARTS["licences"] = [sign_in_and_start_sync, the_licences_are_there]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,

@@ -1030,6 +1030,11 @@ const en = {
   'settings.donate': 'Support the original author',
   'settings.server': 'Open the server page',
 
+  'licences.title': 'Licences',
+  'licences.intro': 'ClipCascade is free software under the GPL-3.0. This version is based on ClipCascade by Sathvik Rao Poladi and was changed. Below is everything inside the app, with each licence in its own words.',
+  'licences.source': 'Source of this version',
+  'licences.missing': 'The text with the licences is missing. You can read it at the source of this version.',
+
   'guide.title': 'Send automatically in the background',
   'guide.open': 'Set up automatic sending',
   'guide.intro': 'From Android 10 on, apps cannot read what you copy while they are in the background. Receiving works anyway, and you can always send with the button, the share menu or Quick Settings. If you still want automatic sending, it takes a one-time setup with a computer.',
@@ -2100,6 +2105,11 @@ const vi = {
   'settings.help': 'Trợ giúp',
   'settings.donate': 'Ủng hộ tác giả gốc',
   'settings.server': 'Mở trang của máy chủ',
+
+  'licences.title': 'Giấy phép',
+  'licences.intro': 'ClipCascade là phần mềm tự do theo giấy phép GPL-3.0. Bản này dựa trên ClipCascade của Sathvik Rao Poladi và đã được sửa đổi. Bên dưới là mọi phần có trong app, kèm nguyên văn giấy phép của từng phần.',
+  'licences.source': 'Mã nguồn của bản này',
+  'licences.missing': 'Thiếu phần giấy phép. Bạn có thể đọc ở trang mã nguồn của bản này.',
 
   'guide.title': 'Tự gửi khi chạy nền',
   'guide.open': 'Thiết lập tự gửi',

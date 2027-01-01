@@ -1,4 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+import sys
+
 from PyInstaller.utils.hooks import collect_delvewheel_libs_directory, copy_metadata
 
 # Reading the text on images: Tesseract, what it needs, and all their licences.
@@ -17,6 +20,10 @@ a = Analysis(
     excludes=[],
     noarchive=False,
 )
+# What is in there now, and the licences of all of it. The build stops here if one is missing.
+sys.path.insert(0, os.path.join(SPECPATH, '..', '..', 'scripts', 'licences'))
+import desktop  # noqa: E402
+a.datas += desktop.licences(a, os.path.join(SPECPATH, 'build', 'licences.txt'))
 pyz = PYZ(a.pure)
 
 exe = EXE(

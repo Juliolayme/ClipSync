@@ -19,7 +19,7 @@ ANH=(eclipse-temurin:21-jre-noble caddy:2-alpine)
 TEP=(chung.sh kiem-tra.sh cai-dat.sh sao-luu.sh khoi-phuc.sh dat-lai-mat-khau.sh cap-nhat.sh go-bo.sh
   compose.yml compose.caddy.yml compose.sau-proxy.yml Caddyfile
   proxy-nginx.conf proxy-caddy.txt proxy-traefik.yml cau-hinh.mau
-  HUONG_DAN_LIGHTSAIL.md LICENSE.txt PHIEN_BAN.txt)
+  HUONG_DAN_LIGHTSAIL.md LICENSE.txt GIAY_PHEP_THU_VIEN.txt PHIEN_BAN.txt)
 
 bao() { printf '%s\n' "$*"; }
 buoc() { printf '\n>> %s\n' "$*"; }

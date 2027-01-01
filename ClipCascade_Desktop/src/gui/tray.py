@@ -48,7 +48,7 @@ def item(key, text, action, **kwargs):
 
 class TaskbarPanel:
     _offers_move = False  # Whether the menu has the entry that moves the account to a key of its own.
-    pins = withheld = hotkeys_panel = report_panel = None
+    pins = withheld = hotkeys_panel = report_panel = licences_panel = None
 
     def __init__(
         self,
@@ -78,6 +78,7 @@ class TaskbarPanel:
         on_send_withheld: callable = None,
         hotkeys_panel=None,  # type= utils.hotkeys_panel.HotkeysPanel
         report_panel=None,  # type= utils.report_panel.ReportPanel
+        licences_panel=None,  # type= utils.licences_panel.LicencesPanel
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -98,6 +99,7 @@ class TaskbarPanel:
         self.pause, self.hold = pause, hold
         self.programs_panel = programs_panel
         self.hotkeys_panel, self.report_panel = hotkeys_panel, report_panel
+        self.licences_panel = licences_panel
         self.on_plain_text, self.on_clean_link = on_plain_text, on_clean_link
         self.pins = pins
         self.withheld, self.on_send_withheld = withheld, on_send_withheld
@@ -368,6 +370,8 @@ class TaskbarPanel:
                 item("logs", t("tray_logs"), self._open_logs),
                 item("folder", t("tray_folder"), self._open_program_location),
                 Menu.SEPARATOR,
+                *([item("licences", t("tray_licences"), lambda icon, entry: self.licences_panel.open())]
+                  if self.licences_panel is not None else []),
                 item("github", t("tray_github"), self._open_github),
                 item("donate", t("tray_donate"), self._open_donate),
                 item(

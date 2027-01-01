@@ -294,12 +294,15 @@ class TestTrayMenu(unittest.TestCase):
     def test_the_shortcuts_and_the_file_about_a_problem(self):
         self.assertNotIn("Phím tắt…", self.texts())  # No shortcuts on this system.
         self.panel.hotkeys_panel, self.panel.report_panel = mock.Mock(), mock.Mock()
+        self.panel.licences_panel = mock.Mock()
         self.assertEqual(self.texts()[-5:], ["Phím tắt…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
         next(row for row in self.rows() if row.text == "Phím tắt…")._action(None, None)
         self.assertEqual(self.panel.hotkeys_panel.open.call_count, 1)
         helping = next(row for row in self.rows() if row.text == "Trợ giúp").submenu
         next(row for row in helping if getattr(row, "text", "") == "Tạo tệp báo lỗi…")._action(None, None)
         self.assertEqual(self.panel.report_panel.open.call_count, 1)
+        next(row for row in helping if getattr(row, "text", "") == "Giấy phép…")._action(None, None)
+        self.assertEqual(self.panel.licences_panel.open.call_count, 1)
 
     def test_pausing(self):
         self.with_pause()

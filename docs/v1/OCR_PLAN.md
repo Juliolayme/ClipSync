@@ -123,7 +123,7 @@ Thử trên máy ảo Windows Server 2022 và 2025 của GitHub, không cài gì
 2. Đi tiếp khi ảnh chụp màn hình sai không quá 3% và trang quét không quá 5%. Không đạt thì báo bạn, rồi mới xem PaddleOCR.
 3. Windows, đo dung lượng và quét thử bằng Defender trên máy của GitHub.
 4. Android.
-5. Trang ghi giấy phép các thư viện trong app, vì hiện chưa có.
+5. Trang ghi giấy phép các thư viện trong app. Đã có từ 01/01/2027, xem D295.
 
 ### 8. Kết quả đọc thử và phần Windows (31/12/2026)
 
@@ -157,7 +157,7 @@ Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằn
 - Ảnh "Chỉ trên máy này" thì chữ chép ra từ ảnh đó cũng chỉ ở trên máy này.
 - Chưa có trên Linux và macOS: hai bản đó không kèm Tesseract nên không hiện mục này.
 
-**Còn lại:** trang ghi giấy phép các thư viện trong app (gói dùng thử đã có các tệp giấy phép của Tesseract, tesserocr, dữ liệu tiếng Việt và thư viện đi cùng, trong thư mục `Giay phep`).
+Giấy phép của Tesseract, tesserocr, dữ liệu tiếng Việt và thư viện đi cùng nằm trong mục **Giấy phép** của app và trong thư mục `Giay phep` của gói (D295).
 
 ### 9. Phần Android (01/01/2027)
 
@@ -181,7 +181,7 @@ Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằn
 
 **Dung lượng.** Gói dùng thử nặng thêm 5,5 MB: thư viện 2,4 MB cho chip 64-bit và 1,6 MB cho chip 32-bit, dữ liệu tiếng Việt 1,4 MB.
 
-**Giấy phép.** Tesseract và dữ liệu tiếng Việt: Apache-2.0. Leptonica: giấy phép riêng kiểu BSD 2 điều khoản. Các tệp nằm sẵn trong gói cài ở `assets/reading/licences`, xem [LICENSE_NOTE.md](LICENSE_NOTE.md).
+**Giấy phép.** Tesseract và dữ liệu tiếng Việt: Apache-2.0. Leptonica: giấy phép riêng kiểu BSD 2 điều khoản. Nằm trong mục **Giấy phép** của app, xem [LICENSE_NOTE.md](LICENSE_NOTE.md).
 
 **Giới hạn.** Như bản Windows: ảnh nghiêng quá 10 độ và mờ thì đọc kém, chữ viết tay thì chưa. Dựng app lần đầu cần tải mã nguồn từ GitHub, và `gradlew clean` xóa phần đã tải.
 

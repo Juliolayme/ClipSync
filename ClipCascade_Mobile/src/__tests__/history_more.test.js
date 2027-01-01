@@ -269,3 +269,12 @@ test('the fault report is on the screen before it leaves the app, and names nobo
   expect(await back()).toBe(true);
   await shows(en['settings.title']);
 });
+
+test('the licences are one tap away under About, and going back leads to the settings', async () => {
+  phone.licences = 'ClipCascade 3.15.0, app for Android';
+  await tab('settings');
+  await press(en['licences.title']);
+  await shows('ClipCascade 3.15.0, app for Android');
+  expect(await back()).toBe(true);
+  await shows(en['settings.title']);
+});

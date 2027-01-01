@@ -2,8 +2,10 @@
 
 import certifi
 import importlib.util
+import os
 import re
 import subprocess
+import sys
 
 # PyInstaller rewrites dylib paths inside the bundle. A dynamically linked
 # cryptography can then resolve to Python's different OpenSSL with the same
@@ -35,6 +37,10 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# What is in there now, and the licences of all of it. The build stops here if one is missing.
+sys.path.insert(0, os.path.join(SPECPATH, '..', '..', 'scripts', 'licences'))
+import desktop  # noqa: E402
+a.datas += desktop.licences(a, os.path.join(SPECPATH, 'build', 'licences.txt'))
 pyz = PYZ(a.pure)
 
 exe = EXE(

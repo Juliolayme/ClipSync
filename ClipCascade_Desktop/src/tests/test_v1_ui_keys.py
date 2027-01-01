@@ -20,6 +20,7 @@ from test_v1_ui_group1 import HISTORY, LETTER, SNIPPETS, HistoryWindowCase  # no
 from utils import fault_report, paste  # noqa: E402
 from utils.hotkeys import Hotkeys  # noqa: E402
 from utils.hotkeys_panel import HotkeysPanel  # noqa: E402
+from utils.licences_panel import LicencesPanel  # noqa: E402
 from utils.report_panel import ReportPanel  # noqa: E402
 
 
@@ -294,6 +295,46 @@ class TestReportWindow(HotkeyCase):
         window.field.event_generate("<Tab>")
         window.root.update()
         self.assertIsNot(window.root.focus_get(), window.field)
+
+
+class TestLicencesWindow(HotkeyCase):
+    SOURCE = "https://github.com/Juliolayme/ClipSync/tree/0123456789abcdef"
+    TEXT = f"ClipCascade\n    {SOURCE}\n\n" + "\n".join(f"Line {number} of a long licence." for number in range(15000))
+
+    def open(self, found=None):
+        from gui.licences_window import LicencesWindow
+        found = found or mock.Mock(return_value=(self.TEXT, self.SOURCE))
+        with mock.patch("utils.licences.read", found):
+            window = self.serve(LicencesPanel(), LicencesWindow)
+            pump(window.root, lambda: window.field.get("1.0", "1.5") != "")
+        return window
+
+    def test_looks(self):
+        for language, dark in LOOKS:
+            name = self.look(language, dark)
+            window = self.open()
+            self.inspect(window.root, f"licences-{name}", window.theme)
+            window.close()
+
+    def test_all_of_it_can_be_read_and_the_source_is_one_press_away(self):
+        window = self.open()
+        self.assertEqual(window.field.get("1.0", "end-1c"), self.TEXT)
+        self.assertIs(window.root.focus_get(), window.field)
+        window.field.event_generate("<End>")
+        window.field.event_generate("x")
+        self.assertEqual(window.field.get("1.0", "end-1c"), self.TEXT, "nobody changes a licence")
+        with mock.patch("gui.licences_window.webbrowser.open") as browser:
+            window.source_button.invoke()
+            window.original_button.invoke()
+        self.assertEqual([call.args[0] for call in browser.call_args_list],
+                         [self.SOURCE, "https://github.com/Sathvik-Rao/ClipCascade"])
+        window.field.event_generate("<Tab>")
+        window.root.update()
+        self.assertIsNot(window.root.focus_get(), window.field)
+
+    def test_a_missing_file_is_said(self):
+        window = self.open(mock.Mock(side_effect=FileNotFoundError("licences.txt")))
+        self.assertEqual(window.field.get("1.0", "end-1c"), i18n.t("licences_missing"))
 
 
 @unittest.skipIf(sys.platform == "darwin", "Only Windows has this, and a Mac has other keys")

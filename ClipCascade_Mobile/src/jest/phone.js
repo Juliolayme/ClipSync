@@ -122,6 +122,7 @@ NativeModules.AppTools = {
   finishSend: (id, result) => { phone.finishedSends[id] = result; },
   setScreenPrivate: jest.fn(),
   requestAddTile: jest.fn(async () => 'added'),
+  readLicences: jest.fn(async () => phone.licences),
 };
 
 // AndroidFileSharingModule.kt. Tests send its state as FILE_SHARING events.
