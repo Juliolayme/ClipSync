@@ -1,0 +1,79 @@
+{
+ "about": [
+  "What may be sensitive in a copied text: one-time codes, card numbers, keys. Used by both apps and by nothing else.",
+  "Edit this file only on purpose: every pattern has examples in sensitive_vectors.json.",
+  "Every pattern is the same in Python's re (no flags) and in JavaScript (flag u, and g where all matches are wanted). {words} and the like stand for the entry with that name, put there as it is.",
+  "1. A text longer than max_chars (code points) is not looked at.",
+  "2. key: if one of the patterns is found in the text as it is, the kind is key.",
+  "3. fold: lower case, then NFD, then take marks away, then đ becomes d.",
+  "4. card: each of numbers is looked for in the folded text, all matches, group 1. Its digits alone have to match one of kinds, whole, and have a right Luhn sum. around is the near characters before it and after it, each looked at by itself. If not is in there, it is no card. If words is in there, it is one. Otherwise it is one only when that kind says alone, and no other is in there, and the number (group 1) has at least half the characters of its line without the space around the line.",
+  "5. otp: in the folded text every run of spaces becomes one space. If never is found, it is none. Each pattern of blank is replaced everywhere by '; ', one after the other. Then it is one if one of found is found.",
+  "6. The first kind found counts, in the order key, card, otp."
+ ],
+ "max_chars": 4000,
+ "fold": {
+  "marks": "[\\u0300-\\u036f]+",
+  "spaces": "[\\t\\n\\r \\u00a0\\u2000-\\u200a\\u202f\\u3000]+"
+ },
+ "key": [
+  "-----BEGIN (?:[A-Z0-9]{1,12} ){0,3}PRIVATE KEY(?: BLOCK)?-----",
+  "(?:^|[^A-Za-z0-9_-])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9_-])",
+  "(?:^|[^A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50})",
+  "(?:^|[^A-Za-z0-9_-])sk-(?:[a-z0-9]{2,12}-){0,3}(?=[A-Za-z_]{0,40}[0-9])[A-Za-z0-9_]{20}",
+  "(?:^|[^A-Za-z0-9_-])sk-(?=[A-Za-z_-]{0,60}[0-9])(?=[a-z0-9_-]{0,60}[A-Z])[A-Za-z0-9_-]{40}",
+  "(?:^|[^A-Za-z0-9_-])[sr]k_live_[A-Za-z0-9]{16}",
+  "(?:^|[^A-Za-z0-9_-])xox[abeoprs]-[0-9]{6,}-[A-Za-z0-9-]{10}",
+  "(?:^|[^A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])",
+  "(?:^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{16}"
+ ],
+ "card": {
+  "near": 40,
+  "numbers": [
+   "(?:^|[^0-9a-z.,/_+*#$%-])([0-9]{13,19})(?![0-9a-z_%]|[.,/-][0-9a-z])",
+   "(?:^|[^0-9a-z.,/_+*#$%-])([0-9]{4}(?:[ \\u00a0-][0-9]{4}){3})(?![0-9a-z_%]|[.,/-][0-9a-z]|[ \\u00a0][0-9]{4})",
+   "(?:^|[^0-9a-z.,/_+*#$%-])([0-9]{4}(?:[ \\u00a0-][0-9]{4}){3}[ \\u00a0-][0-9]{3})(?![0-9a-z_%]|[.,/-][0-9a-z])",
+   "(?:^|[^0-9a-z.,/_+*#$%-])([0-9]{4}[ \\u00a0-][0-9]{6}[ \\u00a0-][0-9]{4,5})(?![0-9a-z_%]|[.,/-][0-9a-z])"
+  ],
+  "kinds": [
+   {"name": "Visa", "digits": "4(?:[0-9]{15}|[0-9]{18})", "alone": true},
+   {"name": "Visa, older", "digits": "4[0-9]{12}", "alone": false},
+   {"name": "Mastercard", "digits": "(?:5[1-5][0-9]{2}|222[1-9]|22[3-9][0-9]|2[3-6][0-9]{2}|27[01][0-9]|2720)[0-9]{12}", "alone": true},
+   {"name": "American Express", "digits": "3[47][0-9]{13}", "alone": true},
+   {"name": "JCB", "digits": "35(?:2[89]|[3-8][0-9])[0-9]{12}", "alone": true},
+   {"name": "Discover", "digits": "(?:6011|64[4-9][0-9]|65[0-9]{2})[0-9]{12}", "alone": true},
+   {"name": "UnionPay", "digits": "62[0-9]{14}(?:[0-9]{3})?", "alone": true},
+   {"name": "Napas", "digits": "9704[0-9]{12}(?:[0-9]{3})?", "alone": true},
+   {"name": "Diners Club", "digits": "(?:30[0-5]|3[689][0-9])[0-9]{11}", "alone": false}
+  ],
+  "words": "(?:^|[^0-9a-z_])(?:the tin dung|the ghi no|the ngan hang|the atm|so the|visa|master ?card|credit card|debit card|card number|card no|card num|cardnumber|napas|jcb|amex|american express|union ?pay|diners)(?![0-9a-z_])",
+  "not": "(?:^|[^0-9a-z_])(?:the cao|ma the cao|the qua tang|the thanh vien|gift card|member card|imei|iccid)(?![0-9a-z_])",
+  "other": "(?:^|[^0-9a-z_])(?:order|tracking|van don|don hang|ma don|don|invoice|hoa don|serial|s/n|barcode|ma vach|isbn|ean|upc|stk|tk|tai khoan|account|acct|ma giao dich|transaction|giao dich|ref|reference|ma so|mst|cccd|bill|booking|ticket|ma ve|ma kh|ma khach hang|id)(?![0-9a-z_])"
+ },
+ "otp": {
+  "never": "(?:^|[^0-9a-z_])(?:meeting id|id cuoc hop|webinar id|zoom\\.us)(?![0-9a-z_])",
+  "blank": [
+   "https?://[^ <>\\u0022]+",
+   "[a-z0-9._%+-]{1,64}@[a-z0-9-]{1,63}\\.[a-z0-9.-]{1,80}",
+   "[0-9]{1,4}[/.-][0-9]{1,2}[/.-][0-9]{1,4}(?![0-9])",
+   "[0-9]{1,2}[:h][0-9]{2}(?::[0-9]{2})?(?![0-9])",
+   "(?:\\+?84|0)[ .-]?[0-9]{2,3}[ .-]?[0-9]{3}[ .-]?[0-9]{3,4}(?![0-9])",
+   "(?:1800|1900)[ .-]?[0-9]{2,4}(?:[ .-]?[0-9]{2,4})?(?![0-9])",
+   "[0-9]{1,4}(?:[ .,][0-9]{3,4}){2,}(?![0-9])",
+   "(?:[$\\u20ab\\u20ac\\u00a3\\u00a5]|(?:^|[^0-9a-z_])(?:vnd|usd|eur)) ?[0-9][0-9.,]{0,20}",
+   "[0-9][0-9.,]{0,20} ?(?:[$%\\u20ab\\u20ac\\u00a3\\u00a5]|(?:{money})(?![0-9a-z_])(?!['\\u2019]))",
+   "(?:^|[^0-9a-z_])(?:{labels})(?: (?:so|hang|no|number|id|code|la|is))?[ :.()-]{0,3}(?:[a-z]{1,6}-?)?[0-9]+"
+  ],
+  "labels": "don hang|ma don|van don|don|order|hoa don|invoice|receipt|bill|booking|reservation|ma dat (?:cho|phong|ve)|ticket|case|tracking|reference|ref|so tai khoan|stk|tk|acct|account (?:number|no)|ma giao dich|ma gd|so hop dong|hop dong|contract|cccd|cmnd|ma so thue|mst|so may|imei|serial|ma (?:sp|san pham|hang|kh|khach hang|nv|nhan vien|sv|sinh vien|buu chinh|buu dien|giam gia|uu dai|khuyen mai)|mssv|sku|model|zip|zip code|postal code|postcode|discount code|promo code|coupon|voucher|phong|room|can ho|so nha|duoi|ket thuc (?:bang|la)|tan cung(?: (?:la|bang))?|so cuoi|ending(?: (?:in|with))?|ends (?:in|with)|nam|year|version|phien ban|port|build|dong|line|trang|page|pr|issue",
+  "money": "d|vnd|dong|nghin|ngan|trieu|ty|usd|eur|dollars?",
+  "units": "d|vnd|dong|nghin|ngan|trieu|ty|usd|eur|dollars?|k|giay|phut|gio|tuan|thang|nam|nguoi|lan|ky tu|chu so|cai|chiec|san pham|tin|diem|met|km|kg|gram|g|ml|mb|gb|kb|px|ms|seconds?|minutes?|hours?|days?|weeks?|months?|years?|people|users?|times|digits?|characters?|items?|points?|steps?",
+  "words": "otp|2fa code|ma (?:so )?xac (?:nhan|minh|thuc)(?! (?:dat|don|booking|ve|van don))|ma (?:so )?(?:dang nhap|kich hoat|bao mat|dung (?:mot|1) lan)|mat khau (?:dung )?(?:mot|1) lan|(?:verification|verify|confirmation|authentication|authenticator|security|activation|login|log-in|sign-in|signin|sms|two-factor|2-step|one-time|onetime|one time) (?:use )?(?:code|pin|passcode|password)(?! for (?:your )?(?:order|booking|reservation))|passcode",
+  "six": "(?:(?:g-|fb-)?[0-9]{6}|[0-9]{3}[ -][0-9]{3})",
+  "any": "(?:(?:g-|fb-)?(?!(?:19|20)[0-9]{2}(?![0-9]))[0-9]{4,8}|[0-9]{3}[ -][0-9]{3}|[0-9]{4} [0-9]{4})",
+  "found": [
+   "(?:^|[^0-9a-z_])(?:{words})(?![0-9a-z_])[^\\u0000]{0,60}?[^0-9a-z.,/_+*#$%-]{six}(?![0-9a-z_%]|[.,][0-9]|[:/-][0-9a-z])",
+   "(?:^|[^0-9a-z.,/_+*#$%-]){six}(?![0-9a-z_%]|[.,][0-9]|[:/-][0-9a-z])[^\\u0000]{0,60}?[^0-9a-z_](?:{words})(?![0-9a-z_])",
+   "(?:^|[^0-9a-z_])(?:{words})(?![0-9a-z_])(?:[^0-9.!?;]|\\.(?=[a-z])){0,40}?[^0-9a-z.,/_+*#$%-]{any}(?![0-9a-z_%]|[.,][0-9]|[:/-][0-9a-z]| ?(?:{units})(?![0-9a-z_'\\u2019]))",
+   "(?:^|[^0-9a-z.,/_+*#$%-]){any} (?:la|is|as|to)(?:[^0-9.!?;]|\\.(?=[a-z])){0,40}?[^0-9a-z_](?:{words})(?![0-9a-z_])"
+  ]
+ }
+}

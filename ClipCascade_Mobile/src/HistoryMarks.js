@@ -23,6 +23,21 @@ const fresh = entry => Math.max(entry.at, entry.keepFrom ?? 0);
 // hours, so a time that is as far ahead counts as well: it stays for 20 minutes at most.
 const isOver = (entry, now) => hides(entry) && !entry.pinned && Math.abs(now - fresh(entry)) >= SENSITIVE_MS;
 
+// In the file, what may be sensitive has a time at which 10 minutes are left of the `keep` that every
+// item has. So a version from before this one, which knows nothing of it, deletes it as well.
+// `real` is [at, keepFrom, the time that was written instead].
+function toFile(entry, keep) {
+  if (!hides(entry) || entry.pinned) return entry;
+  const at = fresh(entry) - keep + SENSITIVE_MS;
+  return {...entry, at, keepFrom: undefined, real: [entry.at, entry.keepFrom ?? null, at]};
+}
+function fromFile({real, ...entry}) {
+  const [at, keepFrom, written] = Array.isArray(real) ? real : [];
+  if (!Number.isFinite(at) || entry.at !== written) return entry; // That version has used it since.
+  const kept = entry.keepFrom ?? keepFrom;
+  return {...entry, at, ...(Number.isFinite(kept) && {keepFrom: kept})};
+}
+
 // How long until the next one has to go, or null.
 function nextOver(entries, now) {
   const left = entries.filter(entry => hides(entry) && !entry.pinned)
@@ -66,6 +81,6 @@ const PASSES = {
 const filterEntries = (entries, filter) => (filter === 'all' ? entries : entries.filter(PASSES[filter]));
 
 module.exports = {
-  SENSITIVE_MS, UNDO_MS, FILTERS, hides, fresh, isOver, nextOver, minutesLeft,
+  SENSITIVE_MS, UNDO_MS, FILTERS, hides, fresh, isOver, toFile, fromFile, nextOver, minutesLeft,
   markDeleted, markKept, markNotSensitive, showAll, isReleased, filterEntries,
 };

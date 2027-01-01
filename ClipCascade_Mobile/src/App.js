@@ -1578,7 +1578,7 @@ export default function App() {
     setSensitiveMode(mode);
     try {
       await saveSensitiveMode(mode);
-      if (mode === 'plain') await showSensitive();
+      if (mode === 'normal') await showSensitive();
     } catch {
       setSensitiveMode(await readSensitiveMode().catch(() => before));
       notify(t('settings.saveFailed'), 'danger');

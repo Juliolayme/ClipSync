@@ -1,5 +1,5 @@
 # feat/more-android
 
-Done: filter, undo (deletion mark saved with the item), setting for content that may be sensitive, hidden rows, held back copies.
-Next: shared rules from feat/more-desktop, fault report (section 4), tests, walk steps, DECISIONS D270-D279, README.
-The short matrix in v1-android.yml has to go out again in the last commit.
+Done: sections 1, 2 and 4 of GROUP5.md for the phone, with tests and walk steps (part "more"), decisions D270-D279.
+Next: a green run of V1 Android, a last look at the two shared files on feat/more-desktop, then the last commit:
+take the branch and the short matrix out of v1-android.yml, put a part for this into the full matrix, delete this file.

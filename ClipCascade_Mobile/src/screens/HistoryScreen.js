@@ -119,7 +119,8 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, 
   }, [copiedId]);
 
   const passing = useMemo(() => filterEntries(entries, filter), [entries, filter]);
-  const shown = useHistorySearch(passing, query);
+  const names = useMemo(() => ({otp: t('sensitive.kind.otp'), card: t('sensitive.kind.card'), key: t('sensitive.kind.key')}), [t]);
+  const shown = useHistorySearch(passing, query, names);
   const [revealed, reveal] = useRevealed();
   const undoTime = useUndoTime();
 
@@ -163,8 +164,9 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, 
 
   const remove = useCallback(entry => {
     notify('');
-    change(deleteFromHistory(entry.id, undoTime.current));
-  }, [change, notify, undoTime]);
+    // A screen reader that stood on the item would not notice the line. What was deleted is not said.
+    change(deleteFromHistory(entry.id, undoTime.current).then(() => AccessibilityInfo.announceForAccessibility(t('history.deletedSpoken'))));
+  }, [change, notify, t, undoTime]);
   const undoLast = () => change(undoDelete().then(isBack => {
     if (isBack) AccessibilityInfo.announceForAccessibility(t('history.restored'));
   }));
@@ -250,7 +252,7 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, 
         />
       )}
     />
-    {!!undo && <UndoLine key={undo} onUndo={undoLast} />}
+    {!!undo && <UndoLine onUndo={undoLast} />}
     </View>
   );
 }

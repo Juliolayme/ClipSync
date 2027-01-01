@@ -23,7 +23,7 @@ export const forgetHeldBack = () => change(null);
 // Whether this text must not go out unless the person says so.
 export const mustAsk = async text => {
   const kind = await kindOf(text);
-  return kind && (await readSensitiveMode()) === 'block' ? kind : null;
+  return kind && (await readSensitiveMode()) === 'skip' ? kind : null;
 };
 
 // For what was copied in another app. True when it stays here.

@@ -9,7 +9,7 @@
 // its beginning here and is whole in its own encrypted file. The list is written
 // anew for each item and read when the app opens, so it has to stay small.
 // `whilePaused` marks what came during a pause and has not been used since.
-const {fresh, hides, isOver} = require('./HistoryMarks');
+const {fresh, fromFile, hides, isOver, toFile} = require('./HistoryMarks');
 
 const MAX_UNPINNED = 500;
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -41,12 +41,13 @@ const searchText = entry => {
 };
 
 // `more` holds ids found in the part of long texts that is not in the list.
-// What is hidden is not found: the result would tell what it holds.
-function searchEntries(entries, query, more = new Set()) {
+// What is hidden is found by what its row says, `names`, and not by what it holds.
+function searchEntries(entries, query, more = new Set(), names = {}) {
   const needle = normalizeSearch(query);
   if (!needle) return entries;
   return entries.filter(entry =>
-    entry.type === 'text' && !hides(entry) && (more.has(entry.id) || searchText(entry).includes(needle)));
+    hides(entry) ? normalizeSearch(names[entry.sensitive]).includes(needle)
+      : entry.type === 'text' && (more.has(entry.id) || searchText(entry).includes(needle)));
 }
 
 // Long texts whose beginning does not match: only their file can tell.
@@ -144,12 +145,12 @@ function parseEntries(json) {
   return saved.entries.filter(entry =>
     entry && typeof entry.id === 'string' && /^[a-z0-9-]+$/.test(entry.id)
     && (entry.type === 'image' || (entry.type === 'text' && typeof entry.text === 'string'))
-    && Number.isFinite(entry.at));
+    && Number.isFinite(entry.at)).map(fromFile);
 }
 
 // `pins`: what is known about pinned items on other devices, see PinRules.js. Older versions leave it out.
 const serializeEntries = (entries, pins = {}) =>
-  JSON.stringify({version: 1, entries, ...(Object.keys(pins).length ? {pins} : {})});
+  JSON.stringify({version: 1, entries: entries.map(entry => toFile(entry, MAX_AGE_MS)), ...(Object.keys(pins).length ? {pins} : {})});
 
 function timeAgo(at, now) {
   const minutes = Math.max(0, Math.floor((now - at) / 60000));

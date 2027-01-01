@@ -13,12 +13,11 @@ const SWITCHES = {
   relaunch_on_boot: 'false', enable_periodic_checks: 'true', enable_websocket_status_notification: 'false',
   download_notifications: 'true', update_notifications: 'true',
 };
-const SENSITIVE = ['hide', 'block', 'plain'];
+const SENSITIVE = ['hide', 'skip', 'normal'];
 const PERMISSIONS = ['notifications', 'battery', 'overlay', 'readLogs', 'camera', 'storage'];
 const MODES = ['P2S', 'P2P'];
 
 const oneOf = (list, value, other = '?') => (list.includes(value) ? value : other);
-const yesNo = value => (value === true ? 'yes' : value === false ? 'no' : '?');
 const number = value => (Number.isInteger(value) && value >= 0 && value < 1000 ? String(value) : '?');
 // Digits and dots, as in 3.14.0 or 8.1.0.
 const dotted = value => (/^\d{1,3}(\.\d{1,3}){0,2}$/.test(value) ? value : '?');
@@ -35,8 +34,8 @@ function describeServer(url) {
   if (!match) return ['?', '?', '?'];
   const host = match[2].toLowerCase();
   const isHome = /^(localhost$|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[(::1|f[cde]))/.test(host)
-    || host.endsWith('.local') || !/[.:]/.test(host);
-  return [match[1].toLowerCase(), isHome ? 'home' : 'elsewhere', !match[3] || ['80', '443', '8080'].includes(match[3]) ? 'default' : 'own'];
+    || /\.(local|lan|home\.arpa)$/.test(host) || !/[.:]/.test(host);
+  return [match[1].toLowerCase(), isHome ? 'home' : 'internet', !match[3] || ['80', '443', '8080'].includes(match[3]) ? 'usual' : 'another'];
 }
 
 const MB = 1024 * 1024;
@@ -150,46 +149,37 @@ const zone = at => {
 };
 
 // phone: see AndroidReportModule.kt. saved: what is stored, by name. log: lines, or null when it could not be read.
+// The parts and their order are those of the desktop app.
 function buildReport({t, now, version, phone, language, override, saved, faults, log}) {
+  const on = value => (value === 'true' ? t('report.on') : value === 'false' ? t('report.off') : '?');
+  const given = value => (value === true ? t('report.given') : value === false ? t('report.notGiven') : '?');
   const [scheme, place, port] = describeServer(saved.server_url);
-  const maker = String(phone.maker ?? '').toLowerCase();
   const status = {running: saved.wsIsRunning, connection: saved.wsConnected, message: String(saved.wsStatusMessage ?? '')};
   const errors = readFaults(faults);
   const lines = log && cleanLog(log);
-  return [
-    `ClipCascade, ${t('report.title')}`,
-    `${clock(now)} ${zone(now)}`,
-    '',
-    `${t('report.version')}: ${dotted(version)}`,
-    `${t('report.system')}: Android ${dotted(phone.release)}, API ${number(phone.api)}, ${oneOf(MAKERS, maker)}`,
-    `${t('report.language')}: ${oneOf(['vi', 'en'], language)} (${oneOf(['system', 'vi', 'en'], override)})`,
-    '',
-    `${t('report.switches')}:`,
-    ...Object.entries(SWITCHES).map(([name, usual]) => {
-      const value = saved[name] ?? usual;
-      return `  ${name}: ${value === 'true' ? 'on' : value === 'false' ? 'off' : '?'}`;
-    }),
-    `  sensitive_content: ${oneOf(SENSITIVE, saved.sensitive_content ?? 'hide')}`,
-    '',
-    `${t('report.connection')}:`,
-    `  state: ${syncState({...status, changing: false})}`,
-    `  paused: ${yesNo(phone.paused)}`,
-    `  mode: ${oneOf(MODES, saved.server_mode)}`,
-    `  server: ${scheme}, ${place}, port ${port}`,
-    `  own key: ${yesNo(!!saved.accountKeyId)}`,
-    '',
-    `${t('report.errors')}:`,
-    ...(errors.length ? errors.map(({kind, at, count}) => `  ${clock(at)} ${kind}${count > 1 ? ` x ${Math.min(count, 9999)}` : ''}`) : [`  ${t('report.none')}`]),
-    '',
-    `${t('report.permissions')}:`,
-    ...PERMISSIONS.map(name => `  ${name}: ${yesNo(phone.permissions?.[name])}`),
-    '',
-    `${t('report.room')}: ${room(phone.freeBytes)}`,
-    '',
-    `${t('report.log')}:`,
-    ...(lines === null || lines === undefined ? [`  ${t('report.noLog')}`] : lines.length ? lines.map(line => `  ${line}`) : [`  ${t('report.none')}`]),
-    '',
-  ].join('\n');
+  const none = [t('report.none')];
+  const parts = {
+    version: [`ClipCascade ${dotted(version)}`, `${clock(now)} ${zone(now)}`],
+    system: [`Android ${dotted(phone.release)}, API ${number(phone.api)}, ${oneOf(MAKERS, String(phone.maker ?? '').toLowerCase())}`],
+    language: [`${oneOf(['vi', 'en'], language)} (${oneOf(['system', 'vi', 'en'], override)})`],
+    settings: [
+      ...Object.entries(SWITCHES).map(([name, usual]) => `${name}: ${on(saved[name] ?? usual)}`),
+      `sensitive_content: ${oneOf(SENSITIVE, saved.sensitive_content ?? 'hide')}`,
+      `pause: ${typeof phone.paused === 'boolean' ? on(String(phone.paused)) : '?'}`,
+    ],
+    connection: [
+      t(`sync.${syncState({...status, changing: false})}`),
+      `mode: ${oneOf(MODES, saved.server_mode)}`,
+      `key: ${saved.accountKeyId ? 'account' : 'password'}`,
+      ...(scheme === '?' ? [] : [t('report.server', {scheme, place: t(`report.place.${place}`), port: t(`report.port.${port}`)})]),
+    ],
+    errors: errors.length ? errors.map(({kind, at, count}) => `${clock(at)} ${kind}${count > 1 ? ` (x${Math.min(count, 9999)})` : ''}`) : none,
+    permissions: PERMISSIONS.filter(name => name !== 'storage' || phone.permissions?.storage !== undefined)
+      .map(name => `${t(`report.permission.${name}`)}: ${given(phone.permissions?.[name])}`),
+    room: [room(phone.freeBytes)],
+    log: !lines ? [t('report.noLog')] : lines.length ? lines : none,
+  };
+  return `${Object.entries(parts).map(([name, text]) => [`== ${t(`report.part.${name}`)}`, ...text].join('\n')).join('\n\n')}\n`;
 }
 
 module.exports = {SWITCHES, MESSAGES, TAGS, FAULTS, describeServer, room, cleanLine, cleanLog, addFault, readFaults, buildReport};

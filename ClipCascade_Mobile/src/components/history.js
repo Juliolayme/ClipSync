@@ -94,8 +94,6 @@ export function useUndoTime() {
 export function UndoLine({onUndo}) {
   const t = useT();
   const theme = useTheme();
-  // A screen reader that stood on the item would not notice the line. What was deleted is not said.
-  useEffect(() => { AccessibilityInfo.announceForAccessibility(t('history.deletedSpoken')); }, [t]);
   return (
     <View style={[styles.undo, {backgroundColor: theme.surface, borderTopColor: theme.border}]}>
       <Body style={styles.undoText}>{t('history.deleted')}</Body>

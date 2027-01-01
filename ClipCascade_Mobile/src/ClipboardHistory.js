@@ -28,13 +28,13 @@ let queue = Promise.resolve();
 let tables = {};
 let account = null; // whose pins are shared
 
-let undoing = '';
+let undoable = []; // [{id, timer}], the last deleted one at the end
 const publish = ({status, entries}) => {
-  const isBack = entry => entry.id === undoing && entry.deleted;
+  const deleted = new Set(entries.filter(entry => entry.deleted).map(({id}) => id));
   state = {
     status, entries,
-    visible: entries.some(entry => entry.deleted) ? entries.filter(entry => !entry.deleted) : entries,
-    undo: undoing && entries.some(isBack) ? undoing : '',
+    visible: deleted.size ? entries.filter(entry => !entry.deleted) : entries,
+    undo: undoable.filter(({id}) => deleted.has(id)).at(-1)?.id ?? '',
   };
   watchOver();
   listeners.forEach(listener => listener());
@@ -113,7 +113,7 @@ const watchOver = (least = 0) => {
   if (left !== null) overTimer = setTimeout(refreshHistory, Math.max(least, left) + 50);
 };
 AppState.addEventListener('change', now => {
-  if (now === 'background' && undoing) finishDeleted();
+  if (now === 'background' && undoable.length) finishDeleted();
   if (now === 'active' && state.status === 'ready') refreshHistory();
 });
 
@@ -136,7 +136,7 @@ export const recordHistory = ({type, content, source, sensitive = false, whilePa
   if (!(await isHistoryEnabled())) return false;
   let entries = await load();
   const kind = isText && !isReleased(entries, content) ? await sensitiveKind(content) : null;
-  if (kind && (await readSensitiveMode()) === 'block') return false;
+  if (kind && (await readSensitiveMode()) === 'skip') return false;
   let entry = {id: newId(), type, source, at: 0, pinned: false, text: '', length: 0, bytes: 0, hash: '', whilePaused, sensitive: kind ?? undefined};
   if (isText) {
     entry = await addText({...entry, length: content.length}, content);
@@ -166,7 +166,7 @@ export const readEntry = async entry => (entry.hash ? store.readText(entry.id) :
 
 const sensitiveKind = async text => {
   const kind = findSensitive(text);
-  return kind && (await readSensitiveMode()) !== 'plain' ? kind : null;
+  return kind && (await readSensitiveMode()) !== 'normal' ? kind : null;
 };
 
 // What a text may be: 'otp', 'card', 'key', or null, also when the person has said that this one is none.
@@ -239,41 +239,44 @@ const withoutDeleted = (entries, isGoing = entry => entry.deleted) => {
   return {entries: entries.filter(({id}) => !removed.includes(id)), removed, pins};
 };
 
+const isLeftOver = entry => entry.deleted && !undoable.some(({id}) => id === entry.id);
+
 // Gone from the list at once. The mark is saved with it, so it is deleted for good on the next
-// start if the app ends before the time is over. One deleted before goes for good now.
-let undoTimer;
+// start if the app ends before the time is over. Each one has its own time.
 export const deleteFromHistory = (id, time = UNDO_MS) => enqueue(async () => {
-  const left = withoutDeleted(await loadPins());
-  const before = undoing;
-  undoing = id;
+  const left = withoutDeleted(await loadPins(), isLeftOver);
+  const before = undoable;
+  undoable = [...before.filter(one => one.id !== id), {id}];
   try {
     await save(markDeleted(left.entries, id), left.removed, left.pins);
   } catch (error) {
-    undoing = before;
+    undoable = before;
     throw error;
   }
-  clearTimeout(undoTimer);
-  undoTimer = setTimeout(() => finishDeleted(id), time);
+  undoable.at(-1).timer = setTimeout(() => finishDeleted(id), time);
 });
 
-// Back in its place, as it was. False when it is too late.
+// The last one is back in its place, as it was. False when it is too late.
 export const undoDelete = () => enqueue(async () => {
   const entries = await load();
-  const id = undoing;
-  if (!entries.some(entry => entry.id === id && entry.deleted)) return false;
+  const id = state.undo;
+  if (!id) return false;
   await save(markKept(entries, id));
-  undoing = '';
+  clearTimeout(undoable.find(one => one.id === id).timer);
+  undoable = undoable.filter(one => one.id !== id);
   return true;
 });
 
-// `only`: unless something else was deleted meanwhile, which has its own time.
-export const finishDeleted = only => enqueue(async () => {
-  if (only && only !== undoing) return;
-  clearTimeout(undoTimer);
-  undoing = '';
+// That one, or all of them.
+export const finishDeleted = id => enqueue(async () => {
+  undoable = undoable.filter(one => {
+    if (id && one.id !== id) return true;
+    clearTimeout(one.timer);
+    return false;
+  });
   const entries = await loadPins();
-  if (!entries.some(entry => entry.deleted)) return;
-  const left = withoutDeleted(entries);
+  if (!entries.some(isLeftOver)) return;
+  const left = withoutDeleted(entries, isLeftOver);
   await save(left.entries, left.removed, left.pins);
 }).catch(() => {
   // It stays out of sight, and is tried again with the next one and on the next start.
@@ -501,7 +504,7 @@ export function useHistory() {
 
 // The list holds only the beginning of a long text. The rest is looked through
 // on the native side, a moment after the person stops typing.
-export function useHistorySearch(entries, query) {
+export function useHistorySearch(entries, query, names) {
   const [found, setFound] = useState({query: '', ids: new Set()});
   useEffect(() => {
     const ids = longTextsToSearch(entries, query);
@@ -520,7 +523,7 @@ export function useHistorySearch(entries, query) {
     };
   }, [entries, query]);
   return useMemo(
-    () => searchEntries(entries, query, found.query === query ? found.ids : undefined), [entries, query, found]);
+    () => searchEntries(entries, query, found.query === query ? found.ids : undefined, names), [entries, query, found, names]);
 }
 
 // Small previews, kept in memory only.

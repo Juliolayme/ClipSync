@@ -71,7 +71,7 @@ test('deleted at once, and back in its place with its pin', async () => {
   await list.close();
 });
 
-test('for good after the time, with the next one, and when the person leaves the app', async () => {
+test('for good after the time, each on its own, and when the person leaves the app', async () => {
   have(['a', 'b', 'c', 'd'].map(id => entry(id, id)));
   const list = shown();
   await list.open();
@@ -82,8 +82,17 @@ test('for good after the time, with the next one, and when the person leaves the
   expect(list.undo).toBe('');
   await list.do(() => history.deleteFromHistory('b', 60000));
   await list.do(() => history.deleteFromHistory('c', 60000));
-  expect(onDisk()).toEqual(['c-', 'd']);
+  expect(onDisk()).toEqual(['b-', 'c-', 'd']);
+  // The last one first, then the one before.
   expect(list.undo).toBe('c');
+  await list.do(history.undoDelete);
+  expect([list.ids, list.undo]).toEqual([['c', 'd'], 'b']);
+  await list.do(history.undoDelete);
+  expect([list.ids, list.undo]).toEqual([['b', 'c', 'd'], '']);
+  await list.do(() => history.deleteFromHistory('b', 60000));
+  await list.do(() => history.deleteFromHistory('c', 30));
+  await list.do(() => new Promise(resolve => setTimeout(resolve, 120)));
+  expect([onDisk(), list.undo]).toEqual([['b-', 'd'], 'b']);
   await list.do(async () => { emitState('background'); await new Promise(resolve => setTimeout(resolve, 20)); });
   expect(onDisk()).toEqual(['d']);
   await list.close();

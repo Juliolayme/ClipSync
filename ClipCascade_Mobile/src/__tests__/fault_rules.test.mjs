@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const {SWITCHES, addFault, buildReport, cleanLine, cleanLog, describeServer, readFaults, room} = require('../FaultRules.js');
-const {translate} = require('../Strings.js');
+const {STRINGS: {en}, translate} = require('../Strings.js');
 
 const NOW = new Date(2027, 0, 1, 9, 5).getTime();
 const line = (message, tag = 'ReactNativeJS', level = 'W') => `01-01 09:04:12.123  4321  4330 ${level} ${tag}: ${message}`;
@@ -16,7 +16,7 @@ const good = {
   t: (key, values) => translate('en', key, values), now: NOW, version: '3.14.0', language: 'vi', override: 'system',
   phone: {release: '14', api: 34, maker: 'Xiaomi', freeBytes: 3e9, paused: false,
     permissions: {notifications: true, battery: false, overlay: false, readLogs: false, camera: true}},
-  saved: {send_clipboard: 'false', sensitive_content: 'block', server_url: 'https://clip.example.com:9443', server_mode: 'P2S',
+  saved: {send_clipboard: 'false', sensitive_content: 'skip', server_url: 'https://clip.example.com:9443', server_mode: 'P2S',
     accountKeyId: 'abc', wsIsRunning: 'true', wsConnected: 'lost', wsStatusMessage: '❌ WebSocket closed'},
   faults: [{kind: 'cannotReach', at: NOW - 60000, count: 3}],
   log: [line('Could not change the notification'), line('\'Could not start\', [TypeError: x is not a function]')],
@@ -25,15 +25,17 @@ const good = {
 test('everything that helps is there, in the order of the specification', () => {
   const report = buildReport(good);
   let at = 0;
-  for (const wanted of ['2027-01-01 09:05 UTC', 'Version: 3.14.0', 'System: Android 14, API 34, xiaomi', 'Language: vi (system)', 'send_clipboard: off',
-    'receive_clipboard: on', 'save_password: off', 'sensitive_content: block', 'state: reconnecting', 'paused: no', 'mode: P2S', 'server: https, elsewhere, port own',
-    'own key: yes', '2027-01-01 09:04 cannotReach x 3', 'notifications: yes', 'battery: no', 'storage: ?', 'Free space: 1 - 10 GB',
+  for (const wanted of ['== Version', 'ClipCascade 3.14.0', '2027-01-01 09:05 UTC', '== System', 'Android 14, API 34, xiaomi', '== Language', 'vi (system)',
+    '== Settings', 'send_clipboard: off', 'receive_clipboard: on', 'save_password: off', 'sensitive_content: skip', 'pause: off', '== Connection', en['sync.reconnecting'],
+    'mode: P2S', 'key: account', 'server: https, on the Internet, another port', '== Last errors', '2027-01-01 09:04 cannotReach (x3)', '== Permissions',
+    'Notifications: allowed', 'Runs without battery limits: not allowed', '== Free space', '1 - 10 GB', '== Log of the app, filtered',
     '01-01 09:04:12 W ReactNativeJS: Could not change the notification', 'Could not start (TypeError)']) {
     const next = report.indexOf(wanted, at);
     assert.ok(next >= at, `${wanted}\n${report}`);
     at = next;
   }
-  assert.doesNotMatch(report, /undefined|null|NaN|\[object/);
+  assert.doesNotMatch(report, /undefined|null|NaN|\[object|Storage/);
+  assert.match(buildReport({...good, log: null}), /Left out/);
 });
 
 test('a secret in any place, in the log too, does not come out', () => {
@@ -105,10 +107,10 @@ test('every message that the app writes is known here', () => {
 
 test('the server is described, never named', () => {
   const cases = {
-    'http://192.168.1.10:8080': ['http', 'home', 'default'], 'https://clip.example.com': ['https', 'elsewhere', 'default'],
-    'http://localhost:9000/x': ['http', 'home', 'own'], 'http://172.20.1.1': ['http', 'home', 'default'], 'http://172.32.1.1': ['http', 'elsewhere', 'default'],
-    'https://[fd00::1]:443': ['https', 'home', 'default'], 'https://[2001:db8::1]': ['https', 'elsewhere', 'default'], 'http://may-tinh.local:8080': ['http', 'home', 'default'],
-    'http://may-tinh:8080': ['http', 'home', 'default'], '': ['?', '?', '?'], 'javascript:1': ['?', '?', '?'],
+    'http://192.168.1.10:8080': ['http', 'home', 'usual'], 'https://clip.example.com': ['https', 'internet', 'usual'],
+    'http://localhost:9000/x': ['http', 'home', 'another'], 'http://172.20.1.1': ['http', 'home', 'usual'], 'http://172.32.1.1': ['http', 'internet', 'usual'],
+    'https://[fd00::1]:443': ['https', 'home', 'usual'], 'https://[2001:db8::1]': ['https', 'internet', 'usual'], 'http://may-tinh.local:8080': ['http', 'home', 'usual'],
+    'http://may-tinh:8080': ['http', 'home', 'usual'], '': ['?', '?', '?'], 'javascript:1': ['?', '?', '?'],
   };
   for (const [url, wanted] of Object.entries(cases)) assert.deepEqual(describeServer(url), wanted, url);
   assert.deepEqual([0, 5e8, 5e9, 5e10, undefined, 'x'].map(room), ['< 100 MB', '100 MB - 1 GB', '1 - 10 GB', '> 10 GB', '?', '?']);

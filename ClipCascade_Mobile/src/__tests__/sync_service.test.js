@@ -136,7 +136,7 @@ test('what may be sensitive is sent as always, and hidden in the history', async
 });
 
 test('not sent when the person wants that, said once, and sent after a yes', async () => {
-  phone.write('sensitive_content', 'block');
+  phone.write('sensitive_content', 'skip');
   copied('OTP 482913');
   await until(() => readHeldBack(), 'the note about it');
   await until(() => notification().includes(STRINGS.en['sensitive.notSent']), 'the notification');
@@ -170,7 +170,7 @@ test('what the person said is not sensitive goes out, also with that setting', a
   copied('OTP is a word');
   await until(() => items().length, 'the text in the history');
   await require('../ClipboardHistory').setNotSensitive(items()[0].id);
-  phone.write('sensitive_content', 'block');
+  phone.write('sensitive_content', 'skip');
   const before = mockClient.published.length;
   copied('another');
   await until(() => mockClient.published.length > before, 'the other text');

@@ -167,7 +167,7 @@ test('hidden content is neither shown nor said until the person asks, and hidden
   await openHistory({content: CODE});
   await shows(en['sensitive.kind.otp']);
   expect(everything()).not.toContain('482913');
-  expect(texts().some(text => text.endsWith('Deletes itself in 10 minutes'))).toBe(true);
+  expect(texts().some(text => text.endsWith('Deleted in 10 minutes'))).toBe(true);
   // The dots are not read out.
   const dots = app.root.findAll(node => typeof node.type === 'string' && node.children.includes('••••••••'))[0];
   expect(dots.props.importantForAccessibility).toBe('no');
@@ -210,8 +210,8 @@ test('the setting: nothing is kept, or it is like other content', async () => {
   await openHistory({content: CODE});
   await tab('settings');
   await shows(en['sensitive.title']);
-  await radio(en['sensitive.mode.block']);
-  await until(() => phone.read('sensitive_content') === 'block', 'the setting to be saved');
+  await radio(en['sensitive.mode.skip']);
+  await until(() => phone.read('sensitive_content') === 'skip', 'the setting to be saved');
   expect(await recordHistory({type: 'text', content: 'OTP 1111', source: 'remote'})).toBe(false);
   expect(history()).toEqual([CODE]);
   await tab('history');
@@ -220,8 +220,8 @@ test('the setting: nothing is kept, or it is like other content', async () => {
   await tap(en['sensitive.kind.otp']);
   await shows(en['sensitive.copiedOnly']);
   await tab('settings');
-  await radio(en['sensitive.mode.plain']);
-  await until(() => phone.read('sensitive_content') === 'plain', 'the setting to be saved');
+  await radio(en['sensitive.mode.normal']);
+  await until(() => phone.read('sensitive_content') === 'normal', 'the setting to be saved');
   await tab('history');
   await shows(CODE);
   expect(await recordHistory({type: 'text', content: 'OTP 1111', source: 'remote'})).toBe(true);
@@ -229,7 +229,7 @@ test('the setting: nothing is kept, or it is like other content', async () => {
 });
 
 test('a copy that stayed here is said once, with the way to send it all the same', async () => {
-  phone.write('sensitive_content', 'block');
+  phone.write('sensitive_content', 'skip');
   await act(async () => { expect(await holdBack(CODE)).toBe(true); });
   await shows(en['sensitive.notSentText']);
   expect(everything()).not.toContain('482913');
@@ -248,10 +248,10 @@ test('the fault report is on the screen before it leaves the app, and names nobo
   phone.log = ['01-01 09:04:12.123  4321  4330 W ReactNativeJS: Could not change the notification', 'something of another app: OTP 482913'];
   await tab('settings');
   await press(en['report.open']);
-  const report = () => texts().find(text => text.startsWith('ClipCascade, '));
+  const report = () => texts().find(text => text.startsWith('== '));
   await until(report, 'the report');
   expect(report()).toContain('W ReactNativeJS: Could not change the notification');
-  expect(report()).toContain('server: http, home, port default');
+  expect(report()).toContain('server: http, home network, usual port');
   expect(report()).not.toMatch(/192\.168|482913|\ban\b/);
   await press(en['report.share']);
   await until(() => NativeModules.FaultReport.share.mock.calls.length, 'the share sheet');

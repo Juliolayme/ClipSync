@@ -693,6 +693,13 @@ def clipboard():
     return next(n.text[len(start):] for n in read_nodes() if n.text.startswith(start))
 
 
+def is_marked_for_android():
+    """Whether what was copied last asks Android to hide it in its own preview."""
+    tag = str(int(time.time() * 1000))
+    shell("am", "start", "-n", f"{APP}.cliphelper/.ClipHelper", "--ez", "show", "true", "--ez", "hint", "true", "--es", "tag", tag)
+    return wait_for(f"hint {tag}: true", f"hint {tag}: false").text.endswith("true")
+
+
 def turn(turned):
     shell("settings", "put", "system", "accelerometer_rotation", "0")
     shell("settings", "put", "system", "user_rotation", str(turned))
@@ -4341,6 +4348,186 @@ class Walk:
         open_tab("home")
         wait_for(t("sync.connected"), timeout=90)
 
+    code, digits = "Mã OTP của bạn là 482913. Không chia sẻ cho ai.", "482913"
+
+    def says_nothing(self, nodes, where):
+        if any(self.digits in n.text + n.label for n in nodes):
+            problem(f"The hidden code is on the screen: {where}")
+
+    def what_may_be_sensitive_is_hidden(self):
+        kind = t("sensitive.kind.otp")
+        self.peer.send(self.code)
+        open_tab("history")
+        wait_for(kind)
+        self.says_nothing(read_nodes(), "the history")
+        if clipboard() != self.code:
+            problem("A code from another device did not get to the clipboard")
+        if not is_marked_for_android():
+            problem("Android was not told that the code is sensitive")
+        launch()
+
+        def open_hidden():
+            open_tab("history")
+            self.more_of(kind)
+            wait_for(t("sensitive.release"))
+
+        open_hidden()
+        nodes = read_nodes()
+        if find(nodes, t("history.toSnippet")) or not any(t("sensitive.leaves.one").split(" 1 ")[0] in n.text for n in nodes):
+            problem("A hidden item offers what would show it, or does not say when it goes")
+        looks("history-hidden", open_hidden)
+        self.says_nothing(read_nodes(), "with its choices open")
+        enter(t("history.search"), self.digits)
+        hide_keyboard()
+        wait_for(t("history.noMatchTitle"))
+        enter(t("history.search"), "ma otp")
+        hide_keyboard()
+        wait_for(kind)
+        tap(t("history.clearSearch"))
+        hide_keyboard()
+
+        # Shown, until the person leaves the app. Android's picture of it for the recent apps is empty.
+        tap_node(reveal(t("sensitive.show")))
+        wait_for(self.code)
+        shell("input", "keyevent", "187")
+        time.sleep(3)
+        self.says_nothing(read_nodes(), "the recent apps")
+        print_screen()
+        shell("input", "keyevent", "3")
+        time.sleep(1)
+        launch()
+        wait_for(kind)
+        self.says_nothing(read_nodes(), "after coming back")
+
+        # Copied as always, and like any other item once the person has said so.
+        self.peer.forget()
+        tap(kind)
+        wait_for(t("history.copiedAndSent"))
+        expect_peer(self.peer, self.code, "the hidden code")
+        open_hidden()
+        tap(t("sensitive.release"))
+        wait_for(self.code)
+        self.peer.send("Ở giữa")
+        wait_for("Ở giữa")
+        copy_elsewhere(self.code)
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("send.result.sent"))
+        open_tab("history")
+        wait_for(self.code)
+        if find(read_nodes(), kind):
+            problem("What the person called not sensitive was hidden again")
+
+    def choose_for_sensitive(self, mode):
+        open_tab("settings")
+        tap_node(reveal(t(f"sensitive.mode.{mode}")))
+        time.sleep(1)
+
+    def nothing_sensitive_is_sent_or_kept(self):
+        open_tab("settings")
+        reveal(t("sensitive.limits"))
+        screen("settings-sensitive", "light")
+        self.choose_for_sensitive("skip")
+        code = "Your verification code is 571 204"
+        self.peer.forget()
+        copy_elsewhere(code)
+        if SDK < 29:  # There the app hears of every copy by itself.
+            open_tab("home")
+            wait_for(t("sensitive.notSentText"))
+            screen("home-not-sent", "light")
+            self.wait_notification(t("sensitive.notSent"))
+            if "571" in self.notification_of_sync():
+                problem("The notification holds the code")
+        add_tile()
+        copy_elsewhere(code)
+        tile("tile_ready")
+        wait_for(t("quick_send_maybe_sensitive"))
+        screen("tile-maybe-sensitive", layout=False)
+        tap(t("quick_send_close"))
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("sensitive.askText"))
+        if self.peer.has(code):
+            problem("Sent without asking although the person does not want that")
+        tap_dialog(t("send.sensitiveConfirm"))
+        wait_for(t("send.result.sent"))
+        expect_peer(self.peer, code, "after a yes")
+        open_tab("history")
+        wait_for("Ở giữa")
+        if any("571" in n.text for n in read_nodes()) or find(read_nodes(), t("sensitive.kind.otp")):
+            problem("It was kept although the person does not want that")
+        self.choose_for_sensitive("hide")
+
+    def it_leaves_after_ten_minutes_also_while_the_app_is_closed(self):
+        kind, card = t("sensitive.kind.otp"), t("sensitive.kind.card")
+        self.peer.send("Your verification code is 571 204")
+        self.peer.send("4242 4242 4242 4242")
+        open_tab("history")
+        wait_for(card)
+        wait_for(kind)
+        tap_node(self.pin_button(card, "history.pin"))
+        wait_until(lambda nodes: any(n.text.startswith(t("history.pinned")) for n in nodes), "the pin")
+        time.sleep(2)
+        shell("am", "force-stop", APP)
+        as_root()
+        shell("settings", "put", "global", "auto_time", "0")
+        moved = time.time()
+        try:
+            shell("date", f"@{int(moved) + 11 * 60}")
+            launch()
+            open_tab("history")
+            wait_for(card, timeout=60)
+            nodes = read_nodes()
+            if find(nodes, kind) or not find(nodes, "Ở giữa"):
+                problem("After 11 minutes the code is still there, or something else went")
+            print("ok: gone after the time, the pinned one stays")
+        finally:
+            shell("date", f"@{int(time.time())}")
+            shell("settings", "put", "global", "auto_time", "1")
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+
+    def a_file_for_reporting_a_fault(self):
+        def open_report():
+            open_tab("settings")
+            if not find(read_nodes(), t("report.all")):
+                tap_node(reveal(t("report.open")))
+            wait_for(t("report.all"), timeout=40)
+
+        open_report()
+        report = next(n.text for n in read_nodes() if n.text.startswith("== "))
+        print(report)
+        for wanted in [t(f"report.part.{name}") for name in ("version", "system", "language", "settings", "connection", "errors", "permissions", "room", "log")]:
+            if f"== {wanted}\n" not in report:
+                problem(f"Not in the report: {wanted}")
+        for secret in ("10.0.2.2", "admin", self.password, self.digits, "571", "Ở giữa", shell("getprop", "ro.product.model").strip()):
+            if secret in report:
+                problem(f"In the report: {secret}")
+        if "FileSharing: Connected" not in report:
+            problem("The log of the app is not in the report")
+        looks("report", open_report)
+        tap_node(reveal(t("report.share")))
+        wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the share sheet")
+        time.sleep(2)
+        if any(n.text == "ClipCascade" for n in screen("report-share", layout=False)):
+            problem("The app offers to take its own report")
+        shell("input", "keyevent", "4")
+        wait_for(t("report.save"))
+
+        def save():
+            tap_node(reveal(t("report.save")))
+            wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the file picker")
+            time.sleep(3)
+            nodes = screen("report-save", layout=False)
+            finger_tap(next((n for n in nodes if n.id == "button1"), None) or fail("No button to save with"))
+            wait_for(t("report.saved"))
+
+        if self.picks_or_skips(save):
+            saved = adb("exec-out", "cat /sdcard/Download/ClipCascade-report*").decode(errors="replace")
+            if "== " not in saved or self.digits in saved or "10.0.2.2" in saved:
+                problem(f"The saved file is not the report: {saved[:300]!r}")
+        open_tab("home")
+
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
 
@@ -5390,7 +5577,15 @@ class Walk:
         the_pause_runs_out_by_itself,
         snippets_survive_everything,
     ]
-    PARTS["more"] = [sign_in_and_start_sync, only_some_of_the_history, deleting_can_be_taken_back]
+    PARTS["more"] = [
+        sign_in_and_start_sync,
+        only_some_of_the_history,
+        deleting_can_be_taken_back,
+        what_may_be_sensitive_is_hidden,
+        nothing_sensitive_is_sent_or_kept,
+        it_leaves_after_ten_minutes_also_while_the_app_is_closed,
+        a_file_for_reporting_a_fault,
+    ]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,

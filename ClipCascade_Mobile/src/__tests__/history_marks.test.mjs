@@ -46,6 +46,8 @@ test('hidden content is not found by what it holds', () => {
   const list = [text('otp', 'Mã OTP 482913', {sensitive: 'otp'}), text('long', 'start', {sensitive: 'key', hash: 'h'}), text('plain', 'số 482913')];
   assert.deepEqual(ids(rules.searchEntries(list, '4829', new Set(['long']))), ['plain']);
   assert.deepEqual(rules.longTextsToSearch(list, 'zz'), []);
+  // But by what its row says.
+  assert.deepEqual(ids(rules.searchEntries(list, 'ma otp', undefined, {otp: 'Có thể là mã OTP', key: 'Có thể là khóa bí mật'})), ['otp']);
 });
 
 test('looked at anew with each copy, but the answer of the person stays', () => {
@@ -67,8 +69,25 @@ test('looked at anew with each copy, but the answer of the person stays', () => 
 test('marks survive the file, and a version that does not know them keeps the items', () => {
   const list = [text('a', 'x', {sensitive: 'otp'}), text('b', 'y', {notSensitive: true}), text('c', 'z', {deleted: true})];
   assert.deepEqual(rules.parseEntries(rules.serializeEntries(list)), list);
-  const before = {...list[0], at: NOW + 1, source: 'local', whilePaused: undefined}; // as 3.13.0 writes it
-  assert.equal(rules.parseEntries(rules.serializeEntries([before]))[0].sensitive, 'otp');
+});
+
+test('a version from before deletes it after 10 minutes as well, and may change it', () => {
+  const DAY = 24 * 60 * MINUTE;
+  const keeps = (entry, now) => now - Math.max(entry.at, entry.keepFrom ?? 0) <= 30 * DAY; // as in 3.13.0
+  const write = entry => JSON.parse(rules.serializeEntries([entry])).entries[0];
+  const read = entry => rules.parseEntries(JSON.stringify({version: 1, entries: [entry]}))[0];
+  const used = text('a', 'x', {sensitive: 'otp'});
+  const unpinned = text('a', 'x', {sensitive: 'otp', at: NOW - 50 * DAY, keepFrom: NOW});
+  for (const entry of [used, unpinned]) {
+    assert.ok(keeps(write(entry), NOW + 10 * MINUTE) && !keeps(write(entry), NOW + 10 * MINUTE + 1));
+    assert.deepEqual(read(write(entry)), entry);
+  }
+  assert.equal(write({...used, pinned: true}).at, NOW, 'pinned ones stay');
+  // Used, pinned and unpinned there.
+  assert.equal(read({...write(used), at: NOW + 5}).at, NOW + 5);
+  assert.equal(read({...write(used), pinned: true}).at, NOW);
+  assert.deepEqual([read({...write(used), keepFrom: NOW + 9})].map(({at, keepFrom}) => [at, keepFrom]), [[NOW, NOW + 9]]);
+  assert.equal(read({...write(used), real: 'x'}).id, 'a');
 });
 
 test('the filter', () => {
