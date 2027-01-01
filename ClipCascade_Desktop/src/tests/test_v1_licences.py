@@ -157,6 +157,21 @@ class TestDesktop(Case):
                       "site-packages/nobody.py: nobody knows whose"):
             self.assertTrue(any(words in line for line in problems), words)
 
+    def test_packages_inside_a_package(self):
+        place = "site-packages/tools/_vendor/inner"
+        self.package("PyInstaller", {"{}/COPYING.txt": "x" * 20}, License="GPL-2.0-or-later")
+        self.package("tools", {
+            "site-packages/tools/__init__.py": "", f"{place}/__init__.py": "", "{}/LICENSE": MIT.format("Tools"),
+            f"{place}-2.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: inner\nVersion: 2.0\nLicense: BSD\n",
+            f"{place}-2.0.dist-info/RECORD": "inner/__init__.py,,\n",
+            f"{place}-2.0.dist-info/LICENSE": "Inner's own words"}, License="MIT")
+        self.gather("site-packages/tools/__init__.py")
+        self.assertNotIn("inner", self.listed())
+        self.gather("site-packages/tools/__init__.py", f"{place}/__init__.py")
+        self.assertEqual(self.listed()["inner"], "BSD-3-Clause")
+        self.book.problems = []
+        self.assertIn("Inner's own words", self.book.text())
+
     def test_what_a_wheel_lists_itself(self):
         listed = {"components": [{"name": "base64", "version": "1", "purl": "pkg:cargo/base64@1",
                                   "licenses": [{"expression": "MIT OR Apache-2.0"}]},

@@ -303,10 +303,11 @@ class TestPublishing(Case):
         self.assertEqual((self.assets / "ClipCascade.exe").read_text(), "v3.13.0 ClipCascade.exe")
         self.assertIn("Linux is not in this release", result.stdout)
 
-    def test_the_docker_file_only_when_it_was_there(self):
-        self.released("v3.13.0", MUST_HAVE + ["docker-compose.yml"])
+    def test_the_docker_file_and_the_licences_only_when_they_were_there(self):
+        self.released("v3.13.0", MUST_HAVE + ["docker-compose.yml", "ClipCascade-Server-licences.txt"])
         self.assertEqual(self.carry("windows").returncode, 0)
         self.assertTrue((self.assets / "docker-compose.yml").exists())
+        self.assertTrue((self.assets / "ClipCascade-Server-licences.txt").exists())
 
     def test_a_part_of_the_files_missing_is_an_error(self):
         self.released("v3.13.0", [name for name in MUST_HAVE if name != "ClipCascade.msi"])
@@ -333,14 +334,14 @@ class TestPublishing(Case):
         self.assertIn("already published", again.stdout)
 
     def test_the_page_lists_what_is_there(self):
-        self.built(*MUST_HAVE)
+        self.built(*MUST_HAVE, "ClipCascade-Server-licences.txt")
         out = self.folder / "out"
         env = {"PR_BODY": "## Description\n- Gửi cả thư mục {x}\n", "PR_NUMBER": "7", "REPO": "Juliolayme/ClipSync", "RELEASE_VERSION": "3.13.0",
                "VERSIONS_JSON": json.dumps(TestAnnouncing.NEW), "ASSET_DIR": str(self.assets), "GITHUB_OUTPUT": str(out)}
         result = run([sys.executable, str(SCRIPTS / "build_release_body.py")], **env)
         self.assertEqual(result.returncode, 0, result.stderr)
         body = Path(outputs(out)["body_path"]).read_text(encoding="utf-8")
-        for name in MUST_HAVE:
+        for name in MUST_HAVE + ["ClipCascade-Server-licences.txt"]:
             self.assertIn(f"`{name}`", body)
         for text in ("macOS", "Linux", "docker-compose"):
             self.assertNotIn(text, body)

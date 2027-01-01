@@ -55,9 +55,8 @@ def texts_of(distribution):
     """(path, text) of every licence that came with a package. The path starts inside its folder for licences."""
     for file in distribution.files or ():
         path = file.as_posix()
-        # Packages inside a package, as setuptools has them, count only if they are in the app themselves.
         if "/_vendor/" in path:
-            continue
+            continue  # Packages inside a package, see add_package.
         in_folder = ".dist-info/licenses/" in path
         if (in_folder or is_licence_file(file.name)) and not path.lower().endswith((".docx", ".rtf", ".py", ".pyc")):
             source = distribution.locate_file(file)
@@ -85,7 +84,7 @@ def homepage(distribution):
     return about.get("Home-page") or next(iter(links.values()), "")
 
 
-def add_package(book, key, distribution, files):
+def add_package(book, key, distribution, files, vendored=()):
     found = list(texts_of(distribution))
     extra = known.INSIDE.get(key, ())
     shared = tuple(pattern.split("/")[0] + "/" for facts in extra for pattern in facts["own"] if "/" in pattern)
@@ -101,6 +100,17 @@ def add_package(book, key, distribution, files):
         return [pair for pair in wheel if folder.match(pair[0])]
 
     book.add_inside(component, files, own)
+    if vendored:  # setuptools brings copies of other packages along.
+        for file in distribution.files or ():
+            if re.search(r"/_vendor/[^/]+\.dist-info/METADATA$", file.as_posix()):
+                other = importlib.metadata.Distribution.at(os.path.dirname(distribution.locate_file(file)))
+                if not any(_real(other.locate_file(name)) in vendored for name in other.files or ()):
+                    continue
+                folder = os.path.join(other.locate_file(""), os.path.basename(file.parent))
+                texts = [(name, read(os.path.join(where, name))) for where, _, names in sorted(os.walk(folder))
+                         for name in names if is_licence_file(name)]
+                book.add(Component(project_key(other.metadata["Name"]), other.metadata["Name"], other.version,
+                                   licence_of(other), texts, homepage(other), component))
     for file in distribution.files or ():  # Newer wheels list what was compiled into them.
         if file.as_posix().endswith(".cyclonedx.json"):
             add_listed(book, component, json.loads(decode(distribution.locate_file(file).read_bytes())))
@@ -134,7 +144,7 @@ def add_python(book, files):
 def gather(book, entries, work, installed=None):
     """`entries`: PyInstaller's (name inside, path on this computer, kind) of everything it packs."""
     installed = installed or Installed()
-    packages, python_files, microsoft = {}, set(), False
+    packages, vendored, python_files, microsoft = {}, set(), set(), False
     python = {_real(folder) for folder in (sys.base_prefix, sysconfig.get_path("stdlib"),
                                            sysconfig.get_path("platstdlib"))}
     for name, source, kind in entries:
@@ -144,6 +154,8 @@ def gather(book, entries, work, installed=None):
         key = installed.of_file.get(path)
         if key:
             libraries = packages.setdefault(key, set())
+            if "/_vendor/" in source.replace(os.sep, "/"):
+                vendored.add(path)
             if re.search(r"\.(libs|dylibs)$", os.path.basename(os.path.dirname(source))):
                 libraries.add(file)
         elif _inside(path, work) or _inside(path, APP):
@@ -160,7 +172,7 @@ def gather(book, entries, work, installed=None):
     add_python(book, python_files)
     packages.setdefault("pypi:pyinstaller", set())
     for key in sorted(packages):
-        add_package(book, key, installed.by_key[key], packages[key])
+        add_package(book, key, installed.by_key[key], packages[key], vendored)
     if microsoft:
         found = [pair for pair in texts_of(installed.by_key["pypi:tesserocr"])
                  if pair[0].startswith(("vc14_runtime/", "ucrt/"))] if "pypi:tesserocr" in installed.by_key else []

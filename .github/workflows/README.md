@@ -205,6 +205,9 @@ without the files that the guides name: `ClipCascade.exe`, `ClipCascade.msi`,
 `ClipCascade.apk`, `ClipCascade-Server-JRE_21.jar`, `clipcascade-may-chu.tar.gz`
 and `ClipCascade-May-chu-Windows.zip`.
 
+Every build also writes down what is inside its package with all licences, and
+stops when one is missing. The message says which; see `scripts/licences/README.md`.
+
 ### Windows packages
 
 The Windows job uses Python **3.12.10** from `actions/setup-python`, builds the

@@ -39,7 +39,7 @@ Nói gọn: trên iPhone, mỗi lần gửi hoặc nhận đều cần bạn ch�
 
 GPL-3.0 không cho thêm điều cấm (mục 10), còn điều khoản App Store giới hạn cách người dùng cài và dùng app (nhớ). Từng có app GPL bị gỡ vì một người giữ bản quyền phản đối (nhớ). Một phần mã thuộc tác giả gốc Sathvik Rao, nên bạn không tự cho phép thay được.
 
-Câu cho luật sư: đưa app này lên App Store và TestFlight thì có cần tác giả gốc đồng ý bằng văn bản không, và viết lại phần nào thì khỏi cần? Đây là câu 6 và 13 trong [LICENSE_NOTE.md](LICENSE_NOTE.md).
+Câu cho luật sư: đưa app này lên App Store và TestFlight thì có cần tác giả gốc đồng ý bằng văn bản không, và viết lại phần nào thì khỏi cần? Đây là câu 6 và 16 trong [LICENSE_NOTE.md](LICENSE_NOTE.md).
 
 ## Bước đầu rẻ: trang web trên iPhone
 
