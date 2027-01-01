@@ -10,7 +10,7 @@ const phone = require('../jest/phone');
 const App = require('../App').default;
 const {STRINGS, translate} = require('../Strings');
 const {clearHistory, finishDeleted, recordHistory} = require('../ClipboardHistory');
-const {clearSnippets, keepDraft, saveSnippet} = require('../Snippets');
+const {clearSnippets, keepDraft} = require('../Snippets');
 const {forgetHeldBack, holdBack} = require('../HeldBack');
 const {saveDocuments} = require('@react-native-documents/picker');
 
