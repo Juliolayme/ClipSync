@@ -172,9 +172,9 @@ export function BigButton({label, help, icon, onPress, accent = false, busy = fa
 }
 
 // A quieter action inside a card or at the end of a form.
-export function TextButton({label, onPress, danger, disabled, icon, before, style, ...props}) {
+export function TextButton({label, onPress, danger, muted, disabled, icon, before, style, ...props}) {
   const theme = useTheme();
-  const color = danger ? theme.danger : theme.link;
+  const color = danger ? theme.danger : muted ? theme.muted : theme.link;
   return (
     <Press
       accessibilityRole="button"
@@ -474,7 +474,7 @@ export function Nothing({icon, title, text, children}) {
       <Pane corner={SHAPE.round} style={styles.bubble}><Icon name={icon} color={theme.link} size={32} /></Pane>
       <Heading level="sheet" style={styles.middle}>{title}</Heading>
       <Body muted style={styles.middle}>{text}</Body>
-      {children}
+      <View style={styles.wide}>{children}</View>
     </View>
   );
 }
@@ -520,6 +520,7 @@ const styles = StyleSheet.create({
   medium: {fontWeight: '500'},
   strong: {fontWeight: '600'},
   middle: {textAlign: 'center'},
+  wide: {alignSelf: 'stretch'},
   cardTitle: {marginTop: 20, marginBottom: 8, marginHorizontal: 4},
   line: {height: 1, marginLeft: 66, marginRight: 14},
   kind: {alignItems: 'center', justifyContent: 'center'},

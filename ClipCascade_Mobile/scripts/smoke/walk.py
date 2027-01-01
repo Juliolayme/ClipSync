@@ -443,7 +443,7 @@ def screen(name, theme=None, layout=True):
         # The wall is light or dark and reaches behind Android's own bars without an edge.
         below = system_areas().get("status", (0, 0, 0, 130))[3] + 4
         for _ in range(3):
-            page, status_bar, under_it, navigation_bar = colours = pixels([(6, 1100), (300, 8), (300, below), (6, -8)])
+            page, status_bar, under_it, navigation_bar = colours = pixels([(6, 1100), (6, 8), (6, below), (6, -8)])
             fits = all(max(c) < 165 if theme == "dark" else min(c) > 120 for c in colours)
             edge = max(abs(x - y) for x, y in zip(status_bar, under_it))
             if fits and edge <= 30:
@@ -4026,8 +4026,10 @@ class Walk:
         if SDK >= 31:
             self.glass_says("blurs")
         open_tab("home")
-        wait_for(t("home.latest"))
         screen("look-home", "light")
+        reveal(t("home.latest"))
+        for _ in range(3):
+            scroll(down=False)
         scroll()
         screen("look-home-scrolled", "light")
         the_end_of_a_page_is_in_reach("home")
@@ -4121,10 +4123,12 @@ class Walk:
             for command in on:
                 adb("shell", command)
             self.glass_says(says)
-            screen(f"look-plain-{what}", "light")
+            time.sleep(3)
+            theme = "dark" if what == "battery" else "light"  # Android makes the screens dark to save the battery.
+            screen(f"look-plain-{what}", theme)
             tap_node(reveal(t("history.more")))
             wait_for(t("history.copy"))
-            screen(f"look-plain-{what}-sheet", "light")
+            screen(f"look-plain-{what}-sheet", theme)
             shell("input", "keyevent", "4")
             for command in off:
                 adb("shell", command)
@@ -4200,10 +4204,12 @@ class Walk:
         self.measured(f"{name}, ten seconds of rest", lambda: time.sleep(10))
 
     def scrolling_is_compared_with_the_app_before(self):
+        shell("input", "keyevent", "3")  # Android's tool cannot read a screen that changes all the time.
         for number in range(500):
             self.peer.send(f"Mục số {number}. " + "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà. " * (1 + number % 4))
             if number % 10 == 9:
                 time.sleep(1)
+        time.sleep(60)
         open_tab("history")
         wait_until(lambda nodes: any(n.text.startswith("Mục số 499.") for n in nodes), "the newest item", 240)
         self.measure_this_app("glass")

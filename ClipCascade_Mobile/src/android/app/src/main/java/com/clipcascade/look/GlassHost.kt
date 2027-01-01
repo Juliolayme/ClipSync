@@ -91,7 +91,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
     // Anything inside has changed, also when it only moved. Nothing else makes the glass draw again.
     override fun onDescendantInvalidated(child: View, target: View) {
         super.onDescendantInvalidated(child, target)
-        if (Look.blurs) panes.forEach { it.invalidate() }
+        if (Look.blurs) panes.forEach { if (it.kind == "glass") it.invalidate() }
     }
 
     override fun dispatchDraw(canvas: Canvas) {

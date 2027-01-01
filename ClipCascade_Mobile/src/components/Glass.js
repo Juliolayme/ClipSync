@@ -8,7 +8,8 @@ import {SHAPE, TOUCH, useTheme} from '../theme';
 const NativePane = requireNativeComponent('ClipPane');
 const NativeHost = requireNativeComponent('ClipGlassHost');
 
-// kind: 'tile', 'raised', 'glass', 'accent', 'danger' or 'ball' (in the colour `tone`), see PaneView.kt.
+// kind: 'tile', 'raised', 'glass', 'accent', 'danger', 'ball' (in the colour `tone`), 'drop', 'top' or 'bottom',
+// see PaneView.kt.
 export function Pane({kind = 'tile', corner = SHAPE.tile, children, ...props}) {
   const {dark} = useTheme();
   return <NativePane kind={kind} corner={corner} dark={dark} {...props}>{children}</NativePane>;
@@ -44,7 +45,7 @@ export function Press({style, view, children, ...props}) {
 }
 
 // The drop under the chosen one of `count` parts. It slides there and goes a little too far.
-export function Drop({at, count, gap = 0, corner = SHAPE.round}) {
+export function Drop({at, count, gap = 0, corner = SHAPE.round, kind = 'raised'}) {
   const still = useStill();
   const [width, setWidth] = useState(0);
   const step = (width - 2 * gap) / count;
@@ -62,7 +63,7 @@ export function Drop({at, count, gap = 0, corner = SHAPE.round}) {
             transform: [{translateX: place.interpolate({inputRange: [0, 1], outputRange: [0, step]})}],
           }]}
         >
-          <Pane kind="raised" corner={corner} style={styles.fill} />
+          <Pane kind={kind} corner={corner} style={styles.fill} />
         </Animated.View>
       )}
     </View>

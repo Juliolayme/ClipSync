@@ -18,6 +18,7 @@ const SETTLED_MS = 150; // TalkBack has noticed by then that the page can be rea
 
 let count = 0;
 let current = null; // {id, title, children, onClose}
+let opened = null; // a ref to what opened the last one
 const listeners = new Set();
 const publish = next => {
   current = next;
@@ -39,14 +40,11 @@ export const useSheetOpen = () => useSyncExternalStore(subscribe, () => current 
 // opener: a ref to what gets the focus of the screen reader afterwards.
 export function Sheet({title, onClose, opener, children}) {
   const [id] = useState(() => { count += 1; return count; });
-  const back = useRef(opener);
-  back.current = opener;
-  useEffect(() => { publish({id, title, children, onClose}); });
-  useEffect(() => () => {
-    if (current?.id === id) publish(null);
-    const to = back.current?.current;
-    if (to) setTimeout(() => { if (!current) AccessibilityInfo.sendAccessibilityEvent(to, 'focus'); }, SETTLED_MS);
-  }, [id]);
+  useEffect(() => {
+    opened = opener;
+    publish({id, title, children, onClose});
+  });
+  useEffect(() => () => { if (current?.id === id) publish(null); }, [id]);
   return null;
 }
 
@@ -101,6 +99,13 @@ export function SheetHost() {
       useNativeDriver: true,
     }).start(({finished}) => { if (finished && !isOpen) setIsGone(true); });
   }, [down, isOpen, still]);
+  useEffect(() => {
+    if (isOpen || !opened) return undefined;
+    const back = opened;
+    opened = null;
+    const timer = setTimeout(() => { if (back.current) AccessibilityInfo.sendAccessibilityEvent(back.current, 'focus'); }, SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
   const close = useCallback(() => { closeSheet(); }, []);
 
   if (!isOpen && isGone) return null;

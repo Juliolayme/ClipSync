@@ -348,8 +348,9 @@ export default function HistoryScreen({enabled, syncPins, onEnable, notify, rese
 const styles = StyleSheet.create({
   full: {flex: 1},
   behind: {display: 'none'},
-  header: {flexDirection: 'row', alignItems: 'center', marginTop: 6, marginLeft: 4},
-  headerText: {flex: 1, marginRight: 12},
+  // With large text the button goes below the words.
+  header: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', marginTop: 6, marginLeft: 4, columnGap: 12},
+  headerText: {flexGrow: 1, flexShrink: 1, flexBasis: 200},
   group: {marginTop: 14, marginHorizontal: 4},
   medium: {fontWeight: '500'},
   middle: {textAlign: 'center'},

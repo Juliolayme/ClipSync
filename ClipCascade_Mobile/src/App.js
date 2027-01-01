@@ -319,7 +319,7 @@ function TabBar({tab, tabs, onChange, onHeight}) {
       onLayout={({nativeEvent}) => onHeight(nativeEvent.layout.height)}
     >
       <Pane kind="glass" corner={34} accessibilityRole="tablist" style={styles.tabPane}>
-        <Drop at={Math.max(0, tabs.findIndex(([name]) => name === tab))} count={tabs.length} gap={5} corner={29} />
+        <Drop at={Math.max(0, tabs.findIndex(([name]) => name === tab))} count={tabs.length} gap={5} corner={29} kind="drop" />
         {tabs.map(([name, icon]) => {
           const selected = tab === name;
           const color = selected ? theme.link : theme.muted;
@@ -384,6 +384,9 @@ function Page({children}) {
   return (
     <GlassHost style={styles.content} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
       <View style={[styles.content, {paddingTop: edges.top, paddingLeft: edges.left, paddingRight: edges.right}]}>{children}</View>
+      {/* What scrolls fades out below the clock and behind Android's lower bar. */}
+      <Pane kind="top" corner={0} pointerEvents="none" style={[styles.edge, {top: edges.top, height: 14}]} />
+      {edges.bottom > 0 && <Pane kind="bottom" corner={edges.bottom} pointerEvents="none" style={[styles.edge, {bottom: 0, height: edges.bottom + 18}]} />}
     </GlassHost>
   );
 }
@@ -1864,6 +1867,7 @@ export default function App() {
 const styles = StyleSheet.create({
   app: {flex: 1},
   content: {flex: 1},
+  edge: {position: 'absolute', left: 0, right: 0},
   loading: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24},
   mark: {width: 76, height: 76, alignItems: 'center', justifyContent: 'center', marginBottom: 12},
   loadingText: {marginTop: 8, marginBottom: 24, textAlign: 'center'},

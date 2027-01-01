@@ -1,6 +1,6 @@
 // The first tab: one state, one thing to do, and what belongs to it.
 import {useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Animated, AppState, Easing, Pressable, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Animated, AppState, Easing, Pressable, StyleSheet, useWindowDimensions, View} from 'react-native';
 import {Pane} from '../components/Glass';
 import Icon from '../components/Icon';
 import {Sheet, SheetActions} from '../components/Sheet';
@@ -229,6 +229,7 @@ export default function HomeScreen({
   const t = useT();
   const {language} = useLanguage();
   const theme = useTheme();
+  const {fontScale} = useWindowDimensions();
   const state = syncState(sync);
   const running = sync.running === 'true';
   // Being signed out matters more: until the person signs in again, a pause changes nothing.
@@ -297,19 +298,21 @@ export default function HomeScreen({
           {protection.readable && <Body color={theme.warn} style={[styles.middle, styles.gap]}>{t('account.notEncrypted')}</Body>}
         </View>
         {/* Only one accent button: starting comes first, then going on after a pause, then sending. */}
-        {mayResume && <Button kind={running ? 'accent' : 'plain'} icon="play" label={t('pause.resume')} onPress={pause.onResume} />}
-        {running && !pause.paused && !sync.changing && !signedOut && <PauseChoices onStart={pause.onStart} />}
-        {running && !sync.changing ? (
-          <TextButton label={t('sync.stop')} danger onPress={onToggle} style={styles.stop} />
-        ) : (
-          <Button
-            kind="accent"
-            icon="play"
-            label={sync.changing ? t('common.wait') : t('sync.start')}
-            busy={sync.changing}
-            onPress={onToggle}
-          />
-        )}
+        <View style={[styles.wide, styles.buttons, {alignItems: fontScale > 1.3 ? 'stretch' : 'center'}]}>
+          {mayResume && <Button kind={running ? 'accent' : 'plain'} icon="play" label={t('pause.resume')} onPress={pause.onResume} />}
+          {running && !pause.paused && !sync.changing && !signedOut && <PauseChoices onStart={pause.onStart} />}
+          {running && !sync.changing ? (
+            <TextButton label={t('sync.stop')} muted onPress={onToggle} style={styles.stop} />
+          ) : (
+            <Button
+              kind="accent"
+              icon="play"
+              label={sync.changing ? t('common.wait') : t('sync.start')}
+              busy={sync.changing}
+              onPress={onToggle}
+            />
+          )}
+        </View>
         {protection.onMove && <TextButton label={t('account.line')} icon="chevron" onPress={protection.onMove} style={styles.stop} />}
       </Pane>
 
@@ -358,6 +361,7 @@ const styles = StyleSheet.create({
   ball: {width: 96, height: 96, alignItems: 'center', justifyContent: 'center'},
   middle: {textAlign: 'center'},
   wide: {alignSelf: 'stretch'},
+  buttons: {marginTop: 4},
   stop: {alignSelf: 'center', marginTop: 2},
   gap: {marginTop: 8},
   choices: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 12},

@@ -1,14 +1,18 @@
 package com.clipcascade.look
 
 import android.content.Context
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.ComposeShader
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.RenderEffect
@@ -30,6 +34,9 @@ import kotlin.math.min
  * - glass: floats over the page and blurs it, see GlassHost. A plain pane where that is not wanted or not possible.
  * - accent, danger: a button in full colour.
  * - ball: the state on the first screen, in the colour `tone`.
+ * - drop: under the chosen tab, on glass.
+ * - top, bottom: the wall once more over the end of a page, so that what scrolls fades out there.
+ *   It hides the page for `corner` dp at its outer end, which Android's own bar covers.
  */
 internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObserver.OnPreDrawListener {
     private companion object {
@@ -62,7 +69,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     private val area = RectF()
     private val edge = RectF()
     private val shape = Path()
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var radius = 0f
     private var isStale = true
@@ -115,8 +122,8 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     private fun takePart() {
         leave()
-        if (kind != "glass" || !isAttachedToWindow) return
-        viewTreeObserver.addOnPreDrawListener(this)
+        if ((kind != "glass" && kind != "drop") || !isAttachedToWindow) return
+        if (kind == "glass") viewTreeObserver.addOnPreDrawListener(this)
         host = GlassHost.current?.also { it.add(this) }
     }
 
@@ -142,7 +149,11 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     override fun dispatchDraw(canvas: Canvas) {
         if (width > 0 && height > 0) {
-            if (isStale) prepare()
+            if (isStale || kind == "drop") prepare()
+            if (kind == "top" || kind == "bottom") {
+                canvas.drawRect(area, fill)
+                return
+            }
             if (kind != "glass") canvas.drawRoundRect(area, radius, radius, fill)
             else if (!drawBlurred(canvas)) canvas.drawPath(shape, fill.apply { color = Look.shades(isDark).plain })
             val round = (radius - rim.strokeWidth / 2).coerceAtLeast(0f)
@@ -164,6 +175,12 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         when (kind) {
             "tile" -> fill.color = shades.tile
             "raised" -> fill.color = shades.raised
+            // White on a white pane would not show.
+            "drop" -> fill.color = if (Look.blurs || isDark) shades.raised else Look.mix(shades.accent, 0.14f, 0)
+            "top", "bottom" -> {
+                fill.color = Color.BLACK
+                fill.shader = fading(h)
+            }
             "danger" -> fill.color = 0xFFB3261E.toInt()
             "accent" -> {
                 fill.color = Color.BLACK
@@ -188,6 +205,21 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         )
         edge.set(area)
         edge.inset(dp / 2, dp / 2)
+    }
+
+    private fun fading(h: Float): Shader {
+        val window = rootView
+        val wall = Look.wall(window.width.coerceAtLeast(1), window.height.coerceAtLeast(1), isDark)
+        getLocationInWindow(here)
+        val picture = BitmapShader(wall, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        picture.setLocalMatrix(Matrix().apply {
+            setScale(window.width / wall.width.toFloat(), window.height / wall.height.toFloat())
+            postTranslate(-here[0].toFloat(), -here[1].toFloat())
+        })
+        val solid = (corner * dp / h).coerceIn(0f, 0.95f)
+        val veil = if (kind == "top") LinearGradient(0f, 0f, 0f, h, intArrayOf(Color.BLACK, Color.BLACK, 0), floatArrayOf(0f, solid, 1f), Shader.TileMode.CLAMP)
+            else LinearGradient(0f, 0f, 0f, h, intArrayOf(0, Color.BLACK, Color.BLACK), floatArrayOf(0f, 1 - solid, 1f), Shader.TileMode.CLAMP)
+        return ComposeShader(picture, veil, PorterDuff.Mode.DST_IN)
     }
 
     private fun ball(w: Float, h: Float): Shader {

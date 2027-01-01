@@ -55,3 +55,23 @@ The same screens with the plain pane in place of glass and no blur. Used by itse
 ## How it merges
 
 Work is on `feat/ui-glass` and its branches `feat/ui-glass-web`, `-android`, `-windows`. Others are changing screens on `feat/next3`, `feat/hold*`, `feat/links*`, `feat/ocr-android`. So: the look lives in the shared pieces (`app.css`; `theme.js` and `components/`; `gui/theme.py`), keeps the names those pieces already have, and edits to a screen are small and explained in the commit. The workflow `ui-pictures.yml` and `scripts/v1/ui/` help only this work and may go after the merge.
+
+## Android: where things went, and how the glass works
+
+| Before | Now |
+|---|---|
+| "Gửi từ ứng dụng khác", a card at the end of the first tab | the last line of the first tab, opens a sheet |
+| Lengths of a pause, unfolded below the button | a sheet |
+| "Dừng đồng bộ", a button | a quiet line below "Tạm dừng đồng bộ" |
+| What else can be done with an item or a snippet, unfolded in the list | a sheet, also with "Sao chép" and "Ghim". It stays open while a snippet is moved |
+| The unit of the size limit, a menu | a sheet |
+| Files that wait and files on their way, below the state | above it |
+| New on the first tab | the devices that are connected ("Xem tất cả" leads to the signed-in devices) and the two latest copies |
+| "Xóa tất cả" beside the title of the history | beside the line on where the history is kept |
+| What went wrong at sign-in, below the password | above the form; the page goes there |
+
+- `android/…/look`: `GlassHost` holds the wall and the page. From Android 12 on it records them in a RenderNode, and each `PaneView` of the kind "glass" draws that once more, a quarter as large, with a RenderEffect (blur, then saturation). It draws again only when something behind it has changed.
+- The plain pane: before Android 12, in battery saver, with high contrast text or more contrast, when blur is switched off for windows, on a device with little memory, and after an error. `adb logcat -s ClipLook` says which.
+- The ring on the first tab runs twice when the phone gets connected and then rests. One that runs for ever would draw the glass of the tabs again and again.
+- `theme.js` keeps its names. `bg` is see-through now, because the wall is behind every page; `ground` is the colour of the wall.
+- A page needs no care for Android's bars or the tabs when it uses `Screen`, or `usePageStyle()` for a list.
