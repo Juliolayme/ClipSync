@@ -20,6 +20,7 @@ from utils import sensitive  # noqa: E402
 
 CODE = "Mã OTP của bạn là 482913. Không chia sẻ mã này cho bất kỳ ai, kể cả nhân viên ngân hàng."
 CARD = "4242 4242 4242 4242"  # Published for tests.
+UNDO = "<Command-z>" if sys.platform == "darwin" else "<Control-z>"
 LINK = "https://example.com/san-pham?id=5"
 LONG_LINK = "https://example.com/" + "a/" * 400
 MIXED = [
@@ -85,7 +86,7 @@ class TestLooks(Group5Case):
             self.inspect(window.root, f"g5-deleted-small-{name}", window.theme)
             window.close()
 
-    @unittest.skipIf(sys.platform == "win32", "Windows keeps the thread while a menu is open")
+    @unittest.skipIf(sys.platform in ("win32", "darwin"), "They keep the thread while a menu is open")
     def test_menu(self):
         for language, dark in LOOKS:
             name = self.look(language, dark)
@@ -199,7 +200,7 @@ class TestUndo(Group5Case):
             self.wait(window, lambda: text not in self.titles(window))
         self.assertEqual(self.titles(window), ["ba"])
         self.assertTrue(window.undo_bar.winfo_viewable())
-        self.key(window, "<Control-z>")
+        self.key(window, UNDO)
         self.wait(window, lambda: self.titles(window) == ["một", "ba"])
         self.wait(window, lambda: window.list.selected_item["text"] == "một")
         self.assertTrue(window.undo_bar.winfo_viewable(), "the one before can come back too")
@@ -207,7 +208,7 @@ class TestUndo(Group5Case):
         self.wait(window, lambda: len(window.list.items) == 3)
         self.wait(window, lambda: not window.undo_bar.winfo_viewable())
         self.assertEqual(self.service.list(), before)
-        self.key(window, "<Control-z>")
+        self.key(window, UNDO)
         self.assertEqual(self.service.list(), before, "nothing is left to undo")
 
     def test_after_its_time_and_after_the_window(self):
