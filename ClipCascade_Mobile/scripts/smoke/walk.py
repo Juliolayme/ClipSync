@@ -6035,8 +6035,9 @@ class Walk:
         for needle in (line, "Sua42"):
             if (found := shell("grep", "-rlF", needle, self.folder).strip()):
                 problem(f"Readable text of a picture on disk: {found}")
-            if needle in check_log():
-                problem("The text of a picture is in the log")
+            if needle in (log := check_log()):
+                lines = [line.replace(needle, "***")[:400] for line in log.splitlines() if needle in line]
+                problem(f"The text of a picture is in the log, {len(lines)} times: " + " / ".join(lines[:3]))
         shell("am", "force-stop", APP)
         launch()
         open_tab("history")
