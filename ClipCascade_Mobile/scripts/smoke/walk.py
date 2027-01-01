@@ -3328,7 +3328,8 @@ class Walk:
 
         for number in ("", " (1)", " (2)"):
             open_tab("share")
-            partner.do("pause", ms=1000 if number else 0)
+            # The one to stop goes slowest: an older Android can take long to say where the button is.
+            partner.do("pause", ms={"": 0, " (1)": 1000, " (2)": 3000}[number])
             partner.do("sendFolder", folder=folder)
             wait_for(t("pair.offerIn"))
             time.sleep(1)
@@ -3339,7 +3340,7 @@ class Walk:
                 partner.wait(type="progress", tenth=2, timeout=60)
                 self.drop_the_network(f"share-{'downloads' if home == self.downloads else 'chosen'}-waits")
             if number == " (2)":
-                partner.wait(type="progress", tenth=2, timeout=60)
+                partner.wait(type="progress", tenth=2, timeout=120)
                 tap(f"{t('pair.stop')}: {self.FOLDER}")
                 partner.wait(type="transfer", status="cancelled", timeout=30)
                 time.sleep(3)
