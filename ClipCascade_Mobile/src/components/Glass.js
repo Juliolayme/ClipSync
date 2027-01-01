@@ -2,7 +2,7 @@
 // page is a see-through tile, and only what floats over it is glass with a blur.
 import {useEffect, useRef, useState} from 'react';
 import {Animated, Easing, Pressable, requireNativeComponent, StyleSheet, View} from 'react-native';
-import {useStill} from '../Look';
+import {has, useStill} from '../Look';
 import {SHAPE, TOUCH, useTheme} from '../theme';
 
 const NativePane = requireNativeComponent('ClipPane');
@@ -74,12 +74,14 @@ export function Drop({at, count, gap = 0, corner = SHAPE.round, kind = 'raised'}
 export function Enter({children, style}) {
   const still = useStill();
   const shown = useRef(new Animated.Value(still ? 1 : 0)).current;
+  const [moves, setMoves] = useState(!still && has('layer'));
   useEffect(() => {
-    if (still) shown.setValue(1);
-    else Animated.timing(shown, {toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true}).start();
+    if (still || has('noenter')) shown.setValue(1);
+    else Animated.timing(shown, {toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true}).start(() => setMoves(false));
   }, [shown, still]);
   return (
     <Animated.View
+      renderToHardwareTextureAndroid={moves}
       style={[style, {opacity: shown, transform: [{translateY: shown.interpolate({inputRange: [0, 1], outputRange: [12, 0]})}]}]}
     >
       {children}

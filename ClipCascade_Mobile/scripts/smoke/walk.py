@@ -4548,7 +4548,8 @@ class Walk:
         rows = [line.split(",") for line in shell("dumpsys", "gfxinfo", APP, "framestats").splitlines() if line.count(",") > 12]
         heads = next((row for row in rows if "IntendedVsync" in row), None)
         frames = [{head: int(value) for head, value in zip(heads, row) if value.strip().isdigit()} for row in rows if heads and row[0] == "0" and len(row) == len(heads)]
-        for key, start, end in (("app ms", "HandleInputStart", "SyncQueued"), ("recording ms", "DrawStart", "SyncQueued"), ("drawing ms", "IssueDrawCommandsStart", "FrameCompleted")):
+        for key, start, end in (("app ms", "HandleInputStart", "SyncQueued"), ("recording ms", "DrawStart", "SyncQueued"), ("drawing ms", "IssueDrawCommandsStart", "FrameCompleted"),
+                                ("total ms", "IntendedVsync", "FrameCompleted")):
             spent = sorted((frame[end] - frame[start]) / 1e6 for frame in frames if start in frame and end in frame)
             values[key] = f"{spent[len(spent) // 2]:.1f} (90%: {spent[len(spent) * 9 // 10]:.1f})" if spent else "-"
         memory = shell("dumpsys", "meminfo", APP)
@@ -4630,7 +4631,7 @@ class Walk:
         time.sleep(4)
         self.measured(f"{name}, ten seconds of rest", lambda: time.sleep(10))
 
-    def scrolling_is_compared_with_the_app_before(self):
+    def a_long_history(self):
         shell("input", "keyevent", "3")  # Android's tool cannot read a screen that changes all the time.
         for number in range(500):
             self.peer.send(f"Mục số {number}. " + "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà. " * (1 + number % 4))
@@ -4645,6 +4646,53 @@ class Walk:
                 print(f"note: still busy with the items: {error}")
                 shell("input", "keyevent", "3")
         wait_until(lambda nodes: any(n.text.startswith("Mục số 499.") for n in nodes), "the newest item", 240)
+
+    def every_idea_is_measured(self):
+        """One app with a switch for each idea, see has() in Look.js."""
+        self.a_long_history()
+        shell("setprop", "log.tag.ClipCascadeTime", "DEBUG")
+        for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+            shell("settings", "put", "global", setting, "1")
+        ideas = os.environ["IDEAS"].split()
+        for number, idea in enumerate(ideas):
+            if idea == "before":
+                print(adb("install", "-r", "-d", os.environ["APK_BEFORE"], timeout=180).decode(errors="replace").strip()[-200:])
+            shell("setprop", "debug.clip.look", "none" if idea == "before" else idea)
+            shell("am", "force-stop", APP)
+            launch()
+            wait_for(t("tab.history"), timeout=90)
+            wait_for(t("sync.connected"), timeout=90)
+            time.sleep(3)
+            places = {tab: find_tab(tab).center for tab in ("home", "history", "settings")}
+            known = len(self.times("open the history"))
+
+            def go(tab):
+                shell("input", "tap", *map(str, places[tab]))
+                time.sleep(1.2)
+
+            def along():
+                for start, end in ((1700, 500), (600, 1800)):
+                    for _ in range(12):
+                        shell("input", "swipe", "540", str(start), "540", str(end), "200")
+                        time.sleep(0.25)
+
+            go("history")
+            time.sleep(2)
+            along()
+            if not self.still_at_the_history(idea):
+                continue
+            if number < len(ideas) / 2:
+                print(idea)
+                print_screen()
+            for again in (1, 2):
+                self.measured(f"{idea} | scrolling {again}", along)
+            go("home")
+            for again in (1, 2):
+                self.measured(f"{idea} | tabs {again}", lambda: [go(tab) for tab in ("history", "settings", "history", "home") * 2])
+            print(f"MEASURED {idea} | opening the history, ms:", sorted(self.times("open the history")[known:]), flush=True)
+
+    def scrolling_is_compared_with_the_app_before(self):
+        self.a_long_history()
         self.measure_this_app("glass")
         self.battery_saver_on()
         self.glass_says("battery saver")
@@ -6487,6 +6535,7 @@ class Walk:
         the_sign_in_in_the_new_look,
     ]
     PARTS["smooth"] = [sign_in_and_start_sync, scrolling_is_compared_with_the_app_before]
+    PARTS["ideas"] = [sign_in_and_start_sync, every_idea_is_measured]
     PARTS["tile"] = PARTS["pause"][:4]  # Only as far as the tile, for work on it.
     PARTS["more"] = [
         sign_in_and_start_sync,

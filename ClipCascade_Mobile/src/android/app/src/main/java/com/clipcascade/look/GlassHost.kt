@@ -41,7 +41,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         private set
 
     private val panes = LinkedHashSet<PaneView>()
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val paint = if (Look.has("bigwall")) Paint().apply { isFilterBitmap = false } else Paint(Paint.FILTER_BITMAP_FLAG)
     private val area = RectF()
 
     private val settings = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -69,6 +69,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         super.onAttachedToWindow()
         current = this
         Look.check(context)
+        if (Look.has("nodecor")) rootView.background = null
         ContextCompat.registerReceiver(
             context, battery, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
@@ -116,7 +117,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
     private fun drawAll(canvas: Canvas) {
         // As large as the window, so that it stays where it is when the keyboard takes some room.
         val window = rootView
-        if (window.width > 0 && window.height > 0) {
+        if (window.width > 0 && window.height > 0 && !Look.has("nowall")) {
             area.set(0f, 0f, window.width.toFloat(), window.height.toFloat())
             canvas.drawBitmap(Look.wall(window.width, window.height, isDark), null, area, paint)
         }

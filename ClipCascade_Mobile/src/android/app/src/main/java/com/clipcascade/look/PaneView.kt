@@ -1,6 +1,7 @@
 package com.clipcascade.look
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
@@ -42,6 +43,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     private companion object {
         const val BLUR_DP = 26f // as in CSS: the standard deviation
         const val SHRINK = 4 // A blurred picture needs no more points than this. It saves most of the work.
+        val plain = Paint().apply { isFilterBitmap = false }
     }
 
     var kind = "tile"
@@ -73,6 +75,8 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var radius = 0f
     private var isStale = true
+    private var edges: Edges? = null
+    private var fade: Bitmap? = null
 
     private var blurred: RenderNode? = null
     private var effectFor: Boolean? = null
@@ -92,7 +96,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     private fun change() {
         isStale = true
-        val lift = if (isFlat) 0f else when (kind) { "glass" -> 10f; "accent" -> 5f; else -> 0f }
+        val lift = if (isFlat || Look.has("noshadow")) 0f else when (kind) { "glass" -> 10f; "accent" -> 5f; else -> 0f }
         elevation = lift * dp
         if (lift > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val shades = Look.shades(isDark)
@@ -151,15 +155,22 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         if (width > 0 && height > 0) {
             if (isStale || kind == "drop") prepare()
             if (kind == "top" || kind == "bottom") {
-                canvas.drawRect(area, fill)
+                if (fade != null) canvas.drawBitmap(fade!!, 0f, 0f, plain) else canvas.drawRect(area, fill)
                 return
             }
-            if (kind != "glass") canvas.drawRoundRect(area, radius, radius, fill)
-            else if (!drawBlurred(canvas)) canvas.drawPath(shape, fill.apply { color = Look.shades(isDark).plain })
-            val round = (radius - rim.strokeWidth / 2).coerceAtLeast(0f)
-            canvas.drawRoundRect(edge, round, round, rim)
+            if (kind == "glass" && !drawBlurred(canvas)) canvas.drawPath(shape, fill.apply { color = Look.shades(isDark).plain })
+            if (Look.has("notile") && (kind == "tile" || kind == "raised")) Unit
+            else if (edges != null) edges!!.draw(canvas)
+            else drawShape(canvas, kind != "glass")
         }
         super.dispatchDraw(canvas)
+    }
+
+    private fun drawShape(canvas: Canvas, filled: Boolean) {
+        if (filled) canvas.drawRoundRect(area, radius, radius, fill)
+        if (Look.has("norim")) return
+        val round = (radius - rim.strokeWidth / 2).coerceAtLeast(0f)
+        canvas.drawRoundRect(edge, round, round, rim)
     }
 
     private fun prepare() {
@@ -209,6 +220,15 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         )
         edge.set(area)
         edge.inset(dp / 2, dp / 2)
+        edges = null
+        fade = null
+        if (!Look.has("pic")) Unit
+        else if (kind == "tile" || kind == "raised" || kind == "drop") {
+            edges = Edges.of(width, height, radius, dp, fill.color, if (Look.blurs) "$kind on glass" else kind, isDark) { drawShape(it, true) }
+        } else if (kind == "glass") edges = Edges.of(width, height, radius, dp, 0, kind, isDark) { drawShape(it, false) }
+        if (Look.has("fade") && (kind == "top" || kind == "bottom")) {
+            fade = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { Canvas(it).drawRect(area, fill) }
+        }
     }
 
     private fun fading(h: Float): Shader {
