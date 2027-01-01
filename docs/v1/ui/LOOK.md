@@ -75,7 +75,7 @@ Work is on `feat/ui-glass` and its branches `feat/ui-glass-web`, `-android`, `-w
 | "Không phải nội dung nhạy cảm", unfolded when hidden content is shown | right below that content, and in the sheet of the item |
 | The buttons below each link | a tap shows the link, the sheet has "Chép" and "Xóa" |
 | "Link của tôi" inside the card for sending | a row of its own below it |
-| What a part of the app may keep hidden, "Giấy phép" and "Báo lỗi" | the same places, as rows with icons |
+| "Nội dung có thể nhạy cảm", "Giấy phép" and "Tạo tệp báo lỗi" in the settings | the same places, as rows with icons |
 
 - `android/…/look`: `GlassHost` holds the wall and the page. From Android 12 on it records them in a RenderNode, and each `PaneView` of the kind "glass" draws that once more, a quarter as large, with a RenderEffect (blur, then saturation). It draws again only when something behind it has changed.
 - The plain pane: before Android 12, in battery saver, with high contrast text or more contrast, when blur is switched off for windows, on a device with little memory, and after an error. `adb logcat -s ClipLook` says which.

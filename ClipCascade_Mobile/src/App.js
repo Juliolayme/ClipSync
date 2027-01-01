@@ -237,6 +237,9 @@ const METADATA_URL = 'https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/
 
 const LOOK_NEARBY_MS = [0, 30000, 60000, 90000, 120000]; // after the form has opened
 
+// Before Android 10 nobody can ask for more time to read, so everybody gets more.
+const NOTICE_MS = Platform.Version < 29 ? 8000 : 5000;
+
 // The sync service reads these once, when it starts.
 const NEEDS_SYNC_RESTART = new Set(['enable_websocket_status_notification']);
 
@@ -440,7 +443,7 @@ export default function App() {
     let timer;
     let active = true;
     // Longer for people who asked Android for more time to read messages.
-    AccessibilityInfo.getRecommendedTimeoutMillis(5000).catch(() => 5000).then(duration => {
+    AccessibilityInfo.getRecommendedTimeoutMillis(NOTICE_MS).catch(() => NOTICE_MS).then(duration => {
       if (active) timer = setTimeout(() => setNotice(null), duration);
     });
     return () => {

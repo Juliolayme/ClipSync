@@ -58,6 +58,7 @@ export function SheetActions({actions, onClose}) {
       danger={danger}
       {...(selected !== undefined && {accessibilityRole: 'radio', accessibilityState: {checked: selected}})}
       onPress={() => {
+        if (!current) return; // The sheet is on its way out already.
         if (!staysOpen) onClose();
         onPress();
       }}

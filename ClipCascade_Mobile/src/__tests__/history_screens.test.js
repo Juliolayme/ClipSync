@@ -365,9 +365,14 @@ test('a pause that cannot be saved says how long it holds', async () => {
 
 const picture = content => recordHistory({type: 'image', source: 'remote', content: Buffer.from(content).toString('base64')});
 const entries = () => JSON.parse(phone.history.index).entries;
-const openPicture = async () => {
-  if (!buttons(en['history.readPicture']).length) await press(en['history.more']);
-  await press(en['history.readPicture']);
+// What is chosen in the sheet of an item closes it.
+const choose = async (key, index = 0) => {
+  await until(() => buttons(en['history.copy']).length === 0, 'the sheet to go');
+  await press(en['history.more'], index);
+  await press(en[key]);
+};
+const openPicture = async index => {
+  await choose('history.readPicture', index);
   await shows(en['read.title']);
 };
 const found = () => app.root.findAll(node => node.props.accessibilityLabel === en['read.found'])[0]?.props.value;
@@ -488,8 +493,7 @@ test('while the text on a picture may be a code, Android keeps no picture of the
   await picture('an invoice');
   await recordHistory({type: 'text', source: 'remote', content: 'Mã OTP của bạn là 111222'});
   await openHistory();
-  await press(en['history.more'], 1);
-  await openPicture();
+  await openPicture(1);
   await until(() => found() === INVOICE, 'the text');
   expect(setScreenPrivate).not.toHaveBeenCalled();
   await back();
@@ -500,7 +504,6 @@ test('while the text on a picture may be a code, Android keeps no picture of the
   await press(en['sensitive.show']);
   await until(() => setScreenPrivate.mock.calls.at(-1)?.[0] === true, 'the protection for the list');
   setScreenPrivate.mockClear();
-  await press(en['history.more'], 0);
   await openPicture();
   await until(() => found()?.includes('482913'), 'the text');
   const listeners = () => AppState.addEventListener.mock.calls.filter(([event]) => event === 'change').map(([, listener]) => listener);
@@ -554,8 +557,7 @@ test('a deleted picture comes back with its text, and goes with it', async () =>
   phone.onPicture = {state: 'done', text: long};
   await picture('a page');
   await openHistory({content: 'row of words'});
-  await press(en['history.more'], 1);
-  await openPicture();
+  await openPicture(1);
   await until(() => found() === long, 'the text');
   await back();
   const {id} = entries().find(({type: kind}) => kind === 'image');
@@ -567,16 +569,15 @@ test('a deleted picture comes back with its text, and goes with it', async () =>
   await type(en['history.search'], 'row 399');
   await shows(size);
 
-  await press(en['history.delete']);
+  await choose('history.delete');
   await gone(size);
   await press(en['history.undo']);
   await shows(size);
-  await press(en['history.more']);
   await openPicture();
   await until(() => found() === long, 'the text, without reading it again');
   expect(NativeModules.PictureReading.read).toHaveBeenCalledTimes(1);
   await back();
-  await press(en['history.delete']);
+  await choose('history.delete');
   await gone(size);
   NativeModules.ClipboardHistory.deleteItems.mockClear();
   await act(async () => { await finishDeleted(); });
@@ -608,10 +609,10 @@ test('leaving stops the reading, by the button, by Back and by another tab', asy
   await press(en['read.stop']);
   await gone(en['read.title']);
   expect(PictureReading.stop).toHaveBeenCalledTimes(1);
-  await press(en['history.readPicture']);
+  await openPicture();
   expect(await back()).toBe(true);
   expect(PictureReading.stop).toHaveBeenCalledTimes(2);
-  await press(en['history.readPicture']);
+  await openPicture();
   await tab('home');
   await until(() => PictureReading.stop.mock.calls.length === 3, 'the third stop');
   expect(phone.clipboard).toEqual([]);
