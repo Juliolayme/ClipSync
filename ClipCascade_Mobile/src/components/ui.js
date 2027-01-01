@@ -199,22 +199,21 @@ export function TextButton({label, onPress, danger, muted, disabled, icon, onWal
 }
 
 // `view` gets the button itself, to move the screen reader there. `round`: on a tile of its own.
-export function IconButton({icon, label, onPress, color, disabled, round = false, size, ...props}) {
+// Every row of a list has two of these, so only the round one, on a tile of its own, moves under the finger.
+export function IconButton({icon, label, onPress, color, disabled, round = false, size, view, ...props}) {
   const theme = useTheme();
   const picture = <Icon name={icon} color={color || theme.muted} size={size ?? (round ? 24 : 22)} />;
-  return (
-    <Press
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{disabled: !!disabled}}
-      disabled={disabled}
-      onPress={onPress}
-      style={[styles.iconButton, disabled && styles.off]}
-      {...props}
-    >
-      {round ? <Pane corner={SHAPE.round} style={styles.round}>{picture}</Pane> : picture}
-    </Press>
-  );
+  const button = {
+    accessibilityRole: 'button',
+    accessibilityLabel: label,
+    accessibilityState: {disabled: !!disabled},
+    disabled,
+    onPress,
+    style: [styles.iconButton, disabled && styles.off],
+    ...props,
+  };
+  if (round) return <Press view={view} {...button}><Pane corner={SHAPE.round} style={styles.round}>{picture}</Pane></Press>;
+  return <Pressable ref={view} android_ripple={{color: theme.hover, borderless: true, radius: 24}} {...button}>{picture}</Pressable>;
 }
 
 // One line of a group or of a sheet, that leads somewhere or does something.

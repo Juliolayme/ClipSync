@@ -3037,7 +3037,7 @@ class Walk:
         tap(t("pair.accept"))
         partner.wait(type="progress", tenth=0, timeout=60)
         time.sleep(12)
-        tap(f"{t('pair.stop')}: {self.FOLDER}")
+        tap_node(reveal(f"{t('pair.stop')}: {self.FOLDER}"))
         partner.wait(type="transfer", status="cancelled", timeout=20)
         partner.do("pause", ms=0)
         reveal(t("pair.stoppedMe"))
@@ -3121,7 +3121,8 @@ class Walk:
                 self.drop_the_network(f"share-{'downloads' if home == self.downloads else 'chosen'}-waits")
             if number == " (2)":
                 partner.wait(type="progress", tenth=2, timeout=60)
-                tap(f"{t('pair.stop')}: {self.FOLDER}")
+                # After a break the page may say that it goes through the server, and the button is further down.
+                tap_node(reveal(f"{t('pair.stop')}: {self.FOLDER}"))
                 partner.wait(type="transfer", status="cancelled", timeout=30)
                 time.sleep(3)
                 part = there(self.FOLDER + number)
@@ -4186,6 +4187,18 @@ class Walk:
             values[key] = round(int(found.group(1)) / 1024) if found else "-"
         print(f"MEASURED {name}:", ", ".join(f"{key} {value}" for key, value in values.items()), flush=True)
 
+    def says_who_copied(self, name):
+        """Android's preview of what was copied lies over the first tab and takes the taps meant for it."""
+        seen = "ClipboardOverlay" in shell("dumpsys", "window", "windows")
+        nodes = read_nodes()
+        copied = [n.text for n in nodes if n.text in (t("history.copiedNotice"), t("history.copiedAndSent"))]
+        print(f"{name}: Android shows a preview of what was copied: {seen}; the app says: {copied}")
+        if seen:
+            print_screen()
+            log = adb("logcat", "-d", "-t", "3000").decode(errors="replace").splitlines()
+            print("\n".join(line[:240] for line in log if re.search(r"[Cc]lipboard|[Cc]lipCascade|ReactNativeJS", line))[-6000:])
+            swipe_preview_away()
+
     def still_at_the_history(self, name):
         """A window of another app in front takes the taps, and then the figures say nothing. The app itself not answering is a fault."""
         nodes = read_nodes()
@@ -4228,6 +4241,7 @@ class Walk:
         self.measured(f"{name}, warming up", along)
         for again in (1, 2):
             self.measured(f"{name}, scrolling 500 rows, {again}", along)
+        self.says_who_copied(f"{name}, after scrolling")
         for again in (1, 2, 3, 4):
             for _ in range(3):
                 self.measured(f"{name}, changing tabs, {again}", lambda: [go(tab) for tab in ("home", "history", "settings", "history") * 3])
@@ -4235,6 +4249,7 @@ class Walk:
                     break
                 launch()
                 time.sleep(5)
+                self.says_who_copied(f"{name}, back in the app")
         go("home")
         time.sleep(4)
         self.measured(f"{name}, ten seconds of rest", lambda: time.sleep(10))
