@@ -392,6 +392,17 @@ class TestPasting(HistoryWindowCase):
         pump_until(window, lambda: self.closed)
         self.assertEqual((self.texts(), self.pasted), ([HISTORY[3][0]], []))
 
+    def test_when_it_never_came_to_the_front_enter_copies(self):
+        """Windows can refuse that. Then nothing says when the person goes on to another program."""
+        window = self.open(HISTORY)
+        with mock.patch.object(paste, "another_is_in_front", return_value=True):
+            window._ticks = 0
+            window._tick()
+            pump(window.root, lambda: self.paster.target is None)
+        self.key(window, "<Return>")
+        pump_until(window, lambda: self.closed)
+        self.assertEqual((self.texts(), self.pasted), ([HISTORY[3][0]], []))
+
     def test_turned_off_enter_copies(self):
         window = self.open(HISTORY)
         self.config.data["paste_on_enter"] = False

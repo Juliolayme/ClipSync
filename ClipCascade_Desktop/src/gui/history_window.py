@@ -499,6 +499,8 @@ class HistoryWindow(HistoryParts, SnippetPages, ImageTextPage, child_window.Chil
         """Keep "2 minutes ago" true while the window stays open."""
         self._ticks = getattr(self, "_ticks", -1) + 1
         self._after(5_000, self._tick)
+        if self._ticks:  # Not just while it opens. A window that never came to the front hears nothing of leaving it.
+            self._look_where_one_is()
         if self.pause and self.pause["active"]:
             self._write_pause()
         if self._ticks % 6 == 0 and self.tab == "history":
