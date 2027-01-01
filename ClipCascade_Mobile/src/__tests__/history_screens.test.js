@@ -367,7 +367,7 @@ const picture = content => recordHistory({type: 'image', source: 'remote', conte
 const entries = () => JSON.parse(phone.history.index).entries;
 // What is chosen in the sheet of an item closes it.
 const choose = async (key, index = 0) => {
-  await until(() => buttons(en['history.copy']).length === 0, 'the sheet to go');
+  await until(() => buttons(en['history.copy']).length === 0 && buttons(en['history.more']).length > index, 'the item, without its sheet');
   await press(en['history.more'], index);
   await press(en[key]);
 };
@@ -647,16 +647,14 @@ test('what was corrected is still there after a look at the list', async () => {
   await picture('an invoice');
   await picture('another one');
   await openHistory();
-  await press(en['history.more'], 1);
-  await press(en['history.readPicture']);
+  await openPicture(1);
   await until(() => found() === INVOICE, 'the text');
   await type(en['read.found'], 'corrected');
   await back();
-  await press(en['history.readPicture']);
+  await openPicture(1);
   await until(() => found() === 'corrected', 'the correction');
   await back();
-  await press(en['history.more'], 0);
-  await press(en['history.readPicture']);
+  await openPicture(0);
   await until(() => found() === INVOICE, 'the text of the other picture, as it was read');
 });
 

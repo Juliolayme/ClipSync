@@ -1,7 +1,7 @@
 // Building blocks shared by every screen, in the look of docs/v1/ui/LOOK.md.
 // Heights are minimums, never fixed, so larger system text makes a control
 // taller instead of cutting it off.
-import {useEffect, useRef, useState} from 'react';
+import {Fragment, useEffect, useRef, useState} from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -97,10 +97,10 @@ export function Group({title, children}) {
       {title != null && <Heading level="section" style={styles.cardTitle}>{title}</Heading>}
       <Pane corner={SHAPE.card} style={title == null && styles.cardAlone}>
         {rows.map((row, index) => (
-          <View key={row.key ?? index}>
+          <Fragment key={row.key ?? index}>
             {index > 0 && <View style={[styles.line, {backgroundColor: theme.border}]} />}
             {row}
-          </View>
+          </Fragment>
         ))}
       </Pane>
     </View>
@@ -589,8 +589,6 @@ const styles = StyleSheet.create({
     minHeight: 60,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: SHAPE.card,
-    overflow: 'hidden',
   },
   rowText: {flex: 1},
   rowSpinner: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},

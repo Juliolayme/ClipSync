@@ -56,13 +56,6 @@ internal object Look {
         rim = intArrayOf(white(0.50), white(0.06), white(0.24)),
     )
 
-    // Only for measuring: what this start of the app tries out.
-    val flags: String = try {
-        Runtime.getRuntime().exec(arrayOf("getprop", "debug.clip.look")).inputStream.bufferedReader().readText().trim()
-    } catch (_: Exception) { "" }
-    private val tried = flags.split(",").toSet()
-    fun has(flag: String) = flag in tried
-
     fun shades(isDark: Boolean) = if (isDark) dark else light
 
     /** Whether glass blurs what is behind it now. Otherwise it is a plain pane. */
@@ -88,7 +81,6 @@ internal object Look {
 
     private fun reasonAgainstBlur(context: Context): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "Android before 12"
-        if (has("noblur")) return "a try"
         if (failed) return "the blur failed"
         if (context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true) return "little memory"
         if (context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) return "battery saver"
@@ -148,7 +140,7 @@ internal object Look {
 
     /** False when that is not possible: before Android 10 the graphics chip cannot draw it. */
     fun drawWall(canvas: Canvas, width: Int, height: Int, isDark: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated || !has("mesh")) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated) return false
         val picture = wall(width, height, isDark)
         val drawn = mesh?.takeIf { meshFor === picture } ?: Mesh(picture, width, height).also { mesh = it; meshFor = picture }
         drawn.draw(canvas)
@@ -175,10 +167,9 @@ internal object Look {
         spot(shades.spots[2], 0.08f, 0.74f, 0.70f, 0.46f, 0.74f)
         spot(shades.spots[1], 0.96f, 0.30f, 0.58f, 0.40f, 0.72f)
         spot(shades.spots[0], 0.12f, 0.08f, 0.60f, 0.42f, 0.72f)
-        if (has("wall") || has("bigwall")) picture.setHasAlpha(false)
-        wall = if (!has("bigwall")) picture else Bitmap.createScaledBitmap(picture, width, height, true).also { it.setHasAlpha(false) }
+        wall = picture
         wallFor = wanted
-        return wall!!
+        return picture
     }
 
     /** As color-mix() of CSS does it: `part` of the first colour, the rest of the second. */

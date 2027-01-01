@@ -64,7 +64,7 @@ import {forgetArrivals, pauseSync, resumeSync, usePause} from './Pause';
 import {describeTransfer} from './ShareRules';
 import {canShareByCode, checkSharing, closeSharing, isSharing, sendToSomeone, takeNews, useShare} from './ShareSession';
 import {refreshLanguage, useT} from './I18n';
-import {has, PageEnd, refreshEdges, useEdges, useStill} from './Look';
+import {PageEnd, refreshEdges, useEdges, useStill} from './Look';
 import {FONT, TOUCH, useTheme} from './theme';
 import Icon from './components/Icon';
 import {hasCamera} from './components/CodeScanner';
@@ -1982,7 +1982,7 @@ export default function App() {
     : tab === 'settings' ? `settings ${guideOpen} ${devicesOpen} ${reportOpen} ${licencesOpen}` : tab === 'home' ? `home ${sendOpen}` : tab;
 
   return (
-    <View style={[styles.app, !has('wall') && {backgroundColor: theme.ground}]}>
+    <View style={styles.app}>
       <PageEnd.Provider value={pageEnd}>
         <Page><Enter key={pageName} style={styles.content}>{content}</Enter></Page>
       </PageEnd.Provider>

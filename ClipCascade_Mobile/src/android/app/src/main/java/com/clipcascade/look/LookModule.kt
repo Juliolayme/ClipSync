@@ -32,9 +32,6 @@ internal class LookModule(context: ReactApplicationContext) : ReactContextBaseJa
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getEdgesSync(): String = edges
-
-    @ReactMethod(isBlockingSynchronousMethod = true)
-    fun getFlagsSync(): String = Look.flags
 }
 
 internal class GlassHostManager : ViewGroupManager<GlassHost>() {

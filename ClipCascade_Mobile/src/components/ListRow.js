@@ -8,8 +8,7 @@ import {Pane} from './Glass';
 import {Sheet, SheetActions} from './Sheet';
 import {IconButton, Kind} from './ui';
 import {useT} from '../I18n';
-import {has} from '../Look';
-import {SHAPE, useTheme} from '../theme';
+import {useTheme} from '../theme';
 
 // icon: what kind of item it is, or `lead`, a picture in its place. icons: buttons beside the item.
 // below: under all of it, over the whole width. title: what the sheet is about. actions: [{label, icon, danger, onPress, staysOpen}], where false leaves one out.
@@ -26,7 +25,7 @@ export default function ListRow({children, hint, marked, icon, lead, icons, belo
         disabled={!onPress}
         onPress={onPress}
         android_ripple={{color: theme.hover}}
-        style={[styles.main, has('noclip') && styles.open]}
+        style={styles.main}
       >
         {lead ?? (icon && <Kind icon={marked ? 'check' : icon} color={marked ? theme.ok : undefined} tone={marked ? theme.found : undefined} />)}
         <View style={styles.words}>{children}</View>
@@ -55,11 +54,8 @@ const styles = StyleSheet.create({
     minHeight: 68,
     padding: 12,
     paddingRight: 4,
-    borderRadius: SHAPE.tile,
-    overflow: 'hidden',
   },
   words: {flex: 1},
-  open: {overflow: 'visible', borderRadius: 0},
   wraps: {flexWrap: 'wrap'},
   below: {width: '100%'},
   icons: {flexDirection: 'row', marginRight: 2, marginLeft: -4},

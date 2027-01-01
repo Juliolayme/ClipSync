@@ -23,7 +23,7 @@ import com.facebook.react.views.view.ReactViewGroup
 internal class Ground(color: Int) : ColorDrawable(color) {
     override fun draw(canvas: Canvas) {
         val covered = GlassHost.current?.height ?: 0
-        if (covered == 0 || !Look.has("decor")) return super.draw(canvas)
+        if (covered == 0) return super.draw(canvas)
         if (covered >= bounds.height()) return
         val saved = canvas.save()
         canvas.clipRect(bounds.left, covered, bounds.right, bounds.bottom)
@@ -55,7 +55,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         private set
 
     private val panes = LinkedHashSet<PaneView>()
-    private val paint = if (Look.has("bigwall")) Paint().apply { isFilterBitmap = false } else Paint(Paint.FILTER_BITMAP_FLAG)
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val area = RectF()
 
     private val settings = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -137,7 +137,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
     private fun drawAll(canvas: Canvas) {
         // As large as the window, so that it stays where it is when the keyboard takes some room.
         val window = rootView
-        if (window.width > 0 && window.height > 0 && !Look.has("nowall")) {
+        if (window.width > 0 && window.height > 0) {
             area.set(0f, 0f, window.width.toFloat(), window.height.toFloat())
             if (!Look.drawWall(canvas, window.width, window.height, isDark)) canvas.drawBitmap(Look.wall(window.width, window.height, isDark), null, area, paint)
         }

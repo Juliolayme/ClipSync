@@ -41,8 +41,9 @@ import kotlin.math.min
  */
 internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObserver.OnPreDrawListener {
     private companion object {
+        const val TAP_MS = 600L // until Android has faded it out
         const val BLUR_DP = 26f // as in CSS: the standard deviation
-        val shrink = if (Look.has("shrink8")) 8 else 4 // A blurred picture needs no more points than this. It saves most of the work.
+        const val SHRINK = 4 // A blurred picture needs no more points than this. It saves most of the work.
         val plain = Paint().apply { isFilterBitmap = false }
     }
 
@@ -77,6 +78,13 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     private var isStale = true
     private var edges: Edges? = null
     private var fade: Bitmap? = null
+    private var shade: Shade? = null
+    private var isBlurred = false // whether the glass was blurred when this was prepared
+    private var isTapped = false
+    private val afterTap = Runnable {
+        isTapped = false
+        invalidate()
+    }
 
     private var blurred: RenderNode? = null
     private var effectFor: Boolean? = null
@@ -89,23 +97,36 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     init {
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, min(corner * dp, min(view.width, view.height) / 2f))
+                // Glass draws its own shadow, see Shade. It still lies above the page.
+                if (kind != "glass") outline.setRoundRect(0, 0, view.width, view.height, min(corner * dp, min(view.width, view.height) / 2f))
             }
         }
     }
 
     private fun change() {
         isStale = true
-        val lift = if (isFlat || Look.has("noshadow")) 0f else when (kind) { "glass" -> 10f; "accent" -> 5f; else -> 0f }
+        val lift = if (isFlat) 0f else when (kind) { "glass" -> 10f; "accent" -> 5f; else -> 0f }
         elevation = lift * dp
-        if (lift > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (kind == "accent" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val shades = Look.shades(isDark)
-            val color = if (kind == "accent") shades.accent else shades.shadow
-            outlineSpotShadowColor = color
-            outlineAmbientShadowColor = color
+            outlineSpotShadowColor = shades.accent
+            outlineAmbientShadowColor = shades.accent
         }
         invalidateOutline()
         invalidate()
+    }
+
+    /** What a tap spreads over a row stays inside the round corners. Only meanwhile, because a clip costs something in every frame. */
+    override fun childDrawableStateChanged(child: View) {
+        super.childDrawableStateChanged(child)
+        if (!child.isPressed && !isTapped) return
+        removeCallbacks(afterTap)
+        if (!child.isPressed) {
+            postDelayed(afterTap, TAP_MS)
+        } else if (!isTapped) {
+            isTapped = true
+            invalidate()
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -153,28 +174,32 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     override fun dispatchDraw(canvas: Canvas) {
         if (width > 0 && height > 0) {
-            if (isStale || kind == "drop") prepare()
+            if (isStale || kind == "drop" && isBlurred != Look.blurs) prepare()
             if (kind == "top" || kind == "bottom") {
-                if (fade != null) canvas.drawBitmap(fade!!, 0f, 0f, plain) else canvas.drawRect(area, fill)
+                fade?.let { canvas.drawBitmap(it, 0f, 0f, plain) }
                 return
             }
+            if (kind == "glass") shade?.draw(canvas)
             if (kind == "glass" && !drawBlurred(canvas)) canvas.drawPath(shape, fill.apply { color = Look.shades(isDark).plain })
-            if (Look.has("notile") && (kind == "tile" || kind == "raised")) Unit
-            else if (edges != null) edges!!.draw(canvas)
-            else drawShape(canvas, kind != "glass")
+            edges?.draw(canvas) ?: drawShape(canvas, true)
         }
-        super.dispatchDraw(canvas)
+        if (isTapped) {
+            val saved = canvas.save()
+            canvas.clipPath(shape)
+            super.dispatchDraw(canvas)
+            canvas.restoreToCount(saved)
+        } else super.dispatchDraw(canvas)
     }
 
     private fun drawShape(canvas: Canvas, filled: Boolean) {
         if (filled) canvas.drawRoundRect(area, radius, radius, fill)
-        if (Look.has("norim")) return
         val round = (radius - rim.strokeWidth / 2).coerceAtLeast(0f)
         canvas.drawRoundRect(edge, round, round, rim)
     }
 
     private fun prepare() {
         isStale = false
+        isBlurred = Look.blurs
         val shades = Look.shades(isDark)
         val w = width.toFloat()
         val h = height.toFloat()
@@ -222,13 +247,23 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         edge.inset(dp / 2, dp / 2)
         edges = null
         fade = null
-        if (!Look.has("pic")) Unit
-        else if (kind == "tile" || kind == "raised" || kind == "drop") {
-            edges = Edges.of(width, height, radius, dp, fill.color, if (Look.blurs) "$kind on glass" else kind, isDark) { drawShape(it, true) }
-        } else if (kind == "glass") edges = Edges.of(width, height, radius, dp, 0, kind, isDark) { drawShape(it, false) }
-        if (Look.has("fade") && (kind == "top" || kind == "bottom")) {
-            fade = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { Canvas(it).drawRect(area, fill) }
+        shade = null
+        when (kind) {
+            "tile", "raised" -> edges = Edges.of(width, height, radius, dp, fill.color, kind, isDark) { drawShape(it, true) }
+            "drop" -> edges = Edges.of(width, height, radius, dp, fill.color, "drop, $isBlurred", isDark) { drawShape(it, true) }
+            "glass" -> {
+                edges = Edges.of(width, height, radius, dp, 0, kind, isDark) { drawShape(it, false) }
+                shade = shadow()
+            }
+            "top", "bottom" -> fade = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { Canvas(it).drawRect(area, fill) }
         }
+    }
+
+    private fun shadow(): Shade {
+        getLocationInWindow(here)
+        // Where it comes to rest: a sheet begins below the edge of the screen.
+        val centre = min(here[1], rootView.height - height).coerceAtLeast(0) + height / 2f
+        return Shade(width, height, radius, dp, Look.shades(isDark).shadow, Shade.drop(centre))
     }
 
     private fun fading(h: Float): Shader {
@@ -271,7 +306,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     @RequiresApi(Build.VERSION_CODES.S)
     private fun blur(canvas: Canvas, page: RenderNode) {
         val shades = Look.shades(isDark)
-        val deviation = BLUR_DP * dp / shrink
+        val deviation = BLUR_DP * dp / SHRINK
         val margin = ceil(BLUR_DP * dp * 2).toInt()
         val node = blurred ?: RenderNode("glass").also { blurred = it }
         if (effectFor != isDark) {
@@ -287,13 +322,13 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         host?.getLocationInWindow(behind)
         drawnX = here[0]
         drawnY = here[1]
-        val w = (width + 2 * margin) / shrink + 1
-        val h = (height + 2 * margin) / shrink + 1
+        val w = (width + 2 * margin) / SHRINK + 1
+        val h = (height + 2 * margin) / SHRINK + 1
         node.setPosition(0, 0, w, h)
         val recording = node.beginRecording(w, h)
         try {
             recording.drawColor(shades.ground)
-            recording.scale(1f / shrink, 1f / shrink)
+            recording.scale(1f / SHRINK, 1f / SHRINK)
             recording.translate((margin - here[0] + behind[0]).toFloat(), (margin - here[1] + behind[1]).toFloat())
             recording.drawRenderNode(page)
         } finally {
@@ -302,7 +337,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         val saved = canvas.save()
         canvas.clipPath(shape)
         canvas.translate(-margin.toFloat(), -margin.toFloat())
-        canvas.scale(shrink.toFloat(), shrink.toFloat())
+        canvas.scale(SHRINK.toFloat(), SHRINK.toFloat())
         canvas.drawRenderNode(node)
         canvas.restoreToCount(saved)
         if (dims) canvas.drawPath(shape, fill.apply { color = shades.scrim })

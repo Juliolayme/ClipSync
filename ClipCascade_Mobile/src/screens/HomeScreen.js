@@ -109,6 +109,8 @@ function PauseChoices({onStart}) {
   );
 }
 
+let hasBeaten = false; // since the phone got connected, and not again each time somebody comes back to this tab
+
 // The state as a picture. Two rings run outwards when the phone gets connected, and then it
 // rests: something that moves for ever would also keep the glass of the tabs busy.
 function Orb({tone, icon, beats}) {
@@ -116,7 +118,9 @@ function Orb({tone, icon, beats}) {
   const still = useStill();
   const wave = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    if (!beats || still || AppState.currentState === 'background') return undefined;
+    if (!beats) hasBeaten = false;
+    if (!beats || hasBeaten || still || AppState.currentState === 'background') return undefined;
+    hasBeaten = true;
     const run = Animated.loop(
       Animated.timing(wave, {toValue: 1, duration: 1800, easing: Easing.out(Easing.quad), useNativeDriver: true}), {iterations: 2});
     wave.setValue(0);
@@ -389,5 +393,5 @@ const styles = StyleSheet.create({
   live: {flexDirection: 'row', alignItems: 'center'},
   dot: {width: 8, height: 8, borderRadius: 4, marginRight: 6},
   copy: {marginBottom: 8},
-  copyRow: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, padding: 12, borderRadius: SHAPE.tile, overflow: 'hidden'},
+  copyRow: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, padding: 12},
 });
