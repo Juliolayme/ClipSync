@@ -2,7 +2,7 @@ name: V1 Desktop
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/hold, feat/links-last]
+    branches: [feat/v1-app, feat/next3, feat/hold]
     paths:
       - "ClipCascade_Desktop/**"
       - "docs/v1/find_vectors.json"
@@ -14,7 +14,6 @@ on:
       - "docs/v1/trial/*.md"
       - ".github/workflows/v1-desktop.yml"
 
-# Once more, because GitHub lost the repeat.
 permissions:
   contents: read
 
