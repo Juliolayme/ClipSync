@@ -117,7 +117,7 @@
   function readNote(json) {
     const { v, key, name, count, folders, bytes, from } = JSON.parse(json);
     if (v !== 1 || !isCount(count, 1, MAX_FILES) || !isCount(folders, 0, count) || !isCount(bytes, 0, Number.MAX_SAFE_INTEGER)) throw new Error("Not a note");
-    return { key: fromBase64Url(key, 32), name: share.cleanFileName(name), count, folders, bytes, from: share.cleanName(from) };
+    return { key: fromBase64Url(key, 32), name: share.cleanFileName(name, 120, true), count, folders, bytes, from: share.cleanName(from) };
   }
 
   const CURVE = { name: "ECDH", namedCurve: "P-256" };

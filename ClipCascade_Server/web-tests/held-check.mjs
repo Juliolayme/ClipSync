@@ -132,7 +132,8 @@ export function createHeldCheck({Page, call, step, same, shoot, sleep, base, pro
   }
 
   const content = (name, bytes) => ({path: name, size: bytes.length, read: async (offset, length) => Buffer.from(bytes.subarray(offset, offset + length)), hash: hash(bytes)});
-  const pictures = Array.from({length: 120}, (_, index) => content(`Ảnh Đà Lạt/Ngày ${index % 7}/${index % 30 === 0 ? 'Đèo Prenn/' : ''}${index} Phở bò và cà phê.jpg`, random(index % 20 === 0 ? 0 : index * 200)));
+  const pictures = Array.from({length: 120}, (_, index) => content(`Ảnh Đà Lạt/Ngày ${index % 7}/${index % 30 === 0 ? 'Đèo Prenn/' : ''}${index} Phở bò và cà phê.jpg`, random(index % 20 === 0 ? 0 : index * 200)))
+    .concat(content('Ảnh Đà Lạt/.git/.gitignore', random(50)));
   const report = content('Báo cáo tháng 12 của chị Hoa.pdf', random(5 * MiB + 77));
   const single = {name: 'Báo cáo tháng 12 của chị Hoa.pdf', folders: 0};
   async function choose(page, id, files) {
@@ -267,7 +268,7 @@ print(json.dumps({one.filename: hashlib.sha256(archive.read(one)).hexdigest() fo
 
       const inbox = await owner.inbox(400 * MiB);
       await step('the page to send with in both languages and themes', async () => {
-        await shoot(hoa, 'give', inbox.address, {ready: shows('form')});
+        await shoot(hoa, 'give', inbox.address, {ready: shows('form', 'Chỉ gửi khi bạn biết ai đã đưa link này cho bạn.')});
         same(await hoa.spokenName('#give-name'), 'Tên của bạn', 'name of the box for the name');
         await look(hoa, 'form');
         await shoot(hoa, 'give-gone', `/give${newInbox().hash}`, {ready: shows('message')});

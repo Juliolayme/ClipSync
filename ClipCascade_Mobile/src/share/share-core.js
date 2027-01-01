@@ -183,10 +183,10 @@
   }
   const cleanName = (name) => cut(typeof name === "string" ? name.replace(UNSEEN, "").trim() : "", 40).trim();
 
-  /** A name that is safe to save: no folders, nothing hidden, nothing a computer treats specially. */
-  function cleanFileName(name, length = 120) {
+  /** A name that is safe to save: no folders, nothing hidden unless keepsDots, nothing a computer treats specially. */
+  function cleanFileName(name, length = 120, keepsDots = false) {
     let clean = String(name).replace(UNSEEN, "").split(/[\\/]/).pop();
-    clean = clean.replace(/[<>:"|?*]/g, "_").replace(/^[\s.]+|[\s.]+$/g, "");
+    clean = clean.replace(/[<>:"|?*]/g, "_").replace(keepsDots ? /^\s+|[\s.]+$/g : /^[\s.]+|[\s.]+$/g, "");
     if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(clean)) clean = `_${clean}`;
     const dot = clean.lastIndexOf(".");
     const ending = dot > 0 && clean.length - dot <= 12 ? clean.slice(dot) : "";
@@ -217,11 +217,11 @@
     return true;
   }
 
-  /** One part of a path with the rules for file names, short enough for every disk. */
+  /** One part of a path with the rules for file names, short enough for every disk. It keeps the dots it begins with. */
   function cleanPart(part) {
     let length = 120;
-    let clean = cleanFileName(part.normalize("NFC").replace(/[\\/]/g, "_"), length);
-    while (utf8(clean).length > 240) clean = cleanFileName(clean, length -= 20);
+    let clean = cleanFileName(part.normalize("NFC").replace(/[\\/]/g, "_"), length, true);
+    while (utf8(clean).length > 240) clean = cleanFileName(clean, length -= 20, true);
     return clean;
   }
 
