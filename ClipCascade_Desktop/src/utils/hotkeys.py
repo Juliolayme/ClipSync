@@ -102,7 +102,7 @@ class Hotkeys:
         self._active = {}
 
     def _try(self, name, text):
-        hotkey = self._hotkey(text, (self._callbacks or {}).get(name, lambda: None), what=f"the {name} action")
+        hotkey = self._hotkey(text, (self._callbacks or {}).get(name, lambda: None), what=name.replace("_", " "))
         return hotkey if hotkey.start() else None
 
     def _register_all(self):

@@ -34,6 +34,8 @@ table schema malformed image memory allocate thread process handle window window
 runtime os oserror io value zero division overflow unicode recursion assertion stop iteration generator exit interrupt
 not implemented lookup environment eof syntax child system arithmetic buffer module notfound
 errno winerror kind max min p2p p2s utf8 x11 dpapi com null pointer parameter incorrect procedure element
+s ms min kb mb gb gib mib
+gone elevated held front blocked lines direct relay receive send reading image
 """.split()
 
 
@@ -71,10 +73,11 @@ def collect():
     for name in dir(builtins):
         if name.endswith(("Error", "Exception", "Warning", "Interrupt")):
             words |= words_in(name)
-    with open(os.path.join(SRC, "utils", "login_errors.py"), encoding="utf-8") as source:
-        for node in ast.parse(source.read()).body:
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                words |= words_in(node.value.value)
+    for path in (("utils", "login_errors.py"), ("files", "errors.py")):  # Kinds of error, as single words.
+        with open(os.path.join(SRC, *path), encoding="utf-8") as source:
+            for node in ast.parse(source.read()).body:
+                if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                    words |= words_in(node.value.value)
     for path in source_files():
         words |= words_in(os.path.splitext(os.path.basename(path))[0])
         if path == TARGET:

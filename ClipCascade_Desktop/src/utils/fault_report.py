@@ -39,6 +39,7 @@ _ADDRESS = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.I)
 _MAIL = re.compile(r"[^\s@<>'\"(]+@[^\s@<>'\")]+")
 _PATH = re.compile(r"""(?:\b[a-z]:[\\/]|\\\\|(?<![\w/.])~?/(?=[^\s/]+/)).*?(?=['"]|$)""", re.I)
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9a-f]{0,4}:){2,}[0-9a-f.]{0,15}(?:%\w+)?(?![\w:])", re.I)
+_DOTTED = re.compile(r"(?<!\w)[a-z_][\w-]*(?:\.[\w-]+)+", re.I)  # Names of hosts and of files.
 _NUMBERS = re.compile(r"\+?\d+(?:[ .:\-()/]{1,2}\d+)+")  # Addresses, telephone numbers, codes in groups.
 _QUOTED = re.compile(r"""(?<!\w)(['"]).*?\1(?!\w)""")
 _LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ - (DEBUG|INFO|WARNING|ERROR|CRITICAL) - (.*)")
@@ -78,7 +79,7 @@ def _few_digits(match):
 def _clean_message(text, private):
     if private is not None:
         text = private.sub(GAP, text)
-    for pattern, instead in ((_ADDRESS, "[address]"), (_MAIL, "[mail]"), (_PATH, "[path]"), (_IPV6, "[address]"),
+    for pattern, instead in ((_ADDRESS, "[address]"), (_MAIL, "[mail]"), (_PATH, "[path]"), (_IPV6, "[address]"), (_DOTTED, "[name]"),
                              (_QUOTED, f"'{GAP}'"), (_NUMBERS, _few_digits)):
         text = pattern.sub(instead, text)
     return _clean_words(text)
