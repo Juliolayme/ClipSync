@@ -56,6 +56,11 @@ internal object Look {
         rim = intArrayOf(white(0.50), white(0.06), white(0.24)),
     )
 
+    // Only for measuring.
+    val throws = try {
+        "elevation" in Runtime.getRuntime().exec(arrayOf("getprop", "debug.clip.look")).inputStream.bufferedReader().readText()
+    } catch (_: Exception) { false }
+
     fun shades(isDark: Boolean) = if (isDark) dark else light
 
     /** Whether glass blurs what is behind it now. Otherwise it is a plain pane. */
