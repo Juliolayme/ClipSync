@@ -1,6 +1,6 @@
 // Parts of the history screen of their own, docs/v1/GROUP5.md: the filter above the list,
 // the line after deleting an item, and what stands in place of content that may be sensitive.
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {memo, useCallback, useEffect, useRef, useState} from 'react';
 import {AccessibilityInfo, AppState, NativeModules, Pressable, StyleSheet, Text, View} from 'react-native';
 import {Body} from './ui';
 import {FILTERS, UNDO_MS} from '../HistoryMarks';
@@ -8,7 +8,8 @@ import {useT} from '../I18n';
 import {RADIUS, TOUCH, useTheme} from '../theme';
 
 // Narrower than the choices in the settings, so that all five fit beside each other on most phones.
-export function FilterBar({filter, onFilter}) {
+// Not drawn again with each letter of a search.
+export const FilterBar = memo(function FilterBar({filter, onFilter}) {
   const t = useT();
   const theme = useTheme();
   return (
@@ -31,7 +32,7 @@ export function FilterBar({filter, onFilter}) {
       })}
     </View>
   );
-}
+});
 
 // Dots are for the eye. A screen reader says what it may be, and would count the dots.
 export function HiddenContent({kind}) {
