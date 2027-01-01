@@ -57,6 +57,8 @@ class FileSharingTests {
 
     private static final String PASSWORD = "TestAdminInitPass#2026";
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final String HELD = "\"held\":{\"accountBytes\":2147483648,\"linkBytes\":1610612736,\"inboxBytes\":1610612736,"
+            + "\"hours\":24,\"links\":false}";
     private static final int LARGEST_RECORD = 262144 + 17;
     // The connection can break before the client reads why.
     private static final Set<Integer> TOO_LONG = Set.of(1009, -1);
@@ -268,7 +270,7 @@ class FileSharingTests {
         assertThrows(CompletionException.class, () -> stranger.open("/filesharing"));
 
         App browser = new App().signIn("lan");
-        assertEquals("{\"version\":1,\"relayLimitBytes\":104857600}", browser.get("/file-sharing").body());
+        assertEquals("{\"version\":1,\"relayLimitBytes\":104857600," + HELD + "}", browser.get("/file-sharing").body());
 
         Socket laptop = new App().signIn("lan").device("  Máy\\n của Lan " + "x".repeat(80));
         Socket phone = new App().signIn("lan").device("\\u0007 ");
@@ -359,7 +361,7 @@ class FileSharingTests {
     void aTransferOverTheRelayLimitIsRefusedOnce() throws Exception {
         start("CC_FILE_RELAY_LIMIT_MiB=1");
         App app = new App().signIn("lan");
-        assertEquals("{\"version\":1,\"relayLimitBytes\":1048576}", app.get("/file-sharing").body());
+        assertEquals("{\"version\":1,\"relayLimitBytes\":1048576," + HELD + "}", app.get("/file-sharing").body());
         Socket laptop = app.device("laptop");
         Socket phone = new App().signIn("lan").device("phone");
         UUID transfer = UUID.randomUUID();
@@ -476,7 +478,7 @@ class FileSharingTests {
     @Test
     void aDeviceThatDoesNotReadIsDroppedWhileOthersCarryOn() throws Exception {
         start("CC_FILE_RELAY_LIMIT_MiB=-1");
-        assertEquals("{\"version\":1,\"relayLimitBytes\":-1}", new App().signIn("lan").get("/file-sharing").body());
+        assertEquals("{\"version\":1,\"relayLimitBytes\":-1," + HELD + "}", new App().signIn("lan").get("/file-sharing").body());
         Socket laptop = new App().signIn("lan").device("laptop");
         Socket phone = new App().signIn("lan").device("phone");
         Socket slow = new App().signIn("lan").device("slow");

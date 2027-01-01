@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import {Alert, TextInput} from 'react-native';
+import {Alert, BackHandler, TextInput} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 const {act} = ReactTestRenderer;
@@ -328,4 +328,25 @@ test('a server in trouble does not look like a sign-out', async () => {
   (global as any).fetch = jest.fn(async (url: string, init: any) => (url.endsWith('/validate-session') ? answer(503, '') : fetch(url, init)));
   await start();
   await shows(STRINGS.en['sync.start']);
+});
+
+test('somebody who cannot sign in can make a fault report that says why', async () => {
+  const back = jest.spyOn(BackHandler, 'addEventListener').mockImplementation(() => ({remove() {}}) as any);
+  const report = () => texts().find((text: string) => text.startsWith('== '));
+  phone.probes['http://192.168.1.77:9000'] = 'refused';
+  await signInTo('192.168.1.77:9000');
+  await shows(STRINGS.en['login.error.refused']);
+  await tap(STRINGS.en['report.open']);
+  await until(() => !!report(), 'the report');
+  expect(report()).toMatch(/ signIn\.refused\n/);
+  // What was typed in the form and is not saved yet, but only what kind of address it is.
+  expect(report()).toContain('server: http, home network, another port');
+  expect(report()).not.toMatch(/192\.168|mật khẩu|\ban\b/);
+  await tap(STRINGS.en['report.share']);
+  await until(() => phone.report === report(), 'the file');
+
+  // Back leads to the form as it was left.
+  await act(async () => { expect(back.mock.calls.at(-1)![1]()).toBe(true); });
+  await shows(STRINGS.en['login.intro']);
+  expect(app.root.findAllByType(TextInput).map((field: any) => field.props.value)).toEqual(['http://192.168.1.77:9000', 'an', 'mật khẩu']);
 });

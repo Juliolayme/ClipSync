@@ -118,6 +118,13 @@
         android:foregroundServiceType="remoteMessaging"
         android:exported="false" />
 
+      <!-- Reads the text on a picture, apart from the app and without any permission. -->
+      <service
+        android:name=".reading.AndroidReadingService"
+        android:process=":reading"
+        android:isolatedProcess="true"
+        android:exported="false" />
+
       <receiver
         android:name=".BootReceiver"
         android:enabled="true"

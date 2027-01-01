@@ -3,6 +3,7 @@
   "use strict";
   const { t, apply } = window.ClipCascadeI18n;
   const svgNamespace = "http://www.w3.org/2000/svg";
+  const apple = window.ClipCascadeApple; // Only set on an iPhone or iPad, see theme.js.
 
   function icon(name) {
     const svg = document.createElementNS(svgNamespace, "svg");
@@ -221,6 +222,7 @@
     area.value = text;
     document.body.append(area);
     area.select();
+    area.setSelectionRange(0, text.length); // For iPhones, where select() can leave nothing selected.
     const copied = document.execCommand("copy");
     area.remove();
     if (previous) previous.focus();
@@ -232,8 +234,77 @@
     document.body.append(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    // An iPhone asks first, and only reads the file after the answer.
+    setTimeout(() => URL.revokeObjectURL(url), apple ? 300000 : 60000);
   }
+
+  /* ---- Files that are only in the page: [{name, blob}]. The blob is null when it had to make room ---- */
+  /**
+   * An iPhone asks about each download, and of several that begin together some are lost. Opened from the home
+   * screen or inside another app it may have no downloads, or leave the page for one. Then a press has to do it.
+   */
+  const downloadsAtOnce = (files) => !apple || (apple === "safari" && files.length === 1);
+  function saveAtOnce(files) {
+    if (downloadsAtOnce(files)) for (const { blob, name } of files) downloadBlob(blob, name);
+  }
+  /** The sentence for files that have arrived. */
+  function savedText(files) {
+    if (!apple) return "share.doneMemory";
+    if (files.every(({ blob }) => !blob)) return "apple.dropped";
+    return downloadsAtOnce(files) ? "apple.doneAsked" : "apple.doneWaiting";
+  }
+
+  /** The window of the system that saves to Files or Photos, all at once. */
+  const asData = (files) => ({ files: files.map(({ blob, name }) => new File([blob], name, { type: blob.type })) });
+  const canHandOver = (files) => Boolean(apple && files.length && navigator.canShare?.(asData(files)));
+  async function handOver(files) {
+    try {
+      await navigator.share(asData(files));
+    } catch (error) {
+      if (error.name === "AbortError" || error.name === "InvalidStateError") return; // Closed again, or open already.
+      console.warn("The window for saving did not open:", error);
+      if (files.length === 1) downloadBlob(files[0].blob, files[0].name);
+      else toast(t("apple.saveFailed"), "danger");
+    }
+  }
+  function saveButtons(files, look = "btn") {
+    const kept = files.filter(({ blob }) => blob);
+    const isHandedOver = canHandOver(kept);
+    const button = (label, save) => el("button", { type: "button", class: look, onclick: save }, icon("download"), el("span", {}, label));
+    const each = (file) => button(t("share.save", { name: file.name }), () => (isHandedOver && apple !== "safari" ? handOver([file]) : downloadBlob(file.blob, file.name)));
+    return [
+      ...(isHandedOver ? [button(t("apple.chooseWhere"), () => handOver(kept))] : []),
+      ...(isHandedOver && apple !== "safari" && kept.length === 1 ? [] : kept.map(each)),
+    ];
+  }
+
+  /* ---- The screen stays on while files move, because a phone that locks stops the page ---- */
+  let staysAwake = false;
+  let wakeLock = null;
+  let asksForLock = false;
+  async function renewWakeLock() {
+    if (!navigator.wakeLock || asksForLock) return;
+    if (staysAwake && !document.hidden && (!wakeLock || wakeLock.released)) {
+      asksForLock = true;
+      try {
+        wakeLock = await navigator.wakeLock.request("screen");
+      } catch (error) {
+        // The battery is low, for example. Then the page asks people to keep the screen on.
+      }
+      asksForLock = false;
+    }
+    if (!staysAwake && wakeLock) {
+      const own = wakeLock;
+      wakeLock = null;
+      own.release().catch(() => {});
+    }
+  }
+  function keepAwake(isNeeded) {
+    if (isNeeded === staysAwake) return;
+    staysAwake = isNeeded;
+    renewWakeLock();
+  }
+  document.addEventListener("visibilitychange", renewWakeLock); // The browser takes the lock back when the page is hidden.
 
   document.addEventListener("DOMContentLoaded", () => {
     addRevealButtons();
@@ -247,5 +318,6 @@
   window.ClipCascadeUI = {
     icon, setIcon, el, toast, showNotice, hideNotice, confirmDialog, openFormDialog, UserMessage,
     setFieldError, validate, handleSubmit, addRevealButtons, showPassword, copyText, downloadBlob,
+    saveAtOnce, savedText, saveButtons, keepAwake,
   };
 })();

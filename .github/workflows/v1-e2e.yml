@@ -10,9 +10,16 @@ on:
       - "ClipCascade_Desktop/**"
       - "ClipCascade_Server/**"
       - "ClipCascade_Mobile/scripts/smoke/peer.py"
+      - "ClipCascade_Mobile/scripts/smoke/key_peer.py"
+      - "ClipCascade_Mobile/scripts/smoke/share_browser.mjs"
+      - "ClipCascade_Mobile/scripts/smoke/share_partner.py"
       - "ClipCascade_Mobile/src/Link*.js"
       - "ClipCascade_Mobile/src/android/app/src/main/java/com/clipcascade/files/**"
+      - "ClipCascade_Mobile/src/android/app/src/main/java/com/clipcascade/held/**"
+      - "ClipCascade_Mobile/src/android/app/src/main/java/com/clipcascade/keys/**"
+      - "ClipCascade_Mobile/src/android/app/src/main/java/com/clipcascade/share/**"
       - "ClipCascade_Mobile/src/Server*.js"
+      - "scripts/v1/android_core_tests.sh"
       - "scripts/v1/e2e/**"
       - ".github/workflows/v1-e2e.yml"
 
@@ -95,8 +102,16 @@ jobs:
             os: ubuntu-latest
           - check: keys
             os: windows-latest
+          - check: held
+            os: ubuntu-latest
+          - check: held
+            os: windows-latest
+          - check: links
+            os: ubuntu-latest
+          - check: links
+            os: windows-latest
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ (matrix.check == 'held' || matrix.check == 'links') && 45 || 25 }}
     defaults:
       run:
         shell: bash
@@ -105,7 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ (matrix.check == 'resume' || matrix.check == 'keys') && '0' || '1' }}  # They run older versions too.
+          fetch-depth: ${{ contains(fromJSON('["resume", "keys", "held"]'), matrix.check) && '0' || '1' }}  # They run older versions too.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -116,7 +131,7 @@ jobs:
           cache: pip
           cache-dependency-path: ClipCascade_Desktop/src/requirements_*.txt
       - uses: actions/setup-node@v4
-        if: matrix.check == 'link'  # Runs the phone's own JavaScript.
+        if: matrix.check == 'link' || matrix.check == 'links'  # Runs the phone's own JavaScript, or a browser.
         with:
           node-version: "20"
       - uses: actions/download-artifact@v4
@@ -128,18 +143,21 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xclip tk fonts-dejavu-core
+      - name: Install a password store
+        if: matrix.check == 'links' && runner.os == 'Linux'
+        run: sudo apt-get install -y -qq dbus gnome-keyring
       - name: Install the app's own packages
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then list=requirements_win.txt; else list=requirements_linux_gui.txt; fi
           pip install -q -r "ClipCascade_Desktop/src/$list"
           python -m pip list 2>/dev/null | grep -i -E "aiortc|aioice|cryptography|pyopenssl|pystray|xlib"
       - name: Get the Kotlin compiler that comes with the app's Gradle
-        if: matrix.check == 'phone'
+        if: matrix.check == 'phone' || (matrix.check == 'held' || matrix.check == 'links') && runner.os == 'Linux'
         run: ./gradlew --version
         working-directory: ClipCascade_Mobile/src/android
       - name: Tests of the parts this check has covered
         # V1 Desktop runs them on feat/v1-app.
-        if: github.ref_name == 'feat/v1-e2e' && matrix.check != 'p2p' && matrix.check != 'files' && matrix.check != 'link' && matrix.check != 'resume' && matrix.check != 'phone' && matrix.check != 'keys'
+        if: github.ref_name == 'feat/v1-e2e' && matrix.check != 'p2p' && matrix.check != 'files' && matrix.check != 'link' && matrix.check != 'resume' && matrix.check != 'phone' && matrix.check != 'keys' && matrix.check != 'held' && matrix.check != 'links'
         timeout-minutes: 4
         working-directory: ClipCascade_Desktop/src/tests
         env:
@@ -162,6 +180,7 @@ jobs:
           export E2E_JAR="$PWD/e2e-server/ClipCascade-Server-JRE_21.jar" E2E_WORK="$PWD/e2e-work"
           export E2E_OLDER_JAR="$PWD/e2e-server/ClipCascade-Server-3.12.0.jar"
           if [ "$RUNNER_OS" = "Windows" ]; then
+            export CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe"
             E2E_JAR="$(cygpath -w "$E2E_JAR")" E2E_WORK="$(cygpath -w "$E2E_WORK")" E2E_OLDER_JAR="$(cygpath -w "$E2E_OLDER_JAR")"
           fi
           python -u scripts/v1/e2e/${{ matrix.check }}_check.py

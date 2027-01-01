@@ -162,7 +162,8 @@ class ChildWindow:
             prompt, self.prompt = self.prompt, None
             prompt.grab_release()
             prompt.destroy()
-            if self._focus_before is not None and self._focus_before.winfo_exists():
+            # The window itself, when it opened with this page: a key would do nothing there.
+            if self._focus_before not in (None, self.root) and self._focus_before.winfo_exists():
                 self._focus_before.focus_set()
             else:
                 self.focus_main()

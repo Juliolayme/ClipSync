@@ -176,6 +176,7 @@ test('progress in words and numbers', () => {
   assert.equal(rules.percentOf({moved: 0, total: 0}), 0);
   assert.match(rules.clockText(new Date(2026, 0, 2, 7, 5).getTime()), /^07:05$/);
   assert.equal(rules.describeFiles([{name: 'a.txt'}], t), 'a.txt');
+  assert.match(rules.describeTransfer({files: [{name: `${'a'.repeat(100)}.exe`}]}, t), /^a{35}…a{20}\.exe$/);
   assert.equal(rules.describeFiles([{}, {}], t), '2 tệp');
   const folder = {...transfer, list: {name: 'Ảnh', count: 500}, finished: 123, files: []};
   assert.equal(rules.progressText({transfer: folder, speed: 0}, t, 'vi'), '123 / 500 tệp · 25,0 MB trên 100 MB');

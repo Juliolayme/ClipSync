@@ -45,6 +45,21 @@
             </ol>
           </div>
         </div>
+        <div class="card" data-link-state="apple" hidden>
+          <h1 data-i18n="link.appleHeading">There is no ClipCascade app for iPhone and iPad yet</h1>
+          <p data-i18n="link.appleWhy">This code adds an Android phone. An iPhone does not let an app keep running in the background to receive what you copy on your computer.</p>
+          <th:block th:if="${shareEnabled}">
+            <div class="field" data-link-share="ready" hidden>
+              <p data-i18n="link.appleShare">You can still use Share on this device. It sends and receives files, links and messages, and needs no account.</p>
+              <a class="btn btn-primary btn-block" href="/share" data-i18n="home.shareOpen">Open Share</a>
+            </div>
+            <p class="field" data-link-share="insecure" data-i18n="link.appleShareInsecure" hidden>Share also works on this device, but only when the server's address starts with https. This one starts with http. Ask the person who runs the server.</p>
+          </th:block>
+          <div class="field">
+            <p data-i18n="link.appleSignIn">Or sign in on the web page to see your devices and change your password. Text that you send from there only reaches devices with encryption turned off.</p>
+            <a class="btn btn-block" href="/" data-i18n="common.signIn">Sign in</a>
+          </div>
+        </div>
         <div class="card" data-link-state="computer" hidden>
           <h1 data-i18n="link.computerHeading">Scan the code with your phone</h1>
           <p data-i18n="link.computerBody">This page is meant for the phone you want to add. Open ClipCascade on that phone and tap “Scan the code”, or point the phone's camera at the code and open the link that appears.</p>

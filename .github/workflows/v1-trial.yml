@@ -9,6 +9,7 @@ on:
     paths:
       - "docs/v1/trial/**"
       - "scripts/v1/trial/**"
+      - "scripts/licences/**"
       - ".github/workflows/v1-trial.yml"
 
 permissions:
@@ -19,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERSIONS_JSON: '{"release":"3.13.0","android":"3.13.0","windows":"3.13.0","linux_gui":"3.13.0","linux_non_gui":"3.13.0","macos":"3.13.0","server":"3.13.0"}'
+  VERSIONS_JSON: '{"release":"3.15.0","android":"3.15.0","windows":"3.15.0","linux_gui":"3.15.0","linux_non_gui":"3.15.0","macos":"3.15.0","server":"3.15.0"}'
 
 jobs:
   jar:
@@ -36,10 +37,15 @@ jobs:
           cache: maven
       - working-directory: ClipCascade_Server/ClipCascade_Backend
         run: ./mvnw -B -DskipTests package
+      - name: What is inside it, with the licences
+        working-directory: ClipCascade_Server/ClipCascade_Backend/target
+        run: python3 ../../../scripts/licences/server.py ClipCascade-Server-JRE_21.jar licences.txt
       - uses: actions/upload-artifact@v4
         with:
           name: trial-jar
-          path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+          path: |
+            ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
+            ClipCascade_Server/ClipCascade_Backend/target/licences.txt
           retention-days: 1
           if-no-files-found: error
 
@@ -113,16 +119,27 @@ jobs:
           python -m PyInstaller ClipCascade_win.spec --noconfirm
       - name: Put the kit together
         run: |
-          kit="kit/ClipCascade-dung-thu-3.13.0"
+          kit="kit/ClipCascade-dung-thu-3.15.0"
           mkdir -p "$kit/May chu"
           cp ClipCascade_Desktop/src/dist/ClipCascade.exe "$kit/"
           cp parts/trial-apk/ClipCascade.apk "$kit/"
           cp parts/trial-jar/ClipCascade-Server-JRE_21.jar scripts/v1/trial/*.bat "$kit/May chu/"
           cp docs/v1/trial/*.md "$kit/"
           cp LICENSE "$kit/LICENSE.txt"
-          python ClipCascade_Desktop/src/packaging/reading_licences.py "$kit/Giay phep/Doc chu tren anh"
+          # Each text was made while its part was built, and the build stops when one is missing. The ones of the
+          # two apps are inside the apps as well, where people read them.
+          mkdir -p "$kit/Giay phep"
+          cp scripts/licences/kit.txt "$kit/Giay phep/DOC_TRUOC.txt"
+          cp ClipCascade_Desktop/src/build/licences.txt "$kit/Giay phep/App may tinh.txt"
+          cp parts/trial-jar/licences.txt "$kit/Giay phep/May chu.txt"
+          python -c "import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read('assets/licences.txt'))" \
+            "$kit/ClipCascade.apk" > "$kit/Giay phep/App dien thoai.txt"
           jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
             --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$kit/May chu/runtime"
+          test -s "$kit/May chu/runtime/legal/java.base/LICENSE"  # DOC_TRUOC.txt says that it is there.
+          for text in "$kit/Giay phep"/A*.txt "$kit/Giay phep"/M*.txt; do
+            grep -q "GNU GENERAL PUBLIC LICENSE" "$text"; grep "ClipSync/tree/" "$text"; wc -c "$text"
+          done
           du -sh "$kit"/* "$kit/May chu"/*
       - name: Use the kit as the guide says
         shell: pwsh
@@ -130,7 +147,7 @@ jobs:
           CLIPCASCADE_NO_PAUSE: "1"
         run: |
           # A copy, so that the database made here is not shipped.
-          Copy-Item -Recurse "kit/ClipCascade-dung-thu-3.13.0" "$env:RUNNER_TEMP/thu app"
+          Copy-Item -Recurse "kit/ClipCascade-dung-thu-3.15.0" "$env:RUNNER_TEMP/thu app"
           $home1 = "$env:RUNNER_TEMP/thu app/May chu"
           $server = Start-Process -FilePath "$home1/start-server.bat" -PassThru -RedirectStandardOutput server.log -RedirectStandardError server.err
           try {
@@ -144,6 +161,12 @@ jobs:
             $page = (Invoke-WebRequest http://localhost:8080/login).Content
             if ($page -notmatch "ClipCascade" -or $page -notmatch "_csrf") { throw "The sign-in page is wrong" }
             "The kit's server is up after $i s and wrote its first password file."
+            # What start-server.bat switches on, as somebody without an account sees it, and in the server's own words.
+            foreach ($one in "share", "get", "give") {
+              if ((Invoke-WebRequest "http://localhost:8080/$one").Content -match 'data-i18n="(share|held)\.offHeading"') { throw "$one is switched off" }
+            }
+            if ((Get-Content server.log -Raw) -match "start-server.bat, or set") { throw "The server says that something is switched off" }
+            if (-not (Test-Path "$home1/held-files")) { throw "There is no folder for files that wait" }
             & "$home1/dat-lai-mat-khau.bat" | Out-Null
             if ($LASTEXITCODE -ne 1) { throw "The password was reset while the server was running" }
             $global:LASTEXITCODE = 0  # That 1 was right, and must not count as the end of this step.
@@ -158,12 +181,12 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           mkdir -p "$RUNNER_TEMP/app"
-          cp kit/ClipCascade-dung-thu-3.13.0/ClipCascade.exe "$RUNNER_TEMP/app/"
+          cp kit/ClipCascade-dung-thu-3.15.0/ClipCascade.exe "$RUNNER_TEMP/app/"
           python ClipCascade_Desktop/src/packaging/win_smoke_test.py "$RUNNER_TEMP/app/ClipCascade.exe" "$RUNNER_TEMP/screens"
-          sha256sum kit/ClipCascade-dung-thu-3.13.0/ClipCascade.exe kit/ClipCascade-dung-thu-3.13.0/ClipCascade.apk
+          sha256sum kit/ClipCascade-dung-thu-3.15.0/ClipCascade.exe kit/ClipCascade-dung-thu-3.15.0/ClipCascade.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: ClipCascade-dung-thu-3.13.0
+          name: ClipCascade-dung-thu-3.15.0
           path: kit
           retention-days: 30
           if-no-files-found: error

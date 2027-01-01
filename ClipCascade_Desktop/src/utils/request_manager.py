@@ -8,6 +8,7 @@ from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup
 from finding import identity
 from utils import login_errors
+from utils.log_safe import kind_of
 from utils.login_errors import LoginFailure
 from utils.relay_recipients import named_recipients, split_recipients
 from utils.ssl_helper import requests_verify_arg
@@ -143,7 +144,7 @@ class RequestManager:
             return True, "Login successful", cookie
         except Exception as e:
             kind = login_errors.classify_exception(e, self.config.data["server_url"])
-            return self._login_failure(kind, f"({type(e).__name__}: {e})")
+            return self._login_failure(kind, f"({kind_of(e)})")
 
     def binary_recipients(self):
         """An authenticated, per-transfer snapshot; old servers fall back to v1."""
@@ -180,7 +181,7 @@ class RequestManager:
                 return maxsize
         except Exception as e:
             logging.error(
-                f"Error fetching max size: {e}, defaulting to {MAX_SIZE} Bytes"
+                f"Error fetching max size: {kind_of(e)}, defaulting to {MAX_SIZE} Bytes"
             )
         return MAX_SIZE
 
@@ -199,7 +200,7 @@ class RequestManager:
                 logging.info(f"Server mode: {server_mode}")
                 return server_mode
         except Exception as e:
-            logging.error(f"Error fetching server mode: {e}")
+            logging.error("Error fetching server mode: %s", kind_of(e))
             raise
 
     def get_stun_url(self) -> str:
@@ -214,10 +215,10 @@ class RequestManager:
             if response.status_code == 200:
                 # stun url request successful
                 stun_url = response.json().get("url")
-                logging.info(f"STUN URL: {stun_url}")
+                logging.info("STUN URL: %s", "set" if stun_url else "none")
                 return stun_url
         except Exception as e:
-            logging.error(f"Error fetching STUN URL: {e}")
+            logging.error("Error fetching STUN URL: %s", kind_of(e))
             raise
 
     def get_metadata(self) -> dict:
@@ -231,7 +232,7 @@ class RequestManager:
                 # metadata request successful
                 return response.json()
         except Exception as e:
-            logging.error(f"Error fetching metadata: {e}")
+            logging.error("Error fetching metadata: %s", kind_of(e))
             raise
 
     def logout(self):
@@ -247,7 +248,7 @@ class RequestManager:
             if response.status_code == 204:
                 logging.info(f"Logout successful: {response.status_code}")
         except Exception as e:
-            logging.error(f"Error during logout: {e}")
+            logging.error("Error during logout: %s", kind_of(e))
 
     def get_csrf_token(self) -> str:
         try:
@@ -263,7 +264,7 @@ class RequestManager:
                 # CSRF token request successful
                 return json.loads(response.text).get("token", "")
         except Exception as e:
-            logging.error(f"Error fetching CSRF token: {e}")
+            logging.error("Error fetching CSRF token: %s", kind_of(e))
             return ""
 
     @staticmethod
@@ -276,7 +277,7 @@ class RequestManager:
             response.raise_for_status()  # Will raise an HTTPError if the HTTP request returned an unsuccessful status code
             return response
         except Exception as e:
-            logging.error(f"Error during GET request to {url}: {e}")
+            logging.error("Error during GET request: %s", kind_of(e))
             raise
 
     @staticmethod
@@ -291,5 +292,5 @@ class RequestManager:
             response.raise_for_status()  # Will raise an HTTPError if the HTTP request returned an unsuccessful status code
             return response
         except Exception as e:
-            logging.error(f"Error during POST request to {url}: {e}")
+            logging.error("Error during POST request: %s", kind_of(e))
             raise

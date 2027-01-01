@@ -25,7 +25,7 @@ each other by TCP. Everything else uses the server. No new library is needed.
 Available in both server modes, whatever `CC_P2P_ENABLED` says. All paths need a signed-in session.
 
 `GET /file-sharing` → `{"version":1,"relayLimitBytes":104857600}`. `relayLimitBytes` 0 means no relaying, -1 no limit.
-Setting: `CC_FILE_RELAY_LIMIT_MiB`, default 100. The budgets for each day and month in SHARE.md, "Traffic", count here too. An older server answers 404 or its sign-in page: clients then hide the
+Setting: `CC_FILE_RELAY_LIMIT_MiB`, default 100. The budgets for each day and month in SHARE.md, "Traffic", count here too. What the server keeps for devices that are off is in [HELD.md](HELD.md). An older server answers 404 or its sign-in page: clients then hide the
 feature and say, where the person looks for it, that the server needs an update.
 
 WebSocket `/filesharing` (same session cookie, origin rules and session revocation as the other sockets). It must **not** count
@@ -68,6 +68,8 @@ Encryption off: the plain object. A device that gets the other form, or cannot o
 - `{"op":"relay","transfer":"<uuid>"}` sender → receiver: no direct connection, records follow through the server.
 - `{"op":"cancel","transfer":"<uuid>","reason":"user|error|space"}` either way, at any time.
 - `{"op":"resume"|"resumed",…}`, and `"list"` in place of `files` in an offer: see "Going on after a break" and "Folders".
+
+A device that is off gets no offer: what is for it waits on the server, see [HELD.md](HELD.md).
 
 After a server connection is lost a device gets a new id. A running direct transfer goes on. A `cancel` for it also counts from a
 new id: with encryption on when it opened as sealed, otherwise when the device list shows the same name and kind. Each side sends
@@ -142,6 +144,7 @@ Files finished before a cancel stay. The sender opens a file only while sending 
 ## On Android from 3.12.0
 
 The app says `"features":"resume folders"` and follows NEXT3.md, sections 1 to 3. Towards a device or through a server without these words everything above stays as it is. A third word, `pins`, is for pinned items (PINS.md), whose messages travel like those about files.
+`held` says that files may wait for this login on the server ([HELD.md](HELD.md)).
 
 - **Files** (`com/clipcascade/files`): `Transfers.kt` what both directions share, `Outgoing.kt`, `Incoming.kt`, `FilePaths.kt` the rules for paths, `FolderCount.kt` what is in a folder. Only the files that start with `Android` need a phone.
 - **Network:** a default network callback closes the connections and asks the server for a new one at once, when the network goes and when it is another one. A connection that a transfer without `resume` needs is left alone.

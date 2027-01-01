@@ -13,6 +13,7 @@ import win32con
 import win32file
 import win32gui
 import win32process
+from PIL import ImageGrab
 
 from harness import DESKTOP_SRC, WORK, App, memory, wait
 
@@ -109,6 +110,10 @@ def stretch(path, size):
 def window(title):
     handle = win32gui.FindWindow(None, title)
     return handle if handle and win32gui.IsWindowVisible(handle) else None
+
+
+def picture(handle):
+    return ImageGrab.grab(bbox=win32gui.GetWindowRect(handle))
 
 
 def choose_folder(handle, path):

@@ -1,0 +1,104 @@
+// Puts licences.txt into the app: what is inside it, and the licences of all of it. See scripts/licences/README.md.
+// The libraries are what Gradle has resolved for this very build, the JavaScript is what Metro has packed.
+// scripts/licences/phone.py writes the text, and stops the build when something has no licence that it knows.
+import groovy.json.JsonOutput
+import groovy.xml.XmlSlurper
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
+abstract class WriteLicences extends DefaultTask {
+    @Inject
+    abstract ExecOperations getPrograms()
+
+    /** Metro's own source map. It names every file that is in the JavaScript. */
+    @Internal
+    abstract RegularFileProperty getSourceMap()
+
+    @InputDirectory
+    abstract DirectoryProperty getScripts()
+
+    @Internal
+    Closure<Map> collect
+
+    @OutputDirectory
+    abstract DirectoryProperty getFolder()
+
+    @TaskAction
+    void write() {
+        def collected = new File(temporaryDir, "collected.json")
+        collected.text = JsonOutput.toJson(collect.call() + [map: sourceMap.get().asFile.path])
+        def python = System.getProperty("os.name").toLowerCase().contains("windows") ? "python" : "python3"
+        programs.exec {
+            commandLine python, "-B", new File(scripts.get().asFile, "phone.py").path, collected.path,
+                new File(folder.get().asFile, "licences.txt").path
+        }
+    }
+}
+
+/** The .pom of each library, and of those that it takes its licence from: "group:name:version" -> file. */
+def pomsOf = { Collection names ->
+    def found = [:]
+    def wanted = names as Set
+    while (!wanted.isEmpty()) {
+        def query = dependencies.createArtifactResolutionQuery()
+        wanted.each { query = query.forModule(*it.split(":")) }
+        def next = [] as Set
+        query.withArtifacts(MavenModule, MavenPomArtifact).execute().resolvedComponents.each { component ->
+            component.getArtifacts(MavenPomArtifact).each { artifact ->
+                if (!(artifact instanceof ResolvedArtifactResult)) return
+                def id = component.id
+                found["${id.group}:${id.module}:${id.version}".toString()] = artifact.file.path
+                def above = new XmlSlurper(false, false).parse(artifact.file).parent
+                if (!above.isEmpty()) {
+                    next << "${above.groupId.text().trim()}:${above.artifactId.text().trim()}:${above.version.text().trim()}".toString()
+                }
+            }
+        }
+        wanted = next - found.keySet() - wanted
+    }
+    return found
+}
+
+def collectFrom = { Configuration classpath ->
+    def libraries = [:]
+    ["aar", "jar"].each { kind ->
+        classpath.incoming.artifactView {
+            lenient = true
+            componentFilter { it instanceof ModuleComponentIdentifier }
+            attributes { attribute(Attribute.of("artifactType", String), kind) }
+        }.artifacts.each { artifact ->
+            def id = artifact.id.componentIdentifier
+            libraries.putIfAbsent("${id.group}:${id.module}:${id.version}".toString(),
+                [group: id.group, name: id.module, version: id.version, file: artifact.file.path])
+        }
+    }
+    def projects = classpath.incoming.resolutionResult.allComponents
+        .collect { it.id }.findAll { it instanceof ProjectComponentIdentifier && it.projectPath != project.path }
+        .collectEntries { [(it.projectPath): rootProject.project(it.projectPath).projectDir.path] }
+    // A library whose file nobody asked for would be missing here without a word.
+    def without = classpath.incoming.resolutionResult.allComponents
+        .findAll { it.id instanceof ModuleComponentIdentifier }.collect { it.id.toString() } - libraries.keySet()
+    logger.lifecycle("Without a file of their own: ${without.sort().join(', ')}")
+    return [libraries: libraries.values() as List, poms: pomsOf(libraries.keySet()), projects: projects]
+}
+
+androidComponents {
+    // A debug build has no JavaScript of its own, so there is nothing to look at.
+    onVariants(selector().withBuildType("release")) { variant ->
+        def name = variant.name.capitalize()
+        def task = tasks.register("write${name}Licences", WriteLicences) {
+            dependsOn "createBundle${name}JsAndAssets"
+            sourceMap = layout.buildDirectory.file(
+                "intermediates/sourcemaps/react/${variant.name}/index.android.bundle.packager.map")
+            scripts = file("$rootDir/../../../scripts/licences")
+            collect = { collectFrom(configurations.getByName("${variant.name}RuntimeClasspath")) }
+            outputs.upToDateWhen { false }
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(task) { it.folder }
+    }
+}

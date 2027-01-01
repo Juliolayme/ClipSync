@@ -33,6 +33,7 @@ jest.mock('@notifee/react-native', () => ({
 jest.mock('@react-native-documents/picker', () => ({
   pick: jest.fn(),
   pickDirectory: jest.fn(),
+  saveDocuments: jest.fn(async () => [{uri: 'content://saved', name: 'report', error: null}]),
   errorCodes: {OPERATION_CANCELED: 'OPERATION_CANCELED'},
   isErrorWithCode: error => !!error?.code,
 }));

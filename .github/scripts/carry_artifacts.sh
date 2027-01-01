@@ -13,7 +13,8 @@
 #   linux_gui OR linux_non_gui    -> ClipCascade_Linux.zip, ClipCascade_Linux.tar.xz
 #   android                       -> ClipCascade.apk
 #   server                        -> ClipCascade-Server-JRE_21.jar, clipcascade-may-chu.tar.gz,
-#                                    ClipCascade-May-chu-Windows.zip, docker-compose.yml (if there)
+#                                    ClipCascade-May-chu-Windows.zip, docker-compose.yml (if there),
+#                                    ClipCascade-Server-licences.txt (if there)
 #
 # A platform that no release has had yet is left out, with a warning. Only a part
 # of its files missing is an error. publish_release.sh knows the files that no
@@ -69,8 +70,11 @@ if ! is_bumped android; then
 fi
 if ! is_bumped server; then
   keep Server "ClipCascade-Server-JRE_21.jar" "clipcascade-may-chu.tar.gz" "ClipCascade-May-chu-Windows.zip"
-  # Only there when this project publishes a Docker image.
-  if had "docker-compose.yml"; then CARRY_OVER+=("docker-compose.yml"); fi
+  # The first is only there when this project publishes a Docker image, the second since the
+  # packages carry their licences.
+  for file in docker-compose.yml ClipCascade-Server-licences.txt; do
+    if had "$file"; then CARRY_OVER+=("$file"); fi
+  done
 fi
 
 if [ ${#CARRY_OVER[@]} -eq 0 ]; then

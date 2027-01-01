@@ -786,6 +786,7 @@ class DeviceLinkTests {
             assertTrue(page.body().contains("id=\"open-app\"") && page.body().contains("/assets/js/link-"));
             assertFalse(page.body().toLowerCase().contains("bad credentials"));
             assertFalse(page.body().contains("_csrf"));
+            assertFalse(page.body().contains("href=\"/share\""), "Share is switched off here");
         }
         Matcher files = Pattern.compile("(?:src|href)=\"(/assets/[^\"#?]+)").matcher(visitor.get("/link").body());
         int count = 0;

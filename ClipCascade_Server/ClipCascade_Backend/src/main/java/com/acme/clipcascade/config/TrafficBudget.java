@@ -26,7 +26,8 @@ import jakarta.annotation.PreDestroy;
 
 /**
  * How much of its traffic the server gives away, because a rented server has only so much each month.
- * Everything that is passed on counts twice, as received and as sent, like the provider counts it.
+ * Everything counts as it comes in and as it goes out, like the provider counts it. So what is passed on
+ * counts twice.
  * Days and months begin at midnight of CC_TIME_ZONE. What accounts and the whole server have used is
  * written to the database now and then; addresses are only ever kept in memory.
  */
@@ -53,6 +54,7 @@ public class TrafficBudget {
     private static final int REMEMBERED_ADDRESSES = 20_000;
     private static final String EVERYBODY = "everybody";
     private static final String ACCOUNT = "account:";
+    private static final String VISITORS = "visitors:";
 
     public enum UsedUp {
         DAY, MONTH;
@@ -139,27 +141,67 @@ public class TrafficBudget {
         return ACCOUNT + username;
     }
 
+    /** What people without an account use of this one, through its links. It counts for the account too. */
+    public static String visitors(String username) {
+        return VISITORS + username;
+    }
+
+    /** How much of the account they may use, so that there is always something left for its owner. */
+    public static long shareOfVisitors(long bytes) {
+        return bytes / 4 * 3;
+    }
+
+    /** The most that one link can ever give out. */
+    public long mostOfALink(long accountBytes) {
+        return dayLimit < 0 ? accountBytes : Math.min(accountBytes, shareOfVisitors(dayLimit));
+    }
+
     static String address(String address) {
         return "address:" + address;
     }
 
     /** Null when it may be passed on, and then it counts. */
-    public synchronized UsedUp relay(String payer, int bytes) {
+    public UsedUp relay(String payer, int bytes) {
+        return spend(payer, 2L * bytes);
+    }
+
+    /** The same for traffic in one direction. */
+    public synchronized UsedUp spend(String payer, long traffic) {
+        UsedUp usedUp = tooLittleFor(payer, traffic);
+        if (usedUp == null) {
+            count(payer, traffic);
+        }
+        return usedUp;
+    }
+
+    /** Null when there is enough for so much. Nothing is counted. */
+    public synchronized UsedUp tooLittleFor(String payer, long traffic) {
         turnThePage();
-        long cost = 2L * bytes;
-        if (monthLimit > 0 && usedThisMonth() + cost > monthLimit) {
+        if (monthLimit > 0 && usedThisMonth() + traffic > monthLimit) {
             return UsedUp.MONTH;
         }
-        long today = relayedToday.getOrDefault(payer, 0L) + cost;
-        if (dayLimit >= 0 && today > dayLimit) {
-            return UsedUp.DAY;
-        }
-        countForEverybody(cost);
-        relayedToday.put(payer, today);
-        if (payer.startsWith(ACCOUNT)) {
+        long limit = payer.startsWith(VISITORS) ? shareOfVisitors(dayLimit) : dayLimit;
+        return dayLimit >= 0 && relayedToday.getOrDefault(payer, 0L) + traffic > limit ? UsedUp.DAY : null;
+    }
+
+    /** Whether there is enough or not. */
+    public synchronized void count(String payer, long traffic) {
+        turnThePage();
+        countForEverybody(traffic);
+        countToday(payer, traffic);
+    }
+
+    /** The same for what visitors use of an account. */
+    public synchronized void countForVisitors(String username, long traffic) {
+        count(account(username), traffic);
+        countToday(visitors(username), traffic);
+    }
+
+    private void countToday(String payer, long traffic) {
+        long today = relayedToday.merge(payer, traffic, Long::sum);
+        if (payer.startsWith(ACCOUNT) || payer.startsWith(VISITORS)) {
             notWritten.put(new Row(payer, day.toString()), today);
         }
-        return null;
     }
 
     private long usedThisMonth() {

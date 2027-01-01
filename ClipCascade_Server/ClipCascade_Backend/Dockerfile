@@ -33,6 +33,8 @@ FROM eclipse-temurin:21-jre-jammy
 # 4) Copy and expose clipcascade app
 # -------------------------
 COPY target/*.jar app.jar
+# scripts/licences/server.py makes licences.txt beside the jar. Without it only the licence of ClipCascade goes in.
+COPY LICENSE target/licences.tx[t] /licences/
 EXPOSE 8080
 
 # # -------------------------

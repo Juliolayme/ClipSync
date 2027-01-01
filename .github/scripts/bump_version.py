@@ -32,7 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 VERSION_FILE = REPO_ROOT / "version.json"
 TRIAL_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "v1-trial.yml"
 # The trial builds given out before the first release. Holds even if that workflow goes away.
-TRIAL_FLOOR = "3.13.0"
+TRIAL_FLOOR = "3.15.0"
 PLATFORM_KEYS = {"windows", "macos", "linux_gui", "linux_non_gui", "android", "server"}
 BUMP_PRIORITY = {"patch": 0, "minor": 1, "major": 2}
 

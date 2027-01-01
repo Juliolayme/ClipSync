@@ -28,6 +28,7 @@ chrome.stdio[4].setEncoding('utf8').on('data', chunk => {
   for (const message of parts.map(part => JSON.parse(part))) {
     const asked = waiting.get(message.id);
     waiting.delete(message.id);
+    if (message.method === 'Page.javascriptDialogOpening') call('Page.handleJavaScriptDialog', {accept: true}, message.sessionId); // "Leave the page?"
     if (message.method === 'Runtime.exceptionThrown') console.error('In the page:', message.params.exceptionDetails.exception?.description);
     if (message.error) asked?.reject(new Error(message.error.message));
     else asked?.resolve(message.result);
@@ -76,7 +77,7 @@ const commands = {
     }
     throw new Error(`Not within ${seconds} s: ${wait}\n${await run('location.pathname + "\\n" + document.body.innerText.slice(0, 1500)')}`);
   },
-  folder: ({folder}) => commands.files({files: [folder], input: 'share-folder'}),
+  folder: ({folder, input = 'share-folder'}) => commands.files({files: [folder], input}),
   async files({files, input = 'share-files'}) {
     const {result} = await call('Runtime.evaluate', {expression: `document.getElementById('${input}')`}, sessionId);
     await call('DOM.setFileInputFiles', {objectId: result.objectId, files}, sessionId);

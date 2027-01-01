@@ -1,7 +1,7 @@
 // The history, cleaning a link, the snippets and the pause as a person sees
 // them: the real app on the stand-in phone, with a sync service that runs.
 import React from 'react';
-import {AccessibilityInfo, Alert, BackHandler, NativeModules} from 'react-native';
+import {AccessibilityInfo, Alert, AppState, BackHandler, NativeModules} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 const {act} = ReactTestRenderer;
@@ -9,7 +9,7 @@ const {fillSnippet} = require('../SnippetRules');
 const phone = require('../jest/phone');
 const App = require('../App').default;
 const {STRINGS, translate} = require('../Strings');
-const {clearHistory, recordHistory} = require('../ClipboardHistory');
+const {clearHistory, finishDeleted, recordHistory} = require('../ClipboardHistory');
 const {clearSnippets, keepDraft, saveSnippet} = require('../Snippets');
 const {countArrival} = require('../Pause');
 
@@ -341,4 +341,316 @@ test('a pause that cannot be saved says how long it holds', async () => {
   await press('5 minutes');
   await shows(en['pause.notSaved']);
   NativeModules.SyncPause.start = start;
+});
+
+/* The text on a picture */
+
+const picture = content => recordHistory({type: 'image', source: 'remote', content: Buffer.from(content).toString('base64')});
+const entries = () => JSON.parse(phone.history.index).entries;
+const openPicture = async () => {
+  if (!buttons(en['history.readPicture']).length) await press(en['history.more']);
+  await press(en['history.readPicture']);
+  await shows(en['read.title']);
+};
+const found = () => app.root.findAll(node => node.props.accessibilityLabel === en['read.found'])[0]?.props.value;
+const INVOICE = 'HÓA ĐƠN\nTiền điện tháng 12: 1.250.000';
+
+test('the text on a picture is read when asked, corrected, copied and found again', async () => {
+  const {PictureReading} = NativeModules;
+  await picture('an invoice');
+  await openHistory({content: 'a text'});
+  await press(en['history.more'], 0);
+  expect(buttons(en['history.readPicture'])).toHaveLength(0);
+  await press(en['history.more'], 1);
+  expect(PictureReading.read).not.toHaveBeenCalled();
+
+  let answer;
+  phone.onPicture = new Promise(resolve => { answer = resolve; });
+  await press(en['history.readPicture']);
+  await shows(en['read.working']);
+  expect(buttons(en['read.copy'])).toHaveLength(0);
+  await act(async () => answer({state: 'done', text: INVOICE}));
+  await until(() => found() === INVOICE, 'the text');
+  await shows(en['read.check']);
+  expect(phone.clipboard).toEqual([]);
+  await type(en['read.found'], ' ');
+  expect(buttons(en['read.copy'])[0].props.disabled).toBe(true);
+  await type(en['read.found'], 'HÓA ĐƠN đã sửa');
+  await press(en['read.copy']);
+  await shows(en['history.copiedAndSent']);
+  expect(phone.clipboard).toEqual(['HÓA ĐƠN đã sửa']);
+  await until(() => entries().length === 3, 'the copied text in the history');
+
+  // What was read stays with the picture, and a search finds it there.
+  expect(entries().find(({type: kind}) => kind === 'image').found).toBe(INVOICE);
+  await shows('HÓA ĐƠN Tiền điện tháng 12: 1.250.000');
+  await type(en['history.search'], 'tien dien');
+  await gone('a text');
+  await shows(translate('en', 'history.imageSize', {width: 1, height: 1}));
+  await openPicture();
+  await until(() => found() === 'HÓA ĐƠN đã sửa', 'the text, this time at once and as it was corrected');
+  expect(PictureReading.read).toHaveBeenCalledTimes(1);
+});
+
+test('a long text of a picture is kept whole in its own file', async () => {
+  const long = Array.from({length: 400}, (_, row) => `Row ${row}`).join('\n');
+  phone.onPicture = {state: 'done', text: long};
+  await picture('a page');
+  await openHistory();
+  await openPicture();
+  await until(() => found() === long, 'the text');
+  const [entry] = entries();
+  expect(entry.found).toHaveLength(1000);
+  expect(phone.history.texts[entry.id]).toBe(long);
+  await back();
+  await type(en['history.search'], 'row 399');
+  await shows(translate('en', 'history.imageSize', {width: 1, height: 1}));
+  await openPicture();
+  await until(() => found() === long, 'all of it once more');
+  // Without the file the picture is read again.
+  await back();
+  delete phone.history.texts[entry.id];
+  await openPicture();
+  await until(() => found() === long, 'the picture to be read again');
+  expect(phone.history.texts[entry.id]).toBe(long);
+  expect(entries()[0].bytes).toBe(entry.bytes);
+});
+
+test('nothing found and what goes wrong are said, and not kept', async () => {
+  await picture('a cat');
+  await openHistory();
+  for (const [answer, says] of [
+    [{state: 'done', text: ''}, 'read.nothing'], [{state: 'slow', text: ''}, 'read.slow'],
+    [{state: 'failed', text: ''}, 'read.failed'], [{state: 'stopped', text: ''}, 'read.failed'],
+    [null, 'read.failed'],
+  ]) {
+    if (answer) phone.onPicture = answer;
+    else NativeModules.PictureReading.read.mockRejectedValueOnce(new Error('The app is closing'));
+    await openPicture();
+    await shows(en[says]);
+    expect(found()).toBeUndefined();
+    expect(buttons(en['read.copy'])).toHaveLength(0);
+    await back();
+    await gone(en['read.title']);
+  }
+  expect(entries()[0].found).toBeUndefined();
+});
+
+test('a code on a picture is shown to who asked, and kept nowhere', async () => {
+  const code = 'Mã OTP của bạn là 482913';
+  phone.onPicture = {state: 'done', text: code};
+  await picture('a message');
+  await openHistory();
+  await openPicture();
+  await until(() => found() === code, 'the text');
+  expect(entries()[0].found).toBeUndefined();
+  expect(phone.history.texts[entries()[0].id]).toBeUndefined();
+  await press(en['read.copy']);
+  await shows(en['sensitive.kind.otp']);
+  await type(en['history.search'], '482913');
+  await gone(en['sensitive.kind.otp']);
+});
+
+test('a code far down on a picture with much text is not kept either', async () => {
+  const long = `${Array.from({length: 600}, (_, row) => `Row ${row}`).join('\n')}\nMã OTP của bạn là 482913`;
+  expect(long.length).toBeGreaterThan(4000);
+  phone.onPicture = {state: 'done', text: long};
+  await picture('a long message');
+  await openHistory();
+  await openPicture();
+  await until(() => found() === long, 'the text');
+  await wait();
+  expect(entries()[0].found).toBeUndefined();
+  expect(phone.history.texts[entries()[0].id]).toBeUndefined();
+});
+
+test('while the text on a picture may be a code, Android keeps no picture of the screen', async () => {
+  const {setScreenPrivate} = NativeModules.AppTools;
+  phone.onPicture = {state: 'done', text: INVOICE};
+  await picture('an invoice');
+  await recordHistory({type: 'text', source: 'remote', content: 'Mã OTP của bạn là 111222'});
+  await openHistory();
+  await press(en['history.more'], 1);
+  await openPicture();
+  await until(() => found() === INVOICE, 'the text');
+  expect(setScreenPrivate).not.toHaveBeenCalled();
+  await back();
+
+  // Behind it the list shows another code. Away and back: the list hides its own, the text of the picture stays.
+  phone.onPicture = {state: 'done', text: 'Mã OTP của bạn là 482913'};
+  await act(async () => { await picture('a message'); });
+  await press(en['sensitive.show']);
+  await until(() => setScreenPrivate.mock.calls.at(-1)?.[0] === true, 'the protection for the list');
+  setScreenPrivate.mockClear();
+  await press(en['history.more'], 0);
+  await openPicture();
+  await until(() => found()?.includes('482913'), 'the text');
+  const listeners = () => AppState.addEventListener.mock.calls.filter(([event]) => event === 'change').map(([, listener]) => listener);
+  const was = AppState.currentState;
+  AppState.currentState = 'background';
+  await act(async () => listeners().forEach(listener => listener('background')));
+  AppState.currentState = was;
+  await act(async () => listeners().forEach(listener => listener('active')));
+  await wait(1200);
+  expect(found()).toContain('482913');
+  expect(setScreenPrivate.mock.calls.flat()).not.toContain(false);
+  await back();
+  await until(() => setScreenPrivate.mock.calls.at(-1)?.[0] === false, 'the protection to end');
+});
+
+test('a text kept while codes were like any other content is forgotten when it is read again', async () => {
+  const code = `Mã OTP của bạn là 482913\n${'Row\n'.repeat(400)}`;
+  phone.write('sensitive_content', 'normal');
+  phone.onPicture = {state: 'done', text: code};
+  await picture('a message');
+  const {bytes} = entries()[0];
+  await openHistory();
+  await openPicture();
+  await until(() => found() === code, 'the text');
+  await back();
+  await until(() => entries()[0].found, 'the kept text');
+  const {id} = entries()[0];
+  expect(phone.history.texts[id]).toBe(code);
+
+  phone.write('sensitive_content', 'hide');
+  await openPicture();
+  await until(() => found() === code, 'the text again');
+  await until(() => !entries()[0].found, 'the kept text to go');
+  expect(phone.history.texts[id]).toBe('');
+  expect(entries()[0]).toMatchObject({bytes});
+  expect(NativeModules.PictureReading.read).toHaveBeenCalledTimes(1);
+  await back();
+  await type(en['history.search'], '482913');
+  await shows(en['history.noMatchTitle']);
+  // And then it is read anew each time.
+  await press(en['history.clearSearch']);
+  await openPicture();
+  await until(() => found() === code, 'the text once more');
+  expect(NativeModules.PictureReading.read).toHaveBeenCalledTimes(2);
+  expect(phone.history.texts[id]).toBe('');
+});
+
+test('a deleted picture comes back with its text, and goes with it', async () => {
+  const long = Array.from({length: 400}, (_, row) => `Row ${row}`).join('\n');
+  const size = translate('en', 'history.imageSize', {width: 1, height: 1});
+  phone.onPicture = {state: 'done', text: long};
+  await picture('a page');
+  await openHistory({content: 'row of words'});
+  await press(en['history.more'], 1);
+  await openPicture();
+  await until(() => found() === long, 'the text');
+  await back();
+  const {id} = entries().find(({type: kind}) => kind === 'image');
+  // The filter and the search together, for what only the file holds.
+  await act(async () => { app.root.findAll(node => node.props.accessibilityLabel === en['filter.image'] && node.props.onPress)[0].props.onPress(); });
+  await type(en['history.search'], 'row');
+  await gone('row of words');
+  await shows(size);
+  await type(en['history.search'], 'row 399');
+  await shows(size);
+
+  await press(en['history.delete']);
+  await gone(size);
+  await press(en['history.undo']);
+  await shows(size);
+  await press(en['history.more']);
+  await openPicture();
+  await until(() => found() === long, 'the text, without reading it again');
+  expect(NativeModules.PictureReading.read).toHaveBeenCalledTimes(1);
+  await back();
+  await press(en['history.delete']);
+  await gone(size);
+  NativeModules.ClipboardHistory.deleteItems.mockClear();
+  await act(async () => { await finishDeleted(); });
+  expect(NativeModules.ClipboardHistory.deleteItems).toHaveBeenCalledWith([id]);
+  expect(phone.history.index).not.toContain('Row 1');
+  await press(en['filter.off']);
+});
+
+test('a picture that is deleted while it is read leaves no text behind', async () => {
+  let answer;
+  phone.onPicture = new Promise(resolve => { answer = resolve; });
+  await picture('a secret');
+  await openHistory();
+  await openPicture();
+  await clearHistory();
+  await act(async () => answer({state: 'done', text: INVOICE}));
+  await shows(en['read.gone']);
+  expect(phone.history.index ?? '').not.toContain('HÓA');
+  // Gone before it was even asked for.
+  await back();
+});
+
+test('leaving stops the reading, by the button, by Back and by another tab', async () => {
+  const {PictureReading} = NativeModules;
+  phone.onPicture = new Promise(() => {});
+  await picture('slow');
+  await openHistory();
+  await openPicture();
+  await press(en['read.stop']);
+  await gone(en['read.title']);
+  expect(PictureReading.stop).toHaveBeenCalledTimes(1);
+  await press(en['history.readPicture']);
+  expect(await back()).toBe(true);
+  expect(PictureReading.stop).toHaveBeenCalledTimes(2);
+  await press(en['history.readPicture']);
+  await tab('home');
+  await until(() => PictureReading.stop.mock.calls.length === 3, 'the third stop');
+  expect(phone.clipboard).toEqual([]);
+});
+
+test('Stop also holds while the history is still busy', async () => {
+  const {PictureReading, ClipboardHistory} = NativeModules;
+  phone.onPicture = {state: 'done', text: INVOICE};
+  await picture('an invoice');
+  await openHistory();
+  await press(en['history.more']);
+  let goOn;
+  const {putText} = ClipboardHistory;
+  ClipboardHistory.putText = () => new Promise(resolve => { goOn = () => resolve({hash: 'x', bytes: 1}); });
+  try {
+    const busy = recordHistory({type: 'text', source: 'remote', content: 'x'.repeat(2000)});
+    await until(() => goOn, 'the history to be busy');
+    await press(en['history.readPicture']);
+    await shows(en['read.working']);
+    await press(en['read.stop']);
+    await act(async () => { goOn(); await busy; });
+    await wait(50);
+  } finally {
+    ClipboardHistory.putText = putText;
+  }
+  expect(PictureReading.read).not.toHaveBeenCalled();
+  expect(entries().find(({type: kind}) => kind === 'image').found).toBeUndefined();
+});
+
+test('what was corrected is still there after a look at the list', async () => {
+  phone.onPicture = {state: 'done', text: INVOICE};
+  await picture('an invoice');
+  await picture('another one');
+  await openHistory();
+  await press(en['history.more'], 1);
+  await press(en['history.readPicture']);
+  await until(() => found() === INVOICE, 'the text');
+  await type(en['read.found'], 'corrected');
+  await back();
+  await press(en['history.readPicture']);
+  await until(() => found() === 'corrected', 'the correction');
+  await back();
+  await press(en['history.more'], 0);
+  await press(en['history.readPicture']);
+  await until(() => found() === INVOICE, 'the text of the other picture, as it was read');
+});
+
+test('without room on the disk the text is still shown', async () => {
+  phone.onPicture = {state: 'done', text: INVOICE};
+  await picture('an invoice');
+  await openHistory();
+  const {writeIndex} = NativeModules.ClipboardHistory;
+  NativeModules.ClipboardHistory.writeIndex = async () => { throw new Error('No space left'); };
+  try {
+    await openPicture();
+    await until(() => found() === INVOICE, 'the text');
+  } finally {
+    NativeModules.ClipboardHistory.writeIndex = writeIndex;
+  }
 });

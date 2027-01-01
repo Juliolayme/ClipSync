@@ -1,0 +1,334 @@
+{
+ "about": "docs/v1/HELD.md, sections 1 and 2. Made by scripts/v1/held_vectors.py. Bytes are b64u. Byte i of the large file is (i * 31 + floor(i / 256)) mod 256.",
+ "sizes": [
+  {
+   "plainBytes": 5,
+   "records": 1,
+   "heldBytes": 33
+  },
+  {
+   "plainBytes": 1048575,
+   "records": 1,
+   "heldBytes": 1048603
+  },
+  {
+   "plainBytes": 1048576,
+   "records": 1,
+   "heldBytes": 1048604
+  },
+  {
+   "plainBytes": 1048577,
+   "records": 2,
+   "heldBytes": 1048633
+  },
+  {
+   "plainBytes": 3145728,
+   "records": 3,
+   "heldBytes": 3145812
+  },
+  {
+   "plainBytes": 2147483655,
+   "records": 2049,
+   "heldBytes": 2147541027
+  },
+  {
+   "plainBytes": 1099511627776,
+   "records": 1048576,
+   "heldBytes": 1099540987904
+  }
+ ],
+ "contents": [
+  {
+   "name": "one short file",
+   "files": [
+    [
+     "a.txt",
+     "eGluIGNow6Bv"
+    ]
+   ],
+   "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+   "firstNonce": "BwgJCgsMDQ4PEBES",
+   "plain": "AAAADVtbImEudHh0Iiw5XV14aW4gY2jDoG8",
+   "records": [
+    "BwgJCgsMDQ4PEBES_ahYMnPjHmPX0MEU6n_8PI_xf4Zr4mwppodvo20p9-bgzIlP4MmN_tMC"
+   ]
+  },
+  {
+   "name": "an empty file, folders, names with marks",
+   "files": [
+    [
+     "trống.txt",
+     ""
+    ],
+    [
+     "Ảnh Đà Lạt/Ngày 1/a.jpg",
+     "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJw"
+    ],
+    [
+     "Ảnh Đà Lạt/b.jpg",
+     "CQoL"
+    ]
+   ],
+   "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+   "firstNonce": "BwgJCgsMDQ4PEBES",
+   "plain": "AAAAVltbInRy4buRbmcudHh0IiwwXSxbIuG6om5oIMSQw6AgTOG6oXQvTmfDoHkgMS9hLmpwZyIsNDBdLFsi4bqibmggxJDDoCBM4bqhdC9iLmpwZyIsM11dAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJwkKCw",
+   "records": [
+    "BwgJCgsMDQ4PEBES_ahYaXPjHnaLRQLxpjTrFar9NMR73CixJAk7D6soXi9JZGJGI2H1w1shIu0FXcimWi72kdp5Ze8zLviakqIvnopaRHrOpi-m-o1pKnyfno-wQ6AvbEoJOJQRjYunSe9u5YZWqw_pL4aH_BnwTuq0z2W1mFqCSCPdqrVN7FG-Q8ujpPIqT6PcllOHwof9oESZB-GrNw4"
+   ]
+  }
+ ],
+ "large": {
+  "path": "lớn.bin",
+  "size": 2098152,
+  "contentSha256": "5a97bd722efceac5bc3488176ab29a9632a2bf78df00675276cea9f20deb1a41",
+  "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+  "nonces": [
+   "BwgJCgsMDQ4PEBES",
+   "ExQVFhcYGRobHB0e",
+   "HyAhIiMkJSYnKCkq"
+  ],
+  "plainBytes": 2098179,
+  "recordSha256": [
+   "d47fc1c9c37378499922aedf76d7f1917dee3fa3217c63206b21e94fee45d641",
+   "2e814ab83d6c49926068de3fa16119008a4f4f2f132bfcdcc3f8186ba22d328a",
+   "f04d28f88c563881cfb515b5e4d8d5a67c7ef151103c8cc399a94410a8791acb"
+  ]
+ },
+ "badRecords": [
+  {
+   "name": "as it should be",
+   "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+   "record": "BwgJCgsMDQ4PEBES_ahYMnPjHmPX0MEU6n_2PI_odItznwGu3wYyovAE4vRc9nAa",
+   "n": 0,
+   "last": true,
+   "opens": true
+  },
+  {
+   "name": "a byte of the content changed",
+   "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+   "record": "BwgJCgsMDQ4PEBES_ahYMnPjHmPW0MEU6n_2PI_odItznwGu3wYyovAE4vRc9nAa",
+   "n": 0,
+   "last": true,
+   "opens": false
+  },
+  {
+   "name": "the nonce changed",
+   "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+   "record": "BggJCgsMDQ4PEBES_ahYMnPjHmPX0MEU6n_2PI_odItznwGu3wYyovAE4vRc9nAa",
+   "n": 0,
+   "last": true,
+   "opens": false
+  },
+  {
+   "name": "the tag changed",
+   "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+   "record": "BwgJCgsMDQ4PEBES_ahYMnPjHmPX0MEU6n_2PI_odItznwGu3wYyovAE4vRc9nAb",
+   "n": 0,
+   "last": true,
+   "opens": false
+  },
+  {
+   "name": "in another place",
+   "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+   "record": "BwgJCgsMDQ4PEBES_ahYMnPjHmPX0MEU6n_2PI_odItznwGu3wYyovAE4vRc9nAa",
+   "n": 1,
+   "last": true,
+   "opens": false
+  },
+  {
+   "name": "the end was cut off, so this is not the last one",
+   "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+   "record": "BwgJCgsMDQ4PEBES_ahYMnPjHmPX0MEU6n_2PI_odItznwGu3wYyovAE4vRc9nAa",
+   "n": 0,
+   "last": false,
+   "opens": false
+  }
+ ],
+ "badPlains": [
+  {
+   "name": "no list",
+   "plain": "AAAAAA",
+   "why": "list"
+  },
+  {
+   "name": "the list is longer than everything",
+   "plain": "AAADhFtd",
+   "why": "list"
+  },
+  {
+   "name": "more than 4 MiB of list",
+   "plain": "AEAAAVtd",
+   "why": "list"
+  },
+  {
+   "name": "no files",
+   "plain": "AAAAAltd",
+   "why": "list"
+  },
+  {
+   "name": "not JSON",
+   "plain": "AAAAAltb",
+   "why": "list"
+  },
+  {
+   "name": "no list but an object",
+   "plain": "AAAAB3siYSI6MX0",
+   "why": "list"
+  },
+  {
+   "name": "half a letter",
+   "plain": "AAAACVtbIsMiLDBdXQ",
+   "why": "list"
+  },
+  {
+   "name": "a size below 0",
+   "plain": "AAAACltbImEiLC0xXV0",
+   "why": "list"
+  },
+  {
+   "name": "a size that is no number",
+   "plain": "AAAAC1tbImEiLCIxIl1deA",
+   "why": "list"
+  },
+  {
+   "name": "a size with a fraction",
+   "plain": "AAAAC1tbImEiLDEuNV1deHg",
+   "why": "list"
+  },
+  {
+   "name": "true as a size",
+   "plain": "AAAADFtbImEiLHRydWVdXXg",
+   "why": "list"
+  },
+  {
+   "name": "three things in an entry",
+   "plain": "AAAAC1tbImEiLDEsMV1deA",
+   "why": "list"
+  },
+  {
+   "name": "no path",
+   "plain": "AAAAB1tbMSwxXV14",
+   "why": "list"
+  },
+  {
+   "name": "too few bytes",
+   "plain": "AAAACVtbImEiLDJdXXg",
+   "why": "sum"
+  },
+  {
+   "name": "too many bytes",
+   "plain": "AAAACVtbImEiLDFdXXh4",
+   "why": "sum"
+  }
+ ],
+ "notes": {
+  "json": "{\"v\":1,\"key\":\"CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk\",\"name\":\"Ảnh Đà Lạt\",\"count\":12,\"folders\":1,\"bytes\":81234567,\"from\":\"Máy của Lan\"}",
+  "nonce": "BwgJCgsMDQ4PEBES",
+  "device": {
+   "accountKey": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM",
+   "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+   "to": "QUJDREVGR0hJSktMTU5PUA",
+   "note": "BwgJCgsMDQ4PEBESCcR69mPLGZGRUplHYzpBfgV8Lobtm8UGs8p-U8iyqpNDQmFAmFwhRWBzvQrMmmwPNL2RaluDPRhFWLo17HrGU6-YwzMKwMqL1JzsfZ1d1AL4_w8cfhOluWg9BzMhNdFqwtnWMpUSdQjgGGQJsHtGIGkTHiW7gLYtx3wmw77xKd_rLhHrbxQS7FZni7SX7aJl6ZnKjVzjgmW8F67sfXRquXo6WOgI",
+   "bad": [
+    {
+     "name": "another account key",
+     "accountKey": "lpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbKztLU",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "to": "QUJDREVGR0hJSktMTU5PUA",
+     "note": "BwgJCgsMDQ4PEBESCcR69mPLGZGRUplHYzpBfgV8Lobtm8UGs8p-U8iyqpNDQmFAmFwhRWBzvQrMmmwPNL2RaluDPRhFWLo17HrGU6-YwzMKwMqL1JzsfZ1d1AL4_w8cfhOluWg9BzMhNdFqwtnWMpUSdQjgGGQJsHtGIGkTHiW7gLYtx3wmw77xKd_rLhHrbxQS7FZni7SX7aJl6ZnKjVzjgmW8F67sfXRquXo6WOgI"
+    },
+    {
+     "name": "another parcel",
+     "accountKey": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM",
+     "id": "AgMEBQYHCAkKCwwNDg8QEQ",
+     "to": "QUJDREVGR0hJSktMTU5PUA",
+     "note": "BwgJCgsMDQ4PEBESCcR69mPLGZGRUplHYzpBfgV8Lobtm8UGs8p-U8iyqpNDQmFAmFwhRWBzvQrMmmwPNL2RaluDPRhFWLo17HrGU6-YwzMKwMqL1JzsfZ1d1AL4_w8cfhOluWg9BzMhNdFqwtnWMpUSdQjgGGQJsHtGIGkTHiW7gLYtx3wmw77xKd_rLhHrbxQS7FZni7SX7aJl6ZnKjVzjgmW8F67sfXRquXo6WOgI"
+    },
+    {
+     "name": "another device",
+     "accountKey": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "to": "QkNERUZHSElKS0xNTk9QUQ",
+     "note": "BwgJCgsMDQ4PEBESCcR69mPLGZGRUplHYzpBfgV8Lobtm8UGs8p-U8iyqpNDQmFAmFwhRWBzvQrMmmwPNL2RaluDPRhFWLo17HrGU6-YwzMKwMqL1JzsfZ1d1AL4_w8cfhOluWg9BzMhNdFqwtnWMpUSdQjgGGQJsHtGIGkTHiW7gLYtx3wmw77xKd_rLhHrbxQS7FZni7SX7aJl6ZnKjVzjgmW8F67sfXRquXo6WOgI"
+    },
+    {
+     "name": "changed",
+     "accountKey": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "to": "QUJDREVGR0hJSktMTU5PUA",
+     "note": "BwgJCgsMDQ4PEBESCcR69mPLGZGRUplHYzpBfgV8L4btm8UGs8p-U8iyqpNDQmFAmFwhRWBzvQrMmmwPNL2RaluDPRhFWLo17HrGU6-YwzMKwMqL1JzsfZ1d1AL4_w8cfhOluWg9BzMhNdFqwtnWMpUSdQjgGGQJsHtGIGkTHiW7gLYtx3wmw77xKd_rLhHrbxQS7FZni7SX7aJl6ZnKjVzjgmW8F67sfXRquXo6WOgI"
+    },
+    {
+     "name": "shorter than nonce and tag",
+     "accountKey": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "to": "QUJDREVGR0hJSktMTU5PUA",
+     "note": "BwgJCgsMDQ4PEBESCcR69mPLGZE"
+    }
+   ]
+  },
+  "link": {
+   "secret": "yMnKy8zNzs_Q0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5uc",
+   "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+   "note": "BwgJCgsMDQ4PEBESnh5ZRQG6A-r0eYsKk3Syh7h2jgfVyJbBOw46wO8AHQRknmg7JYi-gdgbw5_XSM2Et7wJ0hLmYp76R_5HqBUHpU35JcL7pqmjzVmFjdBxmc6n-Fg3SW6IuH7ro9qq5XzAg5HhePYqyBJjdrKH4i-EHa4yzIyZtjiXpDU02Y2VIND_ymY1Lw_iMAMNaXY6cdC-e9EZaKXQ4yJOpPQE7IdIrOBo937-",
+   "bad": [
+    {
+     "name": "another secret",
+     "secret": "lpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbKztLU",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "note": "BwgJCgsMDQ4PEBESnh5ZRQG6A-r0eYsKk3Syh7h2jgfVyJbBOw46wO8AHQRknmg7JYi-gdgbw5_XSM2Et7wJ0hLmYp76R_5HqBUHpU35JcL7pqmjzVmFjdBxmc6n-Fg3SW6IuH7ro9qq5XzAg5HhePYqyBJjdrKH4i-EHa4yzIyZtjiXpDU02Y2VIND_ymY1Lw_iMAMNaXY6cdC-e9EZaKXQ4yJOpPQE7IdIrOBo937-"
+    },
+    {
+     "name": "another parcel",
+     "secret": "yMnKy8zNzs_Q0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5uc",
+     "id": "AgMEBQYHCAkKCwwNDg8QEQ",
+     "note": "BwgJCgsMDQ4PEBESnh5ZRQG6A-r0eYsKk3Syh7h2jgfVyJbBOw46wO8AHQRknmg7JYi-gdgbw5_XSM2Et7wJ0hLmYp76R_5HqBUHpU35JcL7pqmjzVmFjdBxmc6n-Fg3SW6IuH7ro9qq5XzAg5HhePYqyBJjdrKH4i-EHa4yzIyZtjiXpDU02Y2VIND_ymY1Lw_iMAMNaXY6cdC-e9EZaKXQ4yJOpPQE7IdIrOBo937-"
+    },
+    {
+     "name": "the note of a device",
+     "secret": "yMnKy8zNzs_Q0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5uc",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "note": "BwgJCgsMDQ4PEBESCcR69mPLGZGRUplHYzpBfgV8Lobtm8UGs8p-U8iyqpNDQmFAmFwhRWBzvQrMmmwPNL2RaluDPRhFWLo17HrGU6-YwzMKwMqL1JzsfZ1d1AL4_w8cfhOluWg9BzMhNdFqwtnWMpUSdQjgGGQJsHtGIGkTHiW7gLYtx3wmw77xKd_rLhHrbxQS7FZni7SX7aJl6ZnKjVzjgmW8F67sfXRquXo6WOgI"
+    }
+   ]
+  },
+  "inbox": {
+   "private": "MjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFE",
+   "public": "BLIPl1GDdYDyGamlooBqZcUpgSzNc_9g0bgoD44Ty_5e8OuWxhsfm9xPnD7OyLJaObZTbn41TjX-NxOEW_ek4BA",
+   "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+   "inbox": "ISIjJCUmJygpKissLS4vMA",
+   "visitorPrivate": "WltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHk",
+   "note": "BEelGJ3O7-LRvduu5IbQeUCXQ_cMGgJzkTr5V0Af3WqA6oGbLsAf9d0SzjdEHHQVQNUA8EB01qIhO-uOq0IALBgHCAkKCwwNDg8QERLiVfDXoLjgPf3JNUe6RdybK0OyBFJYB769zamppsDEntNFNiUWWy42Ehm4yu5kZ1r_ZF7BEBPNpVTs967xHV3oywhkzZ_60o_rrsLC89meaAUFYyJkxahjWAM95mUiyKmXoVH86OvQ9eiElmvcAcBEyr7gNyKL6KSN3OtoC5ljK3nLezkNm78C7KwgjyBsOOEUV_iTa24mtyk7w3HR7BBqX2uWQMg",
+   "bad": [
+    {
+     "name": "another inbox",
+     "private": "MjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFE",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "inbox": "AgMEBQYHCAkKCwwNDg8QEQ",
+     "note": "BEelGJ3O7-LRvduu5IbQeUCXQ_cMGgJzkTr5V0Af3WqA6oGbLsAf9d0SzjdEHHQVQNUA8EB01qIhO-uOq0IALBgHCAkKCwwNDg8QERLiVfDXoLjgPf3JNUe6RdybK0OyBFJYB769zamppsDEntNFNiUWWy42Ehm4yu5kZ1r_ZF7BEBPNpVTs967xHV3oywhkzZ_60o_rrsLC89meaAUFYyJkxahjWAM95mUiyKmXoVH86OvQ9eiElmvcAcBEyr7gNyKL6KSN3OtoC5ljK3nLezkNm78C7KwgjyBsOOEUV_iTa24mtyk7w3HR7BBqX2uWQMg"
+    },
+    {
+     "name": "another owner",
+     "private": "MzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVI",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "inbox": "ISIjJCUmJygpKissLS4vMA",
+     "note": "BEelGJ3O7-LRvduu5IbQeUCXQ_cMGgJzkTr5V0Af3WqA6oGbLsAf9d0SzjdEHHQVQNUA8EB01qIhO-uOq0IALBgHCAkKCwwNDg8QERLiVfDXoLjgPf3JNUe6RdybK0OyBFJYB769zamppsDEntNFNiUWWy42Ehm4yu5kZ1r_ZF7BEBPNpVTs967xHV3oywhkzZ_60o_rrsLC89meaAUFYyJkxahjWAM95mUiyKmXoVH86OvQ9eiElmvcAcBEyr7gNyKL6KSN3OtoC5ljK3nLezkNm78C7KwgjyBsOOEUV_iTa24mtyk7w3HR7BBqX2uWQMg"
+    },
+    {
+     "name": "a key that is not on the curve",
+     "private": "MjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFE",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "inbox": "ISIjJCUmJygpKissLS4vMA",
+     "note": "BEelGJ3O7-LRvduu5IbQeUCXQ_cMGgJzkTr5V0Af3WqA6oGbLsAf9d0SzjdEHHQVQNUA8EB01qIhO-uOq0IALBkHCAkKCwwNDg8QERLiVfDXoLjgPf3JNUe6RdybK0OyBFJYB769zamppsDEntNFNiUWWy42Ehm4yu5kZ1r_ZF7BEBPNpVTs967xHV3oywhkzZ_60o_rrsLC89meaAUFYyJkxahjWAM95mUiyKmXoVH86OvQ9eiElmvcAcBEyr7gNyKL6KSN3OtoC5ljK3nLezkNm78C7KwgjyBsOOEUV_iTa24mtyk7w3HR7BBqX2uWQMg"
+    },
+    {
+     "name": "shorter than a key",
+     "private": "MjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFE",
+     "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+     "inbox": "ISIjJCUmJygpKissLS4vMA",
+     "note": "BEelGJ3O7-LRvduu5IbQeUCXQ_cMGgJzkTr5V0Af3WqA6oGbLsAf9d0SzjdEHHQVQNUA8EB01qIhO-uO"
+    }
+   ]
+  }
+ }
+}

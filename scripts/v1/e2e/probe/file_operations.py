@@ -16,7 +16,10 @@ def _state(service, request):
 
 
 def _send(service, request):
-    device = next(found["id"] for found in service.signals.devices if found["name"] == request["to"])
+    """`off`: to one of those that are off, for which the server keeps the files. `id`: to one that was in either list."""
+    state = service.snapshot()
+    devices = state["off"]["devices"] if request.get("off") else state["devices"]
+    device = request.get("id") or next(found["id"] for found in devices if found["name"] == request["to"])
     before = {transfer["id"] for transfer in service.snapshot()["transfers"]}
     refused = service.send(device, request["paths"])
     if refused is not None:
@@ -25,8 +28,43 @@ def _send(service, request):
             if transfer["direction"] == "send" and transfer["id"] not in before]
 
 
+def _look(service, request):
+    """What the window does every ten seconds while it is open."""
+    service.look()
+
+
 def _cancel(service, request):
     service.cancel(request["id"])
+
+
+# Links, by the names that the phone's program has for the same.
+
+def _link(service, request):
+    """For others who download these. Returns its id."""
+    return _made(service.held.links.send(request["paths"], request["seconds"], request["downloads"]))
+
+
+def _inbox(service, request):
+    """With which others send files here. Returns its id."""
+    return _made(service.held.links.create_inbox(request["seconds"], request["bytes"]))
+
+
+def _made(answer):
+    if answer["id"] is None:
+        raise RuntimeError(f"no link: {answer['reason']}")
+    return answer["id"]
+
+
+def _address(service, request):
+    """What the window shows and copies. None when there is nothing to show."""
+    link = service.held.links.shown(request["id"])
+    return link and link["text"]
+
+
+def _seen(service, request):
+    """The page with all links is closed."""
+    links = service.held.links
+    links.seen([row["id"] for row in links.snapshot()["rows"] if row["state"] not in ("ready", "deleting")])
 
 
 def _receive(service, request):
@@ -72,8 +110,12 @@ def _believe_limit(service, request):
     service.signals.relay_limit = request["limit"]
 
 
-_DO = {"state": _state, "send": _send, "cancel": _cancel, "receive": _receive, "direct": _direct, "wire": _wire,
-       "believe_limit": _believe_limit}
+_DO = {"state": _state, "send": _send, "look": _look, "cancel": _cancel, "receive": _receive, "direct": _direct, "wire": _wire,
+       "believe_limit": _believe_limit, "link": _link, "inbox": _inbox, "address": _address, "seen": _seen,
+       "accept": lambda service, request: service.held.accept(request["id"]),
+       "decline": lambda service, request: service.held.decline(request["id"]),
+       "delete": lambda service, request: service.held.links.delete(request["id"]),
+       "deleteAll": lambda service, request: service.held.links.delete_all()}
 
 
 def run(service, request):

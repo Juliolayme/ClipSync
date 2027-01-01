@@ -148,7 +148,9 @@ public class FacadeUserService {
             userInfoService.registerNewUser(userInfo);
         }
 
-        return userService.updateUsername(oldUsername, newUsername);
+        Users renamed = userService.updateUsername(oldUsername, newUsername);
+        sessionService.renameLinks(oldUsername, newUsername);
+        return renamed;
     }
 
     public boolean deleteUser(String username, SessionService sessionService) {

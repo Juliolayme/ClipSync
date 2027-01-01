@@ -1,6 +1,7 @@
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
+apply from: "licences.gradle"
 
 /**
  * This is the configuration block to customize your React Native Android app.
@@ -143,6 +144,9 @@ dependencies {
 
     // Reads QR codes (Apache-2.0)
     implementation "com.google.zxing:core:3.5.3"
+
+    // Reads the text on pictures: Tesseract, built from its sources (Apache-2.0)
+    implementation project(":reading")
 
     // Kotlin serialization
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0"

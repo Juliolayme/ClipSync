@@ -42,7 +42,7 @@ const camera = `window.tracks = [];
     const stream = canvas.captureStream(10); window.tracks.push(...stream.getTracks()); return stream; }}});`;
 
 /** Overflow, the weakest contrast of any text, and the smallest thing to press in the middle part of the page. */
-const layoutFacts = `(() => {
+export const layoutFacts = `(() => {
   const parse = color => { const [r, g, b, a = 1] = color.match(/[\\d.]+/g).map(Number); return {r, g, b, a}; };
   const light = ({r, g, b}) => [r, g, b].map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
     .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
@@ -64,13 +64,35 @@ const layoutFacts = `(() => {
   return {overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, contrast, target};
 })()`;
 
+/** The most memory any page process took while something ran. */
+export async function watchMemory(call, sleep, run) {
+  let peak = 0;
+  let going = true;
+  const watch = (async () => {
+    while (going) {
+      const {processInfo} = await call('SystemInfo.getProcessInfo');
+      for (const {id, type} of processInfo) {
+        try {
+          if (type === 'renderer') peak = Math.max(peak, Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${id}/status`, 'utf8'))[1]) / 1024);
+        } catch (error) { /* It has ended. */ }
+      }
+      await sleep(100);
+    }
+  })();
+  const result = await run();
+  going = false;
+  await watch;
+  return {result, peak: Math.round(peak)};
+}
+
 export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, base, problems}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'share-'));
   const phone = {language: 'vi', theme: 'light', width: 390};
   const facts = [];
 
-  async function open(name, {before = '', account = null, look = phone} = {}) {
+  async function open(name, {before = '', account = null, look = phone, iPhone = false} = {}) {
     const page = await Page.open(name);
+    if (iPhone) await page.beIPhone();
     page.folder = mkdtempSync(path.join(folder, `${name}-`));
     await call('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: page.folder, browserContextId: page.context});
     if (before) await page.call('Page.addScriptToEvaluateOnNewDocument', {source: before});
@@ -182,27 +204,6 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
     await to.waitFor(status('done'), 'the end on the other side');
     return seconds;
   }
-  /** The most memory any page process took while something ran. */
-  async function watchMemory(run) {
-    let peak = 0;
-    let going = true;
-    const watch = (async () => {
-      while (going) {
-        const {processInfo} = await call('SystemInfo.getProcessInfo');
-        for (const {id, type} of processInfo) {
-          try {
-            if (type === 'renderer') peak = Math.max(peak, Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${id}/status`, 'utf8'))[1]) / 1024);
-          } catch (error) { /* It has ended. */ }
-        }
-        await sleep(100);
-      }
-    })();
-    const result = await run();
-    going = false;
-    await watch;
-    return {result, peak: Math.round(peak)};
-  }
-
   async function look(page, label) {
     for (const theme of ['light', 'dark']) {
       await page.call('Emulation.setDeviceMetricsOverride', {width: 360, height: 740, deviceScaleFactor: 1, mobile: true});
@@ -302,7 +303,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
         await lan.waitFor(`${status('moving')} && ${newest('files')}.querySelector('progress').value > 1e6`, 'the first part');
         await lan.click('#share-log [data-action=stop]');
         for (const page of [lan, minh]) await page.waitFor(status('cancelled'));
-        const {result: seconds, peak} = await watchMemory(() => sendFile(lan, minh, large, 200 * MiB, {ms: 90000}));
+        const {result: seconds, peak} = await watchMemory(call, sleep, () => sendFile(lan, minh, large, 200 * MiB, {ms: 90000}));
         same(hash(await downloaded(minh, '200.bin', 200 * MiB)), hash(readFileSync(large)), 'the content');
         console.log(`    200 MB directly, kept in memory: ${seconds.toFixed(1)} s, ${(200 / seconds).toFixed(0)} MB/s, most memory of one page ${peak} MB`);
       });
@@ -429,7 +430,7 @@ print(json.dumps({one.filename: hashlib.sha256(archive.read(one)).hexdigest() fo
         same(await hoa.evaluate('location.href'), `${base}/share`, 'the secret is gone from the address');
         await compareAndAgree(lan, hoa);
         await bothReady(lan, hoa, 'direct');
-        const {result: seconds, peak} = await watchMemory(() => sendFile(lan, hoa, path.join(folder, '200.bin'), 200 * MiB, {ms: 90000}));
+        const {result: seconds, peak} = await watchMemory(call, sleep, () => sendFile(lan, hoa, path.join(folder, '200.bin'), 200 * MiB, {ms: 90000}));
         same(await lan.evaluate(`${newest('files')}.textContent.includes('Đã đến và lưu trên máy kia')`), true, 'what is said about a file on the disk');
         const saved = await hoa.evaluate(`(async () => { const file = await (await (await navigator.storage.getDirectory()).getFileHandle('200.bin')).getFile();
           return file.size + ' ' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join(''); })()`);
@@ -699,6 +700,51 @@ print(json.dumps({one.filename: hashlib.sha256(archive.read(one)).hexdigest() fo
         await bothReady(lan, ha, 'direct');
         same(await ha.evaluate(`window.tracks.every(track => track.readyState === 'ended')`), true, 'the camera is off when connected');
         await call('Target.closeTarget', {targetId: ha.target});
+      });
+
+      await step('an iPhone gets its own words, an icon that opens Share, and several files with one press', async () => {
+        const visible = (page, selector) => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter(node => node.offsetParent).map(node => node.dataset.i18n).join()`);
+        const linh = await open('linh', {account, iPhone: true});
+        same(await visible(linh, '[data-i18n^="apple."]'), 'apple.noApp', 'what the main page says about the app');
+        await linh.save('home-iphone');
+        await linh.checkIPhoneSizes('home-iphone');
+        await linh.goto('/link');
+        same(await linh.evaluate(`[...document.querySelectorAll('main a')].filter(link => link.offsetParent).map(link => link.pathname).join()`), '/share,/', 'ways on from the page behind a code');
+        await linh.save('link-iphone-share');
+
+        const digits = await withCode(lan);
+        await withCode(linh);
+        const {data, errors} = await linh.call('Page.getAppManifest');
+        same([JSON.parse(data).start_url, errors.length].join(), '/share,0', 'what the icon opens');
+        same(await visible(linh, '[data-i18n^="apple."]'), 'apple.heading,apple.scan,apple.addToHome', 'the words on the first part');
+        same(await linh.evaluate(`document.querySelector('meta[name=apple-mobile-web-app-title]').content + document.getElementById('tab-scan').hidden`), 'Chia sẻtrue', 'the name of the icon, and no scan tab');
+        same(await visible(lan, '[data-i18n^="apple."]'), '', 'nothing of it elsewhere');
+        await look(linh, 'iphone-code');
+        await linh.click('#tab-enter');
+        await linh.checkIPhoneSizes('share-iphone-enter');
+        await typeCode(linh, digits);
+        await compareAndAgree(lan, linh, {isTyped: true});
+        await bothReady(lan, linh, 'direct');
+        same((await lan.text('#other-name')).includes('iPhone'), true, 'the name on the other side');
+        same(await visible(linh, '#share-drop .hint'), 'apple.keepOpen', 'the words on the part with files');
+
+        await choose(lan, makeFile('ảnh 1.jpg', 2 * MiB), makeFile('ảnh 2.jpg', 3 * MiB));
+        await linh.waitFor(status('offered'));
+        await linh.click('#share-log [data-action=accept]');
+        await linh.waitFor(status('done'));
+        same(await linh.evaluate(`${newest('files')}.textContent.includes('chưa lưu vào máy')`), true, 'what is said');
+        await linh.waitFor(`window.locks.length > 0 && window.locks.every(lock => lock.released)`, 'the screen to be let go');
+        await sleep(1000);
+        same(readdirSync(linh.folder).length, 0, 'downloads that began by themselves');
+        await look(linh, 'iphone-files');
+        await linh.checkIPhoneSizes('share-iphone-files');
+        await linh.click('#share-log .share-buttons .btn');
+        same(await linh.evaluate('window.handedOver.join()'), `ảnh 1.jpg ${2 * MiB},ảnh 2.jpg ${3 * MiB}`, 'what the window of the system gets');
+        const one = makeFile('một mình.jpg', MiB);
+        await sendFile(lan, linh, one, MiB);
+        same(hash(await downloaded(linh, 'một mình.jpg', MiB)), hash(readFileSync(one)), 'a single file, which is downloaded by itself');
+        await call('Target.closeTarget', {targetId: linh.target});
+        await lan.waitFor(shows('ended'), 'the end', 20000);
       });
 
       await step('without HTTPS the page says what is missing', async () => {

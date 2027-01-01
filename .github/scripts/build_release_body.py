@@ -59,7 +59,8 @@ DOWNLOADS = (
     ("Android", ("ClipCascade.apk", "")),
     ("Máy chủ trên Windows / Server on Windows", ("ClipCascade-May-chu-Windows.zip", "có sẵn Java / with its own Java")),
     ("Máy chủ trên máy thuê Ubuntu / Server on a rented Ubuntu machine", ("clipcascade-may-chu.tar.gz", "")),
-    ("Máy chủ, cần Java 21 / Server, needs Java 21", ("ClipCascade-Server-JRE_21.jar", ""), ("docker-compose.yml", "Docker")),
+    ("Máy chủ, cần Java 21 / Server, needs Java 21", ("ClipCascade-Server-JRE_21.jar", ""), ("docker-compose.yml", "Docker"),
+     ("ClipCascade-Server-licences.txt", "giấy phép của các phần bên trong / licences of what is inside")),
     ("macOS", ("ClipCascade-Apple_macOS.ARM_M-Series.zip", "Apple Silicon"), ("ClipCascade-Apple_macOS.Intel-Series.zip", "Intel")),
     ("Linux", ("ClipCascade_Linux.zip", ""), ("ClipCascade_Linux.tar.xz", "")),
 )

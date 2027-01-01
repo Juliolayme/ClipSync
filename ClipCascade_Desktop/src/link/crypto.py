@@ -43,7 +43,7 @@ PUBLIC_KEY_BYTES = 65
 _AAD_V2 = b"clipcascade link v2"
 
 
-def _curve():
+def curve():
     from Crypto.PublicKey import ECC  # Takes a moment to load, and only this needs it.
     return ECC
 
@@ -55,15 +55,20 @@ def read_public_key(text):
     if raw[0] != 4:
         raise ValueError("Not an uncompressed public key")
     # Looks whether it is on the curve, but takes 0, 0 for the point at infinity, with which there is no secret at all.
-    key = _curve().construct(
+    key = curve().construct(
         curve="P-256", point_x=int.from_bytes(raw[1:33], "big"), point_y=int.from_bytes(raw[33:], "big"))
-    if key.pointQ.is_point_at_infinity() or _raw_public_key(key) != raw:
+    if key.pointQ.is_point_at_infinity() or raw_public_key(key) != raw:
         raise ValueError("Not a point of the curve")
     return key
 
 
-def _raw_public_key(key):
+def raw_public_key(key):
     return b"\x04" + b"".join(int(value).to_bytes(32, "big") for value in key.pointQ.xy)
+
+
+def shared_secret(own, other):
+    """The same 32 bytes for both: the x-coordinate of the point that only they can work out."""
+    return int((other.pointQ * own.d).x).to_bytes(32, "big")
 
 
 def box_content_v2(settings):
@@ -74,12 +79,12 @@ def box_content_v2(settings):
 def seal_box_v2(secret, phone_public_key, content, own=None, nonce=None):
     """(own public key, box) for exactly this phone. The private key is gone when this returns. `own` and `nonce` for tests."""
     phone = read_public_key(phone_public_key)
-    own = own or _curve().generate(curve="P-256")
-    shared = int((phone.pointQ * own.d).x).to_bytes(32, "big")
-    public = _raw_public_key(own)
+    own = own or curve().generate(curve="P-256")
+    shared = shared_secret(own, phone)
+    public = raw_public_key(own)
     cipher = AES.new(derive_key(shared + secret, b"", b"clipcascade link box v2"), AES.MODE_GCM,
                      nonce=nonce or get_random_bytes(NONCE_BYTES))
-    cipher.update(_AAD_V2 + _raw_public_key(phone) + public)
+    cipher.update(_AAD_V2 + raw_public_key(phone) + public)
     return b64u(public), b64u(cipher.nonce + b"".join(cipher.encrypt_and_digest(content.encode())))
 
 

@@ -18,7 +18,19 @@ H
   bao "Kết quả lần gần nhất: sudo cat $SAO_LUU/lan-cuoi.txt"
 }
 
-bat_lai() { [ "$PHAI_BAT" = 1 ] && dc start clipcascade >/dev/null 2>&1; PHAI_BAT=0; }
+# Docker có lúc từ chối lần bật đầu, ví dụ khi cổng chưa được nhả. Không thử lại thì máy chủ tắt tới sáng.
+bat_lai() {
+  [ "$PHAI_BAT" = 1 ] || return 0
+  local lan loi
+  for lan in 1 2 3 4 5 6; do
+    if loi=$(dc start clipcascade 2>&1); then PHAI_BAT=0; return 0; fi
+    bao "Chưa bật lại được máy chủ (lần $lan): $(tail -n 1 <<<"$loi")"
+    [ "$lan" = 6 ] || sleep "${CHO_BAT_LAI:-5}"
+  done
+  PHAI_BAT=0
+  bao "Máy chủ đang TẮT. Chạy: sudo $GOC/cai-dat.sh"
+  return 1
+}
 
 main() {
   can_root
@@ -50,7 +62,7 @@ main() {
   dc stop clipcascade >/dev/null 2>&1 || dung "Không dừng được máy chủ để sao lưu."
   mkdir "$tam/du-lieu"
   cp -a "$DU_LIEU/." "$tam/du-lieu/" && cp -a "$CAU_HINH" "$tam/cau-hinh.env" || dung "Không chép được dữ liệu."
-  bat_lai
+  bat_lai || dung "Máy chủ không bật lại được sau khi chép. Chạy: sudo $GOC/cai-dat.sh"
   if [ "$dang_bat" = 1 ]; then
     cho_khoe || dung "Máy chủ không bật lại được sau khi chép. Chạy: sudo $GOC/cai-dat.sh"
     bao "Máy chủ đã chạy lại, tạm dừng $((SECONDS - bat_dau)) giây."

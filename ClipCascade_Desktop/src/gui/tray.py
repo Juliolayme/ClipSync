@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 import i18n
 from i18n import t, tn
 from utils.main_thread import on_main_thread
+from utils.log_safe import kind_of
 from utils.notification_manager import NotificationManager
 from utils.open_location import open_location
 from core.config import Config
@@ -19,6 +20,7 @@ from history.present import pause_status
 from gui.info import CustomDialog
 from gui.tk_owner import get_gui_root
 from clipboard.file_utils import save_download_file
+from utils import sensitive
 from utils.pause import MINUTES
 from core.constants import *
 
@@ -46,7 +48,7 @@ def item(key, text, action, **kwargs):
 
 class TaskbarPanel:
     _offers_move = False  # Whether the menu has the entry that moves the account to a key of its own.
-    pins = None
+    pins = withheld = hotkeys_panel = report_panel = licences_panel = None
 
     def __init__(
         self,
@@ -72,6 +74,11 @@ class TaskbarPanel:
         on_plain_text: callable = None,
         on_clean_link: callable = None,
         pins=None,  # type= pins.service.PinSync
+        withheld=None,  # type= utils.withheld.Withheld
+        on_send_withheld: callable = None,
+        hotkeys_panel=None,  # type= utils.hotkeys_panel.HotkeysPanel
+        report_panel=None,  # type= utils.report_panel.ReportPanel
+        licences_panel=None,  # type= utils.licences_panel.LicencesPanel
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -91,8 +98,11 @@ class TaskbarPanel:
         self.on_sign_in_again_callback = on_sign_in_again_callback
         self.pause, self.hold = pause, hold
         self.programs_panel = programs_panel
+        self.hotkeys_panel, self.report_panel = hotkeys_panel, report_panel
+        self.licences_panel = licences_panel
         self.on_plain_text, self.on_clean_link = on_plain_text, on_clean_link
         self.pins = pins
+        self.withheld, self.on_send_withheld = withheld, on_send_withheld
         self.version_is_latest = False
         self.new_version = ""  # What the menu offers to look at.
         self.files_status = ""  # What is being sent or received now.
@@ -140,6 +150,8 @@ class TaskbarPanel:
         self._icon_paused = self._paused
         if self.pause is not None:
             self.pause.add_listener(self._pause_changed)
+        if self.withheld is not None:
+            self.withheld.on_change = self.update_menu
 
         self.update_stats()  # Start the stats update thread
 
@@ -339,19 +351,27 @@ class TaskbarPanel:
               if self.link_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("share", t("tray_share"), self._open_share)]
               if self.share_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
+            *([item("links", t("tray_links"), self._open_links)]
+              if self.files_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("devices", t("tray_devices"), self._open_devices)]
               if self.signed_in_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("move_key", t("tray_move_key"), self._open_account)] if self._can_move() else []),
             *([item("sync_pins", t("tray_sync_pins"), self._toggle_pins, checked=lambda entry: self.pins.enabled)]
               if self.pins is not None and self.pins.possible else []),
+            *([item("hotkeys", t("tray_hotkeys"), lambda icon, entry: self.hotkeys_panel.open())]
+              if self.hotkeys_panel is not None else []),
             item("language", t("tray_language"), self._create_language_menu()),
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
                 item("homepage", t("tray_homepage"), self._open_homepage),
                 *([item("check_update", t("tray_check_update"), self._check_update)] if self.update_panel is not None else []),
+                *([item("report", t("tray_report"), lambda icon, entry: self.report_panel.open())]
+                  if self.report_panel is not None else []),
                 item("logs", t("tray_logs"), self._open_logs),
                 item("folder", t("tray_folder"), self._open_program_location),
                 Menu.SEPARATOR,
+                *([item("licences", t("tray_licences"), lambda icon, entry: self.licences_panel.open())]
+                  if self.licences_panel is not None else []),
                 item("github", t("tray_github"), self._open_github),
                 item("donate", t("tray_donate"), self._open_donate),
                 item(
@@ -424,6 +444,10 @@ class TaskbarPanel:
         if arrived and self.history_panel is not None:
             menu_items.insert(0, item("arrived", t("tray_arrived", count=arrived), self._open_history))
 
+        if self.withheld is not None and self.withheld.kind is not None:
+            menu_items.insert(0, item(
+                "send_withheld", t("tray_send_withheld"), lambda icon, entry: self.on_send_withheld()))
+
         # Add stats option (top of the menu - 0 index)
         status = self._connection_status()
         plain = [t(f"status_{name}") for name in ("connected", "reconnecting", "disconnected")]
@@ -474,13 +498,32 @@ class TaskbarPanel:
             item("hold_next", t("tray_hold_next"), self._hold_next, checked=lambda entry: armed),
             item("plain_text", plain, lambda icon, entry: self.on_plain_text()),
             item("clean_link", t("tray_clean_link"), lambda icon, entry: self.on_clean_link()),
-            *([Menu.SEPARATOR, item("programs", t("tray_programs"), lambda icon, entry: self.programs_panel.open())]
+            Menu.SEPARATOR,
+            item("sensitive", t("sensitive_setting"), self._create_sensitive_menu()),
+            *([item("programs", t("tray_programs"), lambda icon, entry: self.programs_panel.open())]
               if self.programs_panel is not None else []),
         ))
 
     def _hold_next(self, icon=None, item=None):
         self.hold.disarm() if self.hold.armed else self.hold.arm()
         self.update_menu()
+
+    def _create_sensitive_menu(self):
+        def choice(name):
+            return item(
+                f"sensitive_{name}", t(f"sensitive_choice.{name}"), lambda icon, entry: self._set_sensitive(name),
+                radio=True, checked=lambda entry: sensitive.choice(self.config) == name)
+
+        return Menu(*map(choice, sensitive.CHOICES))
+
+    def _set_sensitive(self, name):
+        # In a thread: what is marked already changes with it, and the history may be busy.
+        def work():
+            if not self.history_panel.service.set_sensitive_choice(name):
+                self._show_tray_message(t("preferences_not_saved"))
+            self.update_menu()
+
+        threading.Thread(target=work, name="Sensitive", daemon=True).start()
 
     def _create_language_menu(self):
         choices = {i18n.AUTO: t("language_auto"), **i18n.LANGUAGES}
@@ -509,6 +552,9 @@ class TaskbarPanel:
 
     def _open_files(self, icon=None, item=None):
         self.files_panel.open()
+
+    def _open_links(self, icon=None, item=None):
+        self.files_panel.open(view="links")
 
     def _open_link(self, icon=None, item=None):
         self.link_panel.open()
@@ -576,7 +622,8 @@ class TaskbarPanel:
                 self.previous_stats_items = (current_stats, 0, None)
             files_status = ""
             if self.files_panel is not None:
-                files_status = present.tray_text(self.files_panel.service.transfers())
+                files = self.files_panel.service
+                files_status = present.tray_text(files.transfers(), len(files.requests()))
             if self.share_panel is not None:
                 # The server can be another one after each connection, or set up in another way.
                 connected = bool(self.ws_interface.is_connected)
@@ -627,7 +674,7 @@ class TaskbarPanel:
             if not webbrowser.open(url):
                 self._show_tray_message(t("browser_failed", url=url))
         except Exception as e:
-            logging.error(f"Failed to open the browser: {e}")
+            logging.error("Failed to open the browser: %s", kind_of(e))
             self._show_tray_message(t("browser_failed", url=url))
 
     def _on_update(self, icon, item):
@@ -702,7 +749,7 @@ class TaskbarPanel:
             try:
                 self.open_location(log_file_path)
             except Exception as e:
-                logging.error(f"Failed to open the log file: {e}")
+                logging.error("Failed to open the log file: %s", kind_of(e))
                 self._show_tray_message(t("log_open_failed", path=log_file_path))
         else:
             self._show_tray_message(t("log_missing", path=log_file_path))
@@ -712,7 +759,7 @@ class TaskbarPanel:
             program_location = get_program_files_directory()
             self.open_location(program_location)
         except Exception as e:
-            logging.error(f"Failed to open the program location: {e}")
+            logging.error("Failed to open the program location: %s", kind_of(e))
             self._show_tray_message(t("folder_open_failed", path=program_location))
 
     @on_main_thread
@@ -874,9 +921,7 @@ class TaskbarPanel:
                 if not os.path.exists(target_directory):
                     os.makedirs(target_directory)
                 logging.error(
-                    f"Failed to open the download directory picker. Error: {error}.\n"
-                    + f"Setting the default location to the program directory '{target_directory}'."
-                )
+                    "Failed to open the download directory picker (%s). Saving in the program's own folder", kind_of(error))
                 message = t("saving_to_app_folder", folder=target_directory)
                 if PLATFORM == WINDOWS:
                     NotificationManager(self.config).notify(
@@ -904,7 +949,7 @@ class TaskbarPanel:
                     title = t("notify_download_done")
                 except Exception as error:
                     failed = True
-                    logging.exception("Failed to download files")
+                    logging.error("Failed to download files: %s", kind_of(error))
                     message = t("save_failed_partial", saved=saved, count=total, error=error)
                     title = t("notify_download_failed")
                 finally:
@@ -927,7 +972,7 @@ class TaskbarPanel:
                 self._save_thread.start()
         except Exception as e:
             self._download_in_progress = False
-            logging.exception("Failed to start file download")
+            logging.error("Failed to start file download: %s", kind_of(e))
             message = t("save_failed", error=e)
             self._set_download_status(message)
             if PLATFORM == WINDOWS:

@@ -4,13 +4,15 @@ import android.app.StatusBarManager
 import android.content.ComponentName
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.view.WindowManager
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import org.json.JSONObject
+import kotlin.concurrent.thread
 
-/** Language, sending on tap, and the quick settings tile. */
+/** Language, sending on tap, the quick settings tile and the licences. */
 class AppToolsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     override fun getName() = "AppTools"
 
@@ -37,6 +39,36 @@ class AppToolsModule(private val context: ReactApplicationContext) : ReactContex
             QuickSend.start(context, origin, sensitiveConfirmed) { result -> promise.resolve(result) }
         } catch (error: Exception) {
             promise.reject("SEND_ERROR", "Could not read the clipboard (${error.javaClass.simpleName})")
+        }
+    }
+
+    /**
+     * While something is shown that is hidden otherwise, Android must not keep a picture of the
+     * screen for its list of recent apps. Before Android 13 that also stops screenshots.
+     */
+    @ReactMethod
+    fun setScreenPrivate(isPrivate: Boolean) {
+        val activity = context.currentActivity ?: return
+        activity.runOnUiThread {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                activity.setRecentsScreenshotEnabled(!isPrivate)
+            } else if (isPrivate) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
+
+    /** What is inside the app and its licences. The build writes it, see app/licences.gradle. */
+    @ReactMethod
+    fun readLicences(promise: Promise) {
+        thread {
+            try {
+                promise.resolve(context.assets.open("licences.txt").bufferedReader().use { it.readText() })
+            } catch (error: Exception) {
+                promise.reject("LICENCES_ERROR", "The app has no file with licences")
+            }
         }
     }
 

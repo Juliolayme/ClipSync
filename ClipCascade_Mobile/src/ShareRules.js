@@ -4,7 +4,7 @@
 const core = require('./share/share-core');
 const {ADDRESS, parseLinkCode} = require('./LinkCode');
 const {parseServerAddress} = require('./ServerAddress');
-const {formatBytes} = require('./FileSharingRules');
+const {formatBytes, shortName} = require('./FileSharingRules');
 
 const MAX_ITEMS = 200;
 
@@ -50,8 +50,8 @@ const webHost = text => {
 
 const isOver = status => !['offered', 'moving', 'finishing'].includes(status);
 
-const describeFiles = (files, t) => (files.length === 1 ? files[0].name : t('pair.files', {count: files.length}));
-const describeTransfer = ({files, list}, t) => (list ? list.name : describeFiles(files, t));
+const describeFiles = (files, t) => (files.length === 1 ? shortName(files[0].name) : t('pair.files', {count: files.length}));
+const describeTransfer = ({files, list}, t) => (list ? shortName(list.name) : describeFiles(files, t));
 
 // A received folder of its own lies in another one, see ShareFiles.kt: {parent, name}. For all
 // others the name is null.

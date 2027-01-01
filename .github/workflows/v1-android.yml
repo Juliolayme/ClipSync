@@ -16,16 +16,24 @@ on:
       - "docs/v1/next3_vectors.json"
       - "docs/v1/link_vectors.json"
       - "docs/v1/link_cleaner.json"
+      - "docs/v1/sensitive_rules.json"
+      - "docs/v1/sensitive_vectors.json"
       - "docs/v1/share_vectors.json"
       - "docs/v1/update_vectors.json"
       - "docs/v1/find_vectors.json"
       - "docs/v1/keys_vectors.json"
       - "docs/v1/pins_vectors.json"
+      - "docs/v1/held_vectors.json"
       - "docs/v1/common_passwords.txt"
+      - "docs/v1/ocr_trial/**"
+      - "ClipCascade_Desktop/src/ocr/**"
+      - "ClipCascade_Desktop/src/tessdata/**"
       - "ClipCascade_Desktop/src/tests/keys_reference.py"
+      - "ClipCascade_Desktop/src/tests/held_reference.py"
       - "ClipCascade_Desktop/src/tests/fake_key_server.py"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/qr.js"
+      - "scripts/licences/**"
       - ".github/workflows/v1-android.yml"
 
 permissions:
@@ -76,8 +84,11 @@ jobs:
               -e 's|^MYAPP_UPLOAD_STORE_PASSWORD=.*|MYAPP_UPLOAD_STORE_PASSWORD=android|' \
               -e 's|^MYAPP_UPLOAD_KEY_PASSWORD=.*|MYAPP_UPLOAD_KEY_PASSWORD=android|' \
               gradle.properties.ci > gradle.properties
-          ./gradlew --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64 :app:assembleRelease
+          ./gradlew --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64 :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ClipCascade-trial.apk"
+          ls -l "$RUNNER_TEMP/ClipCascade-trial.apk"
+          unzip -v "$RUNNER_TEMP/ClipCascade-trial.apk" | grep -E "lib/|assets/" | sort -n
+          unzip -p "$RUNNER_TEMP/ClipCascade-trial.apk" assets/licences.txt | sed '/^For: /,$d'
       # For the part "updates" of the walk: the same app, but it asks a stand-in on the runner which
       # version is the newest. The address is changed in the source, so the real app has no switch for it.
       - name: Build an APK for the check of new versions
@@ -147,10 +158,15 @@ jobs:
           {"android": "Android 9, a key of its own", "api": 28, "part": "keys"},
           {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
           {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
+          {"android": "Android 14, filter, undo and hidden codes", "api": 34, "part": "more"},
+          {"android": "Android 9, filter, undo and hidden codes", "api": 28, "part": "more"},
+          {"android": "Android 14, text on pictures", "api": 34, "part": "reading"},
+          {"android": "Android 8, text on pictures", "api": 26, "part": "reading"},
           {"android": "Android 9, pause", "api": 28, "part": "pause"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
           {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
+          {"android": "Android 9, links", "api": 28, "part": "links"},
           {"android": "Android 14, the whole computer", "api": 34, "part": "pair"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
           {"android": "Android 11", "api": 30, "part": "short"}
@@ -180,6 +196,13 @@ jobs:
           node-version: "22"
       # The second device reuses the desktop app's protocol code.
       - run: pip install -q -r ClipCascade_Desktop/src/requirements_linux_cli.txt
+      # Draws the pictures of docs/v1/ocr_trial and reads them like the desktop app, to compare.
+      - name: What the pictures with text are made with
+        if: matrix.part == 'reading'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy fonts-noto-core fonts-liberation fonts-roboto-unhinted >/dev/null
+          pip install -q $(grep -E '^(Pillow|tesserocr)==' ClipCascade_Desktop/src/requirements_win.txt | cut -d';' -f1)
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

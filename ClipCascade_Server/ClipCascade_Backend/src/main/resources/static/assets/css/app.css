@@ -52,6 +52,11 @@ html[data-theme="dark"] {
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* Words for an iPhone or iPad, and for where the page is open there, see theme.js. */
+html:not([data-apple]) .on-apple, html[data-apple] .not-apple,
+html:not([data-apple="safari"]) .on-safari, html:not([data-apple="inside"]) .on-inside { display: none !important; }
+/* Two quick taps press twice and do not zoom. */
+a, button, summary, label { touch-action: manipulation; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   display: flex;
@@ -121,6 +126,10 @@ code, pre, .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "Libera
   display: block; width: 100%; min-height: 42px; padding: 9px 12px;
   border: 1px solid var(--field-border); border-radius: var(--radius);
   background: var(--inset); color: var(--text); font: inherit;
+}
+@media (pointer: coarse) {
+  /* Also on tablets and phones held sideways, or iOS zooms in at each field. */
+  .input { font-size: 16px; }
 }
 textarea.input { min-height: 104px; resize: vertical; }
 .input::placeholder { color: var(--muted); opacity: 1; }
@@ -244,6 +253,7 @@ html[data-theme="dark"] .segmented button[aria-pressed="true"] { background: var
 .status[data-tone="off"] .status-mark { background: var(--hover); color: var(--muted); }
 
 .steps { padding-left: 20px; }
+.card > h2 + .steps { margin-top: 8px; }
 .steps li + li { margin-top: 6px; }
 .steps li::marker { color: var(--muted); font-weight: 600; }
 .platforms { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 18px; }
@@ -376,8 +386,18 @@ html[data-theme="dark"] .toast { background: #33415a; }
 .share-files [data-tone="ok"] { color: var(--ok); }
 .share-files [data-tone="warn"] { color: var(--warn); }
 .share-files [data-tone="danger"] { color: var(--danger); }
-.share-buttons .btn { max-width: 100%; }
-.share-buttons .btn span { overflow: hidden; text-overflow: ellipsis; }
+.share-buttons .btn, .held-saved .btn { max-width: 100%; }
+.share-buttons .btn span, .held-saved .btn span { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- The pages of a link, with the parts of the Share page ---- */
+.held .share-main p + p { margin-top: 8px; }
+.held .share-main .card > .notice, .held .share-main .card > .btn-block, .held .share-main .card > .actions { margin: 16px 0 0; }
+.held-name { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
+.held-name .icon { color: var(--muted); }
+.held .share-drop .held-name { justify-content: center; }
+.held .share-drop #give-pick-folder, .held .share-drop #give-clear { margin-top: 8px; }
+.held-progress { display: block; width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent); }
+.held-saved { justify-content: center; }
 
 /* ---- Footer ---- */
 .footer { border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }

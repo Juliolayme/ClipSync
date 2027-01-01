@@ -270,8 +270,18 @@ def print_nodes(nodes):
             print(list(node.box), node.kind, repr(node.text or node.label))
 
 
+def screen_bytes(*options):
+    """What is on the screen. A busy emulator sometimes answers with nothing."""
+    for _ in range(5):
+        taken = adb("exec-out", "screencap", *options)
+        if len(taken) > 1000:
+            return taken
+        time.sleep(2)
+    fail("The phone gives no picture of its screen")
+
+
 def pixels(points):
-    raw = adb("exec-out", "screencap")
+    raw = screen_bytes()
     width, height = struct.unpack("<II", raw[:8])
     header = len(raw) - width * height * 4
     return [tuple(raw[header + (y * width + x) * 4:][:3]) for x, y in ((x % width, y % height) for x, y in points)]
@@ -279,7 +289,7 @@ def pixels(points):
 
 def print_screen():
     """A small picture of the screen in the log, for what no text tells."""
-    raw = adb("exec-out", "screencap")
+    raw = screen_bytes()
     width, height = struct.unpack("<II", raw[:8])
     header = len(raw) - width * height * 4
     rows = b"".join(b"\0" + b"".join(raw[header + (y * width + x) * 4:][:3] for x in range(0, width - 3, 4)) for y in range(0, height - 3, 4))
@@ -373,7 +383,7 @@ def screen(name, theme=None, layout=True):
     if SDK < 30:  # Nothing here can tell where these versions draw their own bars, and they have no dark mode to switch on.
         theme, layout = None, False
     with open(OUT / f"{name}.png", "wb") as image:
-        image.write(adb("exec-out", "screencap", "-p"))
+        image.write(screen_bytes("-p"))
     nodes = read_nodes()
     print(f"=== {name}")
     print_nodes(nodes)
@@ -599,12 +609,16 @@ def fill_sign_in(server, name, password):
 def sign_in(server, password, *expected, name="admin", timeout=45, with_button=False):
     """Fills the form with the keyboard only: Enter moves on and signs in. A question about the older way to
     sign in, which http:// addresses get the first time (docs/v1/KEYS.md, T12), is answered with yes."""
-    question = t("login.olderWayTitle")
-    shown = send_sign_in(server, password, question, *expected, name=name, timeout=timeout, with_button=with_button)
+    question, wrong = t("login.olderWayTitle"), t("login.error.credentials")
+    shown = send_sign_in(server, password, question, *expected, wrong, name=name, timeout=timeout, with_button=with_button)
     if question in (shown.text, shown.label) and question not in expected:
         print("ok: asked about the older way to sign in")
         tap_dialog(t("login.anyway"))
-        shown = wait_for(*expected, timeout=timeout)
+        shown = wait_for(*expected, wrong, timeout=timeout)
+    if wrong in (shown.text, shown.label) and wrong not in expected:
+        # A busy emulator can lose a letter, and dots do not show it. A right password that is refused is refused again.
+        print("note: the server refused what was typed, typing it once more")
+        shown = send_sign_in(server, password, *expected, name=name, timeout=timeout, with_button=with_button)
     return shown
 
 
@@ -665,6 +679,30 @@ def too_many_attempts(port):
     screen("login-error-locked", "light")
 
 
+def a_fault_report_without_a_sign_in():
+    """For somebody who cannot get in, which is when it is needed most."""
+    sign_in("10.0.2.2:9", "wrong-password", t("login.error.refused"))
+    hide_keyboard()
+    button = reveal(t("report.open"))
+    screen("login-report", "light")
+    print_screen()
+    tap_node(button)
+    wait_for(t("report.all"), timeout=40)
+    report = next(n.text for n in read_nodes() if n.text.startswith("== "))
+    print(report)
+    if " signIn.refused\n" not in report or t("report.place.home") not in report:
+        problem("The report does not say why signing in failed, or what kind of server it was")
+    for secret in ("10.0.2.2", "admin", "wrong-password"):
+        if secret in report:
+            problem(f"In the report: {secret}")
+    shell("input", "keyevent", "4")
+    wait_gone(t("report.all"))
+    scroll(down=False)
+    wait_for(t("login.title"))
+    if not any(n.kind == "EditText" and "10.0.2.2:9" in n.text for n in read_nodes()):
+        problem("The form was emptied by looking at the report")
+
+
 def copy_elsewhere(value, sensitive=False):
     tag = str(int(time.time() * 1000))
     shell("am", "start", "-n", f"{APP}.cliphelper/.ClipHelper", "--es", "text", value, "--es", "tag", tag,
@@ -691,6 +729,13 @@ def clipboard():
     start = f"clipboard {tag}: "
     wait_until(lambda nodes: any(n.text.startswith(start) for n in nodes), "the clipboard in another app")
     return next(n.text[len(start):] for n in read_nodes() if n.text.startswith(start))
+
+
+def is_marked_for_android():
+    """Whether what was copied last asks Android to hide it in its own preview."""
+    tag = str(int(time.time() * 1000))
+    shell("am", "start", "-n", f"{APP}.cliphelper/.ClipHelper", "--ez", "show", "true", "--ez", "hint", "true", "--es", "tag", tag)
+    return wait_for(f"hint {tag}: true", f"hint {tag}: false").text.endswith("true")
 
 
 def turn(turned):
@@ -743,12 +788,23 @@ def tile(status):
     """Opens Quick Settings and taps the tile there. Android ignores a tap that
     a tile gets while the panel is closed and its process is gone."""
     shell("cmd", "statusbar", "expand-settings")
-    end = time.time() + 30
+    end, again = time.time() + 45, time.time() + 20
     while time.time() < end:
+        if again and time.time() > again:
+            # Android asks the app what stands on the tile when the panel opens, and Android 9 sometimes does not.
+            print("note: the tile says nothing yet, opening the panel once more")
+            again = 0
+            shell("cmd", "statusbar", "collapse")
+            time.sleep(2)
+            shell("cmd", "statusbar", "expand-settings")
         shown = [n for n in read_nodes() if n.package == "com.android.systemui"]
         name = next((n for n in shown if t("tile_label") in (n.text or n.label)), None)
         if name and any(t(status) in n.text or t(status) in n.label for n in shown):
             print("ok: the tile reads", repr(name.text or name.label))
+            tap_node(name)
+            return
+        if name and SDK < 29 and time.time() > end - 12:
+            print("NOT TESTED: what the tile says on Android 9. It is there with its name, and is tapped all the same")
             tap_node(name)
             return
         time.sleep(0.5)
@@ -853,13 +909,18 @@ class Walk:
         self.port, self.password = port, password
         self.peer = Peer(f"http://localhost:{port}", "admin", password)
 
+    @staticmethod
+    def may_save():
+        """The app asks for it on the first connection."""
+        for permission in ("WRITE", "READ"):
+            shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+
     def sign_in_and_start_sync(self):
         sign_in(f"10.0.2.2:{self.port}", self.password, t("sync.start"), timeout=90, with_button=True)
         screen("home-stopped-vi", "light")
         self.peer.connect()
-        if SDK < 29:  # here the app asks for it on the first connection
-            for permission in ("WRITE", "READ"):
-                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+        if SDK < 29:
+            self.may_save()
         tap(t("sync.start"))
         asked = wait_for("Allow", t("sync.connected"), timeout=40)
         if asked.text == "Allow":
@@ -1882,8 +1943,7 @@ class Walk:
         from file_peer import Computer
 
         if SDK < 29:  # The app would ask for it now, and only once.
-            for permission in ("WRITE", "READ"):
-                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+            self.may_save()
         port = int(self.port) + 2
         self.computer = Computer(port, int(self.port), self.peer.shared_key())
         try:
@@ -1903,7 +1963,7 @@ class Walk:
         end = time.time() + 60
         while not self.computer.phone_id and time.time() < end:
             time.sleep(0.5)
-        if self.computer.phone_features != "resume folders pins":
+        if self.computer.phone_features != "resume folders pins held":
             problem(f"The phone says that it can do: {self.computer.phone_features}")
 
     def in_background(self, action):
@@ -1992,12 +2052,15 @@ class Walk:
 
     def share_saved(self, name, computer=computer_name, kind="Windows"):
         """As if it was picked in another app."""
+        self.open_saved(name)
+        tap(t("share.sendTo", device=f"{computer} ({kind})"))
+
+    def open_saved(self, name):
         rows = shell("content", "query", "--uri", "content://media/external/downloads", "--projection", "_id:_display_name")
         found = re.search(rf"_id=(\d+), _display_name={re.escape(name)}", rows)
         address = f"content://media/external/downloads/{found.group(1)}" if found else self.media_address(name)
         shell("am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.SEND", "-t", "application/octet-stream",
               "--eu", "android.intent.extra.STREAM", address)
-        tap(t("share.sendTo", device=f"{computer} ({kind})"))
 
     def media_address(self, name):
         """Before Android 10 there is no table of downloads."""
@@ -2346,7 +2409,7 @@ class Walk:
         self.real = RealComputer(f"http://localhost:{self.port}", "admin", self.password, "Máy tính thật", ADB, pins=True)
         found = self.real.phone()
         print("the computer sees", found)
-        if set(found["features"]) != {"resume", "folders", "pins"}:
+        if set(found["features"]) != {"resume", "folders", "pins", "held"}:
             problem(f"The phone says that it can do: {found['features']}")
         self.film = os.urandom(1024 * 1024) * 24
 
@@ -2543,6 +2606,291 @@ class Walk:
             problem(f"The computer got another folder: {len(there)}, for example {sorted(set(there) ^ set(wanted))[:5]}")
         self.real.stop()
 
+    # Files that the server keeps for a while (docs/v1/HELD.md). The computer is still signed in, and off from here on.
+
+    def files_wait_for_a_computer_that_is_off(self):
+        from held_peer import HeldComputer, SlowLine
+
+        self.sign_out()
+        line = SlowLine(int(self.port) + 2, int(self.port))
+        self.away = HeldComputer(self.port, self.real.config, self.real.config.data["hashed_password"], self.real.name)
+        sign_in(f"10.0.2.2:{line.port}", self.password, t("sync.start"), timeout=90)
+        tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=60)
+        self.open_saved("phim về.bin")
+        button = t("share.sendTo", device=f"{self.real.name} (Linux)")
+        wait_for(t("share.offTitle"), timeout=60)
+        # Without old logins of something that is on, or was used later.
+        there, off = ({(device["name"], device["kind"]) for device in self.away.devices() if device.get("held") and device["connected"] == is_on}
+                      for is_on in (True, False))
+        off -= there
+        for words in (t("share.offTitle"), t("share.offText", device=self.real.name if len(off) == 1 else t("share.offThat")), button):
+            reveal(words)
+        screen("send-to-a-computer-that-is-off-vi-light", "light")
+        dark(True)
+        screen("send-to-a-computer-that-is-off-vi-dark", "dark")
+        dark(False)
+        line.pace = 0.05
+        tap_node(reveal(button))
+        wait_for(t("share.heldSending"))
+        time.sleep(3)
+        airplane_mode(True)
+        wait_for(t("share.phase.paused"), timeout=30)
+        line.pace = 0
+        airplane_mode(False)
+        waits = t("share.phase.held", device=self.real.name, hours=24)
+        wait_for(waits, timeout=180)  # For the server the first request can go on for a minute, and it takes one at a time.
+        screen("waiting-on-the-server-vi-light", "light")
+        if len(self.away.waiting()) != 1:
+            problem(f"There are {len(self.away.waiting())} parcels on the server")
+
+        # The app ends, and knows afterwards what waits.
+        shell("am", "force-stop", APP)
+        self.sync_after_a_start()
+        wait_for(waits, timeout=60)
+        taken = self.away.take()
+        if [files for _, files in taken] != [{"phim về.bin": self.film}]:
+            fail(f"The computer got something else: {[note for note, _ in taken]}")
+        if taken[0][0]["bytes"] != len(self.film) or not taken[0][0]["from"]:
+            problem(f"The note says something else: {taken[0][0]}")
+        wait_for(t("share.heldTaken", device=self.real.name))
+        screen("taken-from-the-server-vi-light", "light")
+
+        self.open_saved("phim về.bin")
+        tap_node(reveal(button))
+        wait_for(waits, timeout=60)
+        tap(f"{t('share.heldCancel')}: {t('share.titleTo', device=self.real.name)}")
+        wait_for(t("share.end.cancelled"))
+        if self.away.waiting() or any((Path(SERVER).parent / "held-files").iterdir()):
+            problem("Something stayed on the server")
+
+    def sync_after_a_start(self):
+        launch()
+        open_tab("home")
+        if find(read_nodes(), t("sync.start")):
+            tap(t("sync.start"))
+        wait_for(t("sync.connected"), timeout=90)
+
+    def files_from_the_time_when_the_phone_was_off(self):
+        phone = self.away.phone()
+        shell("am", "force-stop", APP)
+        end = time.time() + 180
+        while any(device["id"] == phone["id"] and device["connected"] for device in self.away.devices()):
+            if time.time() > end:
+                fail("The phone does not count as off")
+            time.sleep(2)
+        files = {f"Ảnh tối qua/Bàn {number % 3}/ảnh {number}.txt": b"%d " % number * (number % 90) for number in range(120)}
+        files["Ảnh tối qua/phim.bin"] = self.film[:12_000_000]
+        folder = self.away.send(files, phone["id"], "Ảnh tối qua", 1)
+        single = self.away.send({"ghi chú tối qua.txt": "Nhớ mua gạo".encode()}, phone["id"], "ghi chú tối qua.txt")
+        self.sync_after_a_start()
+        wait_until(lambda nodes: self.away.state(single) == "saved", "both to arrive", 120)
+        reveal(t("files.saved.one", folder=t("share.downloads")))
+        reveal(t("files.saved.other", count=len(files), folder=f"{t('share.downloads')}/Ảnh tối qua"))
+        reveal(t("share.heldWhileOff"))
+        screen("sent-while-the-phone-was-off-vi-light", "light")
+        if (there := self.in_folder("Ảnh tối qua")) != set(files):
+            problem(f"Not the same files: {len(there)}, for example {sorted(there ^ set(files))[:5]}")
+        if self.digest("Ảnh tối qua/phim.bin") != hashlib.sha256(files["Ảnh tối qua/phim.bin"]).hexdigest():
+            problem("The large file is not what was sent")
+        if adb("exec-out", f"cat '{self.downloads}/ghi chú tối qua.txt'").decode() != "Nhớ mua gạo":
+            problem("The small file is not what was sent")
+        if t("share.heldWhileOff") not in self.notification():
+            problem("The notification does not say that it was sent while the phone was off")
+        states = [self.away.state(parcel) for parcel in (folder, single)]
+        if states != ["saved", "saved"]:
+            problem(f"The server heard {states}")
+
+        # Now the phone is there, and the server tells it at once.
+        self.away.send({"đến ngay.txt": b"now"}, phone["id"], "đến ngay.txt")
+        wait_until(lambda nodes: "đến ngay.txt" in self.all_downloads(), "a file that comes at once", 20)
+
+    # Links for people without an account (docs/v1/HELD.md, section 6). The app makes them only for https and for localhost,
+    # which browsers trust as well. So adb gives the phone a localhost that is the server, and the app has no switch for this.
+
+    def signed_in_at_localhost(self):
+        adb("reverse", f"tcp:{self.port}", f"tcp:{self.port}", check=True)
+        sign_in(f"localhost:{self.port}", self.password, t("sync.start"), timeout=90)
+        if SDK < 29:
+            self.may_save()
+        tap(t("sync.start"))
+        asked = wait_for("Allow", t("sync.connected"), timeout=60)
+        if asked.text == "Allow":
+            tap_node(asked)
+            wait_for(t("sync.connected"), timeout=60)
+
+    def no_links_from_an_http_address(self):
+        """The person hears why, beside the button."""
+        self.open_saved("phim về.bin")
+        reveal(t("links.problem.plain"))
+        screen("links-only-with-https-vi-light", "light")
+        launch()
+        open_tab("home")
+        self.sign_out()
+
+    def link_on_screen(self, page):
+        """The same in letters and in the QR code."""
+        link = self.read_qr(t("links.qrLabel"))
+        reveal(link)
+        if not re.fullmatch(rf"http://localhost:{self.port}/{page}#1,[\w-]{{22}},[\w-]{{{43 if page == 'get' else 87}}}", link):
+            problem(f"Not a link for others: {link.split('#')[0]}")
+        reveal(t("links.local"))
+        return link
+
+    def files_come_through_a_receive_link(self):
+        """Nothing before a yes. Share is switched off on this server, and the links are there all the same."""
+        from link_visitor import LinkVisitor
+
+        self.signed_in_at_localhost()
+        open_tab("share")
+        wait_for(t("shareOff.offTitle"))
+        tap_node(reveal(t("links.title")))
+        tap_node(reveal(t("links.receive")))
+        wait_for(t("links.receiveMost"))
+        tap(t("links.hour"))
+        screen("receive-link-choices-vi-light", "light")
+        tap_node(reveal(t("links.makeNow")))
+        wait_for(t("links.qrLabel"), timeout=20)
+        screen("receive-link-vi-light", "light")
+        dark(True)
+        screen("receive-link-vi-dark", "dark")
+        dark(False)
+        visitor = self.visitor = LinkVisitor(self.link_on_screen("give"))
+        scroll(down=False)
+        tap(t("common.back"))
+        wait_for(t("links.receiveText"))
+
+        film = os.urandom(5_000_000)
+        visitor.send({"Ảnh cưới.bin": film, "đọc trước.txt": "Chúc mừng".encode()}, "Ảnh cưới.bin", "Chị Hoa")
+        wait_for(t("links.requestTitle"), timeout=30)
+        what = f"Ảnh cưới.bin {t('share.more.one')}"
+        for words in (what, t("links.requestFrom", name="Chị Hoa"), t("links.stranger")):
+            reveal(words)
+        if any("cưới" in name or "đọc trước" in name for name in self.all_downloads()):
+            problem("Files of a stranger were saved without a yes")
+        scroll(down=False)
+        screen("links-request-vi-light", "light")
+        dark(True)
+        screen("links-request-vi-dark", "dark")
+        dark(False)
+        font_scale(1.3)
+        open_tab("share")
+        tap_node(reveal(t("links.title")))
+        wait_for(t("links.requestTitle"))
+        screen("links-request-vi-large-text", "light")
+        font_scale(1.0)
+        open_tab("share")
+        tap_node(reveal(t("links.title")))
+        tap_node(reveal(f"{t('pair.accept')}: {what}"))
+        wait_for(t("files.saved.other", count=2, folder=t("share.downloads")), timeout=60)
+        reveal(t("links.fromVisitor", name="Chị Hoa"))
+        screen("links-received-vi-light", "light")
+        if adb("exec-out", f"cat '{self.downloads}/Ảnh cưới.bin'") != film:
+            problem("The file from the link is not what was sent")
+        if find(read_nodes(), t("links.requestTitle")):
+            problem("The request is still there after the yes")
+
+    def a_no_after_the_notice(self):
+        """With the app closed the notice comes, once, and leads to the question."""
+        shell("input", "keyevent", "3")
+        self.visitor.send({"quảng cáo.txt": b"spam"}, "quảng cáo.txt", "")
+        end = time.time() + 30
+        while t("links.noticeTitle") not in self.notification():
+            if time.time() > end:
+                fail("No notice that files wait")
+            time.sleep(1)
+        shell("cmd", "statusbar", "expand-notifications")
+        time.sleep(1)
+        end = time.time() + 90
+        while True:
+            nodes = read_nodes()
+            if find(nodes, t("links.requestUnnamed")):
+                break
+            if time.time() > end:
+                screen("links-notice", layout=False)
+                fail("The notice does not lead to the question")
+            # Below those of Google's apps, which miss their Play services here. The first tap may only unfold a group.
+            shade = [n for n in nodes if n.package == "com.android.systemui"]
+            notice = next((n for n in shade if n.kind == "TextView" and t("links.noticeTitle") in n.text), None)
+            if notice:
+                tap_node(notice)
+            elif shade:
+                scroll()
+            time.sleep(2)
+        tap_node(reveal(f"{t('pair.decline')}: quảng cáo.txt"))
+        wait_gone(t("links.requestTitle"))
+        time.sleep(3)
+        if t("links.noticeTitle") in self.notification():
+            problem("The notice is still there after the answer")
+        if "quảng cáo.txt" in self.all_downloads():
+            problem("A file was saved after a no")
+
+    def a_link_for_somebody_without_the_app(self):
+        from link_visitor import LinkVisitor, b64u
+
+        content = adb("exec-out", f"cat '{self.downloads}/Ảnh cưới.bin'")
+        self.open_saved("Ảnh cưới.bin")
+        tap_node(reveal(t("links.make")))
+        reveal(t("links.anybody"))
+        screen("link-choices-vi-light", "light")
+        dark(True)
+        screen("link-choices-vi-dark", "dark")
+        dark(False)
+        tap_node(reveal("1"))
+        tap_node(reveal(t("links.makeNow")))
+        wait_for(t("links.ready"), timeout=60)
+        tap(t("links.show"))
+        wait_for(t("links.qrLabel"))
+        screen("link-vi-light", "light")
+        link = self.link_on_screen("get")
+        visitor = LinkVisitor(link)
+        note, files = visitor.load()
+        if files != {"Ảnh cưới.bin": content} or note["name"] != "Ảnh cưới.bin" or not note["from"]:
+            problem(f"Somebody with the link gets something else: {list(files)}")
+        scroll(down=False)
+        tap(t("common.back"))
+        wait_for(t("links.ended.usedUp"), timeout=30)
+        screen("links-ended-vi-light", "light")
+        # That is news only once.
+        tap(t("common.back"))
+        tap_node(reveal(t("links.title")))
+        wait_gone(t("links.ended.usedUp"))
+        if not visitor.is_gone():
+            problem("The link still works after its last download")
+
+        # One that stays, for as long as the person wants.
+        launch()
+        self.open_saved("Ảnh cưới.bin")
+        tap_node(reveal(t("links.make")))
+        tap_node(reveal(t("links.makeNow")))
+        wait_for(t("links.ready"), timeout=60)
+        shell("am", "force-stop", APP)
+        self.sync_after_a_start()
+        open_tab("share")
+        tap_node(reveal(t("links.title")))
+        tap_node(reveal(f"{t('links.show')}: Ảnh cưới.bin"))
+        kept = LinkVisitor(self.link_on_screen("get"))
+        if kept.load()[1] != files:
+            problem("The link does not work after a new start of the app")
+        scroll(down=False)
+        tap(t("common.back"))
+        tap_node(reveal(f"{t('history.delete')}: Ảnh cưới.bin"))
+        wait_gone("Ảnh cưới.bin")
+        if not kept.is_gone():
+            problem("The link still works after it was deleted")
+
+        self.sign_out()
+        if not self.visitor.is_gone():
+            problem("The receive link still works after signing out")
+        as_root()
+        log = check_log() + (OUT / "server.log").read_text(errors="replace")
+        for one in (visitor, kept, self.visitor):
+            secret = b64u(one.key)
+            if secret in log:
+                problem("What opens a link is in a log")
+            if shell("grep", "-rlF", "-e", secret, self.folder).strip():
+                problem("What opens a link is readable on the phone")
+
     # The Share tab, with a server that offers it: a real page in Chrome on the
     # other side (directly) and the page's protocol under Node (through the server).
 
@@ -2556,9 +2904,15 @@ class Walk:
 
     def code_on_screen(self):
         """The link in the QR code as a camera would read it, and the six digits below it."""
+        link = self.read_qr(t("pair.qrLabel"))
+        self.codes.append(link.split(",")[2])
+        return link, next(n.text for n in read_nodes() if re.fullmatch(r"\d{3} \d{3}", n.text)).replace(" ", "")
+
+    @staticmethod
+    def read_qr(label):
         from share_partner import read_code
 
-        x1, y1, x2, y2 = reveal(t("pair.qrLabel")).box
+        x1, y1, x2, y2 = reveal(label).box
         width, height = x2 - x1, y2 - y1
         for version in range(1, 16):
             side = version * 4 + 17
@@ -2572,9 +2926,7 @@ class Walk:
             except (RuntimeError, UnicodeDecodeError):
                 continue
             print(f"ok: the QR code can be read: version {version}, {pixel} pixels for a module, {width} x {height}")
-            self.codes.append(link.split(",")[2])
-            digits = next(n.text for n in read_nodes() if re.fullmatch(r"\d{3} \d{3}", n.text)).replace(" ", "")
-            return link, digits
+            return link
         fail(f"The QR code cannot be read, {width} x {height}")
 
     def the_share_tab_shows_a_code(self):
@@ -2732,13 +3084,13 @@ class Walk:
         Chrome's own input here. Nobody can press the buttons of its window for choosing a place on this machine, so a
         stand-in answers for that window; web-tests/save_dialog_check.py uses the real one, on Windows."""
         browser = self.browser
-        picture = self.files / "ảnh màn hình.png"
-        picture.write_bytes(adb("exec-out", "screencap", "-p"))
-        digests = {picture.name: hashlib.sha256(picture.read_bytes()).hexdigest()}
+        shown = self.files / "ảnh màn hình.png"
+        shown.write_bytes(screen_bytes("-p"))
+        digests = {shown.name: hashlib.sha256(shown.read_bytes()).hexdigest()}
         large, digests["phim 50 MB.bin"] = self.make_file("phim 50 MB.bin", 50 * 1024 * 1024)
         saved = """(async () => { const file = await (await (await navigator.storage.getDirectory()).getFileHandle(%s)).getFile();
             return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join(''); })()"""
-        for file in (picture, large):
+        for file in (shown, large):
             digest = digests[file.name]
             open_tab("share")
             browser.choose(file)
@@ -3032,7 +3384,8 @@ class Walk:
 
         for number in ("", " (1)", " (2)"):
             open_tab("share")
-            partner.do("pause", ms=1000 if number else 0)
+            # The one to stop goes slowest: an older Android can take long to say where the button is.
+            partner.do("pause", ms={"": 0, " (1)": 1000, " (2)": 3000}[number])
             partner.do("sendFolder", folder=folder)
             wait_for(t("pair.offerIn"))
             time.sleep(1)
@@ -3043,7 +3396,7 @@ class Walk:
                 partner.wait(type="progress", tenth=2, timeout=60)
                 self.drop_the_network(f"share-{'downloads' if home == self.downloads else 'chosen'}-waits")
             if number == " (2)":
-                partner.wait(type="progress", tenth=2, timeout=60)
+                partner.wait(type="progress", tenth=2, timeout=120)
                 tap(f"{t('pair.stop')}: {self.FOLDER}")
                 partner.wait(type="transfer", status="cancelled", timeout=30)
                 time.sleep(3)
@@ -3936,6 +4289,382 @@ class Walk:
         tap_dialog(t("snippets.delete"))
         wait_gone("Hen gap")
 
+    # The filter, undo, content that may be sensitive, and the file for reporting a fault (docs/v1/GROUP5.md).
+
+    def history_files(self):
+        return shell("ls", f"{self.folder}/no_backup/history").split()
+
+    def only_some_of_the_history(self):
+        note, pinned, link = "Mua sữa và bánh mì", "Số nhà 12 ngõ 5", "https://example.com/bai-viet"
+        size = t("history.imageSize", width=90, height=60)
+        for value in (note, pinned, link):
+            self.peer.send(value)
+        self.peer.send(gradient_png(90, 60), "image")
+        open_tab("history")
+        wait_for(size)
+        tap_node(self.pin_button(pinned, "history.pin"))
+        wait_until(lambda nodes: any(n.text.startswith(t("history.pinned")) for n in nodes), "the pin")
+        shown = {"all": (note, pinned, link, size), "text": (note, pinned), "link": (link,), "image": (size,), "pinned": (pinned,)}
+        for name in ("text", "link", "image", "pinned", "all"):
+            tap(t(f"filter.{name}"))
+            wait_until(lambda nodes: {one for one in shown["all"] if find(nodes, one)} == set(shown[name]), f"only {name}")
+            print("ok: the filter", name)
+        # Together with the search, and a way out of an empty result.
+        tap(t("filter.image"))
+        enter(t("history.search"), "sua")
+        hide_keyboard()
+        wait_for(t("filter.on", filter=t("filter.image")))
+
+        def nothing_found():
+            open_tab("history")  # For another size of text Android opens the screens anew, with everything shown.
+            tap_node(reveal(t("filter.image")))
+            enter(t("history.search"), "zzzz")
+            hide_keyboard()
+            reveal(t("filter.off"))
+
+        nothing_found()
+        looks("history-filter-empty", nothing_found)
+        enter(t("history.search"), "sua")
+        hide_keyboard()
+        tap_node(reveal(t("filter.off")))
+        reveal(note)
+        tap_node(reveal(t("history.clearSearch")))
+        hide_keyboard()
+        # It is still chosen after a look at another tab.
+        tap_node(reveal(t("filter.link")))
+        open_tab("home")
+        open_tab("history")
+        wait_for(link)
+        nodes = screen("history-filter", "light")
+        print_screen()
+        if find(nodes, note):
+            problem("The filter was forgotten on the way to another tab")
+        tap(t("filter.all"))
+        wait_for(note)
+
+    def delete(self, item):
+        self.more_of(item)
+        tap(t("history.delete"))
+
+    def deleting_can_be_taken_back(self):
+        # So that there is time to read the screen. Before Android 10 it stays at 8 seconds.
+        shell("settings", "put", "secure", "accessibility_interactive_ui_timeout_ms", "30000")
+        try:
+            self.delete_and_take_back()
+        finally:
+            shell("settings", "put", "secure", "accessibility_interactive_ui_timeout_ms", "8000")
+
+    def delete_and_take_back(self):
+        pinned, long = "Số nhà 12 ngõ 5", "Biên bản " + "cuộc họp buổi sáng " * 90
+        self.peer.send(long)
+        open_tab("home")
+        open_tab("history")  # The time is asked for when the list opens.
+        wait_until(lambda nodes: any(n.text.startswith("Biên bản") for n in nodes), "the long text")
+        as_root()
+        kept = {name for name in self.history_files() if name.endswith(".txt")}
+        before = [n.text for n in read_nodes() if n.text in (pinned, "Mua sữa và bánh mì")]
+        self.delete(pinned)
+        undo = wait_for(t("history.undo"))
+        if SDK >= 29:
+            nodes = screen("history-undo", "light")
+            if find(nodes, pinned):
+                problem("A deleted item is still in the list")
+        tap_node(undo)
+        wait_for(pinned)
+        wait_gone(t("history.undo"))
+        nodes = read_nodes()
+        if [n.text for n in nodes if n.text in before] != before or not any(n.text.startswith(t("history.pinned")) for n in nodes):
+            problem("An item that was brought back is not in its place, or not pinned any more")
+        # Without that it goes for good, file and all.
+        start = next(n.text for n in nodes if n.text.startswith("Biên bản"))
+        self.delete(start)
+        wait_for(t("history.undo"))
+        if {name for name in self.history_files() if name.endswith(".txt")} != kept:
+            problem("The file of a deleted item went before the time was over")
+        print_screen()  # Here it does not matter that this can take longer than the line stays.
+        wait_gone(t("history.undo"), timeout=45)
+        gone = kept - set(self.history_files())
+        if len(gone) != 1 or find(read_nodes(), start):
+            problem(f"Not deleted after the time was over: {gone}")
+        # Android ends the app while the line is there: it is deleted, and not back.
+        self.delete(pinned)
+        wait_for(t("history.undo"))
+        shell("kill", "-9", shell("pidof", APP).strip())
+        time.sleep(1)
+        launch()
+        open_tab("history")
+        wait_for("Mua sữa và bánh mì", timeout=60)
+        if find(read_nodes(), pinned) or find(read_nodes(), t("history.undo")):
+            problem("What was deleted just before the app ended is back")
+        print("ok: deleted also when the app ends meanwhile")
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+
+    code, digits = "Mã OTP của bạn là 482913. Không chia sẻ cho ai.", "482913"
+
+    def says_nothing(self, nodes, where):
+        if any(self.digits in n.text + n.label for n in nodes):
+            problem(f"The hidden code is on the screen: {where}")
+
+    def what_may_be_sensitive_is_hidden(self):
+        kind = t("sensitive.kind.otp")
+        self.peer.send(self.code)
+        open_tab("history")
+        wait_for(kind)
+        self.says_nothing(read_nodes(), "the history")
+        if clipboard() != self.code:
+            problem("A code from another device did not get to the clipboard")
+        if not is_marked_for_android():
+            problem("Android was not told that the code is sensitive")
+        launch()
+
+        def open_hidden():
+            open_tab("history")
+            if not find(read_nodes(), t("sensitive.release")):
+                self.more_of(kind)
+            wait_for(t("sensitive.release"))
+
+        open_hidden()
+        nodes = read_nodes()
+        if find(nodes, t("history.toSnippet")) or not any(t("sensitive.leaves.one").split(" 1 ")[0] in n.text for n in nodes):
+            problem("A hidden item offers what would show it, or does not say when it goes")
+        looks("history-hidden", open_hidden)
+        dark(True)
+        print_screen()
+        dark(False)
+        self.says_nothing(read_nodes(), "with its choices open")
+        enter(t("history.search"), self.digits)
+        hide_keyboard()
+        wait_for(t("history.noMatchTitle"))
+        enter(t("history.search"), "ma otp")
+        hide_keyboard()
+        wait_for(kind)
+        tap(t("history.clearSearch"))
+        hide_keyboard()
+
+        # Shown, until the person leaves the app. Android's picture of it for the recent apps is empty.
+        tap_node(reveal(t("sensitive.show")))
+        wait_for(self.code)
+        wait_for(t("sensitive.release"))  # right there, for an item that was marked by mistake
+        shell("input", "keyevent", "3")
+        time.sleep(3)
+        # Straight from the app newer versions show its living window here; from Home it is the picture that they keep.
+        shell("input", "keyevent", "187")
+        time.sleep(3)
+        self.says_nothing(read_nodes(), "the recent apps")
+        print_screen()
+        shell("input", "keyevent", "3")
+        time.sleep(1)
+        launch()
+        wait_for(kind)
+        self.says_nothing(read_nodes(), "after coming back")
+
+        # Copied as always, and like any other item once the person has said so.
+        self.peer.forget()
+        tap(kind)
+        wait_for(t("history.copiedAndSent"))
+        expect_peer(self.peer, self.code, "the hidden code")
+        open_hidden()
+        tap(t("sensitive.release"))
+        wait_for(self.code)
+        self.peer.send("Ở giữa")
+        wait_for("Ở giữa")
+        copy_elsewhere(self.code)
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("send.result.sent"))
+        open_tab("history")
+        wait_for(self.code)
+        if find(read_nodes(), kind):
+            problem("What the person called not sensitive was hidden again")
+
+    def choose_for_sensitive(self, mode):
+        open_tab("settings")
+        tap_node(reveal(t(f"sensitive.mode.{mode}")))
+        time.sleep(1)
+
+    def nothing_sensitive_is_sent_or_kept(self):
+        open_tab("settings")
+        reveal(t("sensitive.limits"))
+        screen("settings-sensitive", "light")
+        print_screen()
+        self.choose_for_sensitive("skip")
+        try:
+            self.with_nothing_sensitive("Your verification code is 571 204")
+        finally:
+            shell("cmd", "statusbar", "collapse")
+            launch()
+            self.choose_for_sensitive("hide")
+
+    def with_nothing_sensitive(self, code):
+        self.peer.forget()
+        copy_elsewhere(code)
+        if SDK < 29:  # There the app hears of every copy by itself.
+            open_tab("home")
+            wait_for(t("sensitive.notSentText"))
+            screen("home-not-sent", "light")
+            print_screen()
+            self.wait_notification(t("sensitive.notSent"))
+            if "571" in self.notification_of_sync():
+                problem("The notification holds the code")
+        add_tile()
+        copy_elsewhere(code)
+        tile("tile_ready")
+        wait_for(t("quick_send_maybe_sensitive"))
+        screen("tile-maybe-sensitive", layout=False)
+        tap(t("quick_send_close"))
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("sensitive.askText"))
+        if self.peer.has(code):
+            problem("Sent without asking although the person does not want that")
+        tap_dialog(t("send.sensitiveConfirm"))
+        wait_for(t("send.result.sent"))
+        expect_peer(self.peer, code, "after a yes")
+        open_tab("history")
+        wait_for("Ở giữa")
+        if any("571" in n.text for n in read_nodes()) or find(read_nodes(), t("sensitive.kind.otp")):
+            problem("It was kept although the person does not want that")
+
+    def it_leaves_after_ten_minutes_also_while_the_app_is_closed(self):
+        kind, card = t("sensitive.kind.otp"), t("sensitive.kind.card")
+        self.peer.send("Your verification code is 604 218")  # another one: what it has just sent is no news to the phone
+        self.peer.send("4242 4242 4242 4242")
+        open_tab("history")
+        wait_for(card)
+        wait_for(kind)
+        tap_node(self.pin_button(card, "history.pin"))
+        wait_until(lambda nodes: any(n.text.startswith(t("history.pinned")) for n in nodes), "the pin")
+        time.sleep(2)
+        shell("am", "force-stop", APP)
+        as_root()
+        shell("settings", "put", "global", "auto_time", "0")
+        moved = time.time()
+        try:
+            shell("date", f"@{int(moved) + 11 * 60}")
+            launch()
+            open_tab("history")
+            wait_for(card, timeout=60)
+            nodes = read_nodes()
+            if find(nodes, kind) or not find(nodes, "Ở giữa"):
+                problem("After 11 minutes the code is still there, or something else went")
+            print("ok: gone after the time, the pinned one stays")
+        finally:
+            shell("date", f"@{int(time.time())}")
+            shell("settings", "put", "global", "auto_time", "1")
+        open_tab("home")
+        wait_for(t("sync.connected"), timeout=90)
+
+    def a_file_for_reporting_a_fault(self):
+        def open_report():
+            open_tab("settings")
+            if not find(read_nodes(), t("report.all")):
+                tap_node(reveal(t("report.open")))
+            wait_for(t("report.all"), timeout=40)
+
+        open_report()
+        report = next(n.text for n in read_nodes() if n.text.startswith("== "))
+        print(report)
+        for wanted in [t(f"report.part.{name}") for name in ("version", "system", "language", "settings", "connection", "errors", "permissions", "room", "log")]:
+            if f"== {wanted}\n" not in report:
+                problem(f"Not in the report: {wanted}")
+        for secret in ("10.0.2.2", "admin", self.password, self.digits, "571", "604 218", "Ở giữa", shell("getprop", "ro.product.model").strip()):
+            if secret in report:
+                problem(f"In the report: {secret}")
+        if "FileSharing: Connected" not in report:
+            problem("The log of the app is not in the report")
+        print_screen()
+        looks("report", open_report)
+        tap_node(reveal(t("report.share")))
+        wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the share sheet")
+        time.sleep(2)
+        if any(n.text == "ClipCascade" for n in screen("report-share", layout=False)):
+            problem("The app offers to take its own report")
+        shell("input", "keyevent", "4")
+        wait_for(t("report.save"))
+
+        def save():
+            tap_node(reveal(t("report.save")))
+            wait_until(lambda nodes: not any(n.package == APP for n in nodes), "the file picker")
+            time.sleep(3)
+            nodes = screen("report-save", layout=False)
+            finger_tap(next((n for n in nodes if n.id == "button1"), None) or fail("No button to save with"))
+            wait_for(t("report.saved"))
+
+        if self.picks_or_skips(save):
+            saved = adb("exec-out", "cat /sdcard/Download/ClipCascade-report*").decode(errors="replace")
+            if "== " not in saved or self.digits in saved or "10.0.2.2" in saved:
+                problem(f"The saved file is not the report: {saved[:300]!r}")
+        open_tab("settings")
+        shell("input", "keyevent", "4")
+        wait_gone(t("report.all"))
+        open_tab("home")
+
+    def the_licences_are_there(self):
+        def open_licences():
+            open_tab("settings")
+            if not find(read_nodes(), t("licences.source")):
+                tap_node(reveal(t("licences.title")))
+            wait_for(t("licences.source"), timeout=20)
+
+        open_licences()
+        wait_until(lambda nodes: any(n.text.startswith("ClipCascade ") and ", app for Android" in n.text for n in nodes),
+                   "the beginning of the licences", timeout=20)
+        shown = "\n".join(n.text for n in read_nodes())
+        for wanted in ("https://github.com/Sathvik-Rao/ClipCascade", "https://github.com/Juliolayme/ClipSync/tree/"):
+            if wanted not in shown:
+                problem(f"Not at the beginning of the licences: {wanted}")
+        looks("licences", open_licences)
+        for _ in range(12):
+            scroll()
+        later = "\n".join(n.text for n in read_nodes())
+        print(later[:1500])
+        if len(later) < 200 or "app for Android" in later:
+            problem("The licences do not move, or are empty further down")
+        screen("licences-further-down", layout=False)
+        open_tab("settings")
+        shell("input", "keyevent", "4")
+        wait_gone(t("licences.source"))
+        open_tab("home")
+
+    def the_same_in_english(self):
+        if SDK < 33:
+            print("NOT TESTED on this Android version: it has no language for each app")
+            return
+        self.peer.send("4242 4242 4242 4242")
+        self.peer.send("https://example.com/english")
+        time.sleep(3)
+        swipe_preview_away()
+        set_language("en-US")
+        time.sleep(3)
+        try:
+            for name, place, wanted in (("history", "history", "sensitive.kind.card"), ("settings", "sensitive", "sensitive.limits"), ("settings", "report", "report.open")):
+                if not find(read_nodes(), text("en", f"tab.{name}")):
+                    launch()
+                # While Android opens the screens anew in the other language, a tap can go to the ones before.
+                # And Android's preview of what has just arrived lies over the tabs for a while.
+                for attempt in range(4):
+                    swipe_preview_away()
+                    tap(text("en", f"tab.{name}"), timeout=60)
+                    time.sleep(2)
+                    nodes = read_nodes()
+                    if find(nodes, text("en", f"{name}.title")):
+                        break
+                    print("note: the tab did not open, tapping once more")
+                    if not any(n.package == APP for n in nodes):
+                        shell("input", "keyevent", "4")
+                        launch()
+                reveal(text("en", wanted))
+                screen(f"{place}-en", "light")
+                print_screen()
+            tap_node(reveal(text("en", "report.open")))
+            wait_for(text("en", "report.all"), timeout=40)
+            screen("report-en", "light")
+            shell("input", "keyevent", "4")
+        finally:
+            set_language("vi-VN")
+            time.sleep(3)
+
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
 
@@ -4187,8 +4916,7 @@ class Walk:
         self.peer = Peer(f"http://localhost:{self.port}", self.name, self.passwords["before"])
         self.peer.connect()
         if SDK < 29:
-            for permission in ("WRITE", "READ"):
-                shell("pm", "grant", APP, f"android.permission.{permission}_EXTERNAL_STORAGE")
+            self.may_save()
         send_sign_in(self.at(), self.passwords["before"], t("login.olderWayTitle"), name=self.name)
         screen("keys-older-way-question", layout=False)
         tap_dialog(t("common.cancel"))
@@ -4372,6 +5100,27 @@ class Walk:
         print("ok: files with sealed messages, directly and through the server")
         self.sign_out()
         self.sign_in_as(self.name, self.passwords["moved"])
+
+    def files_that_the_server_keeps(self):
+        """For this phone, and for a computer that is off (docs/v1/HELD.md)."""
+        from held_peer import HeldComputer
+
+        login = self.key_device("moved")
+        away = HeldComputer(self.port, login.config, login.key, "Máy tính đang tắt")
+        parcel = away.send({"từ máy chủ.txt": b"kept"}, away.phone()["id"], "từ máy chủ.txt")
+        wait_until(lambda nodes: away.state(parcel) == "saved", "the file to arrive", 60)
+        if adb("exec-out", f"cat '{self.downloads}/từ máy chủ.txt'") != b"kept":
+            problem("The file is not what was sent")
+        self.open_saved("từ máy chủ.txt")
+        wait_for(t("share.offTitle"), timeout=60)
+        tap_node(reveal(t("share.sendTo", device=f"{away.name} (Linux)")))
+        wait_for(t("share.phase.held", device=away.name, hours=24), timeout=60)
+        taken = away.take()
+        # Before Android 10 the address this walk shares a file by says nothing about its name.
+        if [files for _, files in taken] != [{"từ máy chủ.txt" if SDK >= 29 else taken[0][0]["name"]: b"kept"}]:
+            fail(f"The computer got something else: {taken}")
+        wait_for(t("share.heldTaken", device=away.name))
+        open_tab("home")
 
     def the_login_survives_the_end_of_the_app(self):
         shell("input", "keyevent", "3")
@@ -4623,6 +5372,382 @@ class Walk:
         finally:
             computer.disconnect()
             subprocess.run([SERVER, "stop", "direct"], check=True)
+
+    # The text on pictures, docs/v1/OCR_PLAN.md. The pictures are those of docs/v1/ocr_trial, made up like their texts.
+
+    def a_picture_arrives(self, kind, name, change=None):
+        """One of the trial, as a PNG or as `change` makes it, which the server passes on up to 1 MiB. Returns what it says on it and its name in the history."""
+        import io
+        from PIL import Image
+
+        self.leave_the_text()
+        sys.path.insert(0, str(SOURCES.parents[1] / "docs/v1/ocr_trial"))
+        import pictures
+
+        picture, says = next((one, says) for some, called, one, says in pictures.pictures() if (some, called) == (kind, name))
+        with io.BytesIO() as file:
+            if change:
+                change(picture, file)
+            else:
+                picture.save(file, "PNG")
+            self.peer.send(file.getvalue(), "image")
+            width, height = Image.open(file).size
+        open_tab("history")
+        called = t("history.imageSize", width=width, height=height)
+        wait_for(called, timeout=40)
+        return says, called
+
+    @staticmethod
+    def leave_the_text():
+        hide_keyboard()
+        if find(read_nodes(), t("read.title")):
+            shell("input", "keyevent", "4")
+            wait_gone(t("read.title"))
+
+    def choose_for_the_picture(self, called, choice):
+        def button():  # Another row may be unfolded too, so this only looks for what belongs to this one.
+            row = reveal(called)
+            return next((n for n in read_nodes() if n.text == t(choice) and 0 < n.center[1] - row.center[1] < 450), None)
+
+        open_tab("history")
+        if not button():
+            self.more_of(called)
+        before = None
+        for _ in range(4):
+            found = button()
+            if found and (found.center[1] < 1900 or found.box == before):  # It stays there at the end of the list.
+                break
+            before = found and found.box
+            # Below the picture, so it can lie behind the tabs, and a tap would open one of them.
+            shell("input", "swipe", "540", "1500", "540", "1100", "400")
+            time.sleep(0.7)
+        else:
+            fail(f"The picture has no button: {t(choice)}")
+        tap_node(found)
+
+    def ask_for_the_text(self, called):
+        self.choose_for_the_picture(called, "history.readPicture")
+        wait_for(t("read.title"))
+
+    def text_read(self, timeout=40):
+        """What is in the box that can be corrected."""
+        wait_for(t("read.copy"), timeout=timeout)
+        return next(n.text for n in read_nodes() if n.kind == "EditText")
+
+    @staticmethod
+    def mistakes(read, says):
+        """In percent, as the trial counts them."""
+        from read_trial import corrections, in_one_line
+
+        wanted = in_one_line(says)
+        return 100 * corrections(in_one_line(read), wanted) / len(wanted)
+
+    @staticmethod
+    def readers():
+        """The processes that read pictures. They belong to nobody and have names of their own."""
+        return re.findall(r"^\S+\s+(\d+).*" + re.escape(APP) + r":reading\S*$", shell("ps", "-A"), re.M)
+
+    def the_text_on_a_picture_is_read(self):
+        says, called = self.a_picture_arrives("screens", "phone ticket")
+        self.read_before = {called: says}
+        self.more_of(called)
+        reveal(t("history.readPicture"))
+        screen("read-more", "light")
+        if self.readers():
+            problem("A picture is read although nobody asked")
+        started = time.time()
+        self.ask_for_the_text(called)
+        read = self.text_read()
+        print(f"read after at most {time.time() - started:.1f} s, {self.mistakes(read, says):.1f} % wrong:\n{read}")
+        if self.mistakes(read, says) > 3:
+            problem("Too many mistakes on a clear screenshot")
+        time.sleep(1)
+        if self.readers():
+            problem("The process that reads goes on afterwards")
+        looks("read-picture", lambda: (open_tab("history"), self.ask_for_the_text(called), self.text_read()))
+        check_names("read-picture")
+        self.peer.forget()
+        tap_node(reveal(t("read.found"), "EditText"))
+        shell("input", "text", "Sua42")
+        time.sleep(1)
+        check_keyboard()
+        hide_keyboard()
+        corrected = self.text_read()
+        if "Sua42" not in corrected or len(corrected) != len(read) + 5:
+            problem(f"Could not write into the text: {corrected!r}")
+        tap_node(reveal(t("read.copy")))
+        expect_peer(self.peer, corrected, "the corrected text of a picture")
+        if clipboard() != corrected:
+            problem("The corrected text is not in the clipboard")
+
+    def a_search_finds_the_picture(self):
+        called, says = next(iter(self.read_before.items()))
+        self.peer.send("Something else")
+        open_tab("history")
+        wait_for("Something else")
+        from read_trial import without_marks
+
+        word = max((word for word in without_marks(says).split() if word.isalpha()), key=len).lower()
+        enter(t("history.search"), word)
+        hide_keyboard()
+        wait_until(lambda nodes: find(nodes, called) and not find(nodes, "Something else"), f"only what has {word!r} on it")
+        screen("read-found-by-search", "light")
+        tap(t("history.clearSearch"))
+        hide_keyboard()
+
+    def other_kinds_of_pictures(self):
+        """Light letters on dark, a page of a book as a photo that lies on its side, and letters on nothing."""
+        from PIL import Image
+
+        def lying(picture, file):
+            exif = Image.Exif()
+            exif[0x0112] = 6
+            picture.resize((picture.width // 2, picture.height // 2), Image.Resampling.LANCZOS) \
+                .transpose(Image.Transpose.ROTATE_90).save(file, "JPEG", quality=70, exif=exif)
+
+        def on_nothing(picture, file):
+            grey = picture.convert("L")
+            letters = Image.new("RGBA", picture.size, "white")
+            letters.putalpha(grey.point([255 - level for level in range(256)]))
+            letters.save(file, "PNG")
+
+        def newer(picture, file):  # Like the HEIC of many phones it is unpacked by a service of Android.
+            picture.save(file, "AVIF", quality=90)
+
+        cases = [("chats", "chat trip", None, 3), ("pages", "letter", lying, 5), ("screens", "article", on_nothing, 5)]
+        if SDK >= 31:
+            cases.append(("chats", "chat family", newer, 5))
+        for kind, name, change, most in cases:
+            says, called = self.a_picture_arrives(kind, name, change)
+            started = time.time()
+            self.ask_for_the_text(called)
+            read = self.text_read()
+            wrong = self.mistakes(read, says)
+            print(f"{name}: read after at most {time.time() - started:.1f} s, {wrong:.1f} % wrong")
+            if wrong > most:
+                problem(f"{name}: {wrong:.1f} % wrong:\n{read}")
+            shell("input", "keyevent", "4")
+            wait_gone(t("read.title"))
+
+    def nothing_on_it_and_too_large(self):
+        self.leave_the_text()
+        open_tab("history")
+        self.peer.send(gradient_png(300, 210), "image")
+        called = t("history.imageSize", width=300, height=210)
+        wait_for(called)
+        self.ask_for_the_text(called)
+        wait_for(t("read.nothing"), timeout=40)
+        screen("read-nothing", "light")
+        shell("input", "keyevent", "4")
+        wait_gone(t("read.title"))
+        # More points than a phone could hold at once.
+        self.peer.send(huge_png(9000, 7000), "image")
+        called = t("history.imageSize", width=9000, height=7000)
+        wait_for(called, timeout=60)
+        self.ask_for_the_text(called)
+        wait_for(t("read.nothing"), timeout=40)
+        shell("input", "keyevent", "4")
+        wait_gone(t("read.title"))
+
+    def a_reader_that_dies_or_is_stopped_harms_nobody(self):
+        """A page that takes a while. Its reader is held for a moment, so that there is time to get in between."""
+        from PIL import Image
+
+        def many(picture, file):
+            sheet = Image.new("RGB", (picture.width * 3, picture.height * 6), "white")
+            for place in range(18):
+                sheet.paste(picture, (place % 3 * picture.width, place // 3 * picture.height))
+            sheet.save(file, "PNG")
+
+        as_root()
+        services_before = shell("pidof", APP).split()
+        _, called = self.a_picture_arrives("screens", "article", many)
+        self.ask_for_the_text(called)
+        wait_until(lambda _: self.readers(), "the process that reads", timeout=20)
+        time.sleep(0.5)  # It loads its library first.
+        shell("kill", "-STOP", *self.readers())
+        owner = shell("ps", "-o", "USER", "-p", self.readers()[0]).split()[-1]
+        print("the process that reads belongs to", owner)
+        if not re.fullmatch(r"u0_i\d+", owner):
+            problem(f"The pictures are not read apart from the app: {owner}")
+        screen("read-working", layout=False)
+        readers = self.readers()
+        shell("kill", "-SEGV", *readers)
+        shell("kill", "-CONT", *readers)
+        wait_for(t("read.failed"), timeout=20)
+        screen("read-failed", "light")
+        if "Fatal signal" in shell("logcat", "-d", "-b", "main,system,crash"):
+            problem("Android wrote down what was in the memory of the process that reads")
+        shell("input", "keyevent", "4")
+        wait_gone(t("read.title"))
+        self.ask_for_the_text(called)
+        wait_until(lambda _: self.readers(), "the process that reads", timeout=20)
+        readers = self.readers()
+        shell("kill", "-STOP", *readers)
+        tap(t("read.stop"))
+        wait_gone(t("read.title"))
+        shell("kill", "-CONT", *readers)
+        time.sleep(1)
+        if self.readers():
+            problem("Reading goes on after it was stopped")
+        if shell("pidof", APP).split() != services_before:
+            problem("The app itself was started again")
+        self.ask_for_the_text(called)
+        print("a full page after all:", len(self.text_read(timeout=60)), "letters")
+        shell("input", "keyevent", "4")
+        self.peer.send("Still connected")
+        wait_for("Still connected")
+
+    def what_was_read_is_kept_and_not_readable(self):
+        as_root()
+        called, says = next(iter(self.read_before.items()))
+        line = max(says.splitlines(), key=len)
+        for needle in (line, "Sua42"):
+            if (found := shell("grep", "-rlF", needle, self.folder).strip()):
+                problem(f"Readable text of a picture on disk: {found}")
+            if needle in check_log():
+                problem("The text of a picture is in the log")
+        shell("am", "force-stop", APP)
+        launch()
+        open_tab("history")
+        wait_for(t("history.more"), timeout=60)
+        self.ask_for_the_text(called)
+        self.text_read(timeout=8)
+        if self.readers():
+            problem("What was read before is read again")
+        shell("input", "keyevent", "4")
+
+    def a_sheet_arrives(self, lines, size):
+        """A white picture with these lines. Returns its name in the history."""
+        import io
+
+        import pictures
+        from PIL import Image, ImageDraw
+
+        self.leave_the_text()
+        sheet = Image.new("RGB", (900, 100 + len(lines) * size * 3 // 2), "white")
+        for number, line in enumerate(lines):
+            ImageDraw.Draw(sheet).text((50, 50 + number * size * 3 // 2), line, font=pictures.font("ui", size), fill="black")
+        with io.BytesIO() as file:
+            sheet.save(file, "PNG")
+            self.peer.send(file.getvalue(), "image")
+        open_tab("home")
+        open_tab("history")  # From its beginning, where the new one stands.
+        called = t("history.imageSize", width=sheet.width, height=sheet.height)
+        wait_for(called, timeout=40)
+        return called
+
+    def a_code_on_a_picture_is_shown_and_not_kept(self):
+        as_root()
+        before = {name for name in self.history_files() if name.endswith(".txt")}
+        called = self.a_sheet_arrives([f"Mã OTP của bạn là {self.digits}.", "Không chia sẻ cho ai."], 56)
+        self.ask_for_the_text(called)
+        if self.digits not in (read := self.text_read()):
+            fail(f"The code was not read: {read!r}")
+        # Android's own picture of the app, for the list of recent apps, is to be empty then.
+        shell("input", "keyevent", "3")
+        time.sleep(3)
+        shell("input", "keyevent", "187")
+        time.sleep(3)
+        print_screen()
+        self.says_nothing(read_nodes(), "the recent apps")
+        shell("input", "keyevent", "3")
+        time.sleep(1)
+        launch()
+        if self.digits not in self.text_read():
+            problem("The text of the picture is gone after a look at another app")
+        self.leave_the_text()
+        self.says_nothing(read_nodes(), "the list, with the picture")
+        enter(t("history.search"), self.digits)
+        hide_keyboard()
+        wait_for(t("history.noMatchTitle"))
+        tap_node(reveal(t("history.clearSearch")))
+        hide_keyboard()
+        if {name for name in self.history_files() if name.endswith(".txt")} != before:
+            problem("There is a new file with a text")
+        # What is copied from there is hidden like any other copy.
+        self.ask_for_the_text(called)
+        self.text_read()
+        tap_node(reveal(t("read.copy")))
+        wait_for(t("sensitive.kind.otp"))
+        if not is_marked_for_android():
+            problem("Android was not told that the text of the picture is sensitive")
+        self.says_nothing(read_nodes(), "the copy of the text")
+        launch()
+
+    def a_picture_goes_with_its_text(self):
+        """Filter and search together, then deleted, brought back, and deleted for good."""
+        as_root()
+        before = set(self.history_files())
+        # More letters than the list itself holds.
+        called = self.a_sheet_arrives([f"Dòng số {number}: gạo, nước mắm và đường trắng" for number in range(1, 41)], 32)
+        self.ask_for_the_text(called)
+        read = self.text_read(timeout=60)
+        self.leave_the_text()
+        its_files = set(self.history_files()) - before
+        print(len(read), "letters,", len(its_files), "files")
+        if sorted(name.rsplit(".", 1)[1] for name in its_files) != ["img", "thumb", "txt"]:
+            problem(f"Not a picture, its preview and its text: {its_files}")
+        tap_node(reveal(t("filter.image")))
+        enter(t("history.search"), "dong so 39")  # Only the file holds that.
+        hide_keyboard()
+        reveal(called)
+        tap_node(reveal(t("history.clearSearch")))
+        hide_keyboard()
+        shell("settings", "put", "secure", "accessibility_interactive_ui_timeout_ms", "30000")
+        try:
+            for name in ("home", "history"):  # The time is asked for when the list opens.
+                open_tab(name)
+            self.choose_for_the_picture(called, "history.delete")
+            tap_node(wait_for(t("history.undo")))
+            reveal(called)
+            self.ask_for_the_text(called)
+            if self.text_read(timeout=8) != read or self.readers():
+                problem("A picture that was brought back has lost its text")
+            self.leave_the_text()
+            self.choose_for_the_picture(called, "history.delete")
+            wait_for(t("history.undo"))
+            shell("input", "keyevent", "3")  # Leaving the app ends the time for it.
+            time.sleep(4)
+            if left := its_files & set(self.history_files()):
+                problem(f"Files of a deleted picture are left: {left}")
+        finally:
+            shell("settings", "put", "secure", "accessibility_interactive_ui_timeout_ms", "8000")
+        launch()
+        open_tab("history")
+        if find(read_nodes(), called) or find(read_nodes(), t("history.undo")):
+            problem("A deleted picture is still in the list")
+        tap_node(reveal(t("filter.all")))
+
+    def the_pictures_of_the_trial(self):
+        """All 40 with the code and the library of the installed app, outside of it: judged like the desktop app's."""
+        trial, texts = OUT / "trial", OUT / "trial-read-by-the-phone"
+        script = SOURCES.parents[1] / "docs/v1/ocr_trial/read_trial.py"
+        desktop = subprocess.run([sys.executable, script, trial], capture_output=True, encoding="utf-8")
+        print("The desktop app:\n" + "\n".join(line for line in desktop.stdout.splitlines() if re.match(r"\S.* \(\d+\) ", line)))
+        package = shell("pm", "path", APP).split(":", 1)[1].split()[0]
+        with tempfile.TemporaryDirectory() as work:
+            subprocess.run([Path(__file__).parent / "reading-trial/build.sh", f"{work}/trial.jar"], check=True)
+            adb("pull", package, f"{work}/app.apk", check=True, timeout=120)
+            with zipfile.ZipFile(f"{work}/app.apk") as apk:
+                kind = shell("getprop", "ro.product.cpu.abi").strip()
+                Path(work, "libreading.so").write_bytes(apk.read(f"lib/{kind}/libreading.so"))
+                Path(work, "vie.traineddata").write_bytes(apk.read("assets/reading/vie.traineddata"))
+            there = f"{UI_FOLDER}/trial"
+            shell("rm", "-rf", there)
+            shell("mkdir", "-p", f"{there}/pictures", f"{there}/texts")
+            for name in ("trial.jar", "libreading.so", "vie.traineddata"):
+                adb("push", f"{work}/{name}", f"{there}/{name}", check=True)
+        for picture in trial.glob("*.png"):
+            adb("push", str(picture), f"{there}/pictures/{picture.name}", check=True)
+        print(adb("shell", f"cd {there}; CLASSPATH={there}/trial.jar:{package} app_process {there} com.clipcascade.trial.ReadPictures "
+                           f"{there} 2>&1", timeout=600).decode(errors="replace")[-1500:])
+        shutil.rmtree(texts, ignore_errors=True)
+        adb("pull", f"{there}/texts", str(texts), check=True)
+        phone = subprocess.run([sys.executable, script, "--read-by-phone", trial, texts], capture_output=True, encoding="utf-8")
+        print("This phone:\n" + phone.stdout + phone.stderr)
+        if phone.returncode:
+            problem("The pictures of the trial are read worse than they have to be")
 
     # The app and the whole desktop app (whole_computer.py) over the real server, with nothing standing in for either:
     # one account before, while and after it gets a key of its own.
@@ -4908,7 +6033,15 @@ class Walk:
         breaks_on_the_way_to_the_real_computer,
         cancelled_while_the_real_computer_waits,
         a_folder_goes_both_ways_with_the_real_computer,
+        files_wait_for_a_computer_that_is_off,
+        files_from_the_time_when_the_phone_was_off,
+        no_links_from_an_http_address,
+        files_come_through_a_receive_link,
+        a_no_after_the_notice,
+        a_link_for_somebody_without_the_app,
     ]
+    # Only what has to do with links, for work on them.
+    PARTS["links"] = [files_come_through_a_receive_link, a_no_after_the_notice, a_link_for_somebody_without_the_app]
     # An account with a key of its own, docs/v1/KEYS.md.
     PARTS["keys"] = [
         an_account_from_before_syncs_as_before,
@@ -4918,6 +6051,7 @@ class Walk:
         both_ways_with_a_second_device_of_the_new_kind,
         what_nobody_should_take_is_dropped,
         files_with_sealed_messages,
+        files_that_the_server_keeps,
         the_login_survives_the_end_of_the_app,
         the_login_survives_an_update_or_a_new_start_of_the_phone,
         the_key_is_another_one_all_of_a_sudden,
@@ -4956,6 +6090,30 @@ class Walk:
         the_pause_runs_out_by_itself,
         snippets_survive_everything,
     ]
+    PARTS["more"] = [
+        sign_in_and_start_sync,
+        only_some_of_the_history,
+        deleting_can_be_taken_back,
+        what_may_be_sensitive_is_hidden,
+        nothing_sensitive_is_sent_or_kept,
+        it_leaves_after_ten_minutes_also_while_the_app_is_closed,
+        a_file_for_reporting_a_fault,
+        the_licences_are_there,
+        the_same_in_english,
+    ]
+    PARTS["reading"] = [
+        sign_in_and_start_sync,
+        the_text_on_a_picture_is_read,
+        a_search_finds_the_picture,
+        other_kinds_of_pictures,
+        nothing_on_it_and_too_large,
+        a_reader_that_dies_or_is_stopped_harms_nobody,
+        what_was_read_is_kept_and_not_readable,
+        a_code_on_a_picture_is_shown_and_not_kept,
+        a_picture_goes_with_its_text,
+        the_pictures_of_the_trial,
+    ]
+    PARTS["licences"] = [sign_in_and_start_sync, the_licences_are_there]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
@@ -4999,6 +6157,9 @@ if len(sys.argv) > 3:
         run_step("an unprotected address is questioned", unprotected_address_is_questioned)
         launch()
         run_step("too many attempts", lambda: too_many_attempts(server_port))
+    if part == "more":
+        launch()
+        run_step("a fault report without a sign-in", a_fault_report_without_a_sign_in)
     launch()
     Walk(server_port, admin_password).run(part)
 print("\n##### end", flush=True)

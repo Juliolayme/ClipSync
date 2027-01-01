@@ -4,6 +4,7 @@ import subprocess
 import threading
 import time
 
+from PIL import Image
 from Xlib import X, XK, display, error
 from Xlib.ext import xfixes, xtest
 
@@ -101,6 +102,11 @@ class Screen:
         except error.XError:
             return 0
         return len({data[index:index + 3] for index in range(0, len(data), 4)})
+
+    def picture(self, window):
+        size = window.get_geometry()
+        raw = window.get_image(0, 0, size.width, size.height, X.ZPixmap, 0xFFFFFFFF).data
+        return Image.frombytes("RGB", (size.width, size.height), raw, "raw", "BGRX")
 
     def key(self, name, shift=False, control=False):
         keysym = XK.string_to_keysym(name) if len(name) > 1 else ord(name)

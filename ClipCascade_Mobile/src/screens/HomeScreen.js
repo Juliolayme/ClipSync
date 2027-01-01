@@ -98,7 +98,7 @@ function PauseChoices({onStart}) {
   );
 }
 
-export default function HomeScreen({sync, onToggle, pause, onSignIn, protection, sending, onSend, files, sharing, account, update}) {
+export default function HomeScreen({sync, onToggle, pause, heldBack, onSignIn, protection, sending, onSend, files, sharing, account, update}) {
   const t = useT();
   const {language} = useLanguage();
   const theme = useTheme();
@@ -156,6 +156,17 @@ export default function HomeScreen({sync, onToggle, pause, onSignIn, protection,
         {running && !pause.paused && !sync.changing && !signedOut && <PauseChoices onStart={pause.onStart} />}
       </Card>
 
+      {/* Said once: a copy that the person's own setting kept here. */}
+      {running && heldBack.kind && (
+        <Banner title={t(`sensitive.kind.${heldBack.kind}`)}>
+          <Body>{t('sensitive.notSentText')}</Body>
+          <View style={styles.choices}>
+            <TextButton label={t('sensitive.sendAnyway')} disabled={sending || state !== 'connected'} onPress={onSend} />
+            <TextButton label={t('common.close')} onPress={heldBack.onClose} />
+          </View>
+        </Banner>
+      )}
+
       <CurrentTransfers transfers={sharing.transfers} />
 
       {update.offered && (
@@ -202,6 +213,7 @@ export default function HomeScreen({sync, onToggle, pause, onSignIn, protection,
         <Card title={t('share.homeTitle')}>
           {sharing.available && <Body muted>{t('share.homeText')}</Body>}
           {sharing.available && <Button label={t('share.title')} onPress={sharing.onOpen} />}
+          {sharing.waiting}
           <TransferList transfers={earlier} />
         </Card>
       )}
