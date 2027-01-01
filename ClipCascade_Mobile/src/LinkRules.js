@@ -27,9 +27,9 @@ const MB = 1_000_000;
 const GB = 1000 * MB;
 const MOST_TOLD = 200;
 
-// How much may come through a receive link: [[bytes, whether that is all the account has]]
-const roomChoices = limit => [...[100 * MB, GB].filter(bytes => bytes < limit).map(bytes => [bytes, false]), [limit, true]];
-const usualRoom = limit => Math.min(GB, limit);
+// How much may come through a receive link: [[bytes, whether the server takes no more]]
+const roomChoices = most => [...[100 * MB, GB].filter(bytes => bytes < most).map(bytes => [bytes, false]), [most, true]];
+const usualRoom = most => Math.min(100 * MB, most);
 
 const two = number => String(number).padStart(2, '0');
 

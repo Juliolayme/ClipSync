@@ -115,7 +115,7 @@ function WaitingContent({content}) {
   if (!content) return null;
   return (
     <Banner title={t('pair.waitingTitle')} action={<TextButton label={t('pair.waitingDrop')} onPress={dropWaiting} />}>
-      <Body numberOfLines={3} ellipsizeMode="middle">{content.files ? describeFiles(content.files, t) : content.text}</Body>
+      <Body numberOfLines={3}>{content.files ? describeFiles(content.files, t) : content.text}</Body>
     </Banner>
   );
 }
@@ -267,7 +267,7 @@ function FilesItem({item}) {
     .catch(() => Alert.alert(t('files.openFailedTitle'), `${place}\n\n${t('files.openFailedText')}`));
   return (
     <View style={[styles.item, {borderTopColor: theme.border}]}>
-      <Body numberOfLines={2} ellipsizeMode="middle" style={styles.strong}>{what}</Body>
+      <Body style={styles.strong}>{what}</Body>
       {!list && files.length > 1 && files.slice(0, SHOWN_NAMES).map((file, index) => (
         <Small key={index} numberOfLines={1} ellipsizeMode="middle">{`${file.name} · ${formatBytes(file.size, language)}`}</Small>
       ))}

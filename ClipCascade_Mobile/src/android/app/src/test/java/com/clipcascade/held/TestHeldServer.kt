@@ -50,6 +50,9 @@ internal class TestHeldServer {
     @Volatile var instead: (HeldRequest) -> Pair<Int, String>? = { null }
     @Volatile var changeRecord: (Long, ByteArray) -> ByteArray = { _, record -> record }
     @Volatile var accountBytes = 2048L shl 20
+    @Volatile var linkBytes = 1800L shl 20
+    val inboxBytes get() = accountBytes / 4 * 3
+    fun room(hasLinks: Boolean = false) = HeldRoom(accountBytes, linkBytes, inboxBytes, hasLinks)
 
     /** Only says so in the list. */
     @Volatile var isUsedUp = false
@@ -96,7 +99,7 @@ internal class TestHeldServer {
                 }}]}""")
                 "/held" -> if (request.method == "GET") json(list(login)) else create(login, body(request))
                 "/inboxes" -> body(request).let {
-                    if (it.number("mostBytes")!! > accountBytes) throw No(413, "tooLarge")
+                    if (it.number("mostBytes")!! > inboxBytes) throw No(413, "tooLarge")
                     inboxes[it.text("id")!!] = Inbox(it.text("id")!!, login, it.number("mostBytes")!!, it.number("seconds")!!)
                     201 to ByteArray(0)
                 }
@@ -186,7 +189,7 @@ internal class TestHeldServer {
         Letters.read(asked.text("note"))
         val parcel = parcels.getOrPut(asked.text("id")!!) { Parcel(asked, login) }
         if (parcel.asked != asked) throw No(409, "exists")
-        if (parcel.plainBytes > accountBytes) throw No(413, "tooLarge")
+        if (parcel.plainBytes > if (parcel.kind == "link") linkBytes else accountBytes) throw No(413, "tooLarge")
         return json("""{"received":${parcel.received},"records":${HeldContent.records(parcel.plainBytes)}}""")
     }
 

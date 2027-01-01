@@ -14,6 +14,7 @@ import com.clipcascade.ServerRequests
 import com.clipcascade.held.AndroidHeldRequests
 import com.clipcascade.held.AndroidLinkVault
 import com.clipcascade.held.HeldFiles
+import com.clipcascade.held.HeldRoom
 import com.clipcascade.keys.AndroidAccountLogin
 import com.clipcascade.pause.AndroidSyncPause
 import com.clipcascade.pause.Pause
@@ -180,14 +181,11 @@ internal class AndroidFileSharing(
             null
         }
         answer?.takeIf { it.number("version") == 1L }?.number("relayLimitBytes")
-            ?.let {
-                val held = answer["held"] as? JsonObject
-                Offer(it, held?.number("accountBytes"), held?.get("links") == JsonPrimitive(true))
-            }
+            ?.let { Offer(it, HeldRoom.read(answer["held"])) }
     }
 
-    /** [heldBytes]: how much of an account the server keeps for devices that are off. Null when it cannot. */
-    private class Offer(val relayLimit: Long, val heldBytes: Long?, val hasLinks: Boolean)
+    /** [room]: what the server keeps for devices that are off. Null when it cannot. */
+    private class Offer(val relayLimit: Long, val room: HeldRoom?)
 
     private inner class Connection(private val offer: Offer) : WebSocketListener(), Signal {
         @Volatile private var socket: WebSocket? = null
@@ -214,7 +212,7 @@ internal class AndroidFileSharing(
                     openedAt = SystemClock.elapsedRealtime()
                     toldName = deviceName()
                     engine.connected(this, toldName, offer.relayLimit)
-                    held.connected(offer.heldBytes, offer.hasLinks)
+                    held.connected(offer.room)
                 }
             }
         }

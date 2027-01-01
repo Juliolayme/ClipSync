@@ -41,7 +41,7 @@ function TransferItem({transfer}) {
   return (
     <View style={[styles.item, {borderTopColor: theme.border}]}>
       <Body style={styles.title}>{title}</Body>
-      <Small numberOfLines={2} ellipsizeMode="middle">{fileNames(transfer, t)}</Small>
+      <Small>{fileNames(transfer, t)}</Small>
       {(isMoving(transfer) || isWaiting(transfer)) && <Progress transfer={transfer} label={title} />}
       <Body
         color={theme[transferTone(transfer)]}

@@ -162,8 +162,8 @@ internal class Packer(private val sources: List<Source>, private val key: ByteAr
     }
 }
 
-/** Puts what was in the records into files. Everything it throws is a Failure. */
-internal class Unpacker(private val plainBytes: Long, private val storage: Storage) : Closeable {
+/** Puts what was in the records into files. Everything it throws is a Failure. [said]: a note that has to be true. */
+internal class Unpacker(private val plainBytes: Long, private val storage: Storage, private val said: HeldNote? = null) : Closeable {
     private var front: ByteArrayOutputStream? = ByteArrayOutputStream()
 
     /** Empty until the list is here and nothing is wrong with it. */
@@ -188,7 +188,9 @@ internal class Unpacker(private val plainBytes: Long, private val storage: Stora
         if (end - HeldContent.LIST_LENGTH !in 1..MAX_LIST_BYTES || end > plainBytes) throw Failure(Outcome.DAMAGED)
         if (bytes.size < end) return piece.size
         try {
-            val destination = storage.prepare(HeldContent.readList(bytes.copyOfRange(HeldContent.LIST_LENGTH, end.toInt())), plainBytes - end)
+            val list = HeldContent.readList(bytes.copyOfRange(HeldContent.LIST_LENGTH, end.toInt()))
+            if (said != null && (list.size != said.count || plainBytes - end != said.bytes)) throw Failure(Outcome.DAMAGED)
+            val destination = storage.prepare(list, plainBytes - end)
             files = destination.files
             folder = destination.folder
         } catch (_: IllegalArgumentException) {

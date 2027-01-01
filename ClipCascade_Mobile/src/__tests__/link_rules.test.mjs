@@ -48,9 +48,9 @@ test('a receive link says how much has come and what waits', () => {
   assert.equal(inboxName({...INBOX, own: false}, vi), 'Link nhận tạo trên máy khác');
 });
 
-test('how much may come fits the account', () => {
+test('how much may come fits what the server takes, and little is chosen at first', () => {
   assert.deepEqual(roomChoices(2_147_483_648), [[100_000_000, false], [1_000_000_000, false], [2_147_483_648, true]]);
-  assert.equal(usualRoom(2_147_483_648), 1_000_000_000);
+  assert.equal(usualRoom(2_147_483_648), 100_000_000);
   assert.deepEqual(roomChoices(50_000_000), [[50_000_000, true]]);
   assert.equal(usualRoom(50_000_000), 50_000_000);
 });
@@ -71,6 +71,7 @@ test('files for a link and through one are transfers like any other, in their ow
   assert.equal(status({...link, outcome: 'done'}), 'Link đã sẵn sàng.');
   assert.equal(status({...link, outcome: 'heldOff'}), vi('links.problem.links'));
   assert.equal(status({...link, outcome: 'heldLost'}), vi('links.outcome.link.heldLost'));
+  assert.equal(status({...link, outcome: 'heldTooLarge', limit: 1_610_612_736}), 'Tệp quá lớn. Mỗi link trên máy chủ này chứa tối đa 1,6 GB.');
   assert.equal(status({...link, outcome: 'linkNotKept'}), vi('share.end.linkNotKept'));
 
   const inbox = {...link, kind: 'inbox', outgoing: false, device: 'Chị Hoa', folder: 'downloads'};

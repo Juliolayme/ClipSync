@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const {STRINGS, translate} = require('../Strings.js');
 const {
-  canWait, folderProblem, formatBytes, percent, waitingTime, recentTransfers, splitTransfers, transferTitle, fileNames, transferStatus, transferTone, transferWay,
+  canWait, folderProblem, formatBytes, percent, waitingTime, recentTransfers, splitTransfers, transferTitle, shortName, fileNames, transferStatus, transferTone, transferWay,
   devicesState,
 } = require('../FileSharingRules.js');
 
@@ -43,6 +43,9 @@ test('a transfer says what it is doing', () => {
   assert.equal(transferTitle(transfer, vi), 'Từ Máy của Lan');
   assert.equal(transferTitle({...transfer, outgoing: true, device: ''}, en), 'To another device');
   assert.equal(fileNames({...transfer, files: 3}, vi), 'Phim.mp4 và 2 tệp khác');
+  const long = `Hóa đơn.pdf${' '.repeat(200)}${'ế'.repeat(20)}.exe`;
+  assert.equal(fileNames({...transfer, name: long, files: 3}, vi), `Hóa đơn.pdf${' '.repeat(24)}…${'ế'.repeat(20)}.exe và 2 tệp khác`);
+  assert.equal(shortName(`${'😀'.repeat(56)}.exe`), `${'😀'.repeat(56)}.exe`);
   assert.equal(status({phase: 'waiting'}), 'Đang chờ đến lượt');
   assert.equal(status({phase: 'away'}), 'Đang đợi thiết bị kia kết nối lại…');
   assert.equal(status({}), '12,3 MB trên 50,0 MB');

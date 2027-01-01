@@ -52,10 +52,10 @@ class HeldFilesTest {
 
         init { phones.add(this) }
 
-        fun comeOn(accountBytes: Long? = server.accountBytes) = apply {
+        fun comeOn(room: HeldRoom? = server.room()) = apply {
             login.isConnected = true
             login.tell = held::look
-            held.connected(accountBytes)
+            held.connected(room)
             until("the server was asked") { held.state() !is JsonNull }
         }
 
@@ -337,7 +337,7 @@ class HeldFilesTest {
         here.send(there, Memory(bytes(10), "a"))
         here.phase("held")
         here.goOff()
-        here.comeOn(0)
+        here.comeOn(HeldRoom(0, 0, 0, false))
         here.ends("heldLost")
     }
 
@@ -737,7 +737,7 @@ class HeldFilesTest {
         Phone("off")
         val here = Phone("here")
         assertEquals(null, here.comeOn().problem())
-        assertEquals("off", here.comeOn(0).also { it.held.look() }.problem())
+        assertEquals("off", here.comeOn(HeldRoom(0, 0, 0, false)).also { it.held.look() }.problem())
         assertEquals("server", here.comeOn(null).problem())
         assertEquals(listOf("off"), here.away())
         assertEquals("encryption", Phone("clear", key = null).comeOn().problem())

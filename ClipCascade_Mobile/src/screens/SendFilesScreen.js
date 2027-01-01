@@ -9,7 +9,7 @@ import {CurrentTransfers, TransferList} from '../components/transfers';
 import {
   describeFiles, forgetFiles, holdFiles, holdFolder, pickFiles, pickFolder, sendFiles, sendFolder, stopCounting, takeShared, useFreshHeld,
 } from '../FileSharing';
-import {canWait, devicesOff, devicesState, folderProblem, formatBytes, likelyOff, splitTransfers} from '../FileSharingRules';
+import {canWait, devicesOff, devicesState, folderProblem, formatBytes, likelyOff, shortName, splitTransfers} from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
 import {makeLink} from '../Links';
 import {deviceName, timeOf} from '../SignedInDevices';
@@ -26,7 +26,7 @@ function ChosenFiles({files}) {
   return (
     <View accessibilityLiveRegion="polite">
       {files.slice(0, SHOWN_NAMES).map(file => (
-        <Body key={file.uri} numberOfLines={2} ellipsizeMode="middle">{file.name}</Body>
+        <Body key={file.uri}>{shortName(file.name)}</Body>
       ))}
       {rest > 0 && <Body muted>{t('share.more', {count: rest})}</Body>}
       <Small>
@@ -41,7 +41,7 @@ function ChosenFolder({folder}) {
   const {language} = useLanguage();
   return (
     <View accessibilityLiveRegion="polite">
-      <Body numberOfLines={2} ellipsizeMode="middle">{folder.name}</Body>
+      <Body>{shortName(folder.name)}</Body>
       <Small>{t('share.chosen', {count: folder.files, size: formatBytes(folder.size, language)})}</Small>
       {folder.leftOut > 0 && <Small>{t('share.folderLeftOut', {count: folder.leftOut})}</Small>}
     </View>

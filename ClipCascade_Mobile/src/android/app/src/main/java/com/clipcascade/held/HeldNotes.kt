@@ -16,7 +16,7 @@ import javax.crypto.Cipher
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** What the receiver needs before the content, docs/v1/HELD.md, section 2. All but [key] is only for showing. */
+/** What the receiver needs before the content, docs/v1/HELD.md, section 2. All but [key] is only for showing. What a stranger says has to be true all the same, see [Unpacker]. */
 internal class HeldNote(val key: ByteArray, val name: String, val count: Int, val folders: Int, val bytes: Long, val from: String) {
     fun toJson(): ByteArray = buildJsonObject {
         put("v", 1)

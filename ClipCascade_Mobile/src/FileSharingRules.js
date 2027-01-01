@@ -52,13 +52,23 @@ const transferTitle = (transfer, t) => {
   return t(transfer.outgoing ? 'share.titleTo' : 'share.titleFrom', {device: deviceName(transfer, t)});
 };
 
+// A long name loses its middle, because the end says what kind of file it is.
+// Android itself does that only for text in one line.
+const MOST_LETTERS = 60;
+const shortName = name => {
+  const letters = Array.from(name);
+  return letters.length <= MOST_LETTERS ? name : `${letters.slice(0, 35).join('')}…${letters.slice(-24).join('')}`;
+};
+
 // A folder goes by its name. How many files it has shows with the progress.
-const fileNames = (transfer, t) =>
-  !transfer.name ? t('share.heldUnnamed') // sent before a restart, and the key is another one since
-    : transfer.files > 1 && !transfer.folders ? `${transfer.name} ${t('share.more', {count: transfer.files - 1})}` : transfer.name;
+const fileNames = (transfer, t) => {
+  if (!transfer.name) return t('share.heldUnnamed'); // sent before a restart, and the key is another one since
+  const name = shortName(transfer.name);
+  return transfer.files > 1 && !transfer.folders ? `${name} ${t('share.more', {count: transfer.files - 1})}` : name;
+};
 
 // Where there is no device, some ends need other words.
-const LINK_ENDS = {link: ['heldLost', 'heldOff'], inbox: ['heldGone', 'damaged', 'heldNoSpace', 'heldNotSaved']};
+const LINK_ENDS = {link: ['heldLost', 'heldOff', 'heldTooLarge'], inbox: ['heldGone', 'damaged', 'heldNoSpace', 'heldNotSaved']};
 const endKey = ({kind, outcome}) => (LINK_ENDS[kind]?.includes(outcome) ? `links.outcome.${kind}.${outcome}` : `share.end.${outcome}`);
 
 // One line: what is going on, or how it ended and what to do.
@@ -125,5 +135,5 @@ const devicesState = state => {
 const folderProblem = (state, device) => (!state.words ? 'server' : device.folders ? null : 'device');
 
 module.exports = {
-  isLink, isFromLink, folderProblem, waitingTime, transferWay, devicesOff, likelyOff, canWait, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  isLink, isFromLink, folderProblem, waitingTime, transferWay, devicesOff, likelyOff, canWait, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, shortName, fileNames, transferStatus, transferTone, devicesState,
 };

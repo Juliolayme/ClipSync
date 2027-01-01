@@ -46,7 +46,7 @@ function Request({request, first}) {
   const name = fileNames(request, t);
   return (
     <Card title={t('links.requestTitle')}>
-      <Body style={styles.strong} numberOfLines={2} ellipsizeMode="middle">{name}</Body>
+      <Body style={styles.strong}>{name}</Body>
       <Small>{requestFacts(request, t, language)}</Small>
       <Body style={styles.gap}>{request.from ? t('links.requestFrom', {name: request.from}) : t('links.requestUnnamed')}</Body>
       <Body muted style={styles.gap}>{t('links.stranger')}</Body>
@@ -78,7 +78,7 @@ function Row({entry, name, facts, onShow, onCopy, onRemove}) {
   ].filter(Boolean);
   return (
     <View style={[styles.item, {borderTopColor: theme.border}]}>
-      <Body style={styles.strong} numberOfLines={2} ellipsizeMode="middle">{name}</Body>
+      <Body style={styles.strong}>{name}</Body>
       {facts.map(fact => <Small key={fact}>{fact}</Small>)}
       {entry.removing && <Small accessibilityLiveRegion="polite">{t('links.removing')}</Small>}
       <View style={styles.actions}>
@@ -168,7 +168,7 @@ function One({id, sharing, resend, onBack, notify}) {
     <Screen>
       <PageHeader title={t(inbox ? 'links.receiveName' : 'links.rowTitle')} onBack={onBack} />
       <Card>
-        {!!link && <Body style={styles.strong} numberOfLines={2} ellipsizeMode="middle">{linkName(link, t)}</Body>}
+        {!!link && <Body style={styles.strong}>{linkName(link, t)}</Body>}
         {(link ? linkFacts(link, t, language, now) : inbox ? inboxFacts(inbox, t, language, now) : [t('links.ended.gone')])
           .map(fact => <Small key={fact}>{fact}</Small>)}
         {!!entry && !entry.end && !!address && (
@@ -191,9 +191,9 @@ function One({id, sharing, resend, onBack, notify}) {
 function NewReceiveLink({sharing, onMade, onBack}) {
   const t = useT();
   const {language} = useLanguage();
-  const {limit, local} = linksOf(sharing);
+  const {most: allowed, local} = linksOf(sharing);
   const [seconds, setSeconds] = useState(DAY);
-  const [most, setMost] = useState(() => usualRoom(limit));
+  const [most, setMost] = useState(() => usualRoom(allowed));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
   const make = async () => {
@@ -206,7 +206,7 @@ function NewReceiveLink({sharing, onMade, onBack}) {
       setBusy(false);
     }
   };
-  const sizes = roomChoices(limit).map(([bytes, isAll]) => {
+  const sizes = roomChoices(allowed).map(([bytes, isAll]) => {
     const size = formatBytes(bytes, language);
     return {value: bytes, label: isAll ? t('links.receiveAll', {size}) : size};
   });

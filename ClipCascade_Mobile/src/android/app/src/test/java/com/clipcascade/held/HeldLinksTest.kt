@@ -46,7 +46,7 @@ class HeldLinksTest {
         fun comeOn(hasLinks: Boolean = true) = apply {
             login.isConnected = true
             login.tell = held::look
-            held.connected(server.accountBytes, hasLinks)
+            held.connected(server.room(hasLinks))
             until("the server was asked") { held.links() !is JsonNull }
         }
 
@@ -336,16 +336,24 @@ class HeldLinksTest {
         assertEquals("b", here.request().text("name"))
     }
 
-    /** What a visitor says about the size is shown nowhere. */
+    /** What a visitor says about the size is shown nowhere, and nothing is saved when it is not true. */
     @Test fun aLieAboutTheSize() {
         val here = Phone("here").comeOn()
-        val id = server.Visitor(here.held.linkAddress(here.inbox())!!).send("x", Memory(bytes(2_000_000), "a")) { own, note ->
-            own.seal(HeldNote(note.key, note.name, 9, 9, 5, note.from))
+        val visitor = server.Visitor(here.held.linkAddress(here.inbox())!!)
+        var wrote = false
+        here.shelf.writing = { wrote = true }
+        for ((count, bytes) in listOf(9 to 2_000_000L, 1 to 5L)) {
+            val id = visitor.send("x", Memory(bytes(2_000_000), "a")) { own, note ->
+                own.seal(HeldNote(note.key, note.name, count, 0, bytes, note.from))
+            }
+            until("somebody is asked") { here.rows("requests").singleOrNull()?.text("id") == id }
+            assertEquals(server.parcels[id]!!.plainBytes, here.request().number("bytes"))
+            here.held.accept(id)
+            until("it is refused") { server.parcels[id]!!.state == "damaged" }
+            assertEquals("damaged", here.transfer().text("outcome"))
         }
-        assertEquals(server.parcels[id]!!.plainBytes, here.request().number("bytes"))
-        here.held.accept(id)
-        here.ends("done")
-        assertEquals(here.transfer().number("total"), here.transfer().number("moved"))
+        assertFalse(wrote)
+        assertTrue(here.shelf.saved.isEmpty())
     }
 
     @Test fun aTapCountsDuringAPause() {
@@ -409,7 +417,7 @@ class HeldLinksTest {
     @Test fun whyThereIsNoReceiveLink() {
         val here = Phone("here").comeOn()
         val answers = LinkedBlockingQueue<Pair<String?, String?>>()
-        here.held.makeInbox(3600, server.accountBytes + 1) { id, reason -> answers.put(id to reason) }
+        here.held.makeInbox(3600, here.state().number("most")!! + 1) { id, reason -> answers.put(id to reason) }
         assertEquals(null to "tooLarge", answers.poll(10, TimeUnit.SECONDS))
         server.fault = { if (it.path == "/inboxes") Fault.BEFORE else null }
         here.held.makeInbox(3600, 1) { id, reason -> answers.put(id to reason) }
@@ -448,7 +456,7 @@ class HeldLinksTest {
         }
         here.linkVault.server = "http://localhost.example.org"
         assertEquals("plain", here.state().text("problem"))
-        here.held.connected(0)
+        here.held.connected(HeldRoom(0, 0, 0, true))
         assertEquals("off", here.state().text("problem"))
         here.held.connected(null)
         assertEquals("server", here.state().text("problem"))
@@ -460,5 +468,14 @@ class HeldLinksTest {
         here.held.makeLink(listOf(Memory(bytes(10), "a")), null, 3600, 0)
         here.ends("heldOff")
         until("nothing is kept") { "\"secret\"" !in here.linkVault.text!! }
+    }
+
+    @Test fun whatIsTooLargeForALinkIsSaidWithItsLimit() {
+        server.linkBytes = 1_000
+        val here = Phone("here").comeOn()
+        here.held.makeLink(listOf(Memory(bytes(2_000), "a")), null, 3600, 0)
+        here.ends("heldTooLarge")
+        assertEquals(1_000L, here.transfer().number("limit"))
+        assertEquals(listOf(server.accountBytes, server.inboxBytes), listOf("limit", "most").map(here.state()::number))
     }
 }

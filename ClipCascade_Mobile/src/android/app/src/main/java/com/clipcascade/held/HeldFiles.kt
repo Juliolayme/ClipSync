@@ -40,6 +40,20 @@ internal class HeldLimits(
     val report: Long = 500,
 )
 
+/** What the server has room for, in bytes: for an account, in one download link, and through one receive link. */
+internal class HeldRoom(val account: Long, val link: Long, val inbox: Long, val hasLinks: Boolean) {
+    companion object {
+        /** Null when the server is too old to say. */
+        fun read(held: JsonElement?): HeldRoom? {
+            if (held !is JsonObject) return null
+            return HeldRoom(
+                held.number("accountBytes") ?: return null, held.number("linkBytes") ?: return null, held.number("inboxBytes") ?: return null,
+                held["links"] == JsonPrimitive(true),
+            )
+        }
+    }
+}
+
 /** [HELD]: all of it is on the server, which waits for the other device. [BLOCKED]: nothing may come now, because sync is paused. */
 internal enum class HeldPhase { WAITING, MOVING, PAUSED, HELD, CANCELLING, BLOCKED }
 
@@ -83,7 +97,7 @@ internal class HeldTransfer(
     }
 
     /** [isThere]: the other device is on, but has not taken it yet. */
-    fun toJson(limits: HeldLimits, accountBytes: Long, isThere: Boolean): JsonObject = buildJsonObject {
+    fun toJson(limits: HeldLimits, limit: Long, isThere: Boolean): JsonObject = buildJsonObject {
         put("id", id)
         put("since", since)
         put("outgoing", outgoing)
@@ -109,7 +123,7 @@ internal class HeldTransfer(
         put("kind", kind)
         put("folder", folder)
         put("used", usedBytes)
-        put("limit", accountBytes)
+        put("limit", limit)
     }
 
     private companion object {
@@ -164,15 +178,12 @@ internal class HeldFiles(
     private var isConnected = false
     private var isKnown = false
 
-    /** What the account may keep there. Null: the server is too old. */
-    private var accountBytes: Long? = null
+    /** Null: the server is too old. */
+    private var room: HeldRoom? = null
     private var devices = emptyList<HeldDevice>()
     private var forMe = emptyList<HeldEntry>()
     private var isUsedUp = false
     private val transfers = LinkedHashMap<String, HeldTransfer>()
-
-    /** Whether the server has links. */
-    private var hasLinks = false
 
     /** What a stranger has sent. The size is what the server says. [note] is null when it does not open. */
     private class Request(val note: HeldNote?, val bytes: Long)
@@ -187,28 +198,27 @@ internal class HeldFiles(
     private var closed = false
 
     private val problem get() = when {
-        accountBytes == null -> "server"
-        accountBytes == 0L -> "off"
+        room == null -> "server"
+        room?.account == 0L -> "off"
         accountKey == null -> "encryption"
         else -> null
     }
 
     /** Links have keys of their own, so they need no encryption of the account. */
     private val linkProblem get() = when {
-        accountBytes == null -> "server"
-        accountBytes == 0L -> "off"
-        !hasLinks -> "links"
+        room == null -> "server"
+        room?.account == 0L -> "off"
+        room?.hasLinks == false -> "links"
         else -> links.problem
     }
 
     /* The connection */
 
-    /** [accountBytes] is null for a server that does not know about this. */
-    fun connected(accountBytes: Long?, hasLinks: Boolean = false) {
+    /** [room] is null for a server that does not know about this. */
+    fun connected(room: HeldRoom?) {
         synchronized(lock) {
             isConnected = true
-            this.accountBytes = accountBytes
-            this.hasLinks = hasLinks
+            this.room = room
             left.clear()
             lock.notifyAll()
         }
@@ -285,7 +295,7 @@ internal class HeldFiles(
             val moving = synchronized(lock) { transfers.values.filter { it.outcome == null }.map { it.id } }
             val known = try { links.known() - moving.toSet() } catch (_: IOException) { null }
             // A server that was switched off has thrown everything away. An older one knows nothing, also not that something is gone.
-            val list = synchronized(lock) { accountBytes }?.let { if (it > 0) asking.list() else HeldList() }
+            val list = synchronized(lock) { room }?.let { if (it.account > 0) asking.list() else HeldList() }
             synchronized(lock) {
                 isKnown = true
                 this.devices = devices
@@ -614,7 +624,7 @@ internal class HeldFiles(
             }
             transfer.folder = storage.folder
             synchronized(lock) { add(transfer) }
-            val unpacker = Unpacker(entry.plainBytes, storage)
+            val unpacker = Unpacker(entry.plainBytes, storage, note.takeIf { isAsked })
             val front = entry.plainBytes - bytes
             val course = object : Course {
                 override fun goesOn() = transfer.outcome == null && (isAsked || host.receivesIn() == 0L)
@@ -804,7 +814,8 @@ internal class HeldFiles(
         val more = synchronized(lock) {
             if (!isKnown) return JsonNull
             mapOf(
-                "problem" to JsonPrimitive(linkProblem), "limit" to JsonPrimitive(accountBytes ?: 0),
+                "problem" to JsonPrimitive(linkProblem), "limit" to JsonPrimitive(room?.account ?: 0),
+                "most" to JsonPrimitive(room?.inbox ?: 0),
                 "requests" to buildJsonArray {
                     for ((id, request) in requests) {
                         val note = request.note
@@ -851,8 +862,12 @@ internal class HeldFiles(
 
     fun transfers(): List<JsonObject> = synchronized(lock) {
         val there = devices.filter { it.isConnected }.mapTo(HashSet()) { it.id }
-        transfers.values.map { it.toJson(limits, accountBytes ?: 0, it.to in there) }
+        transfers.values.map { it.toJson(limits, limitOf(it), it.to in there) }
     }
+
+    /** What [transfer] was too large for, when it was. */
+    private fun limitOf(transfer: HeldTransfer) =
+        (if (transfer.kind == HeldEntry.LINK && transfer.outcome == Outcome.HELD_TOO_LARGE) room?.link else room?.account) ?: 0
 
     @Volatile private var reportedAt = 0L
 
