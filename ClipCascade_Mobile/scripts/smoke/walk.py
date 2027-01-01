@@ -4285,6 +4285,59 @@ class Walk:
             print(adb("install", "-r", "-d", before, timeout=180).decode(errors="replace").strip()[-200:])
             self.measure_this_app("before")
 
+    def a_tap_on_a_tab_copies_nothing(self):
+        """Looks for what once put Android's preview of a copy on the screen while only tabs were tapped."""
+        shell("input", "keyevent", "3")
+        for number in range(300):
+            self.peer.send(f"Mục số {number}. " + "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà. " * (1 + number % 4))
+            if number % 10 == 9:
+                time.sleep(1)
+        time.sleep(90)
+        for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+            shell("settings", "put", "global", setting, "1")
+
+        def picture():
+            raw = adb("exec-out", "screencap")
+            width, height = struct.unpack("<II", raw[:8])
+            header = len(raw) - width * height * 4
+            rows = b"".join(b"\0" + b"".join(raw[header + (y * width + x) * 4:][:3] for x in range(0, width - 3, 4)) for y in range(0, height - 3, 4))
+            return "SCREEN data:image/png;base64," + base64.b64encode(png(len(range(0, width - 3, 4)), len(range(0, height - 3, 4)), rows)).decode()
+
+        for attempt in range(14):
+            shell("am", "force-stop", APP)
+            launch()
+            wait_for(t("tab.history"), timeout=90)
+            wait_for(t("sync.connected"), timeout=90)
+            swipe_preview_away()
+            places = {tab: wait_for(t(f"tab.{tab}")).center for tab in ("home", "history", "settings")}
+            shell("logcat", "-c")
+            shell("input", "tap", *map(str, places["history"]))
+            time.sleep(3)
+            seen = []
+            for swipe in range(20):
+                shell("input", "swipe", "540", *(("1700", "540", "500") if swipe < 10 else ("600", "540", "1800")), "200")
+                time.sleep(0.25)
+            steps = [("scrolled", picture())]
+            if "ClipboardOverlay" in shell("dumpsys", "window", "windows"):
+                seen.append("scrolling")
+            for tab in () if seen else ("home", "history", "settings", "history", "home", "history"):
+                shell("input", "tap", *map(str, places[tab]))
+                time.sleep(1.2)
+                steps.append((f"tapped {tab}", picture()))
+                if "ClipboardOverlay" in shell("dumpsys", "window", "windows"):
+                    seen.append(tab)
+                    break
+            print(f"attempt {attempt}: something was copied after {seen or 'nothing'}", flush=True)
+            if seen:
+                for what, image in steps:
+                    print(what)
+                    print(image)
+                print_nodes(read_nodes())
+                log = adb("logcat", "-d").decode(errors="replace").splitlines()
+                print("\n".join(line[:260] for line in log if re.search(r"ReactNativeJS|[Cc]lipboard|ClipLook|ClipCascade", line))[-6000:])
+                problem("A tap on a tab, or the scrolling before it, copied something")
+                swipe_preview_away()
+
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
 
@@ -5317,6 +5370,7 @@ class Walk:
         the_sign_in_in_the_new_look,
     ]
     PARTS["smooth"] = [sign_in_and_start_sync, scrolling_is_compared_with_the_app_before]
+    PARTS["taps"] = [sign_in_and_start_sync, a_tap_on_a_tab_copies_nothing]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
