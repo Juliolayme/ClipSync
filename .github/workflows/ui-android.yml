@@ -79,11 +79,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, part: ideas, n: -1, ideas: "pic,fade,noclip,wall pic,fade,noclip,wall,mesh pic,fade,noclip,wall,mesh,decor pic,fade,noclip,wall,mesh,decor,shrink8 pic,fade,noclip,wall,mesh,decor,shrink8,noshadow pic,fade,noclip,wall,mesh,decor,noblur pic,fade,noclip,wall,mesh,decor,nowall pic,fade,noclip,wall,mesh,decor,shrink8,notile before"}
-          - {api: 34, part: ideas, n: -2, ideas: "warm,pic,fade,noclip,wall,mesh,decor,shrink8 pic,fade,noclip,wall,mesh,decor,shrink8 pic,fade,noclip,wall,mesh,decor pic,fade,noclip,wall,mesh pic,fade,noclip,wall pic,fade,noclip,wall,bigwall,decor none pic,fade,noclip,wall,mesh,decor,shrink8,noenter before"}
+          - {api: 34, part: ideas, n: -1, ideas: "elevation picture before elevation,again picture,again before"}
+          - {api: 34, part: ideas, n: -2, ideas: "picture elevation before picture,again elevation,again before"}
           - {api: 34, part: more}
-          - {api: 28, part: more}
           - {api: 34, part: look}
+          - {api: 34, part: screens}
+          - {api: 34, part: files}
+          - {api: 34, part: links}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

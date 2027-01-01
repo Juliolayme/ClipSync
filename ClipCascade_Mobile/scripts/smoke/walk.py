@@ -4684,10 +4684,13 @@ class Walk:
         for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
             shell("settings", "put", "global", setting, "1")
         ideas = os.environ["IDEAS"].split()
+        now = str(OUT.parent / "now.apk")
+        print(adb("pull", shell("pm", "path", APP).strip().split("package:", 1)[1].splitlines()[0], now, timeout=180).decode(errors="replace").strip()[-200:])
         for number, idea in enumerate(ideas):
-            if idea == "before":
-                print(adb("install", "-r", "-d", os.environ["APK_BEFORE"], timeout=180).decode(errors="replace").strip()[-200:])
-            shell("setprop", "debug.clip.look", "none" if idea == "before" else idea)
+            is_before = idea.startswith("before")
+            if is_before or number and ideas[number - 1].startswith("before"):
+                print(adb("install", "-r", "-d", os.environ["APK_BEFORE"] if is_before else now, timeout=180).decode(errors="replace").strip()[-200:])
+            shell("setprop", "debug.clip.look", idea)
             shell("am", "force-stop", APP)
             launch()
             wait_for(t("tab.history"), timeout=90)
