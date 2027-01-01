@@ -3109,7 +3109,8 @@ class Walk:
 
         for number in ("", " (1)", " (2)"):
             open_tab("share")
-            partner.do("pause", ms=1000 if number else 0)
+            # Android's tool reads a screen only when nothing on it has changed for a second. The third one has to be read on the way.
+            partner.do("pause", ms={"": 0, " (1)": 1000, " (2)": 2500}[number])
             partner.do("sendFolder", folder=folder)
             wait_for(t("pair.offerIn"))
             time.sleep(1)
@@ -4215,6 +4216,7 @@ class Walk:
         return False
 
     def measure_this_app(self, name):
+        shell("setprop", "log.tag.ClipCascadeTime", "DEBUG")
         for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
             shell("settings", "put", "global", setting, "1")
         shell("am", "force-stop", APP)
@@ -4223,6 +4225,7 @@ class Walk:
         wait_for(t("sync.connected"), timeout=90)
         time.sleep(5)
         places = {tab: wait_for(t(f"tab.{tab}")).center for tab in ("home", "history", "settings")}
+        known = len(self.times("open the history"))
 
         def go(tab):
             shell("input", "tap", *map(str, places[tab]))
@@ -4250,6 +4253,7 @@ class Walk:
                 launch()
                 time.sleep(5)
                 self.says_who_copied(f"{name}, back in the app")
+        print(f"MEASURED {name}, opening the history, ms:", sorted(self.times("open the history")[known:]))
         go("home")
         time.sleep(4)
         self.measured(f"{name}, ten seconds of rest", lambda: time.sleep(10))
