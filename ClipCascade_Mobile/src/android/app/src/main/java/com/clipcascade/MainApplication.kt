@@ -8,6 +8,7 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeHost
 import com.facebook.react.ReactPackage
+import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.load
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
@@ -40,6 +41,8 @@ class MainApplication : Application(), ReactApplication {
     AndroidHomeServer.install(this)
     ServerTls.install()
     SoLoader.init(this, OpenSourceMergedSoMapping)
+    // By this name in theme.js, with all its weights. Letters that it lacks come from Android's own.
+    ReactFontManager.getInstance().addCustomFont(this, "Be Vietnam Pro", R.font.be_vietnam_pro)
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       load()
     }

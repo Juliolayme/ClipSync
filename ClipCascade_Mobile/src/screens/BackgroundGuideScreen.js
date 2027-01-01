@@ -3,7 +3,7 @@
 import {useRef, useState} from 'react';
 import {Alert, Linking, NativeModules, ScrollView, StyleSheet, Text, View} from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
-import {Banner, Body, Button, Card, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
+import {Banner, Body, Button, Card, PageHeader, Screen, Small, TextButton} from '../components/ui';
 import {useT} from '../I18n';
 import {useTheme} from '../theme';
 
@@ -90,10 +90,7 @@ export default function BackgroundGuideScreen({onBack}) {
   const [copied, setCopied] = useState('');
   return (
     <Screen>
-      <View style={styles.header}>
-        <IconButton icon="back" label={t('common.back')} color={theme.text} onPress={onBack} />
-        <Heading style={styles.title}>{t('guide.title')}</Heading>
-      </View>
+      <PageHeader title={t('guide.title')} onBack={onBack} />
       <Body muted style={styles.gap}>{t('guide.intro')}</Body>
       <Banner tone="warn">{t('guide.warning')}</Banner>
       <Card title={t('guide.adbTitle')}>
@@ -102,7 +99,7 @@ export default function BackgroundGuideScreen({onBack}) {
           <View key={step} style={styles.step}>
             <Body>{t(step)}</Body>
             <Small>{t(`${step}Help`)}</Small>
-            <ScrollView horizontal style={[styles.command, {backgroundColor: theme.inset, borderColor: theme.border}]}>
+            <ScrollView horizontal style={[styles.command, {backgroundColor: theme.inset}]}>
               <Text selectable style={[styles.commandText, {color: theme.text}]}>{command}</Text>
             </ScrollView>
             <TextButton
@@ -122,10 +119,8 @@ export default function BackgroundGuideScreen({onBack}) {
 }
 
 const styles = StyleSheet.create({
-  header: {flexDirection: 'row', alignItems: 'center', marginLeft: -12},
-  title: {flex: 1},
   gap: {marginTop: 8},
   step: {marginTop: 16},
-  command: {borderWidth: 1, borderRadius: 8, marginTop: 8},
-  commandText: {fontSize: 12, lineHeight: 20, padding: 12, fontFamily: 'monospace'},
+  command: {borderRadius: 14, marginTop: 8},
+  commandText: {fontSize: 13, lineHeight: 20, padding: 14, fontFamily: 'monospace'},
 });

@@ -1,0 +1,255 @@
+package com.clipcascade.look
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.Shader
+import android.os.Build
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.view.ViewTreeObserver
+import androidx.annotation.RequiresApi
+import com.facebook.react.views.view.ReactViewGroup
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.min
+
+/**
+ * One surface of the look, with its rim of light. `kind`:
+ * - tile, raised: lies on the page. A see-through colour and never a blur, so that long lists stay quick.
+ * - glass: floats over the page and blurs it, see GlassHost. A plain pane where that is not wanted or not possible.
+ * - accent, danger: a button in full colour.
+ * - ball: the state on the first screen, in the colour `tone`.
+ */
+internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObserver.OnPreDrawListener {
+    private companion object {
+        const val BLUR_DP = 26f // as in CSS: the standard deviation
+        const val SHRINK = 4 // A blurred picture needs no more points than this. It saves most of the work.
+    }
+
+    var kind = "tile"
+        set(value) {
+            field = value
+            change()
+            takePart()
+        }
+    var corner = 0f
+        set(value) { field = value; change() }
+    var isDark = false
+        set(value) { field = value; change() }
+    var tone = Color.TRANSPARENT
+        set(value) { field = value; change() }
+
+    /** Lies over a darkened page. */
+    var dims = false
+        set(value) { field = value; change() }
+
+    /** Without a shadow, for example while a button is switched off. */
+    var isFlat = false
+        set(value) { field = value; change() }
+
+    private val dp = resources.displayMetrics.density
+    private val area = RectF()
+    private val edge = RectF()
+    private val shape = Path()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private var radius = 0f
+    private var isStale = true
+
+    private var blurred: RenderNode? = null
+    private var effectFor: Boolean? = null
+    private val here = IntArray(2)
+    private val behind = IntArray(2)
+    private var drawnX = 0
+    private var drawnY = 0
+    private var host: GlassHost? = null
+
+    init {
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, min(corner * dp, min(view.width, view.height) / 2f))
+            }
+        }
+    }
+
+    private fun change() {
+        isStale = true
+        val lift = if (isFlat) 0f else when (kind) { "glass" -> 10f; "accent" -> 5f; else -> 0f }
+        elevation = lift * dp
+        if (lift > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val shades = Look.shades(isDark)
+            val color = if (kind == "accent") shades.accent else shades.shadow
+            outlineSpotShadowColor = color
+            outlineAmbientShadowColor = color
+        }
+        invalidateOutline()
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        isStale = true
+        invalidateOutline()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        takePart()
+    }
+
+    override fun onDetachedFromWindow() {
+        leave()
+        super.onDetachedFromWindow()
+    }
+
+    private fun takePart() {
+        leave()
+        if (kind != "glass" || !isAttachedToWindow) return
+        viewTreeObserver.addOnPreDrawListener(this)
+        host = GlassHost.current?.also { it.add(this) }
+    }
+
+    private fun leave() {
+        viewTreeObserver.removeOnPreDrawListener(this)
+        host?.remove(this)
+        host = null
+    }
+
+    // A sheet that rises shows another part of the page at every step.
+    override fun onPreDraw(): Boolean {
+        if (host == null) host = GlassHost.current?.also { it.add(this) }
+        if (Look.blurs) {
+            getLocationInWindow(here)
+            if (here[0] != drawnX || here[1] != drawnY) {
+                drawnX = here[0]
+                drawnY = here[1]
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (width > 0 && height > 0) {
+            if (isStale) prepare()
+            if (kind != "glass") canvas.drawRoundRect(area, radius, radius, fill)
+            else if (!drawBlurred(canvas)) canvas.drawPath(shape, fill.apply { color = Look.shades(isDark).plain })
+            val round = (radius - rim.strokeWidth / 2).coerceAtLeast(0f)
+            canvas.drawRoundRect(edge, round, round, rim)
+        }
+        super.dispatchDraw(canvas)
+    }
+
+    private fun prepare() {
+        isStale = false
+        val shades = Look.shades(isDark)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        area.set(0f, 0f, w, h)
+        radius = min(corner * dp, min(w, h) / 2)
+        shape.reset()
+        shape.addRoundRect(area, radius, radius, Path.Direction.CW)
+        fill.shader = null
+        when (kind) {
+            "tile" -> fill.color = shades.tile
+            "raised" -> fill.color = shades.raised
+            "danger" -> fill.color = 0xFFB3261E.toInt()
+            "accent" -> {
+                fill.color = Color.BLACK
+                fill.shader = LinearGradient(0f, -0.6f * h, 0f, 0.62f * h, shades.accentTop, shades.accent, Shader.TileMode.CLAMP)
+            }
+            "ball" -> {
+                fill.color = Color.BLACK
+                fill.shader = ball(w, h)
+            }
+        }
+        val isButton = kind == "accent" || kind == "danger"
+        val colors = if (isButton) intArrayOf(0xBFFFFFFF.toInt(), 0x0DFFFFFF, 0x0DFFFFFF, 0x4DFFFFFF)
+            else intArrayOf(shades.rim[0], shades.rim[1], shades.rim[1], shades.rim[2])
+        // From the upper left to the lower right, a little steeper than 45 degrees.
+        val dx = 0.42f
+        val dy = 0.91f
+        val half = (w * dx + h * dy) / 2
+        rim.strokeWidth = dp
+        rim.shader = LinearGradient(
+            w / 2 - dx * half, h / 2 - dy * half, w / 2 + dx * half, h / 2 + dy * half,
+            colors, floatArrayOf(0f, 0.38f, 0.62f, 1f), Shader.TileMode.CLAMP,
+        )
+        edge.set(area)
+        edge.inset(dp / 2, dp / 2)
+    }
+
+    private fun ball(w: Float, h: Float): Shader {
+        val x = 0.32f * w
+        val y = 0.22f * h
+        fun white(alpha: Int) = Color.argb(alpha, 255, 255, 255)
+        val colors = if (isDark) intArrayOf(white(102), Look.mix(tone, 0.30f, white(13)), Look.mix(tone, 0.46f, 0))
+            else intArrayOf(white(242), Look.mix(tone, 0.22f, white(140)), Look.mix(tone, 0.42f, white(102)))
+        return RadialGradient(x, y, hypot(w - x, h - y), colors, floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    private fun drawBlurred(canvas: Canvas): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !Look.blurs || !canvas.isHardwareAccelerated) return false
+        val page = host?.content ?: return false
+        return try {
+            blur(canvas, page)
+            true
+        } catch (error: RuntimeException) {
+            Look.gaveUp(error)
+            host?.invalidate()
+            false
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun blur(canvas: Canvas, page: RenderNode) {
+        val shades = Look.shades(isDark)
+        val deviation = BLUR_DP * dp / SHRINK
+        val margin = ceil(BLUR_DP * dp * 2).toInt()
+        val node = blurred ?: RenderNode("glass").also { blurred = it }
+        if (effectFor != isDark) {
+            effectFor = isDark
+            // Android turns a radius into a standard deviation this way.
+            val spread = (deviation - 0.5f) / 0.57735f
+            node.setRenderEffect(RenderEffect.createColorFilterEffect(
+                ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(shades.saturation) }),
+                RenderEffect.createBlurEffect(spread, spread, Shader.TileMode.CLAMP),
+            ))
+        }
+        getLocationInWindow(here)
+        host?.getLocationInWindow(behind)
+        drawnX = here[0]
+        drawnY = here[1]
+        val w = (width + 2 * margin) / SHRINK + 1
+        val h = (height + 2 * margin) / SHRINK + 1
+        node.setPosition(0, 0, w, h)
+        val recording = node.beginRecording(w, h)
+        try {
+            recording.drawColor(shades.ground)
+            recording.scale(1f / SHRINK, 1f / SHRINK)
+            recording.translate((margin - here[0] + behind[0]).toFloat(), (margin - here[1] + behind[1]).toFloat())
+            recording.drawRenderNode(page)
+        } finally {
+            node.endRecording()
+        }
+        val saved = canvas.save()
+        canvas.clipPath(shape)
+        canvas.translate(-margin.toFloat(), -margin.toFloat())
+        canvas.scale(SHRINK.toFloat(), SHRINK.toFloat())
+        canvas.drawRenderNode(node)
+        canvas.restoreToCount(saved)
+        if (dims) canvas.drawPath(shape, fill.apply { color = shades.scrim })
+        canvas.drawPath(shape, fill.apply { color = shades.glass })
+    }
+}

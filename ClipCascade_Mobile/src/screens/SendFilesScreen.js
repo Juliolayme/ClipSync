@@ -165,12 +165,14 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
         {files.length > 0 ? <ChosenFiles files={files} /> : folder ? <ChosenFolder folder={folder} /> : <Body muted>{t('share.filesText')}</Body>}
         <Button
           kind={chosen ? 'plain' : 'accent'}
+          icon="file"
           label={reading ? t('share.reading') : files.length ? t('share.pickOthers') : t('share.pick')}
           busy={reading}
           disabled={busy}
           onPress={() => choose(pickFiles)}
         />
         <Button
+          icon="folder"
           label={counted === null ? t(folder ? 'share.pickOtherFolder' : 'share.pickFolder')
             : counted > 0 ? t('share.countingSoFar', {count: counted}) : t('share.counting')}
           busy={counted !== null}
@@ -198,6 +200,7 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
         {toDevice && state === 'ready' && sharing.devices.map((device, index) => (
           <Fragment key={device.id}>
             <Button
+              icon={device.kind === 'android' ? 'phone' : 'computer'}
               label={t('share.sendTo', {device: `${device.name || t('share.unnamed')}${KINDS[device.kind] ? ` (${KINDS[device.kind]})` : ''}`})}
               disabled={!chosen || busy || !!problems[index]}
               onPress={() => send(device)}
@@ -214,7 +217,7 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
         )}
         {!!onByCode && !folder && (
           <>
-            <Button label={t('pair.toSomeone')} disabled={!ready || reading} onPress={byCode} />
+            <Button icon="share" label={t('pair.toSomeone')} disabled={!ready || reading} onPress={byCode} />
             <Small style={styles.help}>{t('pair.toSomeoneHelp')}</Small>
           </>
         )}

@@ -123,6 +123,23 @@ test('a link is shown before and after, and the clean one becomes an item of its
   await gone(en['clean.nothing']);
 });
 
+test('the sheet of an item keeps the page behind it out of reach and goes with Back', async () => {
+  await openHistory({content: 'one'}, {content: 'two'});
+  const reach = () => app.root.findAll(node => node.type === 'ClipGlassHost')[0].props.importantForAccessibility;
+  expect(reach()).toBe('auto');
+  await press(en['history.more'], 1);
+  expect(buttons(en['history.copy'])).toHaveLength(1);
+  expect(reach()).toBe('no-hide-descendants');
+  expect(await back()).toBe(true);
+  await until(() => buttons(en['history.copy']).length === 0, 'the sheet to go');
+  expect(reach()).toBe('auto');
+  expect(texts()).toContain(en['history.title']); // Back took the sheet away and not the page.
+  await press(en['history.more'], 1);
+  await press(en['history.copy']);
+  expect(phone.clipboard).toEqual(['one']);
+  await until(() => buttons(en['history.copy']).length === 0, 'the sheet to go');
+});
+
 test('cleaning is offered for a web address only, and a signed one stays whole', async () => {
   await openHistory({content: `see ${LINK}`}, {content: 'https://a.b/?token=1&utm_source=x'});
   await press(en['history.more'], 1);
@@ -190,6 +207,7 @@ test('write, copy, move, change and delete snippets', async () => {
   await type(en['snippets.fieldText'], 'Số 7 Đường Láng');
   await press(en['snippets.save']);
   await shows('Số 7 Đường Láng');
+  await press(en['history.more'], 0);
   await press(en['snippets.delete']);
   expect(saved()).toHaveLength(2);
   await answer(en['snippets.delete']);

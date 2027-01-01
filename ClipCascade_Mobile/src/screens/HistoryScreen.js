@@ -1,8 +1,10 @@
 import {memo, useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Alert, FlatList, Image, StyleSheet, View} from 'react-native';
-import {Banner, Body, Button, Card, Heading, IconButton, SearchField, Small, Tabs, TextButton} from '../components/ui';
+import {Alert, FlatList, Image, StyleSheet, View} from 'react-native';
+import {
+  Banner, Body, Bones, Button, Heading, IconButton, Kind, Nothing, SearchField, Small, Tabs, TextButton, usePageStyle,
+} from '../components/ui';
 import Icon from '../components/Icon';
-import ListRow, {listStyle} from '../components/ListRow';
+import ListRow from '../components/ListRow';
 import CleanLinkScreen from './CleanLinkScreen';
 import SnippetsScreen, {SnippetEditor, SnippetFiller} from './SnippetsScreen';
 import {
@@ -14,12 +16,11 @@ import {isLink} from '../LinkCleaner';
 import {newSnippetId, readDraft} from '../Snippets';
 import {MAX_TEXT, lengthOf} from '../SnippetRules';
 import {useT} from '../I18n';
-import {TOUCH, useTheme} from '../theme';
+import {useTheme} from '../theme';
 
 const PREVIEW_LENGTH = 400;
 
 function Preview({entry}) {
-  const t = useT();
   const theme = useTheme();
   const [uri, setUri] = useState('');
   useEffect(() => {
@@ -28,20 +29,20 @@ function Preview({entry}) {
     return () => { active = false; };
   }, [entry.id]);
   return (
-    <View style={styles.imageRow}>
-      <View style={[styles.thumbnail, {backgroundColor: theme.inset, borderColor: theme.border}]}>
-        {uri
-          ? <Image source={{uri}} style={styles.thumbnailImage} resizeMode="contain" accessible={false} />
-          : <Icon name="image" color={theme.muted} />}
-      </View>
-      <Body style={styles.imageText}>
-        {entry.width ? t('history.imageSize', {width: entry.width, height: entry.height}) : t('history.image')}
-      </Body>
+    <View style={[styles.thumbnail, {backgroundColor: theme.inset}]}>
+      {uri
+        ? <Image source={{uri}} style={styles.thumbnailImage} resizeMode="cover" accessible={false} />
+        : <Icon name="image" color={theme.muted} />}
     </View>
   );
 }
 
-const Row = memo(function Row({entry, now, copied, open, onCopy, onPin, onOpen, onClean, onKeep, onDelete}) {
+const kindOf = entry => (isLink(entry.text) ? 'link' : 'text');
+const wordsOf = (entry, t) => (entry.type !== 'image' ? entry.text.slice(0, PREVIEW_LENGTH)
+  : entry.width ? t('history.imageSize', {width: entry.width, height: entry.height}) : t('history.image'));
+
+// Where it comes from and when.
+export function Facts({entry, now, copied}) {
   const t = useT();
   const theme = useTheme();
   const {unit, count} = timeAgo(entry.at, now);
@@ -50,44 +51,97 @@ const Row = memo(function Row({entry, now, copied, open, onCopy, onPin, onOpen, 
     t(`history.${unit}`, {count}),
   ];
   if (entry.whilePaused) facts.push(t('history.whilePaused'));
-  if (entry.pinned) facts.unshift(t('history.pinned'));
   return (
-    <ListRow
-      hint={t('history.copy')}
-      marked={copied}
-      open={open}
-      onPress={() => onCopy(entry)}
-      onMore={() => onOpen(entry.id)}
-      icons={
-        <IconButton
-          icon={entry.pinned ? 'pinned' : 'pin'}
-          label={t(entry.pinned ? 'history.unpin' : 'history.pin')}
-          color={entry.pinned ? theme.link : theme.muted}
-          onPress={() => onPin(entry)}
-        />
-      }
-      actions={open && [
-        entry.type === 'text' && isLink(entry.text) && {label: t('history.cleanLink'), onPress: () => onClean(entry)},
-        entry.type === 'text' && {label: t('history.toSnippet'), onPress: () => onKeep(entry)},
-        {label: t('history.delete'), danger: true, onPress: () => onDelete(entry)},
-      ]}
-    >
-      {entry.type === 'image'
-        ? <Preview entry={entry} />
-        : <Body numberOfLines={3}>{entry.text.slice(0, PREVIEW_LENGTH)}</Body>}
-      <Small color={copied ? theme.ok : theme.muted} style={styles.facts}>
-        {copied ? t('history.copied') : facts.join(' · ')}
-      </Small>
-    </ListRow>
+    <Small color={copied ? theme.ok : theme.muted} style={copied && styles.strong}>
+      {copied ? t('history.copied') : facts.join(' · ')}
+    </Small>
+  );
+}
+
+// One copy on the first screen; `children` stand below the words.
+export function Words({entry, copied, children}) {
+  const t = useT();
+  const theme = useTheme();
+  return (
+    <>
+      {entry.type === 'image' ? <Preview entry={entry} />
+        : <Kind icon={copied ? 'check' : kindOf(entry)} color={copied ? theme.ok : undefined} tone={copied ? theme.found : undefined} />}
+      <View style={styles.full}>
+        <Body numberOfLines={2} style={styles.medium}>{wordsOf(entry, t)}</Body>
+        {children}
+      </View>
+    </>
+  );
+}
+
+// Copies an item again, and sends it on. The first value is the id that was copied just now.
+export function useCopyAgain(notify, resend) {
+  const t = useT();
+  const [copiedId, setCopiedId] = useState('');
+  useEffect(() => {
+    if (!copiedId) return undefined;
+    const timer = setTimeout(() => setCopiedId(''), 5000);
+    return () => clearTimeout(timer);
+  }, [copiedId]);
+  const copy = useCallback(async entry => {
+    try {
+      await copyFromHistory(entry);
+    } catch (error) {
+      notify(t(error?.code === 'IMAGE_TOO_LARGE' ? 'history.imageTooLarge' : 'history.copyFailed'), 'danger');
+      return;
+    }
+    setCopiedId(entry.id);
+    const sent = await resend();
+    notify(t(sent ? 'history.copiedAndSent' : 'history.copiedNotice'), 'ok');
+  }, [notify, resend, t]);
+  return [copiedId, copy];
+}
+
+const Row = memo(function Row({entry, group, now, copied, open, onCopy, onPin, onOpen, onClean, onKeep, onDelete}) {
+  const t = useT();
+  const theme = useTheme();
+  const words = wordsOf(entry, t);
+  return (
+    <>
+      {group && <Heading level="section" style={styles.group}>{t(group)}</Heading>}
+      <ListRow
+        hint={t('history.copy')}
+        marked={copied}
+        open={open}
+        title={words}
+        icon={entry.type === 'image' ? undefined : kindOf(entry)}
+        lead={entry.type === 'image' ? <Preview entry={entry} /> : undefined}
+        onPress={() => onCopy(entry)}
+        onMore={() => onOpen(entry.id)}
+        icons={
+          <IconButton
+            icon={entry.pinned ? 'pinned' : 'pin'}
+            label={t(entry.pinned ? 'history.unpin' : 'history.pin')}
+            color={entry.pinned ? theme.link : theme.muted}
+            onPress={() => onPin(entry)}
+          />
+        }
+        actions={open && [
+          {label: t('history.copy'), icon: 'copy', onPress: () => onCopy(entry)},
+          {label: t(entry.pinned ? 'history.unpin' : 'history.pin'), icon: 'pin', onPress: () => onPin(entry)},
+          entry.type === 'text' && isLink(entry.text) && {label: t('history.cleanLink'), icon: 'link', onPress: () => onClean(entry)},
+          entry.type === 'text' && {label: t('history.toSnippet'), icon: 'text', onPress: () => onKeep(entry)},
+          {label: t('history.delete'), icon: 'trash', danger: true, onPress: () => onDelete(entry)},
+        ]}
+      >
+        <Body numberOfLines={entry.type === 'image' ? 2 : 3} style={styles.medium}>{words}</Body>
+        <Facts entry={entry} now={now} copied={copied} />
+      </ListRow>
+    </>
   );
 });
 
 function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean, onKeep}) {
   const t = useT();
-  const theme = useTheme();
+  const page = usePageStyle();
   const {status, entries} = useHistory();
   const [query, setQuery] = useState('');
-  const [copiedId, setCopiedId] = useState('');
+  const [copiedId, copy] = useCopyAgain(notify, resend);
   const [openId, setOpenId] = useState('');
   const [now, setNow] = useState(Date.now());
 
@@ -96,11 +150,6 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
     return () => clearInterval(timer);
   }, []);
   useEffect(() => { setNow(Date.now()); }, [entries]);
-  useEffect(() => {
-    if (!copiedId) return undefined;
-    const timer = setTimeout(() => setCopiedId(''), 5000);
-    return () => clearTimeout(timer);
-  }, [copiedId]);
 
   const shown = useHistorySearch(entries, query);
 
@@ -125,18 +174,6 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
   const change = useCallback(action => {
     action.catch(() => notify(t('history.changeFailed'), 'danger'));
   }, [notify, t]);
-
-  const copy = useCallback(async entry => {
-    try {
-      await copyFromHistory(entry);
-    } catch (error) {
-      notify(t(error?.code === 'IMAGE_TOO_LARGE' ? 'history.imageTooLarge' : 'history.copyFailed'), 'danger');
-      return;
-    }
-    setCopiedId(entry.id);
-    const sent = await resend();
-    notify(t(sent ? 'history.copiedAndSent' : 'history.copiedNotice'), 'ok');
-  }, [notify, resend, t]);
 
   const pin = useCallback(entry => change(togglePinned(entry.id).then(reason => {
     if (reason && syncPins) notify(t(reason === 'tooMany' ? 'history.pinTooMany' : 'history.pinTooLarge'), 'warn');
@@ -167,26 +204,31 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
   ], {cancelable: true});
 
   const empty = status === 'loading'
-    ? <ActivityIndicator color={theme.link} style={styles.loading} />
+    ? <Bones count={5} label={t('start.loading')} />
     : status === 'unavailable'
       ? (
-        <Card title={t('history.unavailableTitle')}>
-          <Body muted>{t('history.unavailableText')}</Body>
+        <Nothing icon="lock" title={t('history.unavailableTitle')} text={t('history.unavailableText')}>
           <Button label={t('history.retry')} onPress={refreshHistory} />
           <TextButton label={t('history.clear')} danger onPress={clear} />
-        </Card>
+        </Nothing>
       ) : (
-        <Card title={t(query ? 'history.noMatchTitle' : 'history.emptyTitle')}>
-          <Body muted>{t(query ? 'history.noMatchText' : 'history.emptyText')}</Body>
-        </Card>
+        <Nothing
+          icon={query ? 'search' : 'history'}
+          title={t(query ? 'history.noMatchTitle' : 'history.emptyTitle')}
+          text={t(query ? 'history.noMatchText' : 'history.emptyText')}
+        >
+          {!query && <Small style={styles.middle}>{t(syncPins ? 'history.privatePins' : 'history.private')}</Small>}
+        </Nothing>
       );
+  // Pinned items come first. Without any, nothing has to be told apart.
+  const firstOther = shown[0]?.pinned ? shown.findIndex(({pinned}) => !pinned) : -1;
+  const groupOf = index => (index === 0 && shown[0].pinned ? 'history.pinned' : index === firstOther ? 'history.recent' : undefined);
 
   return (
     <FlatList
       data={shown}
       keyExtractor={entry => entry.id}
-      style={{backgroundColor: theme.bg}}
-      contentContainerStyle={listStyle}
+      contentContainerStyle={page}
       onContentSizeChange={drawn}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={10}
@@ -195,11 +237,6 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
       ListHeaderComponent={
         <View>
           {top}
-          <View style={styles.header}>
-            <Heading style={styles.headerTitle}>{t('history.title')}</Heading>
-            {entries.length > 0 && <TextButton label={t('history.clear')} danger onPress={clear} />}
-          </View>
-          <Small>{t(syncPins ? 'history.privatePins' : 'history.private')}</Small>
           {!enabled && (
             <Banner tone="warn" title={t('history.offTitle')}
               action={<TextButton label={t('history.turnOn')} onPress={onEnable} />}>
@@ -209,12 +246,19 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
           {entries.length > 0 && (
             <SearchField label={t('history.search')} clearLabel={t('history.clearSearch')} value={query} onChange={look} />
           )}
+          {entries.length > 0 && (
+            <View style={styles.header}>
+              <Small style={styles.headerText}>{t(syncPins ? 'history.privatePins' : 'history.private')}</Small>
+              <TextButton label={t('history.clear')} danger onPress={clear} />
+            </View>
+          )}
         </View>
       }
       ListEmptyComponent={empty}
-      renderItem={({item}) => (
+      renderItem={({item, index}) => (
         <Row
           entry={item}
+          group={groupOf(index)}
           now={now}
           copied={item.id === copiedId}
           open={item.id === openId}
@@ -276,12 +320,15 @@ export default function HistoryScreen({enabled, syncPins, onEnable, notify, rese
   }), [edit, notify, t, withText]);
 
   const top = (
-    <Tabs
-      label={t('history.parts')}
-      tab={part}
-      tabs={[['history', t('history.partHistory')], ['snippets', t('history.partSnippets')]]}
-      onChange={setPart}
-    />
+    <View>
+      <Heading>{t('history.title')}</Heading>
+      <Tabs
+        label={t('history.parts')}
+        tab={part}
+        tabs={[['history', t('history.partHistory')], ['snippets', t('history.partSnippets')]]}
+        onChange={setPart}
+      />
+    </View>
   );
   return (
     <View style={styles.full}>
@@ -301,14 +348,12 @@ export default function HistoryScreen({enabled, syncPins, onEnable, notify, rese
 const styles = StyleSheet.create({
   full: {flex: 1},
   behind: {display: 'none'},
-  header: {flexDirection: 'row', alignItems: 'center', minHeight: TOUCH, marginTop: 4},
-  headerTitle: {flex: 1},
-  loading: {marginTop: 32},
-  facts: {marginTop: 4},
-  imageRow: {flexDirection: 'row', alignItems: 'center'},
-  thumbnail: {
-    width: 72, height: 72, borderWidth: 1, borderRadius: 8, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
-  },
+  header: {flexDirection: 'row', alignItems: 'center', marginTop: 6, marginLeft: 4},
+  headerText: {flex: 1, marginRight: 12},
+  group: {marginTop: 14, marginHorizontal: 4},
+  medium: {fontWeight: '500'},
+  middle: {textAlign: 'center'},
+  strong: {fontWeight: '600'},
+  thumbnail: {width: 64, height: 48, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center'},
   thumbnailImage: {width: '100%', height: '100%'},
-  imageText: {flex: 1, marginLeft: 12},
 });

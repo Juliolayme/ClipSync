@@ -48,6 +48,6 @@ function QrPicture({text, size, label}) {
 export default memo(QrPicture);
 
 const styles = StyleSheet.create({
-  paper: {backgroundColor: '#ffffff', alignSelf: 'center', borderRadius: 4},
+  paper: {backgroundColor: '#ffffff', alignSelf: 'center', borderRadius: 20},
   dark: {position: 'absolute', backgroundColor: '#000000'},
 });

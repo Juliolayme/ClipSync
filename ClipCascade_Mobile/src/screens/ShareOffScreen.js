@@ -44,7 +44,7 @@ export default function ShareOffScreen({support, silent, onCheck}) {
   return (
     <Screen>
       <Card>
-        <Heading>{t(`shareOff.${why}Title`)}</Heading>
+        <Heading level="page">{t(`shareOff.${why}Title`)}</Heading>
         <Body style={styles.gap} accessibilityLiveRegion="polite">{t(`shareOff.${why}Text`)}</Body>
         {steps.map((step, index) => (
           <View key={step} style={styles.step}>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Be Vietnam Pro, SIL Open Font License 1.1, see assets/licenses/BeVietnamPro-OFL.txt -->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android">
+    <font android:font="@font/be_vietnam_pro_400" android:fontStyle="normal" android:fontWeight="400" />
+    <font android:font="@font/be_vietnam_pro_500" android:fontStyle="normal" android:fontWeight="500" />
+    <font android:font="@font/be_vietnam_pro_600" android:fontStyle="normal" android:fontWeight="600" />
+    <font android:font="@font/be_vietnam_pro_700" android:fontStyle="normal" android:fontWeight="700" />
+</font-family>

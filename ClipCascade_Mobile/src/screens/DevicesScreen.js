@@ -2,8 +2,8 @@
 // them itself: after a sign-in with a QR code its browser is not signed in, and
 // the person may never have typed the password.
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Alert, AppState, Linking, StyleSheet, View} from 'react-native';
-import {Banner, Body, Button, Card, Heading, IconButton, Screen, Small, TextButton} from '../components/ui';
+import {Alert, AppState, Linking, StyleSheet, View} from 'react-native';
+import {Banner, Body, Bones, Button, Card, Kind, PageHeader, Screen, Small, TextButton} from '../components/ui';
 import {deviceDetails, deviceName, listDevices, signOutDevice} from '../SignedInDevices';
 import {useT} from '../I18n';
 import {useTheme} from '../theme';
@@ -17,10 +17,13 @@ function Device({device, now, busy, onSignOut}) {
   const name = deviceName(device, t);
   return (
     <Card>
-      <View accessible>
-        <Body style={styles.name}>{name}</Body>
-        {device.current && <Body color={theme.ok}>{t('devices.this')}</Body>}
-        {deviceDetails(device, t, now).map(line => <Small key={line}>{line}</Small>)}
+      <View accessible style={styles.device}>
+        <Kind icon={device.kind === 'android' ? 'phone' : 'computer'} />
+        <View style={styles.words}>
+          <Body style={styles.name}>{name}</Body>
+          {device.current && <Body color={theme.ok}>{t('devices.this')}</Body>}
+          {deviceDetails(device, t, now).map(line => <Small key={line}>{line}</Small>)}
+        </View>
       </View>
       {!device.current && (
         <TextButton
@@ -28,6 +31,7 @@ function Device({device, now, busy, onSignOut}) {
           accessibilityLabel={t('devices.signOutNamed', {name})}
           danger
           disabled={busy}
+          style={styles.action}
           onPress={() => onSignOut(device, name)}
         />
       )}
@@ -37,7 +41,6 @@ function Device({device, now, busy, onSignOut}) {
 
 export default function DevicesScreen({server, fetchRequest, onSignIn, onBack}) {
   const t = useT();
-  const theme = useTheme();
   const [devices, setDevices] = useState(null);
   const [problem, setProblem] = useState('');
   const [done, setDone] = useState('');
@@ -95,10 +98,7 @@ export default function DevicesScreen({server, fetchRequest, onSignIn, onBack}) 
   const shown = showsAll ? devices || [] : (devices || []).slice(0, SHOWN_AT_FIRST);
   return (
     <Screen>
-      <View style={styles.header}>
-        <IconButton icon="back" label={t('common.back')} color={theme.text} onPress={onBack} />
-        <Heading style={styles.title}>{t('devices.title')}</Heading>
-      </View>
+      <PageHeader title={t('devices.title')} onBack={onBack} />
       <Body muted style={styles.gap}>{t('devices.intro')}</Body>
       {!!done && (
         <Banner tone="ok" title={done}
@@ -114,10 +114,7 @@ export default function DevicesScreen({server, fetchRequest, onSignIn, onBack}) 
         </Banner>
       )}
       {!devices && !problem && (
-        <View style={styles.loading} accessible accessibilityLabel={t('devices.loading')}>
-          <ActivityIndicator color={theme.link} />
-          <Body muted style={styles.loadingText}>{t('devices.loading')}</Body>
-        </View>
+        <Bones count={3} label={t('devices.loading')} />
       )}
       {shown.map(device => <Device key={device.id} device={device} now={now} busy={busy} onSignOut={askOne} />)}
       {shown.length < (devices?.length || 0) && (
@@ -132,11 +129,10 @@ export default function DevicesScreen({server, fetchRequest, onSignIn, onBack}) 
 }
 
 const styles = StyleSheet.create({
-  header: {flexDirection: 'row', alignItems: 'center', marginLeft: -12},
-  title: {flex: 1},
   gap: {marginTop: 8},
   name: {fontWeight: '600'},
-  loading: {flexDirection: 'row', alignItems: 'center', marginTop: 16},
-  loadingText: {marginLeft: 8},
+  device: {flexDirection: 'row', gap: 12},
+  words: {flex: 1},
+  action: {marginLeft: 52},
   others: {marginTop: 20},
 });

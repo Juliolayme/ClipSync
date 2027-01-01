@@ -1,11 +1,10 @@
 // Signing in with a code from the computer, from the question to the end. It
 // covers the whole app, because nothing else should happen meanwhile.
 import {useRef} from 'react';
-import {ActivityIndicator, StyleSheet, View} from 'react-native';
-import {Banner, Body, Button, Card, Heading, Screen, Small} from '../components/ui';
+import {StyleSheet} from 'react-native';
+import {Banner, BigNumber, Body, Button, Card, Heading, Screen, Small, Waiting} from '../components/ui';
 import {linkEndKey} from '../LinkCode';
 import {useT} from '../I18n';
-import {useTheme} from '../theme';
 
 // The app opens on top of a web page. The second half of a double tap there
 // must not answer the question here.
@@ -58,16 +57,6 @@ function Question({code, busy, onAgree, onClose}) {
   );
 }
 
-function Waiting({text}) {
-  const theme = useTheme();
-  return (
-    <View accessibilityLiveRegion="polite" style={styles.waiting}>
-      <ActivityIndicator color={theme.link} />
-      <Body muted style={styles.waitingText}>{text}</Body>
-    </View>
-  );
-}
-
 function UnderWay({link, onClose}) {
   const t = useT();
   return (
@@ -75,15 +64,7 @@ function UnderWay({link, onClose}) {
       {link.step === 'number' ? (
         <>
           <Heading>{t('link.numberTitle')}</Heading>
-          <Card>
-            <Body
-              accessibilityLabel={link.number.split('').join(' ')}
-              accessibilityLiveRegion="polite"
-              style={styles.number}
-            >
-              {link.number}
-            </Body>
-          </Card>
+          <BigNumber number={link.number} />
           <Body style={styles.advice}>{t('link.numberText')}</Body>
           <Waiting text={t('link.waiting')} />
         </>
@@ -120,8 +101,5 @@ export default function LinkScreen({link, signedIn, account, busy, onAgree, onSi
 
 const styles = StyleSheet.create({
   address: {fontSize: 16, lineHeight: 24, fontWeight: '600'},
-  number: {fontSize: 56, lineHeight: 72, fontWeight: '700', textAlign: 'center', letterSpacing: 8},
   advice: {marginTop: 12},
-  waiting: {flexDirection: 'row', alignItems: 'center', minHeight: 48},
-  waitingText: {flex: 1, marginLeft: 12},
 });

@@ -1,0 +1,125 @@
+package com.clipcascade.look
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.RenderNode
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.View
+import androidx.core.content.ContextCompat
+import com.facebook.react.views.view.ReactViewGroup
+
+/**
+ * What stands behind the glass: the wall and the screens on it. From Android 12
+ * on it is drawn through a RenderNode of its own, which the panes of glass draw
+ * a second time, blurred (see PaneView). Without glass it is an ordinary view.
+ */
+internal class GlassHost(context: Context) : ReactViewGroup(context) {
+    companion object {
+        /** There is one window with glass. */
+        var current: GlassHost? = null
+            private set
+    }
+
+    var isDark = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** What was drawn last, for the panes. */
+    var content: RenderNode? = null
+        private set
+
+    private val panes = LinkedHashSet<PaneView>()
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val area = RectF()
+
+    private val settings = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = check()
+    }
+    private val battery = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = check()
+    }
+
+    fun add(pane: PaneView) {
+        if (panes.add(pane)) invalidate()
+    }
+
+    fun remove(pane: PaneView) {
+        panes.remove(pane)
+    }
+
+    private fun check() {
+        if (!Look.check(context)) return
+        invalidate()
+        panes.forEach { it.invalidate() }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        current = this
+        Look.check(context)
+        ContextCompat.registerReceiver(
+            context, battery, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        context.contentResolver.registerContentObserver(Settings.Secure.getUriFor(Look.CONTRAST), false, settings)
+        context.contentResolver.registerContentObserver(Settings.Global.getUriFor(Look.NO_BLUR), false, settings)
+    }
+
+    override fun onDetachedFromWindow() {
+        if (current === this) current = null
+        context.unregisterReceiver(battery)
+        context.contentResolver.unregisterContentObserver(settings)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) check()
+    }
+
+    // Anything inside has changed, also when it only moved. Nothing else makes the glass draw again.
+    override fun onDescendantInvalidated(child: View, target: View) {
+        super.onDescendantInvalidated(child, target)
+        if (Look.blurs) panes.forEach { it.invalidate() }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !Look.blurs || panes.isEmpty() || !canvas.isHardwareAccelerated) {
+            content = null
+            drawAll(canvas)
+            return
+        }
+        val node = content ?: RenderNode("behind the glass")
+        node.setPosition(0, 0, width, height)
+        val recording = node.beginRecording(width, height)
+        try {
+            drawAll(recording)
+        } finally {
+            node.endRecording()
+        }
+        content = node
+        canvas.drawRenderNode(node)
+        panes.forEach { it.invalidate() }
+    }
+
+    private fun drawAll(canvas: Canvas) {
+        // As large as the window, so that it stays where it is when the keyboard takes some room.
+        val window = rootView
+        if (window.width > 0 && window.height > 0) {
+            area.set(0f, 0f, window.width.toFloat(), window.height.toFloat())
+            canvas.drawBitmap(Look.wall(window.width, window.height, isDark), null, area, paint)
+        }
+        super.dispatchDraw(canvas)
+    }
+}
