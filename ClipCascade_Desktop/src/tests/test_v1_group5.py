@@ -560,10 +560,9 @@ class TestOnTheNetwork(test_v1_pause.AppCase):
         service = self.app.history_service
         service.not_sensitive(service.list()[0]["id"])
         service.set_sensitive_choice(sensitive.SKIP)
-        before = len(self.network)
-        self.monitor.copy("khác")
-        self.monitor.copy(CODE)
-        self.wait(lambda: len(self.network) >= before + 2 or any("482913".encode() in part for part in self.network[before:]), "sent")
+        self.goes_out("khác")
+        self.network.clear()
+        self.goes_out(CODE)
         self.settle()
         self.assertEqual(self.shown()[0], CODE)
         self.assertEqual(self.told(), [])
