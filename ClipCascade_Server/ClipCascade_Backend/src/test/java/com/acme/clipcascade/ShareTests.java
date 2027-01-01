@@ -304,6 +304,7 @@ class ShareTests {
             assertTrue(response.headers().firstValue("Location").orElse("").endsWith("/login"), path);
         }
         assertTrue(new Browser().get("/login").body().contains("href=\"/share\""));
+        assertTrue(visitor.get("/link").body().contains("href=\"/share\""), "what an iPhone can do instead");
         Matcher files = Pattern.compile("(?:src|href)=\"(/assets/[^\"#?]+)").matcher(visitor.get("/share").body());
         int count = 0;
         while (files.find()) {

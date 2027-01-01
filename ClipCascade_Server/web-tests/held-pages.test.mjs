@@ -13,13 +13,13 @@ const resources = path.join(path.dirname(fileURLToPath(import.meta.url)), '../Cl
 const MiB = 1024 * 1024;
 
 /** One browser with /get or /give open. */
-function open(name, server, hash, {isSecure = true, language = 'vi', enabled = ['linksEnabled'], pickers = {}} = {}) {
+function open(name, server, hash, {isSecure = true, language = 'vi', enabled = ['linksEnabled'], pickers = {}, more = {}} = {}) {
   const html = path.join(resources, `templates/${name}.html`);
   const document = readPage(html, enabled);
   const window = new Target();
   const page = {document, window, errors: [], downloads: [], server};
   const media = () => ({matches: false, addEventListener() {}});
-  const navigator = {language, userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36'};
+  const navigator = {language, userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36', ...more};
   Object.assign(window, {
     location: {hash, reload() { page.reloads = (page.reloads ?? 0) + 1; }}, isSecureContext: isSecure, crypto: isSecure ? webcrypto : {}, fetch: server.fetch,
     matchMedia: media, scrollTo() {}, document, navigator, localStorage: {getItem: () => null, setItem() {}}, ...pickers,
@@ -67,6 +67,48 @@ test('a link shows what is behind it, and the file goes to the downloads', async
   assert.equal(page.downloads.length, 2, 'the button saves it again');
   assert.equal(page.byId('done-files').textContent, 'Lưu báo cáo.pdf');
   assert.deepEqual(page.errors, []);
+});
+
+test('an iPhone downloads one file by itself, asks for a press inside another app, and keeps the screen on meanwhile', async () => {
+  const safari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+  const handed = [];
+  const locks = [];
+  const more = {
+    canShare: ({files}) => files.length > 0, share: async ({files}) => { handed.push(files.map(({name, size}) => `${name} ${size}`).join()); },
+    wakeLock: {request: async type => { const lock = {type, released: false, async release() { this.released = true; }}; locks.push(lock); return lock; }},
+  };
+  const {server, hash} = await linkTo(single, oneFile);
+  const page = open('get', server, hash, {more: {...more, userAgent: safari}});
+  await page.shows('offer');
+  page.click('offer-download');
+  await page.shows('done', 'mục Tải về');
+  assert.equal(page.downloads.length, 1);
+  await until(() => locks.length === 1 && locks[0].released, 'the screen to be let go');
+  const [all, one] = page.byId('done-files').children;
+  assert.deepEqual([all.textContent, one.textContent], ['Chọn chỗ lưu…', 'Lưu báo cáo.pdf']);
+  all.click();
+  one.click();
+  assert.deepEqual([handed.join(), page.downloads.length], [`báo cáo.pdf ${MiB + 5}`, 2]);
+
+  for (const inside of [{userAgent: safari.replace(/ Version.*/, ' Mobile/15E148')}, {userAgent: safari, standalone: true}]) {
+    const other = open('get', server, hash, {more: {...more, ...inside}});
+    await other.shows('offer');
+    other.click('offer-download');
+    await other.shows('done', 'chưa lưu vào máy');
+    assert.equal(other.downloads.length, 0, 'nothing by itself');
+    assert.equal(other.byId('done-files').children.length, 1);
+    other.byId('done-files').firstElementChild.click();
+    assert.equal(other.downloads.length, 0);
+    assert.deepEqual(other.errors, []);
+  }
+  assert.equal(handed.length, 3);
+
+  const old = open('get', server, hash, {more: {userAgent: safari, standalone: true}});
+  await old.shows('offer');
+  old.click('offer-download');
+  await old.shows('done', 'chưa lưu vào máy');
+  old.byId('done-files').firstElementChild.click();
+  assert.equal(old.downloads.length, 1, 'without that window a download is the only way');
 });
 
 test('a folder becomes a zip file, which is said before', async () => {

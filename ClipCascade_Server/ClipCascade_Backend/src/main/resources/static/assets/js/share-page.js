@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const { t, tn } = window.ClipCascadeI18n;
-  const { showNotice, hideNotice, confirmDialog, copyText, downloadBlob, setFieldError } = window.ClipCascadeUI;
+  const { showNotice, hideNotice, confirmDialog, copyText, saveAtOnce, keepAwake, setFieldError } = window.ClipCascadeUI;
   const share = window.ClipCascadeShare;
   const save = window.ClipCascadeShareSave;
   const scanner = window.ClipCascadeShareScan;
@@ -58,7 +58,7 @@
     const first = (pairs) => pairs.find(([pattern]) => pattern.test(agent))?.[1];
     const browser = first([[/Edg/, "Edge"], [/OPR|Opera/, "Opera"], [/SamsungBrowser/, "Samsung Internet"], [/Firefox|FxiOS/, "Firefox"], [/Chrome|CriOS/, "Chrome"], [/Safari/, "Safari"]]);
     const system = first([[/Android/, "Android"], [/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Windows/, "Windows"], [/CrOS/, "ChromeOS"], [/Mac OS X/, "Mac"], [/Linux/, "Linux"]]);
-    return [browser, system].filter(Boolean).join(", ");
+    return [browser, system === "Mac" && window.ClipCascadeApple ? "iPad" : system].filter(Boolean).join(", ");
   }
 
   function begin(newRole, join) {
@@ -101,7 +101,10 @@
       return;
     }
     // Not waited for: some systems take long to answer.
-    scanner.isAvailable().then((available) => { byId("tab-scan").hidden = !available; });
+    scanner.isAvailable().then((available) => {
+      byId("tab-scan").hidden = !available;
+      byId("apple-scan").hidden = available;
+    });
     try {
       stunUrl = (await askServer()).stunUrl || "";
     } catch (error) {
@@ -135,6 +138,7 @@
       if (isBroken) say(t("share.waitsForNetwork"));
       else if (phase === "ready") say(t("share.goesOn"));
     }
+    watchMoving();
     if (phase === "waiting" && why) {
       const key = { left: "share.noticeLeft", silent: "share.noticeSilent", broken: "share.noticeBroken", replaced: "share.noticeReplaced", late: "share.noticeLate" }[why];
       const isOwn = why === "replaced" || why === "late"; // Nothing the other device did.
@@ -179,11 +183,14 @@
   function onTransfer(transfer) {
     const { direction, status } = transfer;
     log.showTransfer({ ...transfer, session });
+    watchMoving();
     if (direction === "in" && status === "offered") {
       say(t("share.saidOffer", { name: otherName(), what: describe(transfer) }));
     }
     if (status !== "moving") renderReady();
   }
+  const watchMoving = () => keepAwake(session.state.phase === "ready"
+    && [session.sending, session.receiving].some((one) => ["moving", "finishing"].includes(one?.status)));
   function say(text) {
     byId("share-spoken").textContent = text;
   }
@@ -316,7 +323,7 @@
         await navigator.share({ title: "ClipCascade", url: drawnLink });
         return;
       } catch (error) {
-        if (error.name === "AbortError") return; // Closed again.
+        if (error.name === "AbortError" || error.name === "InvalidStateError") return; // Closed again, or open already.
       }
     }
     await copyText(drawnLink);
@@ -469,7 +476,7 @@
       sink = await save.open(transfer, (files) => {
         if (!files) return;
         log.keep(transfer, files, save.memoryLimit);
-        for (const { blob, name } of files) downloadBlob(blob, name);
+        saveAtOnce(files);
       }, asDownload);
     } catch (error) {
       console.warn("Could not prepare to save:", error);

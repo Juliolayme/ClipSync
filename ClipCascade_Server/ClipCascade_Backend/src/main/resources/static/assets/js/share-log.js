@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const { t, tn } = window.ClipCascadeI18n;
-  const { el, icon, copyText, downloadBlob } = window.ClipCascadeUI;
+  const { el, icon, copyText, savedText, saveButtons } = window.ClipCascadeUI;
   const MAX_ITEMS = 200;
   const MAX_NAMES = 5;
   const SPEED_MS = 3000;
@@ -72,7 +72,7 @@
       const incoming = direction === "in";
       if (status === "offered") return incoming ? "share.offerIn" : "share.offerOut";
       if (status === "finishing") return incoming ? "share.finishingIn" : "share.finishingOut";
-      if (status === "done") return !incoming ? (kept ? "share.doneOut" : "share.doneOutReceived") : saved ? "share.doneMemory" : "share.doneDisk";
+      if (status === "done") return !incoming ? (kept ? "share.doneOut" : "share.doneOutReceived") : saved ? savedText(saved) : "share.doneDisk";
       if (status === "declined") return by === "me" ? "share.declinedMe" : "share.declinedThem";
       if (status === "cancelled") return by === "me" ? "share.stoppedMe" : "share.stoppedThem";
       if (status !== "failed") return null;
@@ -96,7 +96,8 @@
       const otherWay = isAsked && (saving || hadTrouble) && actions.hasOtherWay(transfer);
       const said = tooLarge ? t("share.tooLarge", { max: formatSize(actions.largest) })
         : saving ? t(SAVING[saving]) : outcome(item) && t(outcome(item));
-      const tone = status === "done" ? "ok" : status === "failed" || tooLarge ? "danger" : saving === "closed" || saving === "noWindow" ? "warn" : "";
+      const isUnsaved = saved && savedText(saved) !== "share.doneMemory" && savedText(saved) !== "apple.doneAsked";
+      const tone = isUnsaved ? "warn" : status === "done" ? "ok" : status === "failed" || tooLarge ? "danger" : saving === "closed" || saving === "noWindow" ? "warn" : "";
       item.bar = status === "moving" ? el("progress", { max: Math.max(1, total), value: transfer.moved, "aria-label": describe(transfer) }) : null;
       item.amount = status === "moving" ? el("p", { class: "muted small" }) : null;
       const asWhat = list && incoming && status === "offered" && !tooLarge
@@ -115,9 +116,7 @@
       } else if (!isOver(status)) {
         button("share.stop", () => actions.cancel(number), "stop");
       }
-      for (const file of saved ?? []) {
-        if (file.blob) buttons.push(el("button", { type: "button", class: "btn btn-sm", onclick: () => downloadBlob(file.blob, file.name) }, icon("download"), el("span", {}, t("share.save", { name: file.name }))));
-      }
+      buttons.push(...saveButtons(saved ?? [], "btn btn-sm"));
       const node = el("li", { "data-kind": "files", "data-from": incoming ? "them" : "me", "data-status": status, "data-transfer": number },
         el("div", { class: "share-files" },
           el("strong", {}, icon("file"), list || files.length === 1 ? describe(transfer) : `${describe(transfer)}, ${formatSize(total)}`),

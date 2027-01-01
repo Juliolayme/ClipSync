@@ -98,8 +98,9 @@ export function createHeldCheck({Page, call, step, same, shoot, sleep, base, pro
     }
   }
 
-  async function open(name, before = noPickers) {
+  async function open(name, before = noPickers, iPhone = null) {
     const page = await Page.open(name);
+    if (iPhone) await page.beIPhone(iPhone);
     page.folder = mkdtempSync(path.join(folder, `${name}-`));
     await call('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: page.folder, browserContextId: page.context});
     await page.call('Page.addScriptToEvaluateOnNewDocument', {source: line + before});
@@ -264,6 +265,26 @@ print(json.dumps({one.filename: hashlib.sha256(archive.read(one)).hexdigest() fo
         await nam.waitFor(shows('message', 'Link này không còn dùng được'));
         for (let i = 0; i < 50 && (await owner.held()).mine.find(one => one.id === id).state !== 'usedUp'; i++) await sleep(100);
         same((await owner.held()).mine.find(one => one.id === id).state, 'usedUp', 'what the owner sees');
+      });
+
+      await step('an iPhone saves with a press inside another app, and by itself in Safari', async () => {
+        const {address} = await owner.link([report], single);
+        for (const inside of [true, false]) {
+          const linh = await open(`linh-${inside}`, '', {inside});
+          await linh.goto(address);
+          await linh.waitFor(shows('offer', report.path));
+          same(await linh.evaluate(`document.querySelector('main').innerText.includes('Hãy chọn mở bằng Safari')`), inside, 'what is said before');
+          if (inside) await look(linh, 'iphone-offer');
+          await linh.click('#offer-download');
+          await linh.waitFor(shows('done', inside ? 'chưa lưu vào máy' : 'mục Tải về'), 'the end', 60000);
+          await look(linh, inside ? 'iphone-to-save' : 'iphone-done');
+          if (!inside) same(hash(readFileSync(await downloaded(linh, report.path, report.size))), report.hash, 'the content');
+          await linh.click('#done-files .btn');
+          same(await linh.evaluate('window.handedOver.join()'), `${report.path} ${report.size}`, 'what the window of the system gets');
+          if (inside) same(readdirSync(linh.folder).length, 0, 'downloads');
+          await linh.checkIPhoneSizes('get-iphone');
+          await call('Target.closeTarget', {targetId: linh.target});
+        }
       });
 
       const inbox = await owner.inbox(400 * MiB);
