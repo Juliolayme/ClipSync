@@ -155,6 +155,7 @@ class HistoryService:
         if not self.config.save_preferences({sensitive.FIELD: choice}):
             return False
         if self._store is not None:
+            self._store.sends_secrets = choice != sensitive.SKIP
             self._store.use_judge(self._judge())
             self._wake()
             self._changed()
@@ -187,6 +188,7 @@ class HistoryService:
                 if self.config.data.get("history_enabled", True) or self.has_saved_files:
                     options = {"old_path": self.old_path} if self.old_path else {}
                     store, self._persistent = self._open_store(self.path, **options)
+                    store.sends_secrets = self.sensitive_choice != sensitive.SKIP
                     store.use_judge(self._judge())
                     self._store = store
             return self._store

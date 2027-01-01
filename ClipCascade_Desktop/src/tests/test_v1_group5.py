@@ -429,6 +429,18 @@ class TestUndoAndPins(StoreCase):
 
 
 class TestService(test_v1_history.ServiceCase):
+    def test_a_pin_of_what_is_not_to_be_sent_stays_here(self):
+        service = self.service()
+        service.record("text", CODE)
+        service.flush()
+        store, row = service.store(), service.list()[0]["id"]
+        store.begin_pins("lan")
+        service.set_sensitive_choice(sensitive.SKIP)
+        self.assertIsNone(service.set_pinned(row, True), "nothing to explain: the person has chosen it")
+        self.assertEqual(store.pins(), {})
+        service.set_sensitive_choice(sensitive.HIDE)
+        self.assertEqual(len(store.pins()), 1, "now it goes, as before")
+
     def test_it_removes_what_is_due_by_itself(self):
         now = [1_800_000_000.0]
         self.clock = lambda: now[0]
