@@ -179,7 +179,7 @@ Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằn
 - Ảnh HEIC và AVIF được hệ thống giải nén trong tiến trình của app trước, vì tiến trình cô lập không gọi được bộ giải nén đó.
 - Chữ đọc được nằm trong trường `found` của mục ảnh, đã mã hóa cùng lịch sử và tìm được. Xóa ảnh là mất theo.
 
-**Dung lượng.** Khoảng 2,4 MB thư viện cho mỗi loại chip và 1,4 MB dữ liệu tiếng Việt. Gói dùng thử có hai loại chip nên thêm khoảng 6 MB.
+**Dung lượng.** Gói dùng thử nặng thêm 5,5 MB: thư viện 2,4 MB cho chip 64-bit và 1,6 MB cho chip 32-bit, dữ liệu tiếng Việt 1,4 MB.
 
 **Giấy phép.** Tesseract và dữ liệu tiếng Việt: Apache-2.0. Leptonica: giấy phép riêng kiểu BSD 2 điều khoản. Các tệp nằm sẵn trong gói cài ở `assets/reading/licences`, xem [LICENSE_NOTE.md](LICENSE_NOTE.md).
 
