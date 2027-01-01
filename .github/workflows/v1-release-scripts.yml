@@ -4,7 +4,7 @@ name: V1 release scripts
 
 on:
   push:
-    branches: [feat/kit-3140, feat/v1-app, feat/next3]
+    branches: [feat/v1-app, feat/next3]
     paths:
       - ".github/scripts/**"
       - ".github/workflows/release.yml"
