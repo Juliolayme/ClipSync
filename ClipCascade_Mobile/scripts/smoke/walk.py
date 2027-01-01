@@ -4789,7 +4789,7 @@ class Walk:
         wait_gone(t("read.title"))
 
     def a_reader_that_dies_or_is_stopped_harms_nobody(self):
-        """A page that takes a while, so that there is time to get in between."""
+        """A page that takes a while. Its reader is held for a moment, so that there is time to get in between."""
         from PIL import Image
 
         def many(picture, file):
@@ -4803,12 +4803,16 @@ class Walk:
         _, called = self.a_picture_arrives("screens", "article", many)
         self.ask_for_the_text(called)
         wait_until(lambda _: self.readers(), "the process that reads", timeout=20)
+        time.sleep(0.5)  # It loads its library first.
+        shell("kill", "-STOP", *self.readers())
         owner = shell("ps", "-o", "USER", "-p", self.readers()[0]).split()[-1]
         print("the process that reads belongs to", owner)
         if not re.fullmatch(r"u0_i\d+", owner):
             problem(f"The pictures are not read apart from the app: {owner}")
         screen("read-working", layout=False)
-        shell("kill", "-SEGV", *self.readers())
+        readers = self.readers()
+        shell("kill", "-SEGV", *readers)
+        shell("kill", "-CONT", *readers)
         wait_for(t("read.failed"), timeout=20)
         screen("read-failed", "light")
         if "Fatal signal" in shell("logcat", "-d", "-b", "main,system,crash"):
@@ -4817,8 +4821,11 @@ class Walk:
         wait_gone(t("read.title"))
         self.ask_for_the_text(called)
         wait_until(lambda _: self.readers(), "the process that reads", timeout=20)
+        readers = self.readers()
+        shell("kill", "-STOP", *readers)
         tap(t("read.stop"))
         wait_gone(t("read.title"))
+        shell("kill", "-CONT", *readers)
         time.sleep(1)
         if self.readers():
             problem("Reading goes on after it was stopped")
