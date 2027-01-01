@@ -1,0 +1,8 @@
+[
+  {"run": 52991769404, "artifact": "clipcascade-android-screens-34-use", "pattern": "."},
+  {"run": 53004062150, "artifact": "clipcascade-android-screens-34-screens", "pattern": "."},
+  {"run": 52991769404, "artifact": "clipcascade-android-screens-34-share", "pattern": "."},
+  {"run": 52991769404, "artifact": "clipcascade-android-screens-34-snippets", "pattern": "."},
+  {"run": 52991769409, "artifact": "clipcascade-desktop-screens-windows-latest", "pattern": "."},
+  {"run": 52991769361, "artifact": "web-screenshots", "pattern": "vi"}
+]
