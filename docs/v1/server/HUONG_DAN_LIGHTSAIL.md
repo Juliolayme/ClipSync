@@ -185,7 +185,23 @@ Vì vậy hãy đặt **cảnh báo** cho lượng truyền hoặc cho tiền tr
 | Đổi địa chỉ hoặc tên miền | Sửa `CLIPCASCADE_TEN_MIEN` trong cấu hình rồi chạy lại `cai-dat.sh`. Mọi app đăng nhập lại với địa chỉ mới |
 | Quên mật khẩu của `admin` | Chạy `sudo /opt/clipcascade/dat-lai-mat-khau.sh`. Mật khẩu mới chỉ hiện một lần. Mọi thiết bị phải đăng nhập lại |
 | Bị khóa vì sai mật khẩu nhiều lần | Chờ số phút ghi trên màn hình |
-| Cần gửi nhật ký để hỏi | `sudo docker logs --tail 50 clipcascade-clipcascade-1`. Nhật ký có thể có tên đăng nhập, hãy xem qua trước khi dán |
+| Cần gửi nhật ký để hỏi | Xem mục "Gửi nhật ký để hỏi" ngay dưới đây |
+
+### Gửi nhật ký để hỏi
+
+Lệnh này lấy những dòng đáng xem trong một giờ gần nhất và che địa chỉ mạng:
+
+```
+sudo docker logs --since 1h clipcascade-clipcascade-1 2>&1 | grep -E 'WARN|ERROR|Caused by|Started' | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/[IP]/g; s/([0-9a-fA-F]{0,4}:){3,}[0-9a-fA-F]{0,4}/[IP]/g' | tail -n 60
+```
+
+Lỗi xảy ra lâu hơn thì đổi `1h` thành `6h` hoặc `24h`. Lệnh chưa biết tên của bạn, nên trước khi dán vào đâu hãy đọc qua và xóa:
+
+- tên đăng nhập và tên thiết bị,
+- tên miền của bạn,
+- địa chỉ email, nếu có.
+
+Đừng gửi: kết quả của lệnh `docker inspect`, tệp `cau-hinh.env`, tệp `.pem`, bản sao lưu và mọi thứ trong `/opt/clipcascade/du-lieu`. Mật khẩu đầu tiên hiện trên màn hình lúc cài cũng không được dán vào đâu. Lỗi ở app thì app tự tạo được tệp báo lỗi đã lọc: ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**.
 
 ## Gỡ bỏ
 

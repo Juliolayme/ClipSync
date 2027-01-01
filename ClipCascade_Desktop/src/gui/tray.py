@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 import i18n
 from i18n import t, tn
 from utils.main_thread import on_main_thread
+from utils.log_safe import kind_of
 from utils.notification_manager import NotificationManager
 from utils.open_location import open_location
 from core.config import Config
@@ -47,7 +48,7 @@ def item(key, text, action, **kwargs):
 
 class TaskbarPanel:
     _offers_move = False  # Whether the menu has the entry that moves the account to a key of its own.
-    pins = withheld = None
+    pins = withheld = hotkeys_panel = report_panel = None
 
     def __init__(
         self,
@@ -75,6 +76,8 @@ class TaskbarPanel:
         pins=None,  # type= pins.service.PinSync
         withheld=None,  # type= utils.withheld.Withheld
         on_send_withheld: callable = None,
+        hotkeys_panel=None,  # type= utils.hotkeys_panel.HotkeysPanel
+        report_panel=None,  # type= utils.report_panel.ReportPanel
     ):
         self.on_connect_callback = on_connect_callback
         self.on_disconnect_callback = on_disconnect_callback
@@ -94,6 +97,7 @@ class TaskbarPanel:
         self.on_sign_in_again_callback = on_sign_in_again_callback
         self.pause, self.hold = pause, hold
         self.programs_panel = programs_panel
+        self.hotkeys_panel, self.report_panel = hotkeys_panel, report_panel
         self.on_plain_text, self.on_clean_link = on_plain_text, on_clean_link
         self.pins = pins
         self.withheld, self.on_send_withheld = withheld, on_send_withheld
@@ -352,11 +356,15 @@ class TaskbarPanel:
             *([item("move_key", t("tray_move_key"), self._open_account)] if self._can_move() else []),
             *([item("sync_pins", t("tray_sync_pins"), self._toggle_pins, checked=lambda entry: self.pins.enabled)]
               if self.pins is not None and self.pins.possible else []),
+            *([item("hotkeys", t("tray_hotkeys"), lambda icon, entry: self.hotkeys_panel.open())]
+              if self.hotkeys_panel is not None else []),
             item("language", t("tray_language"), self._create_language_menu()),
             item("help_menu", t("tray_help_menu"), Menu(
                 item("help", t("tray_help"), self._open_help),
                 item("homepage", t("tray_homepage"), self._open_homepage),
                 *([item("check_update", t("tray_check_update"), self._check_update)] if self.update_panel is not None else []),
+                *([item("report", t("tray_report"), lambda icon, entry: self.report_panel.open())]
+                  if self.report_panel is not None else []),
                 item("logs", t("tray_logs"), self._open_logs),
                 item("folder", t("tray_folder"), self._open_program_location),
                 Menu.SEPARATOR,
@@ -662,7 +670,7 @@ class TaskbarPanel:
             if not webbrowser.open(url):
                 self._show_tray_message(t("browser_failed", url=url))
         except Exception as e:
-            logging.error(f"Failed to open the browser: {e}")
+            logging.error("Failed to open the browser: %s", kind_of(e))
             self._show_tray_message(t("browser_failed", url=url))
 
     def _on_update(self, icon, item):
@@ -737,7 +745,7 @@ class TaskbarPanel:
             try:
                 self.open_location(log_file_path)
             except Exception as e:
-                logging.error(f"Failed to open the log file: {e}")
+                logging.error("Failed to open the log file: %s", kind_of(e))
                 self._show_tray_message(t("log_open_failed", path=log_file_path))
         else:
             self._show_tray_message(t("log_missing", path=log_file_path))
@@ -747,7 +755,7 @@ class TaskbarPanel:
             program_location = get_program_files_directory()
             self.open_location(program_location)
         except Exception as e:
-            logging.error(f"Failed to open the program location: {e}")
+            logging.error("Failed to open the program location: %s", kind_of(e))
             self._show_tray_message(t("folder_open_failed", path=program_location))
 
     @on_main_thread
@@ -909,9 +917,7 @@ class TaskbarPanel:
                 if not os.path.exists(target_directory):
                     os.makedirs(target_directory)
                 logging.error(
-                    f"Failed to open the download directory picker. Error: {error}.\n"
-                    + f"Setting the default location to the program directory '{target_directory}'."
-                )
+                    "Failed to open the download directory picker (%s). Saving in the program's own folder", kind_of(error))
                 message = t("saving_to_app_folder", folder=target_directory)
                 if PLATFORM == WINDOWS:
                     NotificationManager(self.config).notify(
@@ -939,7 +945,7 @@ class TaskbarPanel:
                     title = t("notify_download_done")
                 except Exception as error:
                     failed = True
-                    logging.exception("Failed to download files")
+                    logging.error("Failed to download files: %s", kind_of(error))
                     message = t("save_failed_partial", saved=saved, count=total, error=error)
                     title = t("notify_download_failed")
                 finally:
@@ -962,7 +968,7 @@ class TaskbarPanel:
                 self._save_thread.start()
         except Exception as e:
             self._download_in_progress = False
-            logging.exception("Failed to start file download")
+            logging.error("Failed to start file download: %s", kind_of(e))
             message = t("save_failed", error=e)
             self._set_download_status(message)
             if PLATFORM == WINDOWS:

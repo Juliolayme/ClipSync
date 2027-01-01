@@ -27,7 +27,7 @@ class Config:
         "hide_login_success_dialog", "use_keyring",
         "language", "history_enabled", "history_hotkey",
         "receive_files", "device_name", "sync_pins", "update_choice", "pause", "program_rules", "plain_text_hotkey",
-        "sensitive_content",
+        "sensitive_content", "paste_on_enter",
         "server_id", "server_known", "server_known_at", "accountNotes",
         "held_over", "held_told",
     })
@@ -73,6 +73,7 @@ class Config:
             "history_enabled": True,
             "history_hotkey": "Ctrl+Alt+H",  # Windows only; leave empty to turn it off
             "plain_text_hotkey": "",  # Windows only; off unless the user turns it on
+            "paste_on_enter": True,  # Windows only: in the history, opened with its shortcut (utils/paste.py)
             "pause": None,  # Until when nothing is read or sent by itself (utils/pause.py)
             "program_rules": [],  # Programs whose copies stay here: {"name", "keep"} (utils/programs.py)
             "sensitive_content": "hide",  # Codes, card numbers and keys: hide, skip or normal (utils/sensitive.py)

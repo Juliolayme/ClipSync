@@ -3,6 +3,7 @@ import logging
 import webbrowser
 
 from core.constants import RELEASE_URL
+from utils.log_safe import kind_of
 from utils.window_process import WindowProcess
 
 
@@ -54,5 +55,5 @@ def open_download_page():
     try:
         return bool(webbrowser.open(RELEASE_URL))
     except Exception as error:
-        logging.error("Failed to open the browser: %s", error)
+        logging.error("Failed to open the browser: %s", kind_of(error))
         return False

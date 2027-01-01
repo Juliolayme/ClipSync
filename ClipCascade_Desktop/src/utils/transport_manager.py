@@ -6,6 +6,7 @@ from account.client import AccountClient
 from finding.home_server import HomeServer
 from i18n import t
 from utils import login_errors
+from utils.log_safe import kind_of
 from utils.notification_manager import NotificationManager
 from utils.reconnect import ReconnectMixin
 from utils.server_discovery import SignInNeeded, discover_server
@@ -115,8 +116,8 @@ class TransportManager(ReconnectMixin):
             return False, str(error)
         except Exception as error:
             self._last_error = error
-            logging.warning("Server discovery/connection failed: %s", error)
-            return False, str(error)
+            logging.warning("Server discovery/connection failed: %s", kind_of(error))
+            return False, kind_of(error)
 
     def _tell_about_server(self, what):
         NotificationManager(self.config).notify(

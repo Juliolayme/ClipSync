@@ -4,6 +4,8 @@ import json
 import logging
 import time
 
+from utils.log_safe import kind_of
+
 
 class TransferSuperseded(Exception):
     pass
@@ -80,7 +82,7 @@ async def send_shared_fragments(fragments, recipients, metadata, payload_type,
         except Exception as error:
             # A closed/stalled peer must not stop the other recipients.
             logging.warning("P2P %s %s: peer %s send failed at fragment %s/%s: %s",
-                            payload_type, metadata.get("id"), peer, positions[peer], total, error)
+                            payload_type, metadata.get("id"), peer, positions[peer], total, kind_of(error))
             return False
         finally:
             positions[peer] = total

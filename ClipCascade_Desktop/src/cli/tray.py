@@ -19,6 +19,7 @@ from core.constants import *
 from clipboard.file_utils import save_download_file
 from history.present import pause_arrived, pause_status
 from i18n import t
+from utils.log_safe import kind_of
 
 
 if PLATFORM != WINDOWS:
@@ -477,13 +478,12 @@ class TaskbarPanel:
                     target_directory, filename, file_obj.getvalue(), files.keys()
                 )
                 saved += 1
-                logging.debug(f"Saved: {file_path}")
                 CustomDialog(f"Saved {saved} of {len(files)} {'file' if len(files) == 1 else 'files'}: {os.path.basename(file_path)}", msg_type="info").mainloop()
             CustomDialog(f"Downloaded {len(files)} {'file' if len(files) == 1 else 'files'} to: {target_directory}", msg_type="success").mainloop()
 
         except Exception as e:
             msg = f"Download failed. Saved {saved} of {len(files)} {'file' if len(files) == 1 else 'files'}. {e}"
-            logging.error(msg)
+            logging.error("Failed to download files: %s", kind_of(e))
             CustomDialog(
                 msg,
                 msg_type="error",

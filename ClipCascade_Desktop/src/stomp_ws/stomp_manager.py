@@ -6,6 +6,7 @@ from account import content as sealed
 from account.packets import SESSION_HEADER, VERSION, Dropped, new_line
 from interfaces.ws_interface import WSInterface
 from utils import binary_protocol as binary
+from utils.log_safe import kind_of
 from utils.relay_recipients import RelayRecipients
 from utils.reconnect import ReconnectMixin
 from stomp_ws.client import Client
@@ -127,7 +128,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
                     self.client.disconnect()
                 except Exception:
                     logging.exception("Failed to close unsuccessful STOMP connection")
-            msg = f"Failed to connect websocket: {e}"
+            msg = f"Failed to connect websocket: {kind_of(e)}"
             logging.error(msg)
             return False, msg
 
@@ -232,7 +233,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
                     if generation == self._transfer_generation and client is self.client:
                         self.clipboard_manager.previous_clipboard_hash = payload_hash
         except Exception as e:
-            logging.error(f"Failed to send data: {e}")
+            logging.error("Failed to send data: %s", kind_of(e))
 
     def _send_sealed(self, client, line, payload, kind, size, may_go, on_skipped):
         """Returns False only when something newer came between."""
@@ -259,7 +260,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
             notifier.notify(
                 t("notify_skipped_title"), tn(f"notify_skipped_{action}", count), preference=None)
         except Exception as err:
-            logging.error("Failed to display skipped-files notification: %s", err)
+            logging.error("Failed to display skipped-files notification: %s", kind_of(err))
 
     def _receive(self, frame: any, recipient_cache=None, line=None) -> str:
         # Controls must be accepted before clipboard permissions or connection-ready checks.
@@ -320,7 +321,7 @@ class STOMPManager(ReconnectMixin, WSInterface):
             self._unreadable.tell(error)
         except Exception as e:
             if not self._unreadable.tell(e):
-                logging.error(f"Failed to receive data: {e}")
+                logging.error("Failed to receive data: %s", kind_of(e))
 
     @staticmethod
     def _decode_frame(frame, parsed_body, line):
@@ -350,4 +351,4 @@ class STOMPManager(ReconnectMixin, WSInterface):
                 pass  # silent catch
             self.clipboard_manager.stop()
         except Exception as e:
-            logging.error(f"Failed to disconnect websocket: {e}")
+            logging.error("Failed to disconnect websocket: %s", kind_of(e))
