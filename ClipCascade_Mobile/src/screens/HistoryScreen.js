@@ -1,5 +1,5 @@
 import {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {AccessibilityInfo, Alert, FlatList, Image, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, Alert, FlatList, Image, StyleSheet, useWindowDimensions, View} from 'react-native';
 import {
   Banner, Body, Bones, Button, Heading, IconButton, Kind, Nothing, SearchField, Small, Tabs, TextButton, usePageStyle,
 } from '../components/ui';
@@ -162,6 +162,7 @@ const Row = memo(function Row({entry, group, now, copied, open, revealed, onCopy
 function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, onFilter, onRead, onClean, onKeep}) {
   const t = useT();
   const page = usePageStyle();
+  const {fontScale} = useWindowDimensions();
   const {status, entries, undo} = useHistory();
   const [query, setQuery] = useState('');
   const [copiedId, copy] = useCopyAgain(notify, resend);
@@ -284,7 +285,7 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, 
           {entries.length > 0 && <FilterBar filter={filter} onFilter={onFilter} />}
           {entries.length > 0 && (
             <View style={styles.header}>
-              <Small style={styles.headerText}>{t(syncPins ? 'history.privatePins' : 'history.private')}</Small>
+              <Small style={[styles.headerText, {flexBasis: 200 * fontScale}]}>{t(syncPins ? 'history.privatePins' : 'history.private')}</Small>
               <TextButton label={t('history.clear')} danger onPress={clear} />
             </View>
           )}
@@ -393,7 +394,7 @@ const styles = StyleSheet.create({
   behind: {display: 'none'},
   // With large text the button goes below the words.
   header: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', marginTop: 6, marginLeft: 4, columnGap: 12},
-  headerText: {flexGrow: 1, flexShrink: 1, flexBasis: 240},
+  headerText: {flexGrow: 1, flexShrink: 1},
   group: {marginTop: 14, marginHorizontal: 4},
   medium: {fontWeight: '500'},
   middle: {textAlign: 'center'},

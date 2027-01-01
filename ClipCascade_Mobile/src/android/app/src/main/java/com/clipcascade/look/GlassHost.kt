@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.RenderNode
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +18,19 @@ import android.provider.Settings
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.facebook.react.views.view.ReactViewGroup
+
+/** The colour of the window, only where no wall covers it: until the first screen is there, and behind the keyboard. */
+internal class Ground(color: Int) : ColorDrawable(color) {
+    override fun draw(canvas: Canvas) {
+        val covered = GlassHost.current?.height ?: 0
+        if (covered == 0 || !Look.has("decor")) return super.draw(canvas)
+        if (covered >= bounds.height()) return
+        val saved = canvas.save()
+        canvas.clipRect(bounds.left, covered, bounds.right, bounds.bottom)
+        super.draw(canvas)
+        canvas.restoreToCount(saved)
+    }
+}
 
 /**
  * What stands behind the glass: the wall and the screens on it. From Android 12
@@ -69,7 +83,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         super.onAttachedToWindow()
         current = this
         Look.check(context)
-        if (Look.has("nodecor")) rootView.background = null
+        rootView.invalidate()
         ContextCompat.registerReceiver(
             context, battery, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
@@ -79,9 +93,15 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
 
     override fun onDetachedFromWindow() {
         if (current === this) current = null
+        rootView.invalidate()
         context.unregisterReceiver(battery)
         context.contentResolver.unregisterContentObserver(settings)
         super.onDetachedFromWindow()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rootView.invalidate()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -119,7 +139,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         val window = rootView
         if (window.width > 0 && window.height > 0 && !Look.has("nowall")) {
             area.set(0f, 0f, window.width.toFloat(), window.height.toFloat())
-            canvas.drawBitmap(Look.wall(window.width, window.height, isDark), null, area, paint)
+            if (!Look.drawWall(canvas, window.width, window.height, isDark)) canvas.drawBitmap(Look.wall(window.width, window.height, isDark), null, area, paint)
         }
         super.dispatchDraw(canvas)
     }

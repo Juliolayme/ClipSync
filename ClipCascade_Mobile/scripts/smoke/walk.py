@@ -252,7 +252,7 @@ def reveal(wanted, kind=None):
     """Scrolls until the text is comfortably on screen."""
     for down in (True, False):
         before = None
-        for _ in range(12):
+        for _ in range(20):  # The settings are long with large text.
             node = find(read_nodes(), wanted, kind)
             # At the end of a page it stays where it is, however low.
             if node and (is_comfortable(node) or node.box == before and is_drawn(node) and not is_covered(node)):
@@ -4489,6 +4489,36 @@ class Walk:
         open_tab("settings")
         the_end_of_a_page_is_in_reach("settings")
 
+    def the_other_pages_at_twice_the_size(self):
+        self.peer.send(self.code)
+        font_scale(2.0)
+        open_tab("history")
+        reveal(t("sensitive.kind.otp"))
+        screen("look-hidden-200", "light")
+        tap_node(reveal(t("sensitive.show")))
+        reveal(t("sensitive.release"))
+        screen("look-shown-200", "light")
+        open_tab("home")
+        tap_node(reveal(t("share.title")))
+        wait_for(t("share.filesTitle"))
+        screen("look-send-200", "light")
+        reveal(t("links.make"))
+        screen("look-send-200-2", "light")
+        tap_node(reveal(t("links.title")))
+        wait_for(t("common.back"))
+        screen("look-links-200", "light")
+        for name, wanted in (("sensitive", "sensitive.limits"), ("report", "report.open"), ("licences", "licences.title")):
+            open_tab("settings")
+            if name == "licences":
+                shell("input", "keyevent", "4")  # from the page before
+            found = reveal(t(wanted))
+            if name != "sensitive":
+                tap_node(found)
+                time.sleep(4)
+            screen(f"look-{name}-200", "light")
+        shell("input", "keyevent", "4")
+        font_scale(1.0)
+
     def the_glass_makes_room_for_the_battery(self):
         """In battery saver, and with text of high contrast, the same screens with a plain pane."""
         if SDK < 31:
@@ -6531,6 +6561,7 @@ class Walk:
         sheets_close_in_every_way,
         the_history_in_the_new_look,
         every_tab_at_twice_the_size,
+        the_other_pages_at_twice_the_size,
         the_glass_makes_room_for_the_battery,
         the_sign_in_in_the_new_look,
     ]

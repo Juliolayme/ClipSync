@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.clipcascade.look.Ground
 import com.clipcascade.look.LookModule
 import com.facebook.react.ReactActivity
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -107,7 +108,7 @@ class MainActivity : ReactActivity() {
     @Suppress("DEPRECATION") // Still needed below Android 15.
     private fun applySystemBarColors() {
         val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        window.decorView.setBackgroundColor(ContextCompat.getColor(this, R.color.background))
+        window.decorView.background = Ground(ContextCompat.getColor(this, R.color.background))
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         WindowCompat.getInsetsController(window, window.decorView).apply {

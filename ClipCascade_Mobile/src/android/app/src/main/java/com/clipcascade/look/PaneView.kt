@@ -42,7 +42,7 @@ import kotlin.math.min
 internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObserver.OnPreDrawListener {
     private companion object {
         const val BLUR_DP = 26f // as in CSS: the standard deviation
-        const val SHRINK = 4 // A blurred picture needs no more points than this. It saves most of the work.
+        val shrink = if (Look.has("shrink8")) 8 else 4 // A blurred picture needs no more points than this. It saves most of the work.
         val plain = Paint().apply { isFilterBitmap = false }
     }
 
@@ -271,7 +271,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     @RequiresApi(Build.VERSION_CODES.S)
     private fun blur(canvas: Canvas, page: RenderNode) {
         val shades = Look.shades(isDark)
-        val deviation = BLUR_DP * dp / SHRINK
+        val deviation = BLUR_DP * dp / shrink
         val margin = ceil(BLUR_DP * dp * 2).toInt()
         val node = blurred ?: RenderNode("glass").also { blurred = it }
         if (effectFor != isDark) {
@@ -287,13 +287,13 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         host?.getLocationInWindow(behind)
         drawnX = here[0]
         drawnY = here[1]
-        val w = (width + 2 * margin) / SHRINK + 1
-        val h = (height + 2 * margin) / SHRINK + 1
+        val w = (width + 2 * margin) / shrink + 1
+        val h = (height + 2 * margin) / shrink + 1
         node.setPosition(0, 0, w, h)
         val recording = node.beginRecording(w, h)
         try {
             recording.drawColor(shades.ground)
-            recording.scale(1f / SHRINK, 1f / SHRINK)
+            recording.scale(1f / shrink, 1f / shrink)
             recording.translate((margin - here[0] + behind[0]).toFloat(), (margin - here[1] + behind[1]).toFloat())
             recording.drawRenderNode(page)
         } finally {
@@ -302,7 +302,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         val saved = canvas.save()
         canvas.clipPath(shape)
         canvas.translate(-margin.toFloat(), -margin.toFloat())
-        canvas.scale(SHRINK.toFloat(), SHRINK.toFloat())
+        canvas.scale(shrink.toFloat(), shrink.toFloat())
         canvas.drawRenderNode(node)
         canvas.restoreToCount(saved)
         if (dims) canvas.drawPath(shape, fill.apply { color = shades.scrim })

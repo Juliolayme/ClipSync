@@ -107,6 +107,53 @@ internal object Look {
 
     private var wall: Bitmap? = null
     private var wallFor = Triple(0, 0, false)
+    private var mesh: Mesh? = null
+    private var meshFor: Bitmap? = null
+
+    /**
+     * The same picture as points with colours, between which the graphics chip finds the rest by itself. It covers
+     * the whole window in every frame, and this is much less work than looking each point up in the picture.
+     */
+    private class Mesh(picture: Bitmap, width: Int, height: Int) {
+        private val corners = FloatArray((ACROSS + 1) * (DOWN + 1) * 2)
+        private val colors = IntArray((ACROSS + 1) * (DOWN + 1))
+        private val triangles = ShortArray(ACROSS * DOWN * 6)
+        private val paint = Paint()
+
+        init {
+            var at = 0
+            for (row in 0..DOWN) for (column in 0..ACROSS) {
+                corners[2 * at] = width * column / ACROSS.toFloat()
+                corners[2 * at + 1] = height * row / DOWN.toFloat()
+                colors[at++] = picture.getPixel(
+                    (picture.width * column / ACROSS).coerceAtMost(picture.width - 1), (picture.height * row / DOWN).coerceAtMost(picture.height - 1),
+                )
+            }
+            at = 0
+            for (row in 0 until DOWN) for (column in 0 until ACROSS) {
+                val corner = row * (ACROSS + 1) + column
+                for (next in intArrayOf(0, 1, ACROSS + 1, 1, ACROSS + 2, ACROSS + 1)) triangles[at++] = (corner + next).toShort()
+            }
+        }
+
+        fun draw(canvas: Canvas) = canvas.drawVertices(
+            Canvas.VertexMode.TRIANGLES, corners.size, corners, 0, null, 0, colors, 0, triangles, 0, triangles.size, paint,
+        )
+
+        private companion object {
+            const val ACROSS = 20
+            const val DOWN = 40
+        }
+    }
+
+    /** False when that is not possible: before Android 10 the graphics chip cannot draw it. */
+    fun drawWall(canvas: Canvas, width: Int, height: Int, isDark: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated || !has("mesh")) return false
+        val picture = wall(width, height, isDark)
+        val drawn = mesh?.takeIf { meshFor === picture } ?: Mesh(picture, width, height).also { mesh = it; meshFor = picture }
+        drawn.draw(canvas)
+        return true
+    }
 
     /** The still picture behind everything, drawn once for each size and theme. */
     fun wall(width: Int, height: Int, isDark: Boolean): Bitmap {
