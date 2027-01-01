@@ -8,6 +8,7 @@ on:
     branches: [feat/v1-app, feat/next3]
     paths:
       - "scripts/v1/server/**"
+      - "scripts/licences/**"
       - "docs/v1/server/**"
       - "ClipCascade_Server/ClipCascade_Backend/**"
       - "ClipCascade_Server/reverse-proxy/check_connection.py"
@@ -36,7 +37,7 @@ jobs:
         run: |
           jar=ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
           build() { (cd ClipCascade_Server/ClipCascade_Backend && ./mvnw -B -q -DskipTests package); }
-          export VERSIONS_JSON='{"server":"3.13.0"}'
+          export VERSIONS_JSON='{"server":"3.15.0"}'
           python3 .github/scripts/apply_app_version.py server
           build
           mkdir -p parts
@@ -46,8 +47,10 @@ jobs:
           python3 .github/scripts/apply_app_version.py server
           build
           cp "$jar" parts/newer.jar
-      - name: Licenses that the libraries in the jar name themselves
-        run: python3 -I scripts/v1/server/thu/giay_phep.py parts/newer.jar
+          python3 scripts/licences/server.py parts/newer.jar parts/newer-licences.txt
+      - name: What is inside the server, as its text about licences says
+        run: |
+          tar -xzOf kit/clipcascade-may-chu.tar.gz clipcascade-may-chu/GIAY_PHEP_THU_VIEN.txt | sed '/^For: /,$d'
       - uses: actions/upload-artifact@v4
         with:
           name: ClipCascade-may-chu

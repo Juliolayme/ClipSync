@@ -57,6 +57,7 @@ class TestTrayMenu(unittest.TestCase):
         self.connection = types.SimpleNamespace(is_connected=True, disconnected=False)
         panel = self.panel = tray.TaskbarPanel.__new__(tray.TaskbarPanel)
         self.history, self.files, self.link = mock.Mock(), mock.Mock(), mock.Mock()
+        self.files.service.requests.return_value = []
         self.devices, self.sign_in_again = mock.Mock(), mock.Mock()
         panel.__dict__.update(
             config=self.config, update_panel=None, account_panel=None, version_is_latest=False, new_version="", is_connected=True, is_disconnecting=False,
@@ -82,7 +83,7 @@ class TestTrayMenu(unittest.TestCase):
     def test_order_and_default(self):
         self.assertEqual(self.texts(), [
             "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Gửi tệp…", "Dừng đồng bộ", "Thêm điện thoại…",
-            "Thiết bị đang đăng nhập…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
+            "Link của tôi…", "Thiết bị đang đăng nhập…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
         self.panel.is_connected = False
         self.assertEqual(self.texts()[:4], ["Đồng bộ: Đã dừng", "Lịch sử sao chép…", "Gửi tệp…", "Bật đồng bộ"])
@@ -129,6 +130,16 @@ class TestTrayMenu(unittest.TestCase):
         self.assertEqual(self.texts()[:3], ["Đồng bộ: Đã kết nối", "Đang nhận tệp từ Máy Lan", "Lịch sử sao chép…"])
         self.rows()[1](self.panel.icon)
         self.assertEqual(self.files.open.call_count, 2)
+
+    def test_the_links(self):
+        next(entry for entry in self.rows() if entry.text == "Link của tôi…")(self.panel.icon)
+        self.files.open.assert_called_once_with(view="links")
+        self.files.service.transfers.return_value, self.files.service.requests.return_value = [], [{}, {}]
+        self.connection.get_stats = lambda: None
+        self.panel.previous_connection_status, self.panel.previous_stats = self.panel._connection_status(), ""
+        self.panel._stopped, self.panel.update_menu = mock.Mock(is_set=mock.Mock(side_effect=[False, True])), mock.Mock()
+        self.panel._update_stats_thread()
+        self.assertEqual(self.panel.files_status, "Có 2 lần gửi tệp chờ bạn nhận")
 
     def test_a_new_version(self):
         def help_menu():
@@ -275,10 +286,23 @@ class TestTrayMenu(unittest.TestCase):
         self.with_pause()
         self.assertEqual(self.texts(), [
             "Đồng bộ: Đã kết nối", "Lịch sử sao chép…", "Gửi tệp…", "Nội dung tôi chép", "Tạm dừng", "Dừng đồng bộ",
-            "Thêm điện thoại…", "Thiết bị đang đăng nhập…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
+            "Thêm điện thoại…", "Link của tôi…", "Thiết bị đang đăng nhập…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
         for name in ("Nội dung tôi chép", "Tạm dừng"):
-            self.assertLessEqual(len(list(next(row for row in self.rows() if row.text == name).submenu)), 5)
+            self.assertLessEqual(len(list(next(row for row in self.rows() if row.text == name).submenu)), 6)
+
+    def test_the_shortcuts_and_the_file_about_a_problem(self):
+        self.assertNotIn("Phím tắt…", self.texts())  # No shortcuts on this system.
+        self.panel.hotkeys_panel, self.panel.report_panel = mock.Mock(), mock.Mock()
+        self.panel.licences_panel = mock.Mock()
+        self.assertEqual(self.texts()[-5:], ["Phím tắt…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
+        next(row for row in self.rows() if row.text == "Phím tắt…")._action(None, None)
+        self.assertEqual(self.panel.hotkeys_panel.open.call_count, 1)
+        helping = next(row for row in self.rows() if row.text == "Trợ giúp").submenu
+        next(row for row in helping if getattr(row, "text", "") == "Tạo tệp báo lỗi…")._action(None, None)
+        self.assertEqual(self.panel.report_panel.open.call_count, 1)
+        next(row for row in helping if getattr(row, "text", "") == "Giấy phép…")._action(None, None)
+        self.assertEqual(self.panel.licences_panel.open.call_count, 1)
 
     def test_pausing(self):
         self.with_pause()
@@ -349,7 +373,7 @@ class TestTrayMenu(unittest.TestCase):
         self.click("Nội dung tôi chép (lần tới không gửi)", "Không gửi lần chép tới")
         self.assertFalse(self.panel.hold.armed)
         self.panel.programs_panel = None  # Where the system does not name the program.
-        self.assertEqual(len(list(next(row for row in self.rows() if row.text == "Nội dung tôi chép").submenu)), 3)
+        self.assertEqual(len(list(next(row for row in self.rows() if row.text == "Nội dung tôi chép").submenu)), 5)
 
     def test_status_is_not_said_twice(self):
         self.panel.previous_stats_items = ("Đã kết nối", 0, None)

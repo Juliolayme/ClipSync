@@ -72,6 +72,7 @@ packages = [
     "core",
     "files",
     "gui",
+    "held",
     "history",
     "interfaces",
     "link",

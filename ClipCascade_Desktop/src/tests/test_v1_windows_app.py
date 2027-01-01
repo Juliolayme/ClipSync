@@ -44,6 +44,8 @@ HELPER = os.path.join(os.path.dirname(__file__), "windows_clipboard_source.py")
 MARKER_SCRIPT = os.path.join(
     v1_support.SRC_DIR, "..", "..", "scripts", "gate1_manual", "win_set_sensitive_clipboard.py")
 
+ended_roots = []
+
 
 def wait(condition, seconds=10):
     deadline = time.monotonic() + seconds
@@ -384,6 +386,9 @@ def test_tray_menu_in_the_real_notification_area(tmp_path):
         panel.run()
     finally:
         i18n.set_language("en")
-        tk_owner._gui_root = None  # Quitting destroyed it.
+        # Quitting destroyed it. Kept all the same, as the app keeps it: Tcl ends the process
+        # when another thread happens to collect the last of it, which it did in a later test.
+        ended_roots.append(tk_owner._gui_root)
+        tk_owner._gui_root = None
     if problems:
         raise problems[0]

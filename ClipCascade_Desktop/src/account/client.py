@@ -63,6 +63,8 @@ def _path(url):
 
 
 class AccountClient:
+    _http = requests  # What sends. A session of requests keeps the line open for the next one.
+
     def __init__(self, config):
         self._config = config
         self._csrf = None  # (cookie, token)
@@ -78,7 +80,7 @@ class AccountClient:
         if session:
             headers["Cookie"] = RequestManager.format_cookie(self._config.data["cookie"] or {})
         try:
-            return requests.request(
+            return self._http.request(
                 method, (base or identity.require(self._config)) + path, headers=headers, timeout=timeout,
                 verify=requests_verify_arg(self._config), allow_redirects=False, **options)
         except (requests.RequestException, OSError, UnicodeError) as error:
@@ -86,12 +88,17 @@ class AccountClient:
             kind = login_errors.classify_exception(error, self._config.data["server_url"])
             if isinstance(error, ConnectionError) and kind == login_errors.UNKNOWN:
                 kind = login_errors.UNREACHABLE  # identity.require
-            raise self._failure(kind, f"({path.partition('?')[0]}: {type(error).__name__})") from None
+            raise self._failure(kind, f"({self._place(path)}: {type(error).__name__})") from None
+
+    @staticmethod
+    def _place(path):
+        """For the log: what follows can be a name, or the part of a link that opens it."""
+        return "/" + path.lstrip("/").split("/")[0].split("?")[0]
 
     def _unclear(self, path, answer):
         status = answer.status_code
         kind = login_errors.classify_response(status, answer.text[:2000]) if status >= 400 else login_errors.NOT_CLIPCASCADE
-        return self._failure(kind, f"({path}: HTTP {status})", status=status)
+        return self._failure(kind, f"({self._place(path)}: HTTP {status})", status=status)
 
     @staticmethod
     def _object(answer):

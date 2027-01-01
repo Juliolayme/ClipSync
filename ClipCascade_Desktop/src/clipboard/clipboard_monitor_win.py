@@ -8,6 +8,7 @@ import ctypes
 import time
 from PIL import ImageGrab
 
+from utils.log_safe import kind_of
 
 STOP_TIMEOUT = 5  # seconds
 
@@ -46,7 +47,7 @@ def _open_clipboard_with_retry(
             return True
         except Exception as exc:
             if attempt + 1 >= max_attempts:
-                logging.warning("Failed to open Windows clipboard after %d attempts: %s", max_attempts, exc)
+                logging.warning("Failed to open Windows clipboard after %d attempts: %s", max_attempts, kind_of(exc))
                 return False
             time.sleep(retry_delay)
     return False
@@ -137,6 +138,25 @@ def read_now():
     except Exception as exc:
         logging.warning("Could not read the clipboard (%s)", type(exc).__name__)
         return "busy", None
+    finally:
+        win32clipboard.CloseClipboard()
+
+
+def find_copied(copied):
+    """The number of the clipboard's latest change if it holds just what copy_from_history put there, otherwise None."""
+    kind, content = copied
+    if not _open_clipboard_with_retry(max_attempts=20):
+        return None
+    try:
+        if kind == "text":
+            # A text ends at the first zero for Windows.
+            same = win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT) == content.split("\0", 1)[0]
+        else:
+            same = win32clipboard.GetClipboardData(win32con.CF_DIB)[:len(content)] == content
+        return _get_clipboard_sequence_number() if same else None
+    except Exception as exc:
+        logging.warning("Could not look at what was copied (%s)", type(exc).__name__)
+        return None
     finally:
         win32clipboard.CloseClipboard()
 
@@ -250,7 +270,7 @@ def _process_message(
             if enable_file_monitoring and clip[0] == "files" and _callback_update:
                 _callback_update(clip[0], clip[1], **extra)
         except Exception as e:
-            logging.error(f"Error processing clipboard update: {e}")
+            logging.error("Error processing clipboard update: %s", kind_of(e))
     return 0
 
 

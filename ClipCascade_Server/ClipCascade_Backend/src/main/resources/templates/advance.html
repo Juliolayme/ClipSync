@@ -1,7 +1,9 @@
 <div xmlns:th="https://www.thymeleaf.org" th:fragment="tools">
-  <section class="card" id="switched-off" th:if="${!shareEnabled or discovery != 'ON'}">
+  <section class="card" id="switched-off" th:if="${!shareEnabled or !linksEnabled or discovery != 'ON'}">
     <h2 data-i18n="server.off">Switched off on this server</h2>
     <p th:unless="${shareEnabled}" data-i18n="server.offShare">Share is off. To switch it on, start the server with start-server.bat, or set CC_SHARE_ENABLED=true and start it again.</p>
+    <p th:unless="${heldEnabled}" data-i18n="server.offHeld">The server keeps no files for devices that are off, so there are no links either. Either CC_HELD_FILES_ACCOUNT_MiB, CC_HELD_FILES_TOTAL_GiB or CC_FILE_RELAY_DAILY_MiB is 0, or the server cannot write in the folder of CC_HELD_FILES_DIR.</p>
+    <p th:if="${heldEnabled and !linksEnabled}" data-i18n="server.offLinks">Links to download files and to send some are off. To switch them on, start the server with start-server.bat, or set CC_LINKS_ENABLED=true and start it again.</p>
     <p th:if="${discovery == 'OFF'}" data-i18n="server.offFinding">Apps cannot find this server by themselves. For a server in your home network, start it with start-server.bat, or set CC_DISCOVERY_ENABLED=true and start it again.</p>
     <p th:if="${discovery == 'BEHIND_PROXY'}" data-i18n="server.offFindingProxy">Apps cannot find this server by themselves. That stays off here, because the server is set up for a proxy.</p>
     <p th:if="${discovery == 'ONLY_THIS_COMPUTER'}" data-i18n="server.offFindingHere">Apps cannot find this server by themselves, because it is set up to answer only on its own computer.</p>
@@ -33,7 +35,7 @@
     <div id="bfa-snapshot"></div>
   </section>
 
-  <section class="card">
+  <section class="card card-half">
     <h2 data-i18n="server.unlock">Unlock a user</h2>
     <p class="muted" data-i18n="server.unlockNote">Lets someone sign in again right away after too many wrong passwords.</p>
     <form id="unlock-user-form">
@@ -49,7 +51,7 @@
   </section>
 
   <!-- Filled by updates.js. -->
-  <section class="card" id="update-card">
+  <section class="card card-half" id="update-card">
     <h2 data-i18n="updates.heading">New versions</h2>
     <div role="status">
       <p><strong data-update="title"></strong></p>
@@ -69,8 +71,9 @@
     <p class="hint" data-i18n="server.relayNote">Files and messages between devices that cannot reach each other. Everything counts twice, coming in and going out. Copied text and pictures are not included.</p>
   </section>
 
-  <section class="card">
-    <h2 data-i18n="server.technical">Technical details</h2>
+  <details class="card">
+    <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><h2 data-i18n="server.technical">Technical details</h2></summary>
+    <div class="details-body">
     <div class="field">
       <h3 data-i18n="server.time">Server time</h3>
       <p id="server-time-output"></p>
@@ -83,5 +86,6 @@
       <h3 data-i18n="server.settings">Server settings</h3>
       <pre class="output" th:text="${envVariables}"></pre>
     </div>
-  </section>
+    </div>
+  </details>
 </div>

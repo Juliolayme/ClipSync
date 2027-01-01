@@ -5,6 +5,7 @@ import {
   Banner, Body, Choices, Group, Heading, RowBlock, RowButton, Screen, Small, SwitchRow, TextButton,
 } from '../components/ui';
 import {BackgroundSettings, ClipboardSettings, FileSharingSettings, NotificationSettings} from '../components/settings';
+import SensitiveSettings from '../components/sensitive';
 import {setLanguage, useLanguage, useT} from '../I18n';
 import {APP_VERSION} from '../AppVersion';
 
@@ -17,7 +18,7 @@ const updateResult = ({result, newer, version}, t) => {
 };
 
 export default function SettingsScreen({
-  settings, account, history, sharing, tile, restart, update, links, notify, onSignOut, onMove, onOpenDevices, onOpenGuide, advancedOpen, onAdvanced,
+  settings, account, history, sensitive, sharing, tile, restart, update, links, notify, onSignOut, onMove, onOpenDevices, onOpenGuide, onOpenReport, onOpenLicences, advancedOpen, onAdvanced,
 }) {
   const t = useT();
   const {override} = useLanguage();
@@ -111,6 +112,7 @@ export default function SettingsScreen({
         )}
       </Group>
 
+      <SensitiveSettings sensitive={sensitive} />
       <ClipboardSettings settings={settings} />
       <FileSharingSettings settings={settings} sharing={sharing} />
       <NotificationSettings settings={settings} />
@@ -147,6 +149,8 @@ export default function SettingsScreen({
         {update.newer && <RowButton icon="down" label={t('update.open')} onPress={update.onOpen} />}
         <RowButton icon="sync" label={t('update.check')} disabled={update.result === 'checking'} onPress={update.onCheck} />
         <RowButton icon="text" label={t('settings.help')} more onPress={() => openLink(links.help)} />
+        <RowButton icon="alert" label={t('report.open')} more onPress={onOpenReport} />
+        <RowButton icon="file" label={t('licences.title')} more onPress={onOpenLicences} />
         <RowButton icon="computer" label={t('settings.server')} more onPress={() => openLink(links.server)} />
         <RowButton icon="link" label={t('settings.source')} more onPress={() => openLink(links.source)} />
         {!!links.donate && <RowButton icon="link" label={t('settings.donate')} more onPress={() => openLink(links.donate)} />}

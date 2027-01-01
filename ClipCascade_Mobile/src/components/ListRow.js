@@ -10,20 +10,19 @@ import {IconButton, Kind} from './ui';
 import {useT} from '../I18n';
 import {SHAPE, useTheme} from '../theme';
 
-// For the list around the rows; the room at its end comes from usePageStyle().
-export const listStyle = {paddingHorizontal: 18, paddingTop: 14, width: '100%', maxWidth: 640, alignSelf: 'center'};
-
 // icon: what kind of item it is, or `lead`, a picture in its place. icons: buttons beside the item.
-// title: what the sheet is about. actions: [{label, icon, danger, onPress, staysOpen}], where false leaves one out.
-export default function ListRow({children, hint, marked, icon, lead, icons, title, open, actions, onPress, onMore}) {
+// below: under all of it, over the whole width. title: what the sheet is about. actions: [{label, icon, danger, onPress, staysOpen}], where false leaves one out.
+// Without onPress a tap does nothing, and without onMore there is no such button.
+export default function ListRow({children, hint, marked, icon, lead, icons, below, title, open, actions, onPress, onMore}) {
   const t = useT();
   const theme = useTheme();
   const more = useRef(null);
   return (
-    <Pane style={styles.item}>
+    <Pane style={[styles.item, below && styles.wraps]}>
       <Pressable
         accessibilityRole="button"
         accessibilityHint={hint}
+        disabled={!onPress}
         onPress={onPress}
         android_ripple={{color: theme.hover}}
         style={styles.main}
@@ -33,8 +32,9 @@ export default function ListRow({children, hint, marked, icon, lead, icons, titl
       </Pressable>
       <View style={styles.icons}>
         {icons}
-        <IconButton view={more} icon="more" label={t('history.more')} accessibilityState={{expanded: !!open}} onPress={onMore} />
+        {onMore && <IconButton view={more} icon="more" label={t('history.more')} accessibilityState={{expanded: !!open}} onPress={onMore} />}
       </View>
+      {below && <View style={styles.below}>{below}</View>}
       {open && (
         <Sheet title={title ?? t('history.more')} opener={more} onClose={onMore}>
           <SheetActions actions={actions} onClose={onMore} />
@@ -58,5 +58,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   words: {flex: 1},
+  wraps: {flexWrap: 'wrap'},
+  below: {width: '100%'},
   icons: {flexDirection: 'row', marginRight: 2, marginLeft: -4},
 });

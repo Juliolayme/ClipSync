@@ -67,6 +67,23 @@ export const saveClipboardLimit = (bytes, display) =>
     ]),
   );
 
+// What happens to content that may be sensitive, docs/v1/GROUP5.md: 'hide' sends it and hides
+// it in the history for a few minutes, 'skip' neither sends nor keeps it, 'normal' makes no difference.
+export const SENSITIVE_MODES = ['hide', 'skip', 'normal'];
+export const saveSensitiveMode = mode => {
+  if (!SENSITIVE_MODES.includes(mode)) return Promise.reject(new Error('Invalid device preference'));
+  return queuePreferenceWrite(async () => {
+    await AsyncStorage.setItem('sensitive_content', JSON.stringify(mode));
+    listeners.forEach(listener => listener('sensitive_content'));
+  });
+};
+export const readSensitiveMode = async () => {
+  await pendingWrites.catch(() => {});
+  const raw = await AsyncStorage.getItem('sensitive_content');
+  const mode = raw === null ? 'hide' : JSON.parse(raw);
+  return SENSITIVE_MODES.includes(mode) ? mode : 'hide';
+};
+
 // What other devices call this one. Empty means the phone's model.
 export const saveDeviceName = name =>
   queuePreferenceWrite(() => AsyncStorage.setItem('file_device_name', JSON.stringify(name.trim())));

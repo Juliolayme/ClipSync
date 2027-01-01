@@ -65,6 +65,7 @@ class QuickSendActivity : AppCompatActivity() {
             }
             "notRunning" -> show(R.string.quick_send_not_running, R.string.quick_send_open_app) { openApp() }
             "sensitive" -> show(R.string.quick_send_sensitive, R.string.quick_send_confirm) { send(true) }
+            "maybeSensitive" -> show(R.string.quick_send_maybe_sensitive, R.string.quick_send_confirm) { send(true) }
             "notConnected" -> show(R.string.quick_send_not_connected, R.string.quick_send_open_app) { openApp() }
             "empty" -> show(R.string.quick_send_empty)
             "noDevice" -> show(R.string.quick_send_no_device)

@@ -204,12 +204,6 @@ ghi_cau_hinh() {
     && chmod 600 "$tam" && mv -f "$tam" "$CAU_HINH"
 }
 
-tao_thu_muc() {
-  mkdir -p "$GOC" "$DU_LIEU" "$SAO_LUU" "$GOC/caddy/data" "$GOC/caddy/config" \
-    && chown "$NGUOI_CHAY:$NGUOI_CHAY" "$DU_LIEU" \
-    && chmod 700 "$DU_LIEU" "$SAO_LUU" "$GOC/caddy"
-}
-
 tai_anh() {
   local anh
   for anh in "${ANH[@]}"; do

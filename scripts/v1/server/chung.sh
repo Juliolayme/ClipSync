@@ -8,6 +8,7 @@ umask 022
 GOC=/opt/clipcascade
 CAU_HINH=$GOC/cau-hinh.env
 DU_LIEU=$GOC/du-lieu
+TEP_GIU=$GOC/tep-giu # tệp gửi cho máy đang tắt, đã mã hóa, không sao lưu
 SAO_LUU=$GOC/sao-luu
 BAN_TRUOC=$GOC/ban-truoc
 HEN_GIO=/etc/cron.d/clipcascade-sao-luu
@@ -18,7 +19,7 @@ ANH=(eclipse-temurin:21-jre-noble caddy:2-alpine)
 TEP=(chung.sh kiem-tra.sh cai-dat.sh sao-luu.sh khoi-phuc.sh dat-lai-mat-khau.sh cap-nhat.sh go-bo.sh
   compose.yml compose.caddy.yml compose.sau-proxy.yml Caddyfile
   proxy-nginx.conf proxy-caddy.txt proxy-traefik.yml cau-hinh.mau
-  HUONG_DAN_LIGHTSAIL.md LICENSE.txt PHIEN_BAN.txt)
+  HUONG_DAN_LIGHTSAIL.md LICENSE.txt GIAY_PHEP_THU_VIEN.txt PHIEN_BAN.txt)
 
 bao() { printf '%s\n' "$*"; }
 buoc() { printf '\n>> %s\n' "$*"; }
@@ -60,6 +61,12 @@ hoi() { # hỏi có hoặc không, không trả lời là không
 
 doc() { # đọc một mục trong tệp cấu hình
   sed -n "s/^$1=//p" "$CAU_HINH" | tail -1 | tr -d '\r'
+}
+
+tao_thu_muc() {
+  mkdir -p "$GOC" "$DU_LIEU" "$TEP_GIU" "$SAO_LUU" "$GOC/caddy/data" "$GOC/caddy/config" \
+    && chown "$NGUOI_CHAY:$NGUOI_CHAY" "$DU_LIEU" "$TEP_GIU" \
+    && chmod 700 "$DU_LIEU" "$TEP_GIU" "$SAO_LUU" "$GOC/caddy"
 }
 
 dc() { # docker compose với đúng các tệp của kiểu cài đang dùng

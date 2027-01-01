@@ -1,0 +1,29 @@
+GIẤY PHÉP
+
+ClipCascade là phần mềm tự do theo giấy phép GPL-3.0. Bản này dựa trên ClipCascade của Sathvik Rao Poladi
+và đã được sửa đổi. Toàn văn GPL-3.0 nằm trong LICENSE.txt của gói, và ở đầu mỗi tệp dưới đây.
+
+  App may tinh.txt      Trong ClipCascade.exe có gì, kèm giấy phép của từng phần
+  App dien thoai.txt    Trong ClipCascade.apk có gì, kèm giấy phép của từng phần
+  May chu.txt           Trong tệp .jar của máy chủ có gì, kèm giấy phép của từng phần
+
+Đầu mỗi tệp có địa chỉ mã nguồn của đúng bản này.
+
+Java đi cùng máy chủ là Eclipse Temurin, giấy phép GPL-2.0 kèm Classpath Exception. Giấy phép của Java nằm trong
+thư mục "May chu/runtime/legal". Mã nguồn của Java: https://github.com/adoptium/jdk21u
+
+----------------------------------------------------------------------------------------------------
+
+LICENCES
+
+ClipCascade is free software under the GPL-3.0. This version is based on ClipCascade by Sathvik Rao Poladi and was
+changed. The whole GPL-3.0 is in LICENSE.txt of this kit, and at the beginning of each file below.
+
+  App may tinh.txt      What is inside ClipCascade.exe, with the licence of each part
+  App dien thoai.txt    What is inside ClipCascade.apk, with the licence of each part
+  May chu.txt           What is inside the server's .jar, with the licence of each part
+
+Each file begins with the address of the source code of this very version.
+
+The Java that comes with the server is Eclipse Temurin, under the GPL-2.0 with the Classpath Exception. Its licences
+are in the folder "May chu/runtime/legal". The source of Java: https://github.com/adoptium/jdk21u

@@ -63,6 +63,8 @@ The content of a text is its UTF-8, that of an image its file. An `id` is only a
 
 **Not in the table:** items marked "here only" (D131), texts over 1,000,000 bytes, images over 10 MiB, and items beyond 1,000 pinned ones. They are pinned on this device only. An item pinned with one account does not go to another one: it is taken in only while no other account here has it as pinned. An account is a username here, as in the notes of KEYS.md: the address of a server at home changes too often to be part of it, and leaving pins behind each time would be worse. Two servers with the same username on one device therefore share its pins.
 
+A deletion by hand can be taken back for 8 seconds, or until the window is closed. Until then nothing in the table changes, so the others hear of it only when it is final. An item that may be sensitive is pinned and told to others like any other; each device judges and hides it by itself, and after an unpin it stays 10 minutes instead of 30 days.
+
 Unpinned entries are kept so that a device that was away hears of them, the last 1,000 that changed. A device that was away for longer than that brings such a pin back.
 
 Two images with the same pixels but different files are one item on a computer. Then the smaller `id` stays pinned and the other one is unpinned with `n`+1, on every device the same.

@@ -224,7 +224,7 @@ function OtherApps() {
 }
 
 export default function HomeScreen({
-  sync, onToggle, pause, onSignIn, protection, sending, onSend, files, sharing, account, update, notify, resend, onHistory, onDevices,
+  sync, onToggle, pause, heldBack, onSignIn, protection, sending, onSend, files, sharing, account, update, notify, resend, onHistory, onDevices,
 }) {
   const t = useT();
   const {language} = useLanguage();
@@ -319,6 +319,17 @@ export default function HomeScreen({
         {protection.onMove && <TextButton label={t('account.line')} icon="chevron" onPress={protection.onMove} style={styles.stop} />}
       </Pane>
 
+      {/* Said once: a copy that the person's own setting kept here. */}
+      {running && heldBack.kind && (
+        <Banner title={t(`sensitive.kind.${heldBack.kind}`)}>
+          <Body>{t('sensitive.notSentText')}</Body>
+          <View style={styles.choices}>
+            <TextButton label={t('sensitive.sendAnyway')} disabled={sending || state !== 'connected'} onPress={onSend} />
+            <TextButton label={t('common.close')} onPress={heldBack.onClose} />
+          </View>
+        </Banner>
+      )}
+
       {mustSignIn && transfers}
 
       {update.offered && (
@@ -345,6 +356,7 @@ export default function HomeScreen({
         />
       )}
       {sharing.available && <BigButton icon="file" label={t('share.title')} help={t('share.homeText')} onPress={sharing.onOpen} />}
+      {sharing.waiting}
       {earlier.length > 0 && (
         <Card title={t('share.homeTitle')}>
           <TransferList transfers={earlier} />

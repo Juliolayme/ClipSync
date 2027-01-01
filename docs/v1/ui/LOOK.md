@@ -15,7 +15,7 @@ It replaces the colours, the radius and the look in `DESIGN.md`. The wording, la
 | Name | Light | Dark |
 |---|---|---|
 | wall, ground | `#dfeefc` | `#0a1426` |
-| wall spots: top left, right, lower left, bottom right | `#8fd0ff` `#7fe3dc` `#a9b9ff` `#fff3dc` | `#12508f` `#0d6a74` `#37409a` `#14233f` |
+| wall spots: top left, right, lower left, bottom right | `#8fd0ff` `#7fe3dc` `#b6c4ff` `#fff3dc` | `#0e3f73` `#0a555e` `#2f3886` `#14233f` |
 | ink | `#0e1c33` | `#f2f6fc` |
 | muted | `#43536b` | `#c6d0e0` |
 | accent, and its lighter top | `#0b5fd6` `#1a86ee` | `#1863cf` `#2f7fe6` |
@@ -70,6 +70,12 @@ Work is on `feat/ui-glass` and its branches `feat/ui-glass-web`, `-android`, `-w
 | "Xóa tất cả" beside the title of the history | beside the line on where the history is kept |
 | A question to sign in again, below the files on their way | above them: then the state comes first |
 | What went wrong at sign-in, below the password | above the form; the page goes there |
+| Undo, a line between the history and the tabs | a note above the tabs, with the other notes. The list leaves room for it |
+| "Pinned" in the line below an item | the headings "Đã ghim" and "Gần đây" |
+| "Không phải nội dung nhạy cảm", unfolded when hidden content is shown | right below that content, and in the sheet of the item |
+| The buttons below each link | a tap shows the link, the sheet has "Chép" and "Xóa" |
+| "Link của tôi" inside the card for sending | a row of its own below it |
+| What a part of the app may keep hidden, "Giấy phép" and "Báo lỗi" | the same places, as rows with icons |
 
 - `android/…/look`: `GlassHost` holds the wall and the page. From Android 12 on it records them in a RenderNode, and each `PaneView` of the kind "glass" draws that once more, a quarter as large, with a RenderEffect (blur, then saturation). It draws again only when something behind it has changed.
 - The plain pane: before Android 12, in battery saver, with high contrast text or more contrast, when blur is switched off for windows, on a device with little memory, and after an error. `adb logcat -s ClipLook` says which.

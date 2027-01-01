@@ -63,8 +63,9 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
 
     private static final int MAX_NAME_LENGTH = 64;
     public static final Set<String> KINDS = Set.of("windows", "mac", "linux", "android");
-    // Words for what an app can do beyond version 1. The server passes them on without knowing them.
+    // Words for what an app can do beyond version 1. The server passes them on, whether it knows them or not.
     private static final Pattern FEATURES = Pattern.compile("[a-z0-9]{1,20}( [a-z0-9]{1,20}){0,9}");
+    private static final String HELD = "held"; // The one that it does know, see HeldFiles.
     private static final long HELLO_TIMEOUT_SECONDS = 10;
     private static final long SEND_STALL_TIMEOUT_MS = 30_000L;
 
@@ -240,7 +241,7 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
             return room;
         });
         if (connection.device() != null && connection.loginId() != null) {
-            signedInDevices.introduced(connection.loginId(), name, kind);
+            signedInDevices.introduced(connection.loginId(), name, kind, List.of(features.split(" ")).contains(HELD));
         }
     }
 
@@ -257,6 +258,14 @@ public class FileShareWebSocketHandler extends AbstractWebSocketHandler {
         TextMessage message = json(Map.of("type", "DEVICES", "devices", devices));
         room.values().stream().filter(connection -> connection.device() != null)
                 .forEach(connection -> connection.send(message));
+    }
+
+    /** Something has changed about files that are kept for the device with this id, or that it has sent. */
+    public void tellHeld(String username, String deviceId) {
+        rooms.getOrDefault(username, Map.of()).values().stream()
+                .filter(connection -> connection.device() != null && connection.loginId() != null
+                        && deviceId.equals(SignedInDevices.idOf(connection.loginId())))
+                .forEach(connection -> connection.send(json(Map.of("type", "HELD"))));
     }
 
     private void passOn(FileShareConnection sender, JsonNode to, JsonNode body) {

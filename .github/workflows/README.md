@@ -117,8 +117,8 @@ The apps, the server and `docs/v1/update_vectors.json` also know an optional
 
 People run trial builds of this fork whose numbers `version.json` does not know.
 `bump_version.py` therefore starts from the highest of `release`, the number in
-[`v1-trial.yml`](v1-trial.yml) and `TRIAL_FLOOR`: after trial `3.13.0` a `feat`
-gives `3.14.0` and a `fix` gives `3.13.1`.
+[`v1-trial.yml`](v1-trial.yml) and `TRIAL_FLOOR`: after trial `3.15.0` a `feat`
+gives `3.16.0` and a `fix` gives `3.15.1`.
 
 The `release` counter must never be below a platform version.
 When migrating an existing published release history, set it to the latest
@@ -204,6 +204,9 @@ release can do without macOS and Linux (`ClipCascade_Linux.zip`,
 without the files that the guides name: `ClipCascade.exe`, `ClipCascade.msi`,
 `ClipCascade.apk`, `ClipCascade-Server-JRE_21.jar`, `clipcascade-may-chu.tar.gz`
 and `ClipCascade-May-chu-Windows.zip`.
+
+Every build also writes down what is inside its package with all licences, and
+stops when one is missing. The message says which; see `scripts/licences/README.md`.
 
 ### Windows packages
 

@@ -1,16 +1,19 @@
-import {memo, useCallback, useEffect, useRef, useState} from 'react';
-import {Alert, FlatList, Image, StyleSheet, View} from 'react-native';
+import {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {AccessibilityInfo, Alert, FlatList, Image, StyleSheet, View} from 'react-native';
 import {
   Banner, Body, Bones, Button, Heading, IconButton, Kind, Nothing, SearchField, Small, Tabs, TextButton, usePageStyle,
 } from '../components/ui';
 import Icon from '../components/Icon';
 import ListRow from '../components/ListRow';
+import {FilterBar, HiddenContent, useRevealed, useUndoTime} from '../components/history';
 import CleanLinkScreen from './CleanLinkScreen';
+import ReadPictureScreen from './ReadPictureScreen';
 import SnippetsScreen, {SnippetEditor, SnippetFiller} from './SnippetsScreen';
 import {
   clearHistory, copyFromHistory, copyNewText, deleteFromHistory, historyThumbnail, measured, readEntry, refreshHistory,
-  togglePinned, useHistory, useHistorySearch,
+  setNotSensitive, togglePinned, useHistory, useHistorySearch,
 } from '../ClipboardHistory';
+import {filterEntries, hides, minutesLeft} from '../HistoryMarks';
 import {timeAgo} from '../HistoryRules';
 import {isLink} from '../LinkCleaner';
 import {newSnippetId, readDraft} from '../Snippets';
@@ -20,6 +23,11 @@ import {useTheme} from '../theme';
 
 const TYPING_MS = 800; // after the last letter
 const PREVIEW_LENGTH = 400;
+const NOTE = 72; // room for the note with Undo, see App.js
+
+// What became of sending it on as well, see App.js.
+const copiedNotice = result =>
+  ({sent: 'history.copiedAndSent', maybeSensitive: 'sensitive.copiedOnly'}[result] ?? 'history.copiedNotice');
 
 function Preview({entry}) {
   const theme = useTheme();
@@ -38,7 +46,7 @@ function Preview({entry}) {
   );
 }
 
-const kindOf = entry => (isLink(entry.text) ? 'link' : 'text');
+const kindOf = (entry, hidden) => (hidden ? 'lock' : isLink(entry.text) ? 'link' : 'text');
 const wordsOf = (entry, t) => (entry.type !== 'image' ? entry.text.slice(0, PREVIEW_LENGTH)
   : entry.width ? t('history.imageSize', {width: entry.width, height: entry.height}) : t('history.image'));
 
@@ -52,6 +60,7 @@ export function Facts({entry, now, copied}) {
     t(`history.${unit}`, {count}),
   ];
   if (entry.whilePaused) facts.push(t('history.whilePaused'));
+  if (hides(entry) && !entry.pinned) facts.push(t('sensitive.leaves', {count: minutesLeft(entry, now)}));
   return (
     <Small color={copied ? theme.ok : theme.muted} style={copied && styles.strong}>
       {copied ? t('history.copied') : facts.join(' · ')}
@@ -66,9 +75,9 @@ export function Words({entry, copied, children}) {
   return (
     <>
       {entry.type === 'image' ? <Preview entry={entry} />
-        : <Kind icon={copied ? 'check' : kindOf(entry)} color={copied ? theme.ok : undefined} tone={copied ? theme.found : undefined} />}
+        : <Kind icon={copied ? 'check' : kindOf(entry, hides(entry))} color={copied ? theme.ok : undefined} tone={copied ? theme.found : undefined} />}
       <View style={styles.full}>
-        <Body numberOfLines={2} style={styles.medium}>{wordsOf(entry, t)}</Body>
+        {hides(entry) ? <HiddenContent kind={entry.sensitive} /> : <Body numberOfLines={2} style={styles.medium}>{wordsOf(entry, t)}</Body>}
         {children}
       </View>
     </>
@@ -92,16 +101,18 @@ export function useCopyAgain(notify, resend) {
       return;
     }
     setCopiedId(entry.id);
-    const sent = await resend();
-    notify(t(sent ? 'history.copiedAndSent' : 'history.copiedNotice'), 'ok');
+    notify(t(copiedNotice(await resend())), 'ok');
   }, [notify, resend, t]);
   return [copiedId, copy];
 }
 
-const Row = memo(function Row({entry, group, now, copied, open, onCopy, onPin, onOpen, onClean, onKeep, onDelete}) {
+const Row = memo(function Row({entry, group, now, copied, open, revealed, onCopy, onPin, onOpen, onReveal, onRelease, onRead, onClean, onKeep, onDelete}) {
   const t = useT();
   const theme = useTheme();
-  const words = wordsOf(entry, t);
+  const isImage = entry.type === 'image';
+  const sensitive = hides(entry);
+  const hidden = sensitive && !revealed;
+  const words = hidden ? t(`sensitive.kind.${entry.sensitive}`) : wordsOf(entry, t);
   return (
     <>
       {group && <Heading level="section" style={styles.group}>{t(group)}</Heading>}
@@ -110,37 +121,48 @@ const Row = memo(function Row({entry, group, now, copied, open, onCopy, onPin, o
         marked={copied}
         open={open}
         title={words}
-        icon={entry.type === 'image' ? undefined : kindOf(entry)}
-        lead={entry.type === 'image' ? <Preview entry={entry} /> : undefined}
+        icon={isImage ? undefined : kindOf(entry, hidden)}
+        lead={isImage ? <Preview entry={entry} /> : undefined}
         onPress={() => onCopy(entry)}
         onMore={() => onOpen(entry.id)}
         icons={
-          <IconButton
-            icon={entry.pinned ? 'pinned' : 'pin'}
-            label={t(entry.pinned ? 'history.unpin' : 'history.pin')}
-            color={entry.pinned ? theme.link : theme.muted}
-            onPress={() => onPin(entry)}
-          />
+          <>
+            {sensitive && (
+              <IconButton icon={hidden ? 'show' : 'hide'} label={t(hidden ? 'sensitive.show' : 'sensitive.hide')} onPress={() => onReveal(entry.id)} />
+            )}
+            <IconButton
+              icon={entry.pinned ? 'pinned' : 'pin'}
+              label={t(entry.pinned ? 'history.unpin' : 'history.pin')}
+              color={entry.pinned ? theme.link : theme.muted}
+              onPress={() => onPin(entry)}
+            />
+          </>
         }
+        // Whoever sees that it was marked by mistake can say so right there.
+        below={sensitive && revealed && <TextButton label={t('sensitive.release')} onPress={() => onRelease(entry)} style={styles.release} />}
         actions={open && [
           {label: t('history.copy'), icon: 'copy', onPress: () => onCopy(entry)},
           {label: t(entry.pinned ? 'history.unpin' : 'history.pin'), icon: 'pin', onPress: () => onPin(entry)},
-          entry.type === 'text' && isLink(entry.text) && {label: t('history.cleanLink'), icon: 'link', onPress: () => onClean(entry)},
-          entry.type === 'text' && {label: t('history.toSnippet'), icon: 'text', onPress: () => onKeep(entry)},
+          sensitive && {label: t('sensitive.release'), icon: 'show', onPress: () => onRelease(entry)},
+          // These show the content, so they come after Show.
+          !hidden && !isImage && isLink(entry.text) && {label: t('history.cleanLink'), icon: 'link', onPress: () => onClean(entry)},
+          !hidden && !isImage && {label: t('history.toSnippet'), icon: 'text', onPress: () => onKeep(entry)},
+          isImage && {label: t('history.readPicture'), icon: 'scan', onPress: () => onRead(entry)},
           {label: t('history.delete'), icon: 'trash', danger: true, onPress: () => onDelete(entry)},
         ]}
       >
-        <Body numberOfLines={entry.type === 'image' ? 2 : 3} style={styles.medium}>{words}</Body>
+        {hidden ? <HiddenContent kind={entry.sensitive} /> : <Body numberOfLines={isImage ? 2 : 3} style={styles.medium}>{words}</Body>}
+        {!!entry.found && <Small numberOfLines={2}>{entry.found.slice(0, PREVIEW_LENGTH).replace(/\s+/g, ' ')}</Small>}
         <Facts entry={entry} now={now} copied={copied} />
       </ListRow>
     </>
   );
 });
 
-function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean, onKeep}) {
+function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, onFilter, onRead, onClean, onKeep}) {
   const t = useT();
   const page = usePageStyle();
-  const {status, entries} = useHistory();
+  const {status, entries, undo} = useHistory();
   const [query, setQuery] = useState('');
   const [copiedId, copy] = useCopyAgain(notify, resend);
   const [openId, setOpenId] = useState('');
@@ -152,7 +174,11 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
   }, []);
   useEffect(() => { setNow(Date.now()); }, [entries]);
 
-  const shown = useHistorySearch(entries, query);
+  const passing = useMemo(() => filterEntries(entries, filter), [entries, filter]);
+  const names = useMemo(() => ({otp: t('sensitive.kind.otp'), card: t('sensitive.kind.card'), key: t('sensitive.kind.key')}), [t]);
+  const shown = useHistorySearch(passing, query, names);
+  const [revealed, reveal] = useRevealed();
+  const undoTime = useUndoTime();
 
   // For measuring, see measured() in HistoryModule.kt.
   const since = useRef({open: performance.now(), search: 0});
@@ -190,15 +216,12 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
   const open = useCallback(id => setOpenId(current => (current === id ? '' : id)), []);
 
   const remove = useCallback(entry => {
-    if (!entry.pinned) {
-      change(deleteFromHistory(entry.id));
-      return;
-    }
-    Alert.alert(t('history.deletePinnedTitle'), undefined, [
-      {text: t('common.cancel'), style: 'cancel'},
-      {text: t('history.delete'), style: 'destructive', onPress: () => change(deleteFromHistory(entry.id))},
-    ], {cancelable: true});
-  }, [change, t]);
+    notify('');
+    setOpenId(''); // Brought back, it is as it was.
+    // A screen reader that stood on the item would not notice the line. What was deleted is not said.
+    change(deleteFromHistory(entry.id, undoTime.current).then(() => AccessibilityInfo.announceForAccessibility(t('history.deletedSpoken'))));
+  }, [change, notify, t, undoTime]);
+  const release = useCallback(entry => change(setNotSensitive(entry.id)), [change]);
 
   const clear = () => Alert.alert(t('history.clearTitle'), t('history.clearText'), [
     {text: t('common.cancel'), style: 'cancel'},
@@ -212,6 +235,7 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
     },
   ], {cancelable: true});
 
+  const filtered = entries.length > 0 && filter !== 'all';
   const empty = status === 'loading'
     ? <Bones count={5} label={t('start.loading')} />
     : status === 'unavailable'
@@ -222,11 +246,13 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
         </Nothing>
       ) : (
         <Nothing
-          icon={query ? 'search' : 'history'}
-          title={t(query ? 'history.noMatchTitle' : 'history.emptyTitle')}
-          text={t(query ? 'history.noMatchText' : 'history.emptyText')}
+          icon={query || filtered ? 'search' : 'history'}
+          title={t(query || filtered ? 'history.noMatchTitle' : 'history.emptyTitle')}
+          text={filtered ? t('filter.on', {filter: t(`filter.${filter}`)}) : t(query ? 'history.noMatchText' : 'history.emptyText')}
         >
-          {!query && <Small style={styles.middle}>{t(syncPins ? 'history.privatePins' : 'history.private')}</Small>}
+          {filtered && !!query && <Body muted style={styles.middle}>{t('history.noMatchText')}</Body>}
+          {filtered && <Button label={t('filter.off')} onPress={() => onFilter('all')} />}
+          {!query && !filtered && <Small style={styles.middle}>{t(syncPins ? 'history.privatePins' : 'history.private')}</Small>}
         </Nothing>
       );
   // Pinned items come first. Without any, nothing has to be told apart.
@@ -237,7 +263,7 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
     <FlatList
       data={shown}
       keyExtractor={entry => entry.id}
-      contentContainerStyle={page}
+      contentContainerStyle={undo ? [page, {paddingBottom: page[1].paddingBottom + NOTE}] : page}
       onContentSizeChange={drawn}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={8} // A tall phone shows seven.
@@ -255,6 +281,7 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
           {entries.length > 0 && (
             <SearchField label={t('history.search')} clearLabel={t('history.clearSearch')} value={query} onChange={look} />
           )}
+          {entries.length > 0 && <FilterBar filter={filter} onFilter={onFilter} />}
           {entries.length > 0 && (
             <View style={styles.header}>
               <Small style={styles.headerText}>{t(syncPins ? 'history.privatePins' : 'history.private')}</Small>
@@ -271,9 +298,13 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
           now={now}
           copied={item.id === copiedId}
           open={item.id === openId}
+          revealed={revealed.has(item.id)}
+          onReveal={reveal}
+          onRelease={release}
           onCopy={copy}
           onPin={pin}
           onOpen={open}
+          onRead={onRead}
           onClean={onClean}
           onKeep={onKeep}
           onDelete={remove}
@@ -284,7 +315,8 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
 }
 
 // back: gets a function while the button Back belongs to this screen.
-export default function HistoryScreen({enabled, syncPins, onEnable, notify, resend, back}) {
+// filter: lives as long as the app is open, see App.js.
+export default function HistoryScreen({enabled, syncPins, onEnable, notify, resend, filter, onFilter, back}) {
   const t = useT();
   // Somebody was writing a snippet when they looked at another tab.
   const [page, setPage] = useState(() => readDraft() && {kind: 'edit', draft: readDraft()});
@@ -305,8 +337,7 @@ export default function HistoryScreen({enabled, syncPins, onEnable, notify, rese
       return;
     }
     setPage(null);
-    const sent = await resend();
-    notify(t(sent ? 'history.copiedAndSent' : 'history.copiedNotice'), 'ok');
+    notify(t(copiedNotice(await resend())), 'ok');
   }, [notify, resend, t]);
 
   const edit = useCallback((snippet, text = '') => {
@@ -323,6 +354,7 @@ export default function HistoryScreen({enabled, syncPins, onEnable, notify, rese
     }
   }, [notify, t]);
   const clean = useCallback(entry => withText(entry, link => setPage({kind: 'clean', link})), [withText]);
+  const read = useCallback(entry => setPage({kind: 'read', entry}), []);
   const keep = useCallback(entry => withText(entry, text => {
     if (lengthOf(text) > MAX_TEXT) notify(t('history.tooLongForSnippet', {max: MAX_TEXT}), 'warn');
     else edit(null, text.replaceAll('{{', '{{{{')); // Two braces would come out as one, as in the desktop app.
@@ -344,9 +376,11 @@ export default function HistoryScreen({enabled, syncPins, onEnable, notify, rese
       {/* The list stays where it is behind a page. */}
       <View style={page ? styles.behind : styles.full}>
         {part === 'history'
-          ? <HistoryList top={top} enabled={enabled} syncPins={syncPins} onEnable={onEnable} notify={notify} resend={resend} onClean={clean} onKeep={keep} />
+          ? <HistoryList top={top} enabled={enabled} syncPins={syncPins} onEnable={onEnable} notify={notify} resend={resend}
+              filter={filter} onFilter={onFilter} onRead={read} onClean={clean} onKeep={keep} />
           : <SnippetsScreen top={top} onCopy={copyText} onEdit={edit} onFill={fill} notify={notify} />}
       </View>
+      {page?.kind === 'read' && <ReadPictureScreen entry={page.entry} onCopy={copyText} onBack={close} />}
       {page?.kind === 'clean' && <CleanLinkScreen link={page.link} onCopy={copyText} onBack={close} />}
       {page?.kind === 'fill' && <SnippetFiller snippet={page.snippet} onCopy={copyText} onBack={close} />}
       {page?.kind === 'edit' && <SnippetEditor draft={page.draft} back={back} onDone={close} notify={notify} />}
@@ -364,6 +398,7 @@ const styles = StyleSheet.create({
   medium: {fontWeight: '500'},
   middle: {textAlign: 'center'},
   strong: {fontWeight: '600'},
+  release: {marginLeft: 12},
   thumbnail: {width: 64, height: 48, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center'},
   thumbnailImage: {width: '100%', height: '100%'},
 });

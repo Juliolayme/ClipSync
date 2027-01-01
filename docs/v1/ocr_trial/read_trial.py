@@ -1,12 +1,16 @@
 """The reading trial: 40 made-up pictures with Vietnamese text, read by the code the app uses.
 
     python read_trial.py [folder for the pictures and what was read]
+    python read_trial.py --read-by-phone PICTURES TEXTS
+
+The second judges what the Android app read on them, as scripts/v1/reading_trial.sh or a phone left it in TEXTS; if what the desktop app read lies beside the pictures, it says where the two differ.
 
 Counts the letters that would have to be corrected by hand, marks and capitals included. Line breaks and
 spaces do not count. Needs tesserocr and Pillow, and the language file in ClipCascade_Desktop/src/tessdata.
 Ends with code 1 when the screenshots or the scanned pages are over the limits of OCR_PLAN.md.
 """
 import concurrent.futures
+import difflib
 import os
 import pathlib
 import sys
@@ -44,7 +48,10 @@ def read_one(job):
 
     started = time.perf_counter()
     text = read_picture(picture)
-    seconds = time.perf_counter() - started
+    return judged(kind, name, wanted, text, time.perf_counter() - started)
+
+
+def judged(kind, name, wanted, text, seconds):
     read, wanted = in_one_line(text), in_one_line(wanted)
     words = wanted.split()
     left = read.split()
@@ -57,8 +64,10 @@ def read_one(job):
 def main():
     import pictures
 
-    folder = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    if sys.argv[1:2] == ["--read-by-phone"]:
+        return read_by_phone(pictures.what_they_say(), *map(pathlib.Path, sys.argv[2:4]))
     jobs = list(pictures.pictures())
+    folder = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
     os.environ["OMP_THREAD_LIMIT"] = "1"  # The pictures already use every processor.
     with concurrent.futures.ProcessPoolExecutor() as readers:
         results = list(readers.map(read_one, jobs))
@@ -66,8 +75,29 @@ def main():
         folder.mkdir(parents=True, exist_ok=True)
         for (kind, name, picture, _), result in zip(jobs, results):
             picture.save(folder / f"{kind} {name}.png")
-            (folder / f"{kind} {name}.txt").write_text(result["text"], encoding="utf-8")
+            (folder / f"{kind} {name}.txt").write_bytes(result["text"].encode())
+    return report(results)
 
+
+def read_by_phone(say, drawn, texts):
+    times = dict(line.rsplit("\t", 1) for line in (texts / "milliseconds").read_text(encoding="utf-8").splitlines())
+    results, differ = [], []
+    for kind, name, wanted in say:
+        text = (texts / f"{kind} {name}.txt").read_bytes().decode()
+        results.append(judged(kind, name, wanted, text, int(times[f"{kind} {name}"]) / 1000))
+        desktop = drawn / f"{kind} {name}.txt"
+        if desktop.exists() and desktop.read_bytes().decode().replace("\r\n", "\n") != text:
+            differ.append((f"{kind} {name}", desktop.read_bytes().decode().splitlines(), text.splitlines()))
+    code = report(results)
+    if any(drawn.glob("*.txt")):
+        print(f"\n{len(say) - len(differ)} of {len(say)} pictures give exactly the text of the desktop app.")
+    for name, desktop, phone in differ:
+        print(f"\n--- {name}, desktop (-) and phone (+)")
+        print("\n".join(list(difflib.unified_diff(desktop, phone, lineterm="", n=0))[2:]))
+    return code
+
+
+def report(results):
     def share(some, of="wrong", total="letters"):
         return 100 * sum(result[of] for result in some) / sum(result[total] for result in some)
 

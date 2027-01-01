@@ -127,32 +127,43 @@ def _bring_over(old_path, path, key, clock):
         return
 
 
+def usable_key(path, key_name, service=None, what="Clipboard history"):
+    """(key, whether it was there before). Raises when the credential store cannot be used: the file is then left alone."""
+    value = _read_key(key_name, service)
+    key = None if value is None else _decode_key(value)
+    if key is None:
+        # Save the new key first: if that fails, the old file stays put.
+        key = _create_key(key_name, service)
+        if os.path.exists(path) and os.path.getsize(path) > 0:
+            _move_aside(path, what)
+    return key, value is not None
+
+
+def open_or_begin_anew(open_file, path, what="Clipboard history"):
+    """`open_file()`, if need be once more after setting aside what nobody can read."""
+    try:
+        return open_file()
+    except (WrongKey, sqlite3.DatabaseError) as error:
+        # OperationalError means a locked file or a full disk, not a damaged file.
+        if isinstance(error, sqlite3.OperationalError):
+            raise
+        _move_aside(path, what)
+        return open_file()
+
+
 def open_history(path, key_name=KEY_NAME, clock=time.time, old_path=None):
     """Return (store, persistent). Never raises for a missing or locked credential store."""
     try:
-        value = _read_key(key_name)
-        key = None if value is None else _decode_key(value)
-        if key is None:
-            # Save the new key first: if that fails, the old file stays put.
-            key = _create_key(key_name)
-            if os.path.exists(path) and os.path.getsize(path) > 0:
-                _move_aside(path)
+        key, was_there = usable_key(path, key_name)
     except Exception as error:
         # Locked, denied or absent. The key may still exist, so leave any file alone.
         logging.warning(
             "No usable credential store (%s); clipboard history is kept in memory only", type(error).__name__)
         return HistoryStore(None, secrets.token_bytes(32), clock), False
     try:
-        if value is not None and old_path and not os.path.exists(path):
+        if was_there and old_path and not os.path.exists(path):
             _bring_over(old_path, path, key, clock)
-        try:
-            return HistoryStore(path, key, clock), True
-        except (WrongKey, sqlite3.DatabaseError) as error:
-            # OperationalError means a locked file or a full disk, not a damaged file.
-            if isinstance(error, sqlite3.OperationalError):
-                raise
-            _move_aside(path)
-            return HistoryStore(path, key, clock), True
+        return open_or_begin_anew(lambda: HistoryStore(path, key, clock), path), True
     except (OSError, sqlite3.Error, UnsupportedVersion) as error:
         logging.warning(
             "Clipboard history file cannot be used (%s); history is kept in memory only", type(error).__name__)

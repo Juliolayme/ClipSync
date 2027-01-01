@@ -118,7 +118,7 @@ export default function DevicesScreen({server, fetchRequest, onSignIn, onBack}) 
       )}
       {shown.map(device => <Device key={device.id} device={device} now={now} busy={busy} onSignOut={askOne} />)}
       {shown.length < (devices?.length || 0) && (
-        <TextButton label={t('devices.showAll', {total: devices.length})} onPress={() => setShowsAll(true)} />
+        <TextButton onWall label={t('devices.showAll', {total: devices.length})} onPress={() => setShowsAll(true)} />
       )}
       {devices?.length === 1 && <Body muted style={styles.gap}>{t('devices.alone')}</Body>}
       {devices?.length > 1 && (

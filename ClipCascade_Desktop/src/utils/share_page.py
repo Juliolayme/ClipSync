@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 import requests
 
+from utils.log_safe import kind_of
 from utils.ssl_helper import requests_verify_arg
 from utils.window_process import WindowProcess
 
@@ -13,6 +14,12 @@ INFO_URL, PAGE_URL = "/share-info", "/share"
 TIMEOUT = (5, 8)  # Seconds to connect, then to wait for an answer.
 RETRY_SEC = 20
 TRIES = 3
+
+
+def server_address(url):
+    """Without a name and password that someone wrote in front of the host, or anything after the path."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')}"
 
 
 class SharePage:
@@ -27,9 +34,7 @@ class SharePage:
 
     @property
     def address(self):
-        """Without a name and password that someone wrote in front of the host, or anything after the path."""
-        parts = urlsplit(self._config.data["server_url"])
-        return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')}{PAGE_URL}"
+        return server_address(self._config.data["server_url"]) + PAGE_URL
 
     def ask(self):
         """Find out again, in the background. Until then the last answer stays."""
@@ -104,6 +109,6 @@ class SharePanel(WindowProcess):
             try:
                 return "" if webbrowser.open(self.page.address) else self.page.address
             except Exception as error:
-                logging.error("Failed to open the browser: %s", error)
+                logging.error("Failed to open the browser: %s", kind_of(error))
                 return self.page.address
         raise ValueError("Unknown request")

@@ -45,8 +45,10 @@ internal object Feature {
     const val FOLDERS = "folders"
     const val ALL = "$RESUME $FOLDERS"
 
-    /** Sharing pinned items, docs/v1/PINS.md. Only said when messages are sealed. */
+    /** Only said when messages are sealed: sharing pinned items (docs/v1/PINS.md), and files that the server keeps for a while (HELD.md). */
     const val PINS = "pins"
+    const val HELD = "held"
+    const val SEALED = "$ALL $PINS $HELD"
 }
 
 internal data class OfferedFile(val name: String, val size: Long)
@@ -226,11 +228,16 @@ internal object FileList {
     /** How much one file takes in the list, give or take a few characters that JSON writes in another way. */
     fun bytes(path: String, size: Long) = path.toByteArray().size + size.toString().length + 5
 
+    private fun entry(file: OfferedFile) = JsonArray(listOf(JsonPrimitive(file.name), JsonPrimitive(file.size)))
+
+    /** All of them in one piece. */
+    fun of(files: List<OfferedFile>): ByteArray = JsonArray(files.map(::entry)).toString().toByteArray()
+
     fun records(files: List<OfferedFile>): Sequence<ByteArray> = sequence {
         var text = StringBuilder()
         var bytes = 0
         for (file in files) {
-            val entry = JsonArray(listOf(JsonPrimitive(file.name), JsonPrimitive(file.size))).toString()
+            val entry = entry(file).toString()
             val size = entry.toByteArray().size + 1
             if (bytes + size + 1 > CHUNK) {
                 yield("[$text]".toByteArray())
@@ -273,8 +280,10 @@ internal object FileCrypto {
     }
 
     /** HKDF-SHA256 for 32 bytes, which is a single round. No salt counts as 32 zeros. */
-    internal fun hkdf(input: ByteArray, salt: ByteArray?, info: String): ByteArray =
-        hmac(hmac(salt ?: ByteArray(32), input), info.toByteArray(), byteArrayOf(1))
+    internal fun hkdf(input: ByteArray, salt: ByteArray?, info: String): ByteArray = hkdf(input, salt, info.toByteArray())
+
+    internal fun hkdf(input: ByteArray, salt: ByteArray?, info: ByteArray): ByteArray =
+        hmac(hmac(salt ?: ByteArray(32), input), info, byteArrayOf(1))
 
     fun signalKey(shared: ByteArray) = hkdf(shared, null, "clipcascade files signal v1")
 

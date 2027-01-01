@@ -20,6 +20,7 @@ import unicodedata
 from PIL import Image
 
 from pins import rules
+from utils.link_cleaner import is_web_address
 from utils.upright import upright
 
 MAX_ITEMS = 1000  # Unpinned items.
@@ -37,6 +38,9 @@ MAX_IMAGE_PIXELS = 64_000_000
 MAX_TOTAL_IMAGE_BYTES = 200 * 1024 * 1024  # Unpinned images together.
 MAX_TOTAL_TEXT_BYTES = 400 * 1024 * 1024  # Unpinned texts together; only reached by many very long ones.
 
+SECRET_AGE_SEC = 10 * 60  # How long an unpinned text that may be sensitive stays after it was last used.
+UNDO_SEC = 8  # What was deleted by hand can be brought back for so long.
+
 PREVIEW_CHARS = 300
 SEARCH_CHARS = 20_000  # Search covers the start of very long texts.
 THUMBNAIL_SIZE = (192, 128)
@@ -49,6 +53,9 @@ REMOTE = "remote"
 HERE = "here"  # Copied here and deliberately not sent to the other devices.
 PAUSED = "paused"  # Arrived while sync was paused, and has not been used since.
 FOUND = "found"  # The text that was read from an image, once the user asked for it.
+SECRET = "secret"  # It may be sensitive, and this is the kind (utils/sensitive.py). The list never holds its text.
+ORDINARY = "ordinary"  # The user has said that it is not sensitive.
+_LONGEST_JUDGED = 16_000  # Bytes; more than the rules look at.
 
 
 class WrongKey(Exception):
@@ -235,8 +242,11 @@ class HistoryStore(SealedFile):
         " used_at REAL NOT NULL, keep_from REAL NOT NULL, pinned INTEGER NOT NULL DEFAULT 0)",
     )
 
-    def __init__(self, path, key, clock=time.time):
-        self._clock = clock
+    def __init__(self, path, key, clock=time.time, steady=time.monotonic):
+        self._clock, self._steady = clock, steady
+        self._judge = None  # See use_judge().
+        self.sends_secrets = True  # Whether what may be sensitive may go to other devices as a shared pin.
+        self._leaving = {}  # Deleted by hand and still to be had back: {id: (until when, whose pins, used_at)}.
         self._ready = None  # While a window is open: {column: {id: what the sealed value holds}}.
         super().__init__(path, key)
 
@@ -244,6 +254,7 @@ class HistoryStore(SealedFile):
         self._last_used = self._noted_at = None
         self._pin_account = None  # Whose pins are shared with other devices; None while nobody asked for that.
         self._pin_tables = self._pins_saved = None
+        self._finish_from_before()
         self._prune()
 
     def _rolled_back(self):
@@ -296,18 +307,23 @@ class HistoryStore(SealedFile):
     def _insert(self, now, used_at, kind, source, marks, digest_input, content, preview, search, thumbnail, pinned=False):
         """Returns (id, whether it is new). One that is pinned on another device does not count as used here."""
         digest = self._sealer.digest(kind, digest_input)
+        secret = self._judged(kind, content)
         existing = self._db.execute("SELECT id, preview FROM items WHERE digest = ?", (digest,)).fetchone()
+        if existing and existing[0] in self._leaving:
+            self._delete_row(existing[0], self._leaving[existing[0]][1])  # This one is another copy, not that one back.
+            existing = None
         if existing:
             row_id = existing[0]
             if not pinned:
                 # Keep the first source: the OS can report our own write of
                 # a received item as one more local copy.
-                self._db.execute("UPDATE items SET used_at = ?, keep_from = ? WHERE id = ?", (now, now, row_id))
-                self._mark_again(row_id, kind, existing[1], marks)
+                shown = self._mark_again(row_id, kind, existing[1], marks, secret)
+                self._db.execute("UPDATE items SET used_at = ?, keep_from = ? WHERE id = ?",
+                                 (now, self._keep_from(now, shown), row_id))
             return row_id, False
         row_id = secrets.randbits(62) + 1
         seal = self._sealer.seal
-        preview = {**preview, **dict.fromkeys(marks, True)}
+        preview = {**preview, **dict.fromkeys(marks, True), **({SECRET: secret} if secret else {})}
         self._db.execute(
             "INSERT INTO items (id, kind, source, digest, content, preview, search, thumbnail,"
             " used_at, keep_from, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -316,30 +332,99 @@ class HistoryStore(SealedFile):
              seal(json.dumps(preview, ensure_ascii=False).encode("utf-8"), row_id, kind, "preview"),
              seal(search.encode("utf-8"), row_id, kind, "search"),
              seal(thumbnail, row_id, kind, "thumbnail") if thumbnail is not None else None,
-             used_at, now, int(pinned)),
+             used_at, self._keep_from(now, preview), int(pinned)),
         )
         return row_id, True
 
-    def _mark_again(self, row_id, kind, preview, marks):
+    def _mark_again(self, row_id, kind, preview, marks, secret):
         """The marks after one more copy of the same content. Call it inside a transaction."""
         try:
             shown = json.loads(self._sealer.open(preview, row_id, kind, "preview"))
         except ValueError:
-            return  # Damaged, and list() leaves it out.
-        wanted = set(marks)
+            return {}  # Damaged, and list() leaves it out.
+        wanted = dict.fromkeys(marks, True)
         if not shown.get(HERE):
-            wanted.discard(HERE)  # Other devices got it from an earlier copy.
-        self._set_marks(row_id, kind, shown, wanted)
+            wanted.pop(HERE, None)  # Other devices got it from an earlier copy.
+        if secret and not shown.get(ORDINARY):
+            wanted[SECRET] = secret
+        return self._set_marks(row_id, kind, shown, wanted)
 
     def _set_marks(self, row_id, kind, shown, marks):
-        if {mark for mark in (HERE, PAUSED) if shown.get(mark)} == marks:
-            return
-        shown = {name: value for name, value in shown.items() if name not in (HERE, PAUSED)}
-        shown.update(dict.fromkeys(marks, True))
-        self._db.execute("UPDATE items SET preview = ? WHERE id = ?", (
-            self._sealer.seal(json.dumps(shown, ensure_ascii=False).encode("utf-8"), row_id, kind, "preview"), row_id))
+        """Exactly these of HERE, PAUSED and SECRET. Returns the preview as it is then."""
+        changed = {name: value for name, value in shown.items() if name not in (HERE, PAUSED, SECRET)}
+        changed.update(marks)
+        if changed != shown:
+            self._set_sealed(row_id, kind, "preview", json.dumps(changed, ensure_ascii=False))
+        return changed
+
+    def _set_sealed(self, row_id, kind, column, value):
+        self._db.execute(f"UPDATE items SET {column} = ? WHERE id = ?", (
+            self._sealer.seal(value.encode("utf-8"), row_id, kind, column), row_id))
         if self._ready is not None:
-            self._ready["preview"].pop(row_id, None)
+            self._ready[column].pop(row_id, None)
+
+    # What may be sensitive --------------------------------------------------------
+
+    def use_judge(self, judge):
+        """`judge(text)` says what kind of sensitive content a text may be, or None; without a judge nothing is.
+
+        Only what is copied from now on is judged. But what is marked already follows: without a judge it becomes an
+        item like any other, and with one it goes when its time is over, also if an older version of the app, which
+        knows nothing of the mark, has used it meanwhile.
+        """
+        with self._lock, self._transaction():
+            self._judge = judge
+            for row_id, pinned, used_at, sealed in self._db.execute(
+                    "SELECT id, pinned, used_at, preview FROM items WHERE kind = 'text'").fetchall():
+                try:
+                    shown = json.loads(self._sealer.open(sealed, row_id, "text", "preview"))
+                except ValueError:
+                    continue
+                if not shown.get(SECRET):
+                    continue
+                if judge is None:
+                    self._set_marks(row_id, "text", shown, {name: True for name in (HERE, PAUSED) if shown.get(name)})
+                    self._db.execute("UPDATE items SET keep_from = max(keep_from, used_at) WHERE id = ?", (row_id,))
+                elif not pinned:
+                    self._db.execute("UPDATE items SET keep_from = min(keep_from, ?) WHERE id = ?",
+                                     (self._keep_from(used_at, shown), row_id))
+            self._prune_rows(self._now())
+
+    def _judged(self, kind, content):
+        if self._judge is None or kind != "text" or len(content) > _LONGEST_JUDGED:
+            return None
+        return self._judge(content.decode("utf-8", errors="replace"))
+
+    @staticmethod
+    def _keep_from(now, shown):
+        """The start of its 30 days, for an item used now. What may be sensitive begins with 10 minutes left.
+
+        So everything that removes old items and looks after the clock works for it too, also in an older version.
+        """
+        return now - MAX_AGE_SEC + SECRET_AGE_SEC if shown.get(SECRET) else now
+
+    def _preview_of(self, row_id):
+        """(kind, preview), or (None, {}) if it is gone or cannot be read."""
+        found = self._read(row_id, "preview")
+        return (None, {}) if found is None else (found[0], json.loads(found[1]))
+
+    def not_sensitive(self, row_id):
+        """The user says so. It is like any other from now on, and stays so. Returns False if it is gone."""
+        with self._lock, self._transaction():
+            kind, shown = self._preview_of(row_id)
+            if kind is None:
+                return False
+            shown.pop(SECRET, None)
+            self._set_sealed(row_id, kind, "preview", json.dumps({**shown, ORDINARY: True}, ensure_ascii=False))
+            self._db.execute("UPDATE items SET keep_from = ? WHERE id = ?", (self._now(), row_id))
+            return True
+
+    def is_ordinary(self, text):
+        """Whether the user has said of this very text that it is not sensitive."""
+        digest = self._sealer.digest("text", text.encode("utf-8", errors="replace"))
+        with self._lock:
+            row = self._db.execute("SELECT id FROM items WHERE digest = ?", (digest,)).fetchone()
+            return row is not None and bool(self._preview_of(row[0])[1].get(ORDINARY))
 
     def _now(self):
         """The time, with the items corrected if the clock was changed. Call it inside a transaction.
@@ -382,22 +467,28 @@ class HistoryStore(SealedFile):
 
     def _prune_rows(self, now):
         """Drop unpinned rows that are too old, too many, or too large together."""
+        before = self._db.total_changes
         self._db.execute("DELETE FROM items WHERE pinned = 0 AND keep_from < ?", (now - MAX_AGE_SEC,))
         self._db.execute(
             "DELETE FROM items WHERE pinned = 0 AND id NOT IN ("
-            " SELECT id FROM items WHERE pinned = 0 ORDER BY keep_from DESC, rowid DESC LIMIT ?)",
+            # What may be sensitive has an old keep_from, and still is among the newest.
+            " SELECT id FROM items WHERE pinned = 0 ORDER BY max(keep_from, used_at) DESC, rowid DESC LIMIT ?)",
             (MAX_ITEMS,),
         )
         for kind, limit in (("image", MAX_TOTAL_IMAGE_BYTES), ("text", MAX_TOTAL_TEXT_BYTES)):
             total = 0
             rows = self._db.execute(
                 "SELECT id, length(content) + coalesce(length(thumbnail), 0) FROM items"
-                " WHERE pinned = 0 AND kind = ? ORDER BY keep_from DESC", (kind,)
+                " WHERE pinned = 0 AND kind = ? ORDER BY max(keep_from, used_at) DESC", (kind,)
             ).fetchall()
             for row_id, size in rows:
                 total += size
                 if total > limit:
                     self._db.execute("DELETE FROM items WHERE id = ?", (row_id,))
+        if self._ready is not None and self._db.total_changes != before:
+            left = {row_id for row_id, in self._db.execute("SELECT id FROM items")}
+            self._ready = {column: {row_id: value for row_id, value in values.items() if row_id in left}
+                           for column, values in self._ready.items()}
 
     # Reading ----------------------------------------------------------------
 
@@ -412,37 +503,55 @@ class HistoryStore(SealedFile):
             elif self._ready is None:
                 self._ready = {"preview": {}, "search": {}}
 
-    def list(self, query=""):
-        """Pinned items first, then the newest. Every word of the query must match."""
+    def list(self, query="", names=None):
+        """Pinned items first, then the newest. Every word of the query must match.
+
+        An item that may be sensitive comes without its text, and is only found by what its kind is called; `names`
+        has that for each kind.
+        """
         words = normalize_search(query).split()
         with self._lock:
             self._prune()
-            rows = self._db.execute(
-                "SELECT id, kind, source, thumbnail IS NOT NULL, used_at, pinned FROM items"
-                " ORDER BY pinned DESC, used_at DESC"
-            ).fetchall()
+            rows = [row for row in self._db.execute(
+                "SELECT id, kind, source, thumbnail IS NOT NULL, used_at, keep_from, pinned FROM items"
+                " ORDER BY pinned DESC, used_at DESC") if row[0] not in self._leaving]
             kinds = {row[0]: row[1] for row in rows}
-            if words:
-                searches = self._opened_values("search", kinds)
-                kinds = {row_id: kind for row_id, kind in kinds.items()
-                         if searches[row_id] is None or all(word in searches[row_id] for word in words)}
             previews = self._opened_values("preview", kinds)
+            searches = self._opened_values("search", kinds) if words else {}
+            for row_id, shown in previews.items():
+                if words and shown is not None and shown.get(SECRET):
+                    searches[row_id] = normalize_search((names or {}).get(shown[SECRET], ""))
+            links = {row_id for row_id, shown in previews.items()
+                     if shown is not None and kinds[row_id] == "text" and self._is_link(row_id, shown)}
         result = []
-        for row_id, kind, source, has_thumbnail, used_at, pinned in rows:
-            if row_id not in kinds:
-                continue
+        for row_id, kind, source, has_thumbnail, used_at, keep_from, pinned in rows:
             shown = previews[row_id]
             if shown is None or words and searches[row_id] is None:
                 # One damaged row must not hide the others.
                 logging.warning("Clipboard history: skipped an item that could not be read")
                 continue
-            if shown.get(FOUND):
+            if words and not all(word in searches[row_id] for word in words):
+                continue
+            if shown.get(SECRET):
+                shown = {"text": "", **{name: shown[name] for name in (SECRET, HERE, PAUSED) if name in shown},
+                         "ends_at": None if pinned else keep_from + MAX_AGE_SEC}
+            elif shown.get(FOUND):
                 shown = {**shown, FOUND: " ".join(shown[FOUND][:PREVIEW_CHARS * 4].split())[:PREVIEW_CHARS]}
             result.append({
-                "id": row_id, "kind": kind, "source": source, "used_at": used_at,
-                "pinned": bool(pinned), "has_thumbnail": bool(has_thumbnail), **shown,
+                "id": row_id, "kind": kind, "source": source, "used_at": used_at, "pinned": bool(pinned),
+                "has_thumbnail": bool(has_thumbnail), "link": row_id in links, **shown,
             })
         return result
+
+    def _is_link(self, row_id, shown):
+        """Whether a text is one web address and nothing else. Of one that may be sensitive nobody says so."""
+        if shown.get(SECRET) or not is_web_address(shown["text"]):
+            return False
+        if shown["chars"] <= len(shown["text"]):
+            return True
+        # There is more of it than the preview has.
+        search = self._opened_values("search", {row_id: "text"})[row_id]
+        return search is not None and " " not in search
 
     def _opened_values(self, column, kinds):
         """{id: value} of one sealed column for these rows; None for what cannot be read."""
@@ -483,35 +592,39 @@ class HistoryStore(SealedFile):
 
     def found_text(self, row_id):
         """The text that was read from this image before, "" if it has none, or None if it was never read."""
-        found = self._read(row_id, "preview")
-        return None if found is None else json.loads(found[1]).get(FOUND)
+        return self._preview_of(row_id)[1].get(FOUND)
 
     def keep_found_text(self, row_id, text):
-        """Remember the text on an image, so that a search finds it. Returns False if the image is gone."""
+        """Remember the text on an image, so that a search finds it. Returns False if the image is gone.
+
+        A text that may be sensitive is not kept: it would stand in the list as long as the picture is there.
+        """
         with self._lock, self._transaction():
-            found = self._read(row_id, "preview")
-            if found is None or found[0] != "image":
+            kind, shown = self._preview_of(row_id)
+            if kind != "image" or row_id in self._leaving:
                 return False
-            shown = {**json.loads(found[1]), FOUND: text}
-            for column, value in (("preview", json.dumps(shown, ensure_ascii=False)),
-                                  ("search", normalize_search(text[:SEARCH_CHARS]))):
-                self._db.execute(f"UPDATE items SET {column} = ? WHERE id = ?", (
-                    self._sealer.seal(value.encode("utf-8"), row_id, "image", column), row_id))
-                if self._ready is not None:
-                    self._ready[column].pop(row_id, None)
+            # Pages of text on one picture are longer than what is looked at, so in parts that overlap.
+            parts = (text[start:start + 4000] for start in range(0, max(1, len(text)), 3600))
+            if not any(self._judged("text", part.encode("utf-8", errors="replace")) for part in parts):
+                self._set_sealed(row_id, kind, "preview", json.dumps({**shown, FOUND: text}, ensure_ascii=False))
+                self._set_sealed(row_id, kind, "search", normalize_search(text[:SEARCH_CHARS]))
             return True
 
     def is_here(self, row_id):
         """Whether it was kept on this device only."""
-        found = self._read(row_id, "preview")
-        return found is not None and bool(json.loads(found[1]).get(HERE))
+        return bool(self._preview_of(row_id)[1].get(HERE))
+
+    def _is_kept_back(self, row_id):
+        """Whether the user does not want it on other devices, so a pin of it is not shared."""
+        shown = self._preview_of(row_id)[1]
+        return bool(shown.get(HERE) or shown.get(SECRET) and not self.sends_secrets)
 
     def was_sent(self, row_id):
         """It has gone to the other devices after all."""
         with self._lock:
-            found = self._read(row_id, "preview")
-            if found is not None:
-                self._set_marks(row_id, found[0], json.loads(found[1]), set())
+            kind, shown = self._preview_of(row_id)
+            if kind is not None:
+                self._set_marks(row_id, kind, shown, {SECRET: shown[SECRET]} if shown.get(SECRET) else {})
 
     def thumbnail(self, row_id):
         found = self._read(row_id, "thumbnail")
@@ -529,30 +642,147 @@ class HistoryStore(SealedFile):
             # 30 days instead of removing the item under the user's hand.
             self._db.execute(
                 "UPDATE items SET pinned = ?, keep_from = ? WHERE id = ?",
-                (int(pinned), self._now(), row_id),
+                (int(pinned), self._keep_from(self._now(), self._preview_of(row_id)[1]), row_id),
             )
             if self._pin_account is not None:
                 self._pin_changed(row_id, pinned)
 
     def delete(self, row_id):
         with self._lock, self._transaction():
-            self._db.execute("DELETE FROM items WHERE id = ?", (row_id,))
-            self._forget_ready()
-            if self._pin_account is not None and (pin_id := self._pin_of(row_id)) is not None:
-                rules.unpin(self._pin_table(), pin_id, keep_row=False)
-                self._save_pins()
+            self._delete_row(row_id, self._pin_account)
 
-    def _forget_ready(self):
-        """What was deleted does not stay in memory either."""
-        if self._ready is not None:
-            self._ready = {"preview": {}, "search": {}}
+    def _delete_row(self, row_id, account):
+        """`account` is the one whose other devices are told if it was pinned."""
+        self._db.execute("DELETE FROM items WHERE id = ?", (row_id,))
+        if self._ready is not None:  # What was deleted does not stay in memory either.
+            for column in self._ready.values():
+                column.pop(row_id, None)
+        account = account if account is not None else self._pin_account
+        if account is None:
+            return
+        self._load_pins()
+        table = self._pin_tables.get(account, {})
+        pin_id = self._pin_of(row_id, table)
+        if pin_id is not None:
+            rules.unpin(table, pin_id, keep_row=False)
+            self._save_pins()
+
+    # A deletion that can be taken back. Until it is final only the list knows of it: the row stays as it is, and
+    # so does what other devices are told. A note in the file finishes it after a crash.
+
+    def delete_later(self, row_id, seconds=UNDO_SEC):
+        """Gone from the list now, and for good after `seconds`. Returns False if there is no such item."""
+        with self._lock:
+            row = self._db.execute("SELECT used_at FROM items WHERE id = ?", (row_id,)).fetchone()
+            if row is None or row_id in self._leaving:
+                return False
+            self._leave({**self._leaving, row_id: (self._steady() + seconds, self._pin_account, row[0])})
+            return True
+
+    def _leave(self, leaving, deleted=()):
+        """What is on its way out now, and what of it is to be deleted. Call it with the lock."""
+        with self._transaction():
+            for row_id in deleted:
+                self._delete_row(row_id, self._leaving[row_id][1])
+            if leaving:
+                note = json.dumps([[row_id, account, used_at] for row_id, (_, account, used_at) in leaving.items()])
+                self._db.execute("INSERT OR REPLACE INTO meta VALUES ('leaving', ?)",
+                                 (self._sealer.seal(note.encode("utf-8"), 0, "meta", "leaving"),))
+            else:
+                self._db.execute("DELETE FROM meta WHERE name = 'leaving'")
+        self._leaving = leaving
+
+    def is_leaving(self, row_id):
+        """Whether it was deleted by hand, and only undo() can bring it back."""
+        with self._lock:
+            return row_id in self._leaving
+
+    def last_deleted(self):
+        """{id, left} of what undo() would bring back, with the seconds left for it, or None."""
+        with self._lock:
+            for row_id, (until, _, _) in reversed(self._leaving.items()):
+                left = until - self._steady()
+                if left > 0 and self._db.execute("SELECT 1 FROM items WHERE id = ?", (row_id,)).fetchone():
+                    return {"id": row_id, "left": left}
+            return None
+
+    def undo(self):
+        """Bring back what was deleted last, as it was and where it was. Returns its id, or None if it is too late."""
+        with self._lock:
+            last = self.last_deleted()
+            if last is None:
+                return None
+            self._leave({row_id: rest for row_id, rest in self._leaving.items() if row_id != last["id"]})
+            return last["id"]
+
+    def finish_deleting(self, only_due=False):
+        """Delete for good what was deleted by hand. Returns whether there was anything to do."""
+        with self._lock:
+            now = self._steady()
+            due = [row_id for row_id, (until, _, _) in self._leaving.items() if not only_due or until <= now]
+            if not due:
+                return False
+            rest = {row_id: entry for row_id, entry in self._leaving.items() if row_id not in due}
+            try:
+                self._leave(rest, due)
+            except sqlite3.Error:  # A full disk, for example. It stays out of the list, and this is tried again.
+                self._leaving = {**rest, **{row_id: (now + 30, *self._leaving[row_id][1:]) for row_id in due}}
+                raise
+            return True
+
+    def _finish_from_before(self):
+        """The app ended before these deletions were final."""
+        with self._lock:
+            row = self._db.execute("SELECT value FROM meta WHERE name = 'leaving'").fetchone()
+            if row is None:
+                return
+            try:
+                note = json.loads(self._sealer.open(row[0], 0, "meta", "leaving"))
+            except ValueError:
+                note = []
+            # An older version, which does not know the note, may have shown and used it again.
+            self._leaving = {row_id: (0, account, used_at) for row_id, account, used_at in note if self._db.execute(
+                "SELECT 1 FROM items WHERE id = ? AND used_at = ?", (row_id, used_at)).fetchone()}
+            self._leave({}, list(self._leaving))
+
+    # What ends by itself ------------------------------------------------------------
+
+    def next_end(self):
+        """Seconds until tidy() has something to do, or None if that is not soon."""
+        with self._lock:
+            ends = [until - self._steady() for until, _, _ in self._leaving.values()]
+            oldest = self._db.execute("SELECT min(keep_from) FROM items WHERE pinned = 0").fetchone()[0]
+            if oldest is not None and oldest + MAX_AGE_SEC - self._clock() < 3600:
+                ends.append(oldest + MAX_AGE_SEC - self._clock())
+            return min(ends, default=None)
+
+    def tidy(self):
+        """Delete what is due. Returns whether the list is another one now."""
+        with self._lock:
+            finished = self.finish_deleting(only_due=True)
+            if self.next_end() is None:
+                return finished
+            before = self.count()
+            self._prune()
+            return finished or self.count() != before
+
+    def close(self):
+        with self._lock:
+            try:
+                self.finish_deleting()
+            except sqlite3.Error as error:  # The note in the file finishes it at the next start.
+                logging.warning("Clipboard history: a deletion waits for the next start (%s)", type(error).__name__)
+            super().close()
 
     def clear(self):
         """Delete everything, pinned items included, and shrink the file."""
         with self._lock:
             with self._transaction():
                 self._db.execute("DELETE FROM items")
-                self._forget_ready()
+                self._db.execute("DELETE FROM meta WHERE name = 'leaving'")
+                self._leaving = {}
+                if self._ready is not None:
+                    self._ready = {"preview": {}, "search": {}}
                 self._load_pins()
                 for table in self._pin_tables.values():
                     rules.clear(table)  # The other devices keep theirs.
@@ -586,9 +816,10 @@ class HistoryStore(SealedFile):
         self._load_pins()
         return self._pin_tables.setdefault(self._pin_account, {})
 
-    def _pin_of(self, row_id):
+    def _pin_of(self, row_id, table=None):
         """The id under which the other devices know this item, or None."""
-        return next((pin_id for pin_id, entry in self._pin_table().items() if entry["row"] == row_id), None)
+        table = self._pin_table() if table is None else table
+        return next((pin_id for pin_id, entry in table.items() if entry["row"] == row_id), None)
 
     def _pin_changed(self, row_id, pinned):
         """By a person, on this device."""
@@ -605,7 +836,7 @@ class HistoryStore(SealedFile):
     def _take_in_pin(self, row_id):
         """Share an item that is pinned here, unless it was kept back or is too large."""
         row = self._db.execute("SELECT kind, length(content) FROM items WHERE id = ?", (row_id,)).fetchone()
-        if row is None or not rules.fits(row[0][0], row[1] - _Sealer.NONCE_BYTES - _Sealer.TAG_BYTES) or self.is_here(row_id):
+        if row is None or not rules.fits(row[0][0], row[1] - _Sealer.NONCE_BYTES - _Sealer.TAG_BYTES) or self._is_kept_back(row_id):
             return
         found = self._read(row_id, "content")
         if found is not None:
@@ -621,7 +852,7 @@ class HistoryStore(SealedFile):
                  if account == self._pin_account or entry["p"]}
         for (row_id,) in self._db.execute(
                 "SELECT id FROM items WHERE pinned = 1 ORDER BY used_at DESC").fetchall():
-            if row_id not in known:
+            if row_id not in known and row_id not in self._leaving:
                 self._take_in_pin(row_id)
         return table
 
@@ -674,7 +905,8 @@ class HistoryStore(SealedFile):
                 taken.append(entry)
                 row_id = table[pin_id]["row"]
                 if row_id is not None and not self._db.execute(
-                        "UPDATE items SET pinned = ?, keep_from = ? WHERE id = ?", (pinned, self._now(), row_id)).rowcount:
+                        "UPDATE items SET pinned = ?, keep_from = ? WHERE id = ?",
+                        (pinned, self._keep_from(self._now(), self._preview_of(row_id)[1]), row_id)).rowcount:
                     table[pin_id]["row"] = None  # It became too old meanwhile.
             self._save_pins()
         return taken
@@ -682,7 +914,7 @@ class HistoryStore(SealedFile):
     def stays_here(self, row_id):
         """Why an item is pinned on this device only although nobody chose that: "too_large", "too_many" or None."""
         with self._lock:
-            if self._pin_account is None or self._pin_of(row_id) is not None or self.is_here(row_id):
+            if self._pin_account is None or self._pin_of(row_id) is not None or self._is_kept_back(row_id):
                 return None
             found = self._read(row_id, "content")
             if found is None:

@@ -10,6 +10,7 @@ import threading
 import pasteboard
 from AppKit import NSPasteboard
 from PyObjCTools import AppHelper
+from utils.log_safe import kind_of
 from utils.main_thread import on_main_thread
 
 _session = None
@@ -39,8 +40,8 @@ def write_to_pasteboard(data, pb_type, received=True):
         if received and pb_type in (pasteboard.PNG, pasteboard.TIFF):
             # Bind echo suppression to our write, never to the next user image.
             _image_write_change_count = NSPasteboard.generalPasteboard().changeCount()
-    except Exception:
-        logging.exception("Failed to write to pasteboard")
+    except Exception as error:
+        logging.error("Failed to write to pasteboard: %s", kind_of(error))
 
 
 def _deliver(session):
@@ -53,8 +54,8 @@ def _deliver(session):
             break
         try:
             session['callback'](kind, payload)
-        except Exception:
-            logging.exception("Error processing clipboard update")
+        except Exception as error:
+            logging.error("Error processing clipboard update: %s", kind_of(error))
 
 
 def _poll(session):
@@ -123,8 +124,8 @@ def _poll(session):
             except queue.Empty:
                 pass
             session['queue'].put_nowait(event)
-    except Exception:
-        logging.exception("Error polling pasteboard")
+    except Exception as error:
+        logging.error("Error polling pasteboard: %s", kind_of(error))
     finally:
         if _session is session and not session['stop'].is_set():
             AppHelper.callLater(0.3, _poll, session)

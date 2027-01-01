@@ -9,6 +9,8 @@ import com.clipcascade.look.GlassHostManager
 import com.clipcascade.look.LookModule
 import com.clipcascade.look.PaneManager
 import com.clipcascade.pause.AndroidPauseModule
+import com.clipcascade.reading.AndroidReadingModule
+import com.clipcascade.report.AndroidReportModule
 import com.clipcascade.scan.AndroidScannerManager
 import com.clipcascade.scan.AndroidScannerModule
 import com.clipcascade.share.AndroidShareModule
@@ -24,8 +26,8 @@ class NativeBridgePackage : ReactPackage {
             HistoryModule(reactContext), AppToolsModule(reactContext), AndroidFileSharingModule(reactContext),
             AndroidLinkModule(reactContext), AndroidScannerModule(reactContext),
             AndroidShareModule(reactContext), AndroidHomeServerModule(reactContext), AndroidPauseModule(reactContext),
-            SnippetsModule(reactContext), AndroidAccountKeyModule(reactContext),
-            LookModule(reactContext),
+            SnippetsModule(reactContext), AndroidAccountKeyModule(reactContext), AndroidReadingModule(reactContext),
+            AndroidReportModule(reactContext), LookModule(reactContext),
         )
     }
 

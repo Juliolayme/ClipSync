@@ -30,6 +30,7 @@ import com.acme.clipcascade.service.AccountKeys;
 import com.acme.clipcascade.service.BruteForceProtectionService;
 import com.acme.clipcascade.service.DeviceLinkService;
 import com.acme.clipcascade.service.FacadeUserService;
+import com.acme.clipcascade.service.HeldFiles;
 import com.acme.clipcascade.service.LiveWebSocketService;
 import com.acme.clipcascade.service.SignedInDevices;
 
@@ -157,9 +158,31 @@ public class SecurityConfiguration {
 				.build();
 	}
 
-	/** What an app asks before it sends a password, see docs/v1/KEYS.md, section 4. */
+	/**
+	 * What people without an account do with links, see docs/v1/HELD.md, section 6. The addresses of the two pages
+	 * hold a secret after the #, so nothing from elsewhere may run in them.
+	 */
 	@Bean
 	@Order(6)
+	public SecurityFilterChain heldLinksFilterChain(HttpSecurity http) throws Exception {
+		return http
+				.securityMatcher("/get", "/give", "/open/**")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+				.csrf(AbstractHttpConfigurer::disable) // No login counts here, and HeldLinksFilter turns other pages away.
+				.addFilterAfter(new HeldLinksFilter(), HeaderWriterFilter.class)
+				.headers(headers -> headers
+						.referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+						.addHeaderWriter(new StaticHeadersWriter("Permissions-Policy",
+								"camera=(), microphone=(), geolocation=(), payment=(), usb=()"))
+						.contentSecurityPolicy(content -> content.policyDirectives("default-src 'self'; object-src 'none'; "
+								+ "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")))
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.build();
+	}
+
+	/** What an app asks before it sends a password, see docs/v1/KEYS.md, section 4. */
+	@Bean
+	@Order(7)
 	public SecurityFilterChain signInParametersFilterChain(HttpSecurity http) throws Exception {
 		return http
 				.securityMatcher("/sign-in-parameters", "/sign-in-parameters/new-account")
@@ -171,7 +194,7 @@ public class SecurityConfiguration {
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry,
 			LiveWebSocketService liveWebSockets, DeviceLinkService deviceLinks, SignedInDevices signedInDevices,
-			AccountKeys accountKeys,
+			AccountKeys accountKeys, HeldFiles heldFiles,
 			@Value("${server.servlet.session.timeout}") Duration sessionTimeout) throws Exception {
 		var logoutRedirect = new SimpleUrlLogoutSuccessHandler();
 		logoutRedirect.setDefaultTargetUrl("/login?logout");
@@ -211,6 +234,9 @@ public class SecurityConfiguration {
 							if (request.getAttribute(LOGOUT_LOGIN_ID) instanceof String loginId) {
 								deviceLinks.endLogin(loginId);
 								liveWebSockets.disconnectLogin(loginId);
+							}
+							if (authentication != null) {
+								heldFiles.tidy(authentication.getName());
 							}
 							logoutRedirect.onLogoutSuccess(request, response, authentication);
 						}))

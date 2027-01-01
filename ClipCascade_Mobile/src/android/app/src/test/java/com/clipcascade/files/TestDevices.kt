@@ -136,50 +136,15 @@ abstract class TestDevices {
         override fun release() { released = true }
     }
 
-    internal inner class Phone(
-        private val name: String, key: ByteArray?, limits: Limits = quick, direct: Boolean = true, connects: Boolean = direct,
-        val receives: Boolean = true, val free: Long? = null, accountKey: ByteArray? = null,
-    ) : FileEngine.Host {
+    /** Where a phone saves files, in memory. */
+    internal class Shelf(@Volatile var free: Long? = null) {
         val saved = Collections.synchronizedMap(LinkedHashMap<String, ByteArray>())
         val parts = Collections.synchronizedSet(HashSet<Any>())
-        @Volatile var state = JsonObject(emptyMap())
-        @Volatile var busy = false
         @Volatile var writing: (Int) -> Unit = {}
         @Volatile var keeping: (String) -> Unit = {}
-
-        /** Whether it can be reached and reach others without the server. */
-        @Volatile var direct = direct
-        @Volatile var connects = connects
-        val network = Network({ if (this.direct) listOf("127.0.0.1") else emptyList() }, { this.connects })
-        val engine = FileEngine(this, key, limits, network, accountKey)
-        var client = hub.Client(engine)
         @Volatile var problem: Failure? = null
 
-        init {
-            phones.add(this)
-            engine.connected(client, name, hub.limit)
-        }
-
-        /** With a new id, like after each new connection to the real server. */
-        fun comeBack() {
-            client = hub.Client(engine)
-            engine.connected(client, name, hub.limit)
-        }
-
-        override fun mayReceive() = receives
-        override fun changed(state: JsonObject) { this.state = state }
-        override fun busy(on: Boolean) { busy = on }
-        val dropped = CopyOnWriteArrayList<String>()
-        override fun dropped(why: String) { dropped.add(why) }
-        val pins = CopyOnWriteArrayList<Pair<String, JsonObject>>()
-        override fun pins(from: String, body: JsonObject) { pins.add(from to body) }
-        /** The network is gone, and the phone notices at once. */
-        fun loseNetwork() {
-            client.leave()
-            engine.networkChanged()
-        }
-
-        override fun storage() = object : Storage {
+        fun storage() = object : Storage {
             init { problem?.let { throw it } }
             private val tops = HashMap<String, String>()
             override val folder = "folder"
@@ -210,6 +175,55 @@ abstract class TestDevices {
                 override fun discard() { parts.remove(this) }
             }
         }
+    }
+
+    internal inner class Phone(
+        private val name: String, key: ByteArray?, limits: Limits = quick, direct: Boolean = true, connects: Boolean = direct,
+        val receives: Boolean = true, free: Long? = null, accountKey: ByteArray? = null,
+    ) : FileEngine.Host {
+        val shelf = Shelf(free)
+        val saved get() = shelf.saved
+        val parts get() = shelf.parts
+        @Volatile var state = JsonObject(emptyMap())
+        @Volatile var busy = false
+        var writing by shelf::writing
+        var keeping by shelf::keeping
+        var problem by shelf::problem
+
+        /** Whether it can be reached and reach others without the server. */
+        @Volatile var direct = direct
+        @Volatile var connects = connects
+        val network = Network({ if (this.direct) listOf("127.0.0.1") else emptyList() }, { this.connects })
+        val engine = FileEngine(this, key, limits, network, accountKey)
+        var client = hub.Client(engine)
+
+        init {
+            phones.add(this)
+            engine.connected(client, name, hub.limit)
+        }
+
+        /** With a new id, like after each new connection to the real server. */
+        fun comeBack() {
+            client = hub.Client(engine)
+            engine.connected(client, name, hub.limit)
+        }
+
+        override fun mayReceive() = receives
+        override fun changed(state: JsonObject) { this.state = state }
+        override fun busy(on: Boolean) { busy = on }
+        val dropped = CopyOnWriteArrayList<String>()
+        override fun dropped(why: String) { dropped.add(why) }
+        val pins = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+        override fun pins(from: String, body: JsonObject) { pins.add(from to body) }
+        val looks = AtomicInteger()
+        override fun lookAtHeld() { looks.incrementAndGet() }
+        /** The network is gone, and the phone notices at once. */
+        fun loseNetwork() {
+            client.leave()
+            engine.networkChanged()
+        }
+
+        override fun storage() = shelf.storage()
 
         fun transfers() = (engine.state()["transfers"] as JsonArray).map { it as JsonObject }
         fun phases() = transfers().map { it.text("phase") }

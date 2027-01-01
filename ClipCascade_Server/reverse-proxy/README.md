@@ -87,7 +87,12 @@ For Nginx installed directly on the host, use the
 [host-proxy overlay](compose.host-proxy.yml), adapt the template's upstream to
 `127.0.0.1:8080`, remove Docker's `resolver`/`resolve` configuration, and replace
 `${DOMAIN}` / `${HTTPS_PORT}` with actual values. Mount/include this configuration
-in Nginx's `http` context. Keep its map, upstream, HTTP server, and HTTPS server.
+in Nginx's `http` context. Keep its map, upstream, HTTP server, and HTTPS server. Any other Nginx in
+front needs `client_max_body_size 10m;` too, or files for a device that is off do not get through.
+
+An Nginx that has `proxy_request_buffering off`, and every proxy that passes bodies on as they come, leaves
+[slow visitors](../../docs/v1/SHARE.md#slow-visitors) to the server. It can deal with them, but behind such a
+proxy at most half of its threads wait for them, whoever they are.
 
 ## Traefik
 
@@ -188,7 +193,8 @@ Use the existing-container-proxy setup above and set NPM's Proxy Host fields:
 | Force SSL | **Enabled** |
 
 NPM's **Advanced** tab accepts server-context directives. The optional
-[advanced snippet](nginx-proxy-manager/advanced.conf) adds idle timeouts. Do not
+[advanced snippet](nginx-proxy-manager/advanced.conf) adds idle timeouts and the
+size that files for a device that is off need. Do not
 paste a whole `server`, `map`, or duplicate `location /` into that tab; NPM
 generates those blocks. Start without custom locations so **both** WebSocket
 endpoints inherit the generated upgrade settings. If old custom locations exist,

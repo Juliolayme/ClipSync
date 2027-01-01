@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
     <link rel="manifest" href="/assets/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
-    <meta name="theme-color" content="#2866c4" />
+    <meta name="theme-color" content="#dfeefc" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="ClipCascade" />
   </head>
@@ -23,9 +23,9 @@
         <a class="brand" href="/"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#logo" /></svg></span>ClipCascade</a>
         <!-- Administrators only -->
         <nav class="tabs" id="main-tabs" data-i18n-attr="aria-label:nav.main" aria-label="Pages" hidden>
-          <a href="#" data-i18n="nav.devices">Devices</a>
-          <a href="#users" data-i18n="nav.users">Users</a>
-          <a href="#advanced" data-i18n="nav.server">Server</a>
+          <a href="#"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#devices" /></svg><span data-i18n="nav.devices">Devices</span></a>
+          <a href="#users"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#user" /></svg><span data-i18n="nav.users">Users</span></a>
+          <a href="#advanced"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#computer" /></svg><span data-i18n="nav.server">Server</span></a>
         </nav>
         <div class="controls">
         <div data-language-switch data-i18n-attr="aria-label:controls.language" aria-label="Language"></div>
@@ -89,16 +89,6 @@
           <button type="button" id="status-action" class="btn" data-i18n="common.retry" hidden>Try again</button>
         </div>
 
-        <!-- Only when this server offers it -->
-        <section class="card status" id="share-card" aria-labelledby="share-card-title" hidden>
-          <span class="status-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#link" /></svg></span>
-          <div class="status-text">
-            <h2 id="share-card-title" data-i18n="home.shareHeading">Share with someone else</h2>
-            <p data-i18n="home.shareBody">Send files and messages to a device that is not yours. The other person needs no account.</p>
-          </div>
-          <a class="btn" href="/share" data-i18n="home.shareOpen">Open Share</a>
-        </section>
-
         <div class="grid">
           <section class="card" aria-labelledby="add-title">
             <div class="card-title"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#devices" /></svg><h2 id="add-title" data-i18n="add.heading">Add a device</h2></div>
@@ -114,6 +104,13 @@
               <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#alert" /></svg>
               <div data-i18n="add.localWarning">This address only works on this computer. For other devices, use this computer's network address, for example http://192.168.1.10:8080.</div>
             </div>
+            <div class="notice field on-apple">
+              <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#info" /></svg>
+              <div data-i18n="apple.noApp">There is no app for iPhone and iPad yet. On this device, use this web page, or Share when the server offers it.</div>
+            </div>
+            <!-- Open by itself while no device is connected, see main.js. -->
+            <details class="fold" id="add-steps">
+            <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><span data-i18n="add.steps">How to install and sign in</span></summary>
             <div class="platforms">
             <div>
               <h3><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#computer" /></svg><span data-i18n="add.windows">Windows</span></h3>
@@ -133,21 +130,19 @@
               </ol>
             </div>
             </div>
+            </details>
           </section>
 
           <section class="card" aria-labelledby="send-title">
             <div class="card-title"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#send" /></svg><h2 id="send-title" data-i18n="send.heading">Send text from this browser</h2></div>
             <form id="send-form" class="stack">
-              <div class="notice">
-                <svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#info" /></svg>
-                <div>
-                  <p data-i18n="send.note">Only devices with encryption turned off receive this text. Encryption is on by default in the apps, and this page does not have your key.</p>
-                  <p data-i18n="send.secretNote">Do not send passwords from here.</p>
-                </div>
-              </div>
               <div class="field">
                 <label for="ws_text" data-i18n="send.label">Text to send</label>
-                <textarea id="ws_text" class="input" rows="4" data-i18n-attr="placeholder:send.placeholder" placeholder="Type or paste text here"></textarea>
+                <textarea id="ws_text" class="input" rows="4" data-i18n-attr="placeholder:send.placeholder" placeholder="Type or paste text here" aria-describedby="send-note"></textarea>
+              </div>
+              <div class="hint" id="send-note">
+                <p data-i18n="send.note">Only devices with encryption turned off receive this text. Encryption is on by default in the apps, and this page does not have your key.</p>
+                <p data-i18n="send.secretNote">Do not send passwords from here.</p>
               </div>
               <button type="submit" id="send" class="btn btn-primary btn-block" data-i18n="send.submit">Send</button>
               <div id="send-result" class="notice" role="status" hidden></div>
@@ -163,14 +158,24 @@
           </section>
         </div>
 
+        <!-- Only when this server offers it -->
+        <section class="card status" id="share-card" aria-labelledby="share-card-title" hidden>
+          <span class="status-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#link" /></svg></span>
+          <div class="status-text">
+            <h2 id="share-card-title" data-i18n="home.shareHeading">Share with someone else</h2>
+            <p data-i18n="home.shareBody">Send files and messages to a device that is not yours. The other person needs no account.</p>
+          </div>
+          <a class="btn" href="/share" data-i18n="home.shareOpen">Open Share</a>
+        </section>
+
         <!-- Asks the server only while it is open. Filled by signed-in.js. -->
         <details class="card" id="signed-in-details">
-          <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><h2 data-i18n="my.heading">Signed-in devices</h2></summary>
+          <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><svg class="icon kind" aria-hidden="true"><use href="/assets/images/icons.svg#devices" /></svg><h2 data-i18n="my.heading">Signed-in devices</h2></summary>
           <div class="details-body">
             <p class="muted" data-i18n="my.intro">If there is one you do not know or no longer use, sign it out here.</p>
             <div id="signed-in-done" class="notice field" role="status" hidden></div>
             <div id="signed-in-failed" class="notice field" role="alert" hidden></div>
-            <p id="signed-in-loading" class="empty" data-i18n="my.loading">Asking the server…</p>
+            <p id="signed-in-loading" class="empty bones" data-i18n="my.loading">Asking the server…</p>
             <ul class="devices" id="signed-in-list"></ul>
             <p id="signed-in-alone" class="hint" data-i18n="my.alone" hidden>No other device is signed in.</p>
             <div class="actions field">
@@ -181,7 +186,7 @@
         </details>
 
         <details class="card" id="advanced-details">
-          <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><h2 data-i18n="adv.heading">Advanced</h2></summary>
+          <summary><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#chevron" /></svg><svg class="icon kind" aria-hidden="true"><use href="/assets/images/icons.svg#link" /></svg><h2 data-i18n="adv.heading">Advanced</h2></summary>
           <div class="details-body">
             <div class="field">
               <label for="broker-url" data-i18n="adv.url">WebSocket URL</label>

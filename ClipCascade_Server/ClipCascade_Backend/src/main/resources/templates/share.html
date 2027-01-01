@@ -10,11 +10,11 @@
     <script src="/assets/js/i18n.js" th:src="@{/assets/js/i18n.js}"></script>
     <link rel="stylesheet" href="/assets/css/app.css" th:href="@{/assets/css/app.css}" />
     <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
-    <link rel="manifest" href="/assets/manifest.webmanifest" />
+    <link rel="manifest" href="/assets/share.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
-    <meta name="theme-color" content="#2866c4" />
+    <meta name="theme-color" content="#dfeefc" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="ClipCascade" />
+    <meta name="apple-mobile-web-app-title" data-i18n-attr="content:apple.iconName" content="Share" />
   </head>
   <body>
     <div class="auth share">
@@ -79,6 +79,14 @@
                 <button type="submit" class="btn btn-primary btn-block" data-i18n="share.connect">Connect</button>
               </form>
             </div>
+            <div class="card on-apple">
+              <h2 data-i18n="apple.heading">On iPhone and iPad</h2>
+              <ul class="steps">
+                <li id="apple-scan" data-i18n="apple.scan">To scan the code on the other device, open the Camera app and tap the link that appears. Or tap “Enter code” above and type the 6 digits.</li>
+                <li class="on-safari" data-i18n="apple.addToHome">To open this page with one tap next time, tap your browser's Share button and choose “Add to Home Screen”.</li>
+                <li class="on-inside" data-i18n="apple.inside">This page is open inside another app, which may not be able to save files. Open it in Safari instead, from that app's menu.</li>
+              </ul>
+            </div>
           </section>
 
           <section class="card share-center" data-share-state="wait" hidden>
@@ -125,7 +133,8 @@
                 <button type="button" class="btn btn-block" id="share-pick"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#plus" /></svg><span data-i18n="share.pick">Choose files to send</span></button>
                 <input type="file" id="share-folder" webkitdirectory hidden />
                 <button type="button" class="btn btn-block" id="share-pick-folder"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#plus" /></svg><span data-i18n="share.pickFolder">Choose a folder…</span></button>
-                <p class="hint" data-i18n="share.dropHint">You can also drop files and folders here.</p>
+                <p class="hint not-apple" data-i18n="share.dropHint">You can also drop files and folders here.</p>
+                <p class="hint on-apple" data-i18n="apple.keepOpen">Keep this page open while files are on their way, and do not lock the screen. If you leave it by mistake, come back within 2 minutes and it goes on.</p>
               </div>
               <div class="notice" id="ready-notice" role="alert" hidden></div>
             </div>

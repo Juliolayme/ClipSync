@@ -5,6 +5,7 @@ import android.content.ClipDescription
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
+import android.os.PersistableBundle
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 
@@ -33,8 +34,15 @@ data class ClipboardContent(val type: String, val values: List<String>, val sens
         // managers set the same key on older versions, so read it everywhere.
         private const val SENSITIVE_KEY = "android.content.extra.IS_SENSITIVE"
 
-        private fun isSensitive(description: ClipDescription): Boolean =
-            description.extras?.getBoolean(SENSITIVE_KEY, false) ?: false
+        // What this app wrote itself has that hint only so that Android hides it in its preview.
+        private fun isSensitive(description: ClipDescription): Boolean = description.extras?.let {
+            it.getBoolean(SENSITIVE_KEY, false) && !it.containsKey(ClipboardObservations.OWN_WRITE_KEY)
+        } ?: false
+
+        /** For Android's own preview of the clipboard, and for keyboards and other apps that show it. */
+        fun asSensitive(clip: ClipData): ClipData = clip.apply {
+            description.extras = PersistableBundle().apply { putBoolean(SENSITIVE_KEY, true) }
+        }
 
         fun fromClipboard(clip: ClipData, resolver: ContentResolver): ClipboardContent? {
             val sensitive = isSensitive(clip.description)

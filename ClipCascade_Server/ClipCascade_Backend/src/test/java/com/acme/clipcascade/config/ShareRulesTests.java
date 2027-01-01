@@ -5,6 +5,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,6 +18,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,6 +37,8 @@ import com.acme.clipcascade.config.ShareGuard.Refusal;
 import com.acme.clipcascade.config.ShareRooms.Room;
 import com.acme.clipcascade.config.TrafficBudget.UsedUp;
 import com.acme.clipcascade.utils.IpAddressResolver;
+
+import jakarta.servlet.ServletInputStream;
 
 /** The rules of the Share page on their own: codes, counting, addresses and pages. */
 class ShareRulesTests {
@@ -355,10 +361,14 @@ class ShareRulesTests {
         before.save();
         assertNull(before.relay("account:lan", 200));
         assertNull(before.relay("address:192.0.2.1", 100));
+        before.countForVisitors("minh", 100);
         before.save();
 
         TrafficBudget after = budget(1_000, 2_500, database);
-        assertEquals(new TrafficBudget.Month("2026-12", 1_200, 2_500), after.month());
+        assertEquals(new TrafficBudget.Month("2026-12", 1_300, 2_500), after.month());
+        assertNull(after.tooLittleFor(TrafficBudget.visitors("minh"), 650));
+        assertEquals(UsedUp.DAY, after.tooLittleFor(TrafficBudget.visitors("minh"), 651));
+        assertNull(after.tooLittleFor(TrafficBudget.account("minh"), 900));
         assertEquals(UsedUp.DAY, after.relay("account:lan", 1));
         assertNull(after.relay("account:hoa", 1));
         assertEquals(0, database.queryForObject("SELECT COUNT(*) FROM relay_usage WHERE used_by LIKE 'address:%'", Integer.class));
@@ -561,14 +571,66 @@ class ShareRulesTests {
     }
 
     @Test
-    void aWholeOfficeOpensThePagesAtTheSameTime() {
+    void aWholeOfficeOpensThePagesAtTheSameTime() throws Exception {
+        Path scripts = Path.of("src/main/resources/static/assets/js");
         long pages = 0;
-        for (java.io.File file : new java.io.File("src/main/resources/static/assets/js").listFiles()) {
-            if (!file.getName().equals("common-passwords.js")) { // Not on the pages for guests, but for new accounts.
+        for (java.io.File file : scripts.toFile().listFiles()) {
+            // The first is not on the pages for guests, but for new accounts. The others are only on those of a link.
+            if (!file.getName().equals("common-passwords.js") && !file.getName().matches("held-.+|get-page.+|give-page.+")) {
                 pages += file.length() + 1_024;
             }
         }
         assertTrue(130 * (pages + 60_000) < PublicPagesFilter.AT_ONCE, "one visit needs " + pages);
+        for (String page : List.of("get", "give")) {
+            String html = Files.readString(Path.of("src/main/resources/templates", page + ".html"));
+            long link = 0;
+            for (Matcher script = Pattern.compile("src=\"/assets/js/([^\"]+)\"").matcher(html); script.find();) {
+                link += Files.size(scripts.resolve(script.group(1))) + 1_024;
+            }
+            assertTrue(link > 0 && 130 * (link + 60_000) < PublicPagesFilter.AT_ONCE, page + " needs " + link);
+        }
+    }
+
+    /** Asks for something of a link. The answer is so long, and of this type. */
+    private MockHttpServletResponse open(PublicPagesFilter filter, String method, String cookie, String type, int bytes) throws Exception {
+        ServletInputStream noBody = mock(ServletInputStream.class);
+        when(noBody.isFinished()).thenReturn(true);
+        MockHttpServletRequest request = new MockHttpServletRequest(method, "/open/links/x") {
+            @Override
+            public ServletInputStream getInputStream() {
+                return noBody;
+            }
+        };
+        request.setServletPath("/open/links/x");
+        request.setRemoteAddr("192.0.2.7");
+        if (cookie != null) {
+            request.addHeader("Cookie", cookie);
+        }
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, (asked, answer) -> {
+            answer.setContentType(type);
+            answer.getOutputStream().write(new byte[bytes]);
+        });
+        return response;
+    }
+
+    @Test
+    void whatPeopleDoWithLinksCostsTheirAddressButNotTheFilesThemselves() throws Exception {
+        PublicPagesFilter filter = new PublicPagesFilter(new IpAddressResolver("", "none"),
+                new Allowance(1 << 20, Duration.ofHours(1), () -> now / 1_000_000));
+        for (int i = 0; i < 100; i++) { // Many MiB, for which the account pays.
+            assertEquals(200, open(filter, "GET", null, "application/octet-stream", 1 << 20).getStatus());
+        }
+        String[][] kinds = { { "GET", null }, { "GET", "SESSION=made-up" }, { "POST", null }, { "PUT", "a=b" } };
+        int asked = 0;
+        MockHttpServletResponse answer;
+        while ((answer = open(filter, kinds[asked % 4][0], kinds[asked % 4][1], "application/json", 1_024)).getStatus() == 200) {
+            asked++;
+        }
+        assertEquals((1_024 - 100) / 2, asked);
+        assertEquals(429, answer.getStatus());
+        assertEquals("{\"reason\":\"wait\",\"minutes\":1}", answer.getContentAsString());
+        assertEquals("application/json", answer.getContentType());
     }
 
     @ParameterizedTest

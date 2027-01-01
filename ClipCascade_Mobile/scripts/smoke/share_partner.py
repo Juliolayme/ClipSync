@@ -91,12 +91,12 @@ class Browser(_Program):
         self.tell(wait=script, seconds=seconds)
         return self._answer(seconds + 60)
 
-    def choose(self, *files):
-        self.tell(files=list(map(str, files)))
+    def choose(self, *files, field="share-files"):
+        self.tell(files=list(map(str, files)), input=field)
         return self._answer(60)
 
-    def choose_folder(self, folder):
-        self.tell(folder=str(folder))
+    def choose_folder(self, folder, field="share-folder"):
+        self.tell(folder=str(folder), input=field)
         return self._answer(60)
 
     def shows(self, part, seconds=30):

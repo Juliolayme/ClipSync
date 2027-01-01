@@ -2,6 +2,7 @@ import {Alert} from 'react-native';
 import notifee, {EventType} from '@notifee/react-native';
 import {folderLabel, openReceivedFolder} from './FileSharing';
 import {t} from './I18n';
+import {showLinks} from './Links';
 
 // A tap can also be delivered as an initial notification on a cold start.
 const handledDownloads = new Set();
@@ -11,6 +12,10 @@ export const handleDownloadNotification = async ({type, detail}) => {
     return;
   }
   const {notification, pressAction} = detail || {};
+  if (notification?.data?.links) {
+    showLinks();
+    return;
+  }
   const uri = notification?.data?.downloadDirectory;
   if (pressAction?.id !== 'open-download-folder' || !uri) {
     return;

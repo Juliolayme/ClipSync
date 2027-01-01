@@ -27,7 +27,9 @@ class Config:
         "hide_login_success_dialog", "use_keyring",
         "language", "history_enabled", "history_hotkey",
         "receive_files", "device_name", "sync_pins", "update_choice", "pause", "program_rules", "plain_text_hotkey",
+        "sensitive_content", "paste_on_enter",
         "server_id", "server_known", "server_known_at", "accountNotes",
+        "held_over", "held_told",
     })
 
     def __init__(self, file_name=DATA_FILE_NAME):
@@ -71,11 +73,15 @@ class Config:
             "history_enabled": True,
             "history_hotkey": "Ctrl+Alt+H",  # Windows only; leave empty to turn it off
             "plain_text_hotkey": "",  # Windows only; off unless the user turns it on
+            "paste_on_enter": True,  # Windows only: in the history, opened with its shortcut (utils/paste.py)
             "pause": None,  # Until when nothing is read or sent by itself (utils/pause.py)
             "program_rules": [],  # Programs whose copies stay here: {"name", "keep"} (utils/programs.py)
+            "sensitive_content": "hide",  # Codes, card numbers and keys: hide, skip or normal (utils/sensitive.py)
             "sync_pins": True,  # Pinned items of the history are the same on all devices (pins/service.py)
             "receive_files": True,  # Files sent straight from the user's other devices
             "update_choice": {},  # The newer version the user was told about, and what they said (utils/update_checker.py)
+            "held_over": [],  # [id, result] of files kept by the server that this device is done with (held/service.py)
+            "held_told": [],  # The same of those sent from here whose end the user has heard of
             "device_name": "",  # What those devices call this one; empty for the computer's name
         }
         # The server at home, to find it again when its address changes (finding/home_server.py).

@@ -34,7 +34,7 @@ public class IpAddressResolver {
 
     private static final Logger logger = LoggerFactory.getLogger(IpAddressResolver.class);
 
-    private static final String HEADER = "X-Forwarded-For";
+    public static final String HEADER = "X-Forwarded-For";
     private static final Pattern IPV4 = Pattern.compile("(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\.(?!$)|$)){4}");
     // Only what cannot be a name, because a name would be looked up.
     private static final Pattern IPV6 = Pattern.compile("[0-9a-fA-F]{0,4}:[0-9a-fA-F:.]*");
@@ -93,12 +93,25 @@ public class IpAddressResolver {
 
     /** One connection to the Internet gets a whole /64 of IPv6 addresses, so all of these count as one. */
     public String limitKey(HttpServletRequest request) {
-        InetAddress visitor = visitor(request);
+        return key(visitor(request), 4);
+    }
+
+    /**
+     * For a request of which nothing but its head is known yet: who called, and the lines of X-Forwarded-For. This is
+     * about places that only a few can have at a time. A line at home often gets hundreds of /64 and a rented server
+     * thousands, so a whole /48 counts as one.
+     */
+    public String placeKey(String caller, List<String> lines) {
+        return key(visitor(caller, lines), 3);
+    }
+
+    /** Of an IPv6 address so many groups of 16 bits. */
+    private static String key(InetAddress visitor, int groups) {
         if (visitor == null || visitor.getAddress().length == 4) {
             return text(visitor);
         }
-        String[] groups = text(visitor).split(":");
-        return String.join(":", List.of(groups).subList(0, 4)) + "::/64";
+        String[] all = text(visitor).split(":");
+        return String.join(":", List.of(all).subList(0, groups)) + "::/" + 16 * groups;
     }
 
     private static HttpServletRequest currentRequest() {
@@ -107,7 +120,6 @@ public class IpAddressResolver {
                 : null;
     }
 
-    /** Null when not even the server knows. */
     private InetAddress visitor(HttpServletRequest wrapped) {
         // Spring hides the header and puts its first entry, which anybody may have written, in place
         // of the caller. The request below Spring's still has both.
@@ -116,9 +128,14 @@ public class IpAddressResolver {
             request = wrapper.getRequest();
         }
         HttpServletRequest http = (HttpServletRequest) request;
-        InetAddress address = parse(http.getRemoteAddr());
+        return visitor(http.getRemoteAddr(), Collections.list(http.getHeaders(HEADER)));
+    }
+
+    /** Null when not even the server knows. */
+    private InetAddress visitor(String caller, List<String> lines) {
+        InetAddress address = parse(caller);
         // Some proxies add a line of their own instead of adding to the one that is there.
-        String[] entries = String.join(",", Collections.list(http.getHeaders(HEADER))).split(",", -1);
+        String[] entries = String.join(",", lines).split(",", -1);
         for (int i = entries.length - 1; i >= 0; i--) {
             InetAddress before = parse(entries[i]);
             if (address == null || before == null) {

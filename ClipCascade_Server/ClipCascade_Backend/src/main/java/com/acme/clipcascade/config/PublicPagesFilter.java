@@ -13,6 +13,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -36,17 +37,19 @@ import jakarta.servlet.http.HttpServletResponseWrapper;
 class PublicPagesFilter extends OncePerRequestFilter {
 
     /** More than 130 people who open the pages for the first time at one moment, and as many every two hours. */
-    static final long AT_ONCE = 64L << 20;
+    static final long AT_ONCE = 72L << 20;
     static final Duration AGAIN_AFTER = Duration.ofHours(2);
     /** The heads of both directions and the encryption, also when nothing else is sent. */
     private static final int REQUEST_COST = 1 << 10;
 
     private static final Set<String> PUBLIC = Set.of("/login", "/logout", "/signup", "/captcha", "/help", "/donate", "/share",
-            "/share-info", "/link", "/health", "/ping", "/server-identity", "/favicon.ico");
+            "/share-info", "/get", "/give", "/link", "/health", "/ping", "/server-identity", "/favicon.ico");
 
     // With what is in it in its name, see spring.web.resources.chain in application.properties.
     private static final Pattern NEVER_CHANGES = Pattern.compile("/assets/.+-[0-9a-f]{32}\\.(?:js|css)");
-    private static final Pattern RARELY_CHANGES = Pattern.compile("/assets/images/.+");
+    private static final Pattern RARELY_CHANGES = Pattern.compile("/assets/(?:fonts|images)/.+");
+    /** What people do with links, see HeldLinks. All of it counts, but for the files themselves the account pays. */
+    private static final String OPEN = "/open/";
 
     private final IpAddressResolver ipAddressResolver;
     private final Allowance allowance;
@@ -68,14 +71,23 @@ class PublicPagesFilter extends OncePerRequestFilter {
         String path = request.getServletPath();
         boolean isReading = HttpMethod.GET.matches(request.getMethod()) || HttpMethod.HEAD.matches(request.getMethod());
         boolean isAsset = path.startsWith("/assets/");
+        boolean isOpen = path.startsWith(OPEN);
         // Whoever is signed in brings a cookie. What the apps ask then is not limited here.
-        if (!isReading || !isAsset && !PUBLIC.contains(path) && request.getHeader(HttpHeaders.COOKIE) != null) {
+        if (!isOpen && (!isReading || !isAsset && !PUBLIC.contains(path) && request.getHeader(HttpHeaders.COOKIE) != null)) {
             chain.doFilter(request, response);
             return;
         }
         String address = ipAddressResolver.limitKey(request);
         if (allowance.left(address, 1) <= 0) {
-            refuse(response, allowance.minutesUntil(address, REQUEST_COST, 1));
+            refuse(response, allowance.minutesUntil(address, REQUEST_COST, 1), isOpen);
+            if (isOpen) {
+                HeldLinksFilter.cutWhenUnread(request, response);
+            }
+            return;
+        }
+        if (!SlowVisitors.letIn(request)) {
+            response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+            response.setHeader(HttpHeaders.RETRY_AFTER, SlowVisitors.RETRY_AFTER_SECONDS);
             return;
         }
         if (isAsset) {
@@ -87,14 +99,20 @@ class PublicPagesFilter extends OncePerRequestFilter {
         try {
             chain.doFilter(request, counted);
         } finally {
-            allowance.spend(address, REQUEST_COST + counted.bytes, 1);
+            boolean isFile = isOpen && MediaType.APPLICATION_OCTET_STREAM_VALUE.equals(response.getContentType());
+            allowance.spend(address, REQUEST_COST + (isFile ? 0 : counted.bytes), 1);
         }
     }
 
-    private static void refuse(HttpServletResponse response, int minutes) throws IOException {
+    private static void refuse(HttpServletResponse response, int minutes, boolean isOpen) throws IOException {
         response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
         response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(60 * minutes));
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        if (isOpen) { // Asked by a script.
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.getOutputStream().print("{\"reason\":\"wait\",\"minutes\":" + minutes + "}");
+            return;
+        }
         response.setContentType("text/plain;charset=UTF-8");
         response.getOutputStream().write(("Mạng của bạn vừa tải trang này quá nhiều. Hãy thử lại sau " + minutes + " phút.\n"
                 + "Your network has loaded this page too often. Try again in " + minutes + " min.\n").getBytes(StandardCharsets.UTF_8));

@@ -342,9 +342,8 @@ test('a key that was replaced leaves the new password to a device with a keyboar
   approveMoved({accountKey});
   await shows('link.error.replacedKey');
   await until(() => requests.some(request => request.includes('/logout')), 'the sign-out');
+  await until(() => NativeModules.AccountKey.all.size === 0, 'the key to be forgotten'); // after the sign-out
   expect(phone.secrets.accountKey).toBeFalsy();
-  // The app lets go of the key once the server has answered the sign-out, a moment after it was asked.
-  await until(() => NativeModules.AccountKey.all.size === 0, 'the key is forgotten');
 });
 
 test('takes over the settings of the computer, and forgets those of the server before', async () => {

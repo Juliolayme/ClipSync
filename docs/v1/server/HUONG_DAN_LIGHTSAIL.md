@@ -4,6 +4,10 @@ Làm xong, máy tính và điện thoại của bạn dùng được ở bất c
 
 **Chưa kiểm tra:** những gì viết về trang web, nút bấm, giá và lượng truyền của Amazon là theo mình nhớ. Tên nút có thể khác. Bộ cài đã chạy thử trên máy Ubuntu của GitHub, chưa chạy trên Lightsail thật.
 
+**Hãy dùng gói máy chủ của bản 3.15.0.** Máy chủ đến hết bản 3.13.0 có lỗi: người lạ gửi dữ liệu thật chậm, không cần tài khoản, cũng làm máy chủ ngừng trả lời mọi người. Ở nhà thì ít khi gặp, còn trên Internet thì phải chặn. Lỗi này đã được chặn từ bản 3.14.0. Bản 3.15.0 còn sửa việc sao lưu mỗi đêm: Docker từ chối bật lại máy chủ thì bộ sao lưu tự thử lại, trước đây máy chủ có thể tắt tới sáng. Xem số bản ở trang web: đăng nhập bằng `admin` rồi vào **Máy chủ**.
+
+**Chưa cần cài ngay.** Bước 1 đến bước 4 chỉ chuẩn bị và xem máy, không cài gì. Làm tới đó rồi dán kết quả vào chat. Khi bạn đồng ý cài thì mới làm tiếp bước 5.
+
 ## 1. Chuẩn bị
 
 - Máy Lightsail chạy **Ubuntu 22.04 hoặc 24.04**, 4 GB bộ nhớ.
@@ -50,7 +54,7 @@ Lệnh này chỉ xem, không đổi gì. Kết quả không có mật khẩu n�
 
 | Kết luận | Làm gì tiếp |
 |---|---|
-| Cài được ngay | Sang bước 5 |
+| Cài được ngay | Dán kết quả vào chat. Khi đã quyết định cài thì sang bước 5 |
 | Phải đi chung với máy chủ web đang có | Xem mục "Máy đã có website" ở dưới |
 | Chưa cài được | Xem lý do ngay bên dưới câu đó |
 
@@ -109,7 +113,11 @@ Tên và mật khẩu ở nhà giờ dùng được trên máy thuê, thay cho m
 
 Máy chủ dừng khoảng nửa phút trong lúc sao lưu rồi tự chạy lại. Máy giữ 7 bản mới nhất.
 
+Docker có lúc từ chối bật lại máy chủ. Khi đó bộ sao lưu tự thử tới 6 lần, mỗi lần cách nhau 5 giây. Xem kết quả của đêm gần nhất bằng `sudo cat /opt/clipcascade/sao-luu/lan-cuoi.txt`. Nếu ở đó ghi "Máy chủ đang TẮT" thì chạy `sudo /opt/clipcascade/cai-dat.sh`.
+
 Sau khi khôi phục, mọi thiết bị phải đăng nhập lại, bằng mật khẩu của lúc sao lưu. Mật khẩu đặt sau lúc đó không còn đúng. Nếu có máy bị mất hoặc đã bỏ sau lúc sao lưu, hãy đổi mật khẩu thêm một lần.
+
+Bản sao lưu không có tệp đang chờ máy tắt, vì sau khi khôi phục không máy nào nhận được nữa.
 
 Bản sao lưu nằm trên chính máy đó, nên mất máy là mất luôn. Thỉnh thoảng hãy tạo snapshot trên trang Lightsail. **Bản sao lưu chứa tài khoản và phiên đăng nhập của mọi người, đừng gửi cho ai.**
 
@@ -145,20 +153,23 @@ Mở `sudo nano /opt/clipcascade/cau-hinh.env`. Mỗi mục có ghi chú tiếng
 | Mỗi lần gửi tệp qua máy chủ | 200 MB | Chỉ dùng khi hai máy không nối thẳng được. 200 MB tốn khoảng 400 MB của tháng |
 | Mỗi tài khoản trong một ngày qua máy chủ | 2 GB, tính cả vào lẫn ra | Khoảng 1 GB tệp. Một người không dùng hết phần của mọi người |
 | Cả máy chủ trong một tháng | 1.000 GB, tính cả vào lẫn ra | Hết mức thì tệp chỉ đi thẳng giữa hai máy cho đến tháng sau |
-| Tệp của người không có tài khoản qua máy chủ | tắt | Người lạ không gửi tệp nhờ máy chủ của bạn được. Xem thêm phần "Người lạ và lượng truyền" ở dưới |
+| Tệp máy chủ giữ giúp cho máy đang tắt | 1 GB mỗi tài khoản, 10 GB cả máy chủ | Tệp đã mã hóa, giữ tối đa 24 giờ rồi xóa. Tính vào mức của ngày và tháng một lần lúc vào, một lần lúc ra |
+| Link tải tệp và link nhận tệp | bật | Người có link tải hoặc gửi tệp bằng trình duyệt, không cần tài khoản. Tệp của link giữ tối đa 7 ngày, nằm trong mức 1 GB và 10 GB ở trên, và tính vào lượng truyền của tài khoản đã tạo link. Đặt `CC_LINKS_ENABLED=false` là tắt |
+| Tệp của người không có tài khoản qua máy chủ | tắt | Người lạ không nhờ máy chủ của bạn chuyển tệp ở trang Chia sẻ được. Xem thêm phần "Người lạ và lượng truyền" ở dưới |
 | Ngày và tháng tính theo giờ | Việt Nam | Mức của ngày và tháng bắt đầu lại lúc 0 giờ ở đây |
 | Tự đăng ký | tắt | Chỉ bạn tạo tài khoản |
 
 **Xem đã dùng bao nhiêu:** đăng nhập bằng `admin`, vào **Máy chủ**, mục **Chuyển giúp giữa các máy**. Mức tháng là `CC_RELAY_MONTHLY_GiB` trong cấu hình. Hãy so mức đó với gói của bạn trên trang Lightsail rồi sửa cho hợp, vì vượt gói có thể bị tính thêm tiền. Mức này chỉ tính tệp và tin nhắn đi qua máy chủ, chưa tính chép và dán, nên thỉnh thoảng vẫn nên xem lượng truyền trên trang Lightsail.
 
-Bộ cài giữ nguyên cấu hình cũ khi cập nhật. Nếu tệp cấu hình của bạn chưa có `CC_RELAY_MONTHLY_GiB` thì chưa có mức tháng, hãy tự thêm dòng `CC_RELAY_MONTHLY_GiB=1000`. Chưa có `CC_TIME_ZONE` thì thêm `CC_TIME_ZONE=Asia/Ho_Chi_Minh`, không thì ngày mới bắt đầu lúc 7 giờ sáng.
+Bộ cài giữ nguyên cấu hình cũ khi cập nhật. Nếu tệp cấu hình của bạn chưa có `CC_RELAY_MONTHLY_GiB` thì chưa có mức tháng, hãy tự thêm dòng `CC_RELAY_MONTHLY_GiB=1000`. Chưa có `CC_TIME_ZONE` thì thêm `CC_TIME_ZONE=Asia/Ho_Chi_Minh`, không thì ngày mới bắt đầu lúc 7 giờ sáng. Chưa có `CC_HELD_FILES_ACCOUNT_MiB` và `CC_HELD_FILES_TOTAL_GiB` thì máy chủ giữ giúp tới 2 GB mỗi tài khoản và 20 GB tất cả. Muốn ít hơn thì thêm hai dòng đó, ví dụ `CC_HELD_FILES_ACCOUNT_MiB=1024` và `CC_HELD_FILES_TOTAL_GiB=10`. Chưa có `CC_LINKS_ENABLED` thì link đang tắt, muốn dùng thì thêm dòng `CC_LINKS_ENABLED=true`.
 
 ### Người lạ và lượng truyền
 
-Trang đăng nhập và trang Chia sẻ mở được từ mọi nơi trên Internet, nên người lạ cũng làm tốn một ít lượng truyền. Máy chủ giới hạn cho **mỗi địa chỉ mạng**:
+Trang đăng nhập, trang Chia sẻ và hai trang của link mở được từ mọi nơi trên Internet, nên người lạ cũng làm tốn một ít lượng truyền. Máy chủ giới hạn cho **mỗi địa chỉ mạng**:
 
-- Tải trang và hình: 64 MB, cứ 2 giờ đầy lại.
+- Tải trang và hình: 72 MB, cứ 2 giờ đầy lại.
 - Ghép máy ở trang Chia sẻ: 4 MB, cứ 10 phút đầy lại. Quá 128 MB trong một ngày thì chậm đi 4 lần.
+- Bắt đầu tải hoặc gửi bằng link: 60 lần, cứ 10 phút đầy lại. Không có link thì không tải và không gửi được gì.
 - Mở kết nối: 120 lần một phút, và 40 kết nối cùng lúc.
 
 Các mức này chặn một người nghịch từ một mạng. Chúng **không chặn được** người cố tình tấn công bằng nhiều địa chỉ, hoặc chỉ gửi dữ liệu dồn dập tới máy mà không cần trả lời. Kiểu đó vẫn tốn lượng truyền, và mức tháng ở trên không dừng được nó.
@@ -176,7 +187,23 @@ Vì vậy hãy đặt **cảnh báo** cho lượng truyền hoặc cho tiền tr
 | Đổi địa chỉ hoặc tên miền | Sửa `CLIPCASCADE_TEN_MIEN` trong cấu hình rồi chạy lại `cai-dat.sh`. Mọi app đăng nhập lại với địa chỉ mới |
 | Quên mật khẩu của `admin` | Chạy `sudo /opt/clipcascade/dat-lai-mat-khau.sh`. Mật khẩu mới chỉ hiện một lần. Mọi thiết bị phải đăng nhập lại |
 | Bị khóa vì sai mật khẩu nhiều lần | Chờ số phút ghi trên màn hình |
-| Cần gửi nhật ký để hỏi | `sudo docker logs --tail 50 clipcascade-clipcascade-1`. Nhật ký có thể có tên đăng nhập, hãy xem qua trước khi dán |
+| Cần gửi nhật ký để hỏi | Xem mục "Gửi nhật ký để hỏi" ngay dưới đây |
+
+### Gửi nhật ký để hỏi
+
+Lệnh này lấy những dòng đáng xem trong một giờ gần nhất và che địa chỉ mạng:
+
+```
+sudo docker logs --since 1h clipcascade-clipcascade-1 2>&1 | grep -E 'WARN|ERROR|Caused by|Started' | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/[IP]/g; s/([0-9a-fA-F]{0,4}:){3,}[0-9a-fA-F]{0,4}/[IP]/g' | tail -n 60
+```
+
+Lỗi xảy ra lâu hơn thì đổi `1h` thành `6h` hoặc `24h`. Lệnh chưa biết tên của bạn, nên trước khi dán vào đâu hãy đọc qua và xóa:
+
+- tên đăng nhập và tên thiết bị,
+- tên miền của bạn,
+- địa chỉ email, nếu có.
+
+Đừng gửi: kết quả của lệnh `docker inspect`, tệp `cau-hinh.env`, tệp `.pem`, bản sao lưu và mọi thứ trong `/opt/clipcascade/du-lieu`. Mật khẩu đầu tiên hiện trên màn hình lúc cài cũng không được dán vào đâu. Lỗi ở app thì app tự tạo được tệp báo lỗi đã lọc: trên máy tính ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**; trên điện thoại ở cuối **Cài đặt**, bấm **Tạo tệp báo lỗi**.
 
 ## Gỡ bỏ
 
@@ -195,5 +222,5 @@ Khi bật mã hóa đầu cuối trong app:
 - **Tắt mã hóa** thì ai điều khiển được máy chủ cũng đọc được nội dung đi qua.
 - Khóa mã hóa được tạo từ mật khẩu. Mật khẩu ngắn hoặc dễ đoán thì người lấy được dữ liệu máy chủ có thể dò ra.
 - Trang web do máy chủ gửi xuống. Ai chiếm được máy chủ có thể sửa trang để lấy mật khẩu bạn gõ vào đó.
-- Tệp đi qua máy chủ không được ghi xuống ổ đĩa.
+- Tệp gửi cho máy đang tắt nằm trên ổ đĩa của máy chủ, đã mã hóa, tối đa 24 giờ. Tệp của link cũng vậy, tối đa 7 ngày. Khóa nằm trong phần sau dấu `#` của link, trình duyệt không gửi phần đó cho máy chủ. Vì vậy ai có link là mở được. Tệp khác chỉ đi qua, không được ghi xuống ổ đĩa.
 - Cơ sở dữ liệu dùng khóa có sẵn trong mã nguồn công khai, nên hãy coi như không mã hóa. An toàn dựa vào việc không ai khác vào được máy này.

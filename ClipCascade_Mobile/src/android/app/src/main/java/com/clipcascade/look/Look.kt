@@ -39,7 +39,7 @@ internal object Look {
 
     private val light = Shades(
         ground = 0xFFDFEEFC.toInt(),
-        spots = intArrayOf(0xFF8FD0FF.toInt(), 0xFF7FE3DC.toInt(), 0xFFA9B9FF.toInt(), 0xFFFFF3DC.toInt()),
+        spots = intArrayOf(0xFF8FD0FF.toInt(), 0xFF7FE3DC.toInt(), 0xFFB6C4FF.toInt(), 0xFFFFF3DC.toInt()),
         accent = 0xFF0B5FD6.toInt(), accentTop = 0xFF1A86EE.toInt(),
         tile = white(0.56), raised = white(0.78),
         glass = white(0.58), saturation = 1.7f, plain = 0xFFFBFDFF.toInt(),
@@ -48,7 +48,7 @@ internal object Look {
     )
     private val dark = Shades(
         ground = 0xFF0A1426.toInt(),
-        spots = intArrayOf(0xFF12508F.toInt(), 0xFF0D6A74.toInt(), 0xFF37409A.toInt(), 0xFF14233F.toInt()),
+        spots = intArrayOf(0xFF0E3F73.toInt(), 0xFF0A555E.toInt(), 0xFF2F3886.toInt(), 0xFF14233F.toInt()),
         accent = 0xFF1863CF.toInt(), accentTop = 0xFF2F7FE6.toInt(),
         tile = white(0.085), raised = white(0.15),
         glass = Color.argb(148, 34, 46, 70), saturation = 1.5f, plain = 0xFF1A2438.toInt(),

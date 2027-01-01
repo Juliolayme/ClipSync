@@ -46,6 +46,23 @@ internal interface Source {
     fun release() {}
 }
 
+internal fun <T> reading(action: () -> T): T = try {
+    action()
+} catch (error: Exception) {
+    throw Failure(Outcome.UNREADABLE, error)
+}
+
+/** Some streams come in small pieces. Less than [length] only at the end. */
+internal fun InputStream.fill(target: ByteArray, offset: Int, length: Int): Int {
+    var count = 0
+    while (count < length) {
+        val read = read(target, offset + count, length - count)
+        if (read < 0) break
+        count += read
+    }
+    return count
+}
+
 /** The place for received files. All of it throws a Failure with NO_SPACE or NOT_SAVED. */
 internal interface Storage {
     /** For the screens, which know how to name and open it. */
@@ -68,6 +85,24 @@ internal interface Storage {
 
     /** [path] is a name, or "a/b/c.txt" once "a" is reserved. It has to come from [FilePaths.check]. */
     fun create(path: String): Part
+}
+
+/** Where files of a list are saved: their names there, and the folder to open afterwards. */
+internal class Destination(val files: List<OfferedFile>, val folder: String)
+
+/**
+ * Checks a whole list before the first file is made, and makes room for its folders. [bytes] is what the files have
+ * together. Throws an IllegalArgumentException for a list that nobody sends by accident.
+ */
+internal fun Storage.prepare(listed: List<OfferedFile>, bytes: Long): Destination {
+    require(listed.sumOf { it.size.toDouble() } <= bytes && listed.sumOf { it.size } == bytes) { "Not what was offered" }
+    val paths = FilePaths.check(listed.map { it.name })
+    val tops = FilePaths.tops(paths)
+    reserve(tops)
+    return Destination(
+        paths.mapIndexed { index, path -> OfferedFile(path, listed[index].size) },
+        if (tops.size == 1 && paths.all(FilePaths::isInFolder)) folderOf(tops.single()) else folder,
+    )
 }
 
 /** A file that nobody sees under its name until [keep]. */
@@ -107,6 +142,28 @@ internal enum class Outcome(val code: String, val cancel: String? = null) {
     NOT_SAVED("notSaved", "error"),
     SIGNED_OUT("signedOut"),
     SIGNED_OUT_THERE("signedOutThere"),
+
+    // Only of files that the server keeps for a while, docs/v1/HELD.md.
+    HELD_EXPIRED("heldExpired"),
+    HELD_SIGNED_OUT("heldSignedOut"),
+    HELD_OTHER_KEY("heldOtherKey"),
+    HELD_DAMAGED("heldDamaged"),
+    HELD_GONE("heldGone"),
+    HELD_LOST("heldLost"),
+    HELD_NOT_SENT("heldNotSent"),
+    HELD_CANNOT_TAKE("heldCannotTake"),
+    HELD_OFF("heldOff"),
+    HELD_FULL("heldFull"),
+    HELD_TOO_MANY("heldTooMany"),
+    HELD_TOO_LARGE("heldTooLarge"),
+    HELD_SERVER_FULL("heldServerFull"),
+    HELD_DAY("heldDay"),
+    HELD_MONTH("heldMonth"),
+    HELD_DAY_HERE("heldDayHere"),
+    HELD_MONTH_HERE("heldMonthHere"),
+    HELD_NO_SPACE("heldNoSpace"),
+    HELD_NOT_SAVED("heldNotSaved"),
+    LINK_NOT_KEPT("linkNotKept"),
 }
 
 /** Ends the transfer with an outcome of its own instead of LOST. */
@@ -122,6 +179,9 @@ internal abstract class Transfer(
 ) : Runnable {
     abstract val outgoing: Boolean
     abstract val folder: String?
+
+    /** For the order on the screens. */
+    val since = System.currentTimeMillis()
 
     /** It gets another id each time it connects to the server again. */
     @Volatile var peer = peer
@@ -310,7 +370,7 @@ internal abstract class Transfer(
 }
 
 /** The average over the last few seconds, so that the number stays readable. */
-private class Speed {
+internal class Speed {
     private val samples = ArrayDeque<Pair<Long, Long>>()
 
     @Synchronized fun reset() = samples.clear()

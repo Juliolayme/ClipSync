@@ -49,16 +49,22 @@ def run(*command, check=True):
 def adapter():
     """Never the one that leads outside: with an address of our own it would forget what it got from DHCP, and with
     that the way to GitHub. Every Windows computer with Docker or Hyper-V has another one."""
-    # It can come a while after the start of the computer.
-    ends, found = time.monotonic() + 90, ""
-    while not found and time.monotonic() < ends:
+    # It can come a while after the start of the computer, and sometimes not before Docker is asked for.
+    started, found, docker_asked = time.monotonic(), "", False
+
+    def powershell(command):
+        return subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True).stdout.strip()
+
+    while not found and time.monotonic() < started + 150:
         time.sleep(1)
-        found = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "(Get-NetIPInterface -AddressFamily IPv4 -ConnectionState Connected -Dhcp Disabled | "
-             "Where-Object { $_.InterfaceAlias -like 'vEthernet*' } | Select-Object -First 1).InterfaceAlias"],
-            capture_output=True, text=True, check=True).stdout.strip()
-    assert found, "this computer has no virtual network to try this in"
+        found = powershell(
+            "(Get-NetIPInterface -AddressFamily IPv4 -ConnectionState Connected -Dhcp Disabled | "
+            "Where-Object { $_.InterfaceAlias -like 'vEthernet*' } | Select-Object -First 1).InterfaceAlias")
+        if not found and not docker_asked and time.monotonic() > started + 45:
+            docker_asked = True
+            powershell("Start-Service hns, docker -ErrorAction SilentlyContinue")
+    assert found, "this computer has no virtual network to try this in, only\n" + powershell(
+        "Get-NetIPInterface -AddressFamily IPv4 | Format-Table InterfaceAlias, ConnectionState, Dhcp | Out-String")
     return found
 
 

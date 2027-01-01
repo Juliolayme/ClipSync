@@ -53,7 +53,7 @@ public class Allowance {
     }
 
     /** Until so much is there again, at least one. */
-    int minutesUntil(String who, long needed, int slower) {
+    public int minutesUntil(String who, long needed, int slower) {
         double missing = Math.max(0, needed - left(who, slower));
         return (int) Math.max(1, Math.ceil(missing * slower / perMillisecond / 60_000));
     }

@@ -27,10 +27,12 @@ test('any names become paths that every device can save, each one once', () => {
     [['Ảnh Đà Lạt/Ngày 1/a.jpg'], ['Ảnh Đà Lạt/Ngày 1/a.jpg']],
     [['Ảnh Đà Lạt/a.jpg'.normalize('NFD')], ['Ảnh Đà Lạt/a.jpg'.normalize('NFC')]],
     [['a/b?.txt', 'a/b*.txt', 'a/B_.txt'], ['a/b_.txt', 'a/b_ (1).txt', 'a/B_ (2).txt']],
-    [['a/con/nul.txt', 'a/x:y\\z', 'a/ .hidden ', 'C:/x'], ['a/_con/_nul.txt', 'a/x_y_z', 'a/hidden', 'C_/x']],
+    [['a/con/nul.txt', 'a/x:y\\z', 'a/ .hidden ', 'C:/x'], ['a/_con/_nul.txt', 'a/x_y_z', 'a/.hidden', 'C_/x']],
     [['a/b', 'a?/c', 'A?'], ['a/b', 'a_/c', 'A_ (1)']], // The last one is a file where a folder is already.
     [['../../etc/passwd', '//x'], ['file/file/etc/passwd', 'x']],
     [['a/\u202egpj.exe'], ['a/gpj.exe']],
+    [['.gitignore', '.git/config', 'a/..b', 'a/...', '.a?', '.a_'], ['.gitignore', '.git/config', 'a/..b', 'a/file', '.a_', '.a_ (1)']],
+    [['ẞ', 'ß', 'ss'], ['ẞ', 'ß (1)', 'ss (2)']],
   ];
   for (const [given, expected] of cases) {
     assert.deepEqual(share.cleanPaths(given), expected);
@@ -121,7 +123,7 @@ test('a list that is wrong in any way stops the transfer before a single file is
   const {lan, minh} = await pair(world());
   lan.session.channel.send(jsonRecord({op: 'offer', t: 2, list: {...list, name: '../\u202eexe'}}));
   await minh.transfer(2, 'offered');
-  assert.equal(minh.transfers.get(2).list.name, '_exe');
+  assert.equal(minh.transfers.get(2).list.name, '.._exe');
 });
 
 test('a list for something that is no folder is refused, and a folder may be declined and stopped like anything else', async () => {

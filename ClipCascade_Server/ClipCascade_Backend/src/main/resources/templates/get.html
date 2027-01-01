@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="https://www.thymeleaf.org">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="get.title">Download files - ClipCascade</title>
+    <!-- Language and theme are applied before the page is painted. -->
+    <script src="/assets/js/theme.js" th:src="@{/assets/js/theme.js}"></script>
+    <script src="/assets/js/strings.js" th:src="@{/assets/js/strings.js}"></script>
+    <script src="/assets/js/i18n.js" th:src="@{/assets/js/i18n.js}"></script>
+    <link rel="stylesheet" href="/assets/css/app.css" th:href="@{/assets/css/app.css}" />
+    <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
+    <link rel="manifest" href="/assets/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
+    <meta name="theme-color" content="#2866c4" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="ClipCascade" />
+  </head>
+  <body>
+    <div class="auth share held">
+      <div class="auth-top share-top">
+        <a class="brand" href="/"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#logo" /></svg></span>ClipCascade</a>
+        <div class="controls">
+          <div data-language-switch data-i18n-attr="aria-label:controls.language" aria-label="Language"></div>
+          <button type="button" class="btn btn-icon btn-quiet" data-theme-toggle role="switch" aria-checked="false"
+            data-i18n-attr="aria-label:controls.darkMode;title:controls.darkMode" aria-label="Dark mode"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#moon" /></svg></button>
+        </div>
+      </div>
+      <main class="auth-main share-main">
+        <noscript>
+          <p class="notice notice-warn">This page needs JavaScript. / Trang này cần bật JavaScript.</p>
+        </noscript>
+        <div class="card" th:unless="${linksEnabled}">
+          <h1 tabindex="-1" data-i18n="held.offHeading">Links are switched off here</h1>
+          <p data-i18n="held.offBody">The person who runs this server can switch them on. Tell whoever gave you this link.</p>
+        </div>
+        <th:block th:if="${linksEnabled}">
+          <!-- get-page.js shows one of these at a time. -->
+          <section class="card share-center" data-held-state="message" hidden>
+            <h1 tabindex="-1" id="message-heading"></h1>
+            <p id="message-body"></p>
+            <button type="button" class="btn btn-primary" id="message-retry" data-i18n="common.retry" hidden>Try again</button>
+          </section>
+
+          <section data-held-state="offer" hidden>
+            <h1 tabindex="-1" data-i18n="get.heading">Somebody has files for you</h1>
+            <div class="card">
+              <p class="held-name"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#file" /></svg><strong id="offer-name"></strong></p>
+              <p class="muted" id="offer-size"></p>
+              <p class="muted" id="offer-from"></p>
+              <p class="hint" id="offer-until"></p>
+              <div class="notice" id="offer-notice" role="alert" hidden></div>
+              <button type="button" class="btn btn-primary btn-block" id="offer-download"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#download" /></svg><span data-i18n="get.download">Download</span></button>
+              <p class="hint" id="offer-as"></p>
+              <p class="hint on-inside" data-i18n="apple.inside">This page is open inside another app, which may not be able to save files. Open it in Safari instead, from that app's menu.</p>
+              <p class="hint" data-i18n="get.stranger">These files come from whoever gave you the link, not from ClipCascade. Open them only when you know who that is.</p>
+            </div>
+          </section>
+
+          <section class="card" data-held-state="moving" hidden>
+            <h1 tabindex="-1" data-i18n="get.moving">Downloading…</h1>
+            <p class="held-name" id="moving-name"></p>
+            <progress class="held-progress" id="moving-bar" data-i18n-attr="aria-label:held.progress" aria-label="Progress"></progress>
+            <p class="muted" id="moving-amount"></p>
+            <div class="notice" id="moving-notice" role="alert" hidden></div>
+            <p class="hint" id="moving-hint"><span data-i18n="get.keepOpen">Keep this page open until everything is here.</span> <span class="on-apple" data-i18n="apple.stay">Do not lock the screen or switch to another app.</span></p>
+            <div class="actions">
+              <button type="button" class="btn" id="moving-stop" data-i18n="share.stop">Stop</button>
+              <button type="button" class="btn btn-primary" id="moving-go-on" data-i18n="get.goOn" hidden>Go on</button>
+            </div>
+          </section>
+
+          <section class="card share-center" data-held-state="done" hidden>
+            <h1 tabindex="-1" data-i18n="get.doneHeading">Everything is here</h1>
+            <p id="done-body"></p>
+            <div class="actions held-saved" id="done-files"></div>
+          </section>
+        </th:block>
+      </main>
+      <footer class="footer auth-footer">
+        <div class="footer-inner">
+          <span data-i18n="footer.basedOn">Based on ClipCascade by Sathvik Rao</span>
+          <a href="https://github.com/Sathvik-Rao/ClipCascade" target="_blank" rel="noopener noreferrer" data-i18n="footer.original">Original project</a>
+          <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener noreferrer" data-i18n="footer.license">Free software, GPL-3.0</a>
+          <a href="/help" target="_blank" rel="noopener noreferrer" data-i18n="footer.help">Help (in English)</a>
+        </div>
+      </footer>
+    </div>
+    <th:block th:if="${linksEnabled}">
+      <script src="/assets/js/ui.js" th:src="@{/assets/js/ui.js}"></script>
+      <script src="/assets/js/share-core.js" th:src="@{/assets/js/share-core.js}"></script>
+      <script src="/assets/js/share-zip.js" th:src="@{/assets/js/share-zip.js}"></script>
+      <script src="/assets/js/share-save.js" th:src="@{/assets/js/share-save.js}"></script>
+      <script src="/assets/js/share-log.js" th:src="@{/assets/js/share-log.js}"></script>
+      <script src="/assets/js/held-core.js" th:src="@{/assets/js/held-core.js}"></script>
+      <script src="/assets/js/held-page.js" th:src="@{/assets/js/held-page.js}"></script>
+      <script src="/assets/js/get-page.js" th:src="@{/assets/js/get-page.js}"></script>
+    </th:block>
+  </body>
+</html>

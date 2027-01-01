@@ -9,6 +9,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import traceback
@@ -28,14 +29,28 @@ ADMIN_PASSWORD = os.environ["CC_ADMIN_INITIAL_PASSWORD"]
 
 
 def wait(condition, what, seconds=20, step=0.02):
+    """`what` may be a function, for what can be said only when it has failed."""
     deadline = time.monotonic() + seconds
     while True:
         value = condition()
         if value:
             return value
         if time.monotonic() >= deadline:
-            raise AssertionError(f"timed out after {seconds:.0f} s: {what}")
+            raise AssertionError(f"timed out after {seconds:.0f} s: {what() if callable(what) else what}")
         time.sleep(step)
+
+
+def code_of(commit, version):
+    """The app and its check as they were then."""
+    code = WORK / f"code-{version}"
+    shutil.rmtree(code, ignore_errors=True)
+    code.mkdir(parents=True)
+    packed = code / "code.tar"
+    subprocess.run(["git", "-C", str(REPO), "archive", "-o", str(packed), commit, "ClipCascade_Desktop/src",
+                    "ClipCascade_Mobile/scripts/smoke", "scripts/v1/e2e"], check=True)
+    with tarfile.open(packed) as archive:
+        archive.extractall(code, filter="data")
+    return code
 
 
 def sha3(password):
@@ -168,7 +183,8 @@ class Server:
             time.sleep(3)
 
     def log(self):
-        return (self.folder / "server.log").read_text(encoding="utf-8", errors="replace")
+        log = self.folder / "server.log"
+        return log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(not started)\n"
 
     def settings_of(self, username):
         """Salt and rounds of an account with a key of its own; None for others."""
@@ -221,9 +237,11 @@ class Network:
 
     def __init__(self, target_port):
         self.target_port = target_port
-        self.sent = 0  # Bytes from the app to the server.
+        self.sent = self.came = 0  # Bytes from the app to the server, and to the app.
         self.rate = None  # Bytes per second from the server to the app, on each connection.
+        self.rate_up = None  # The same from the app to the server.
         self._pairs = set()
+        self._left = set()
         self._listener = None
         self.closed = False  # New connections break at once.
         self._open = threading.Event()
@@ -251,6 +269,17 @@ class Network:
         for pair in list(self._pairs):
             self._drop(pair)
 
+    def leave(self):
+        """Every connection breaks for the app, and the server does not hear of it, as when a computer changes its network."""
+        for app, server in list(self._pairs):
+            self._left.add((app, server))
+            self._pairs.discard((app, server))
+            try:
+                app.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            app.close()
+
     def freeze(self):
         """Like walking out of Wi-Fi range: nothing arrives and nobody is told."""
         self._open.clear()
@@ -259,6 +288,8 @@ class Network:
         self._open.set()
 
     def _drop(self, pair):
+        if pair in self._left:
+            return
         self._pairs.discard(pair)
         for end in pair:
             try:
@@ -296,12 +327,14 @@ class Network:
 
     def _copy(self, pair, source, target, upstream):
         try:
-            while data := source.recv(16384 if self.rate and not upstream else 65536):
+            while data := source.recv(16384 if (self.rate_up if upstream else self.rate) else 65536):
                 self._open.wait()
                 if upstream:
                     self.sent += len(data)
-                elif self.rate:
-                    time.sleep(len(data) / self.rate)
+                else:
+                    self.came += len(data)
+                if rate := self.rate_up if upstream else self.rate:
+                    time.sleep(len(data) / rate)
                 target.sendall(data)
         except OSError:
             pass
@@ -441,6 +474,15 @@ class App:
             self.screen.key("Tab", shift=True)
             self.screen.key("Return")
 
+    def open_sign_in(self):
+        """The way a person takes after the login has ended: the entry in the tray menu. The app starts itself again."""
+        before = self.process
+        self.ask("click", key="sign_in_again")
+        self.port_file.unlink()
+        wait(lambda: before.poll() is not None, f"{self.name} to end", 25)
+        wait(self.port_file.exists, f"{self.name} to start again", 40)
+        self.process = StartedAgain(self.ask("pid"))
+
     def quit(self, key="quit"):
         self.ask("click", key=key)
         try:
@@ -552,6 +594,18 @@ class Device(App):
 
     def notifications(self):
         return []
+
+
+class KeyDevice(Device):
+    """One more computer without a window that knows about keys: keys_device.py. It stays signed in when it ends."""
+
+    def __init__(self, name, title, encrypted=True, tree=REPO):
+        super().__init__(name, "", "", "", title, encrypted, tree=tree)
+        self.said = None
+
+    def start(self):
+        self._run(str(self.tree / "scripts" / "v1" / "e2e" / "keys_device.py"), json.dumps(self.options))
+        return self
 
 
 # Memory ---------------------------------------------------------------------

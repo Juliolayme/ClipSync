@@ -23,28 +23,37 @@ from files import present
 from files.panel import FilesPanel
 from files.service import FileService
 from finding import home_server, identity
+from held.link_book import LinkBook
+from held.service import HeldService
 from history.panel import HistoryPanel
 from history.present import pause_arrived
 from history.service import HistoryService
 from link.panel import LinkPanel
 from link.service import LinkService
 from snippets.service import SnippetService
-from utils.global_hotkey import GlobalHotkey
+from utils.fault_report import FaultReport, RecentProblems
 from utils.hold_next import HoldNext
+from utils.hotkeys import Hotkeys
+from utils.hotkeys_panel import HotkeysPanel
 from utils.link_cleaner import clean, is_web_address
+from utils.log_safe import kind_of
 from utils.login_errors import (
     LoginFailure, OTHER_SERVER, SERVER_ERROR, SYNC_FAILED, UNKNOWN, UNREACHABLE, classify_exception,
 )
 from utils.notification_manager import NotificationManager
 from utils.open_location import open_location
+from utils.paste import Paster
 from utils.pause import Pause
 from utils.programs import ProgramRules, supported as programs_supported
 from utils.programs_panel import ProgramsPanel
+from utils.report_panel import ReportPanel
+from utils.licences_panel import LicencesPanel
 from utils.request_manager import RequestManager
 from utils.share_page import SharePage, SharePanel
 from utils.signed_in import SignedInPanel
 from utils.transport_manager import CHANGED, SIGNED_OUT, TransportManager
 from utils.unreadable_notice import UnreadableNotice
+from utils.withheld import Withheld
 from utils.cipher_manager import CipherManager
 from utils.update_checker import UpdateChecker
 from utils.update_panel import UpdatePanel
@@ -90,12 +99,15 @@ class Application:
         self._macos_shutdown_complete = False
         self.history_service = None
         self.history_panel = None
-        self.history_hotkey = self.plain_text_hotkey = None
+        self.hotkeys = self.hotkeys_panel = None
+        self.recent_problems = RecentProblems()
+        self.report_panel = self.licences_panel = None
         self.snippets = None
         self.programs_panel = None
         self.file_service = None
         self.files_panel = None
         self.pins = None
+        self.held = self.link_book = None
         self.link_service = None
         self.link_panel = None
         self.update_checker = None
@@ -139,6 +151,7 @@ class Application:
             self.cipher_manager = CipherManager(self.config)
             self.pause = Pause(self.config)
             self.hold = HoldNext(clipboard_manager.clipboard_monitor.position)
+            self.withheld = Withheld()
             self.program_rules = ProgramRules(self.config)
         except Exception as e:
             CustomDialog(t("init_failed", error=e), msg_type="error").mainloop()
@@ -156,7 +169,7 @@ class Application:
     def prepare_pause(self):
         """What keeps copies on this device, before anything looks at the clipboard."""
         for clipboard in self._clipboards():
-            clipboard.pause, clipboard.hold = self.pause, self.hold
+            clipboard.pause, clipboard.hold, clipboard.withheld = self.pause, self.hold, self.withheld
             if programs_supported():
                 clipboard.program_rules = self.program_rules
         changes = [self.pause.count]
@@ -231,6 +244,26 @@ class Application:
 
         threading.Thread(target=work, name="CleanLink", daemon=True).start()
 
+    def send_withheld(self):
+        """The last copy was not sent because it may be sensitive, and the user wants it sent all the same."""
+        def work():
+            try:
+                kind, text = self._clipboard().read_now()
+            except Exception as error:
+                logging.error("Could not read the clipboard (%s)", type(error).__name__)
+                kind, text = "busy", None
+            if kind == "busy":
+                self._tell("withheld_gone_title", "plain_not.busy")
+            elif kind != "text" or not self.withheld.is_it(text):
+                self._tell("withheld_gone_title", "withheld_gone")
+            elif self.transport_manager.is_connected and self._clipboard().send_by_hand(kind, text):
+                self.withheld.clear()
+                self._tell("withheld_sent_title", "item_sent")
+            else:
+                self._tell("withheld_gone_title", "item_not_sent")
+
+        threading.Thread(target=work, name="SendWithheld", daemon=True).start()
+
     def _tell(self, title, text):
         NotificationManager(self.config).notify(t(title), t(text), preference=None)
 
@@ -246,12 +279,6 @@ class Application:
         for clipboard in clipboards:
             clipboard.history = self.history_service
 
-        def copy(kind, content, here=False):
-            # Only the transport in use knows about texts it just received.
-            for clipboard in clipboards:
-                clipboard.forget_received()
-            self._clipboard().copy_from_history(kind, content, here)
-
         def send(kind, content):
             return self.transport_manager.is_connected and self._clipboard().send_by_hand(kind, content)
 
@@ -259,14 +286,27 @@ class Application:
             for clipboard in clipboards:
                 clipboard.update_history_monitor()
 
+        paster = None
+        if PLATFORM == WINDOWS:
+            paster = Paster(self.config, lambda copied: clipboard_manager.clipboard_monitor.find_copied(copied))
+            self.hotkeys = Hotkeys(self.config)
+            self.hotkeys_panel = HotkeysPanel(self.hotkeys)
         self.history_panel = HistoryPanel(
-            self.history_service, copy, snippets=self.snippets, send=send, pause=self.pause)
+            self.history_service, self._copy, snippets=self.snippets, send=send, pause=self.pause, paster=paster)
+        if paster is not None:
+            self.hotkeys_panel.on_paste_changed = self.history_panel.notify_changed
         self.history_service.on_switched = switched
 
+    def _copy(self, kind, content, here=False):
+        # Only the transport in use knows about texts it just received.
+        for clipboard in self._clipboards():
+            clipboard.forget_received()
+        return self._clipboard().copy_from_history(kind, content, here)
+
     def stop_history(self):
-        for hotkey in (self.history_hotkey, self.plain_text_hotkey):
-            if hotkey is not None:
-                hotkey.stop()
+        if self.hotkeys is not None:
+            self.hotkeys.stop()
+            self.hotkeys_panel.close()
         if self.programs_panel is not None:
             self.programs_panel.close()
         if self.history_panel is not None:
@@ -280,10 +320,18 @@ class Application:
         self.file_service = FileService(
             self.config, on_end=self._tell_file_transfer_ended,
             on_other_key=UnreadableNotice(NotificationManager(self.config)).tell)
-        self.files_panel = FilesPanel(self.file_service, open_location)
+        self.files_panel = FilesPanel(self.file_service, open_location, copy=self._copy_link)
         self.pins = PinSync(self.config, self.history_service, self.file_service, self.pause)
+        self.link_book = LinkBook(os.path.join(get_user_data_directory(), LINKS_FILE_NAME))
+        self.held = HeldService(
+            self.config, self.file_service, self.pause, self.link_book, on_request=self._tell_files_wait)
         self.file_service.start()
         self.pins.start()
+        self.held.start()
+
+    def _copy_link(self, link):
+        """It goes to the other devices of the person, but not past a server that could read what opens the files."""
+        self._copy("text", link, here=not self.file_service.encrypts)
 
     def _tell_file_transfer_ended(self, transfer):
         receiving = transfer["direction"] == "receive"
@@ -293,6 +341,10 @@ class Application:
         if notice is not None:
             NotificationManager(self.config).notify(
                 *notice, preference="download_notifications" if receiving and transfer["reason"] == "done" else None)
+
+    def _tell_files_wait(self, request):
+        """Somebody has sent them with a link from here."""
+        NotificationManager(self.config).notify(*present.request_notification(request), preference=None)
 
     def _end_file_transfers(self, reason="signed_out"):
         """With the login they belong to."""
@@ -307,6 +359,7 @@ class Application:
     def stop_files(self):
         if self.file_service is not None:
             self.pins.stop()
+            self.held.stop()
             self.file_service.stop()
             self.files_panel.close()
 
@@ -317,6 +370,13 @@ class Application:
         self.link_service = LinkService(self.config)
         self.link_panel = LinkPanel(self.link_service)
         self.signed_in_panel = SignedInPanel(self.config)
+
+    def prepare_report(self):
+        """A file about a problem, for the person to give to somebody. The terminal interface has no window for it."""
+        if not USE_CLI:
+            self.report_panel = ReportPanel(FaultReport(
+                self.config, self.log_file_path, self.recent_problems, self.transport_manager, self.hotkeys, self.pause))
+            self.licences_panel = LicencesPanel()
 
     def prepare_account(self):
         """Moving to a key of the account's own (docs/v1/KEYS.md, section 8)."""
@@ -361,6 +421,7 @@ class Application:
             filename=self.log_file_path,
             filemode="w",
         )
+        logging.getLogger().addHandler(self.recent_problems)
 
     def ensure_single_instance(self):
         if PLATFORM == WINDOWS:
@@ -505,6 +566,8 @@ class Application:
                         login_form.explain(WHY_ENDED[ended])
                         ended = ""
                     login_form.offer_programs(self.programs_panel)
+                    login_form.offer_hotkeys(self.hotkeys_panel)
+                    login_form.offer_report(self.report_panel)
                     login_form.mainloop()  # wait until login form is closed
                     if login_form.cancelled:
                         self._leave_sign_in()
@@ -641,7 +704,7 @@ class Application:
             if metadata is not None:
                 return metadata.get("funding", None)
         except Exception as e:
-            logging.error(f"Error fetching metadata: {e}")
+            logging.error("Error fetching metadata: %s", kind_of(e))
         return None
 
     def logoff_and_exit(self):
@@ -653,6 +716,8 @@ class Application:
             if self.config.data["accountKey"]:
                 self._get_ws_manager().wait_until_closed()  # No direct connection outlives the key.
             self.request_manager.logout()
+            if self.held is not None:
+                self.held.links.forget_inboxes()
             home_server.forget(self.config)
             self.config.data["hashed_password"] = None
             self.config.data["accountKey"] = self.config.data["accountKeyId"] = None
@@ -814,6 +879,7 @@ class Application:
             self.prepare_pause()
             self.prepare_history()  # Connecting starts the clipboard monitor.
             self.prepare_account()
+            self.prepare_report()
             manual_login = self.authenticate_and_connect()
             if self.history_service is not None:
                 # Copies made meanwhile are waiting. Only now may the computer
@@ -841,21 +907,23 @@ class Application:
                     "update_panel": self.update_panel, "signed_in_panel": self.signed_in_panel,
                     "on_sign_in_again_callback": self.sign_in_again,
                     "hold": self.hold, "programs_panel": self.programs_panel, "pins": self.pins,
+                    "withheld": self.withheld, "on_send_withheld": self.send_withheld,
+                    "hotkeys_panel": self.hotkeys_panel, "report_panel": self.report_panel,
+                    "licences_panel": self.licences_panel,
                     "on_plain_text": self.remove_formatting, "on_clean_link": self.clean_last_link,
                 }),
             )
-            if PLATFORM == WINDOWS:
-                self.history_hotkey = GlobalHotkey(
-                    self.config.data["history_hotkey"], self.history_panel.open)
-                if self.history_hotkey.start():
-                    sys_tray.history_hotkey = self.history_hotkey.text
+            if self.hotkeys is not None:
+                def show_hotkeys():
+                    sys_tray.history_hotkey = self.hotkeys.working("history")
+                    sys_tray.plain_text_hotkey = self.hotkeys.working("plain_text")
                     sys_tray.update_menu()
-                self.plain_text_hotkey = GlobalHotkey(
-                    self.config.data["plain_text_hotkey"], lambda: self.remove_formatting(by_menu=False),
-                    what="plain-text")
-                if self.plain_text_hotkey.start():
-                    sys_tray.plain_text_hotkey = self.plain_text_hotkey.text
-                    sys_tray.update_menu()
+
+                self.hotkeys.on_change = show_hotkeys
+                self.hotkeys.start({
+                    "history": lambda: self.history_panel.open(by_shortcut=True),
+                    "plain_text": lambda: self.remove_formatting(by_menu=False),
+                })
             if self.history_panel is not None:
                 # When the computer has just started, others need it more.
                 prepare = threading.Timer(5, self.history_panel.stay_prepared)
@@ -875,6 +943,10 @@ class Application:
                 self.update_panel.close()
             if self.share_panel is not None:
                 self.share_panel.close()
+            if self.report_panel is not None:
+                self.report_panel.close()
+            if self.licences_panel is not None:
+                self.licences_panel.close()
             self.stop_link()
             self.stop_files()
             self.stop_history()
@@ -888,5 +960,7 @@ class Application:
             if self.history_service is not None:
                 self.history_service.close()
                 self.snippets.close()
+            if self.link_book is not None:
+                self.link_book.close()
             if self._starts_again:
                 self._start_again()

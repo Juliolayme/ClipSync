@@ -4,9 +4,10 @@ import {Alert, StyleSheet, View} from 'react-native';
 import {Body, Card, Small, TextButton} from './ui';
 import {cancelTransfer, dismissTransfer, folderLabel, openReceivedFolder} from '../FileSharing';
 import {
-  fileNames, isMoving, isOver, isWaiting, percent, splitTransfers, transferStatus, transferTitle, transferTone, waitingTime,
+  fileNames, isLink, isMoving, isOver, isWaiting, percent, splitTransfers, transferStatus, transferTitle, transferTone, transferWay, waitingTime,
 } from '../FileSharingRules';
 import {useLanguage, useT} from '../I18n';
+import {showLinks} from '../Links';
 import {useTheme} from '../theme';
 
 function Progress({transfer, label}) {
@@ -31,6 +32,8 @@ function TransferItem({transfer, first}) {
   const {language} = useLanguage();
   const title = transferTitle(transfer, t);
   const over = isOver(transfer);
+  const way = transferWay(transfer, t);
+  const cancel = t(transfer.phase === 'held' ? 'share.heldCancel' : 'common.cancel');
 
   const openFolder = () => openReceivedFolder(transfer.folder)
     .catch(() => Alert.alert(t('files.openFailedTitle'), `${folderLabel(transfer.folder)}\n\n${t('files.openFailedText')}`));
@@ -38,7 +41,7 @@ function TransferItem({transfer, first}) {
   return (
     <View style={[styles.item, {borderTopColor: theme.border}, first && styles.first]}>
       <Body style={styles.title}>{title}</Body>
-      <Small numberOfLines={2} ellipsizeMode="middle">{fileNames(transfer, t)}</Small>
+      <Small>{fileNames(transfer, t)}</Small>
       {(isMoving(transfer) || isWaiting(transfer)) && <Progress transfer={transfer} label={title} />}
       <Body
         color={theme[transferTone(transfer)]}
@@ -48,16 +51,19 @@ function TransferItem({transfer, first}) {
       >
         {transferStatus(transfer, t, language, folderLabel)}
       </Body>
-      {isWaiting(transfer) && <Small>{waitingTime(transfer, t)}</Small>}
-      {isMoving(transfer) && transfer.way === 'relay' && <Small>{t('share.viaServer')}</Small>}
+      {!!waitingTime(transfer, t) && <Small>{waitingTime(transfer, t)}</Small>}
+      {!!way && <Small>{way}</Small>}
       <View style={styles.actions}>
-        {!over && (
+        {!over && transfer.phase !== 'cancelling' && (
           <TextButton
-            label={t('common.cancel')}
-            accessibilityLabel={`${t('common.cancel')}: ${title}`}
+            label={cancel}
+            accessibilityLabel={`${cancel}: ${title}`}
             danger
             onPress={() => cancelTransfer(transfer.id)}
           />
+        )}
+        {over && isLink(transfer) && transfer.outcome === 'done' && (
+          <TextButton label={t('links.show')} onPress={() => showLinks(transfer.id)} />
         )}
         {over && !transfer.outgoing && transfer.finishedFiles > 0 && (
           <TextButton label={t('share.openFolder')} onPress={openFolder} />

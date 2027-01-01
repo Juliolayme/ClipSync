@@ -48,6 +48,10 @@ Tự chọn theo ngôn ngữ của máy: tiếng Việt nếu máy dùng tiếng
 | Only on this device / Arrived while paused | Chỉ trên máy này / Nhận khi tạm dừng |
 | Snippets / Save as snippet | Mẫu câu / Lưu thành mẫu câu |
 | Clean link / Copy clean link | Làm sạch link / Chép link sạch |
+| All / Text / Links / Images / Pinned (the filter) | Tất cả / Chữ / Link / Ảnh / Đã ghim |
+| Deleted. Undo | Đã xóa. Hoàn tác |
+| May be a one-time code / card number / secret key | Có thể là mã OTP / số thẻ / khóa bí mật |
+| Show / Hide again / Not sensitive | Hiện / Ẩn lại / Không phải nội dung nhạy cảm |
 
 Giọng văn: câu ngắn, xưng hô "bạn", không từ chuyên môn. Câu báo lỗi nói chuyện gì xảy ra rồi nói cách sửa, ví dụ "Sai tên đăng nhập hoặc mật khẩu. Kiểm tra lại rồi thử lần nữa."
 
@@ -56,6 +60,8 @@ Giọng văn: câu ngắn, xưng hô "bạn", không từ chuyên môn. Câu bá
 - Mục mới nhất ở trên, mục ghim luôn nằm trên cùng. Chép lại nội dung đã có thì mục cũ lên đầu, không tạo mục trùng.
 - Tìm kiếm bỏ qua hoa thường và dấu tiếng Việt, `đ` khớp `d`.
 - Giữ tối đa 1.000 mục chưa ghim trên máy tính, 500 trên điện thoại, và 30 ngày. Mục ghim không tự xóa.
+- Nội dung có thể nhạy cảm chỉ hiện tên loại và dấu chấm, tự xóa sau 10 phút nếu không ghim.
+- Xóa một mục thì có 8 giây để hoàn tác. Xóa tất cả thì hỏi trước, không hoàn tác được.
 - Lưu chữ và ảnh. Tệp nhận về vẫn tải như cũ, chưa vào lịch sử.
 - Bấm một mục là chép lại, và nội dung đó được đồng bộ như khi bạn vừa chép.
 - Có công tắc tắt lịch sử. Tắt thì hỏi có xóa luôn mục cũ không.

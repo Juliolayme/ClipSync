@@ -130,7 +130,7 @@ class WebPagesTests {
     void anonymousVisitorsGetTheSignInPageAndItsFiles() throws Exception {
         assertEquals("/login", get("/").uri().getPath());
         for (String file : List.of("css/app.css", "js/strings.js", "js/i18n.js", "js/theme.js", "js/ui.js",
-                "js/login.js", "js/signup.js", "js/sha3.min.js", "images/icons.svg", "manifest.webmanifest")) {
+                "js/login.js", "js/signup.js", "js/sha3.min.js", "images/icons.svg", "manifest.webmanifest", "fonts/be-vietnam-pro-vietnamese-400.woff2", "fonts/OFL.txt")) {
             HttpResponse<String> response = get("/assets/" + file);
             assertEquals(200, response.statusCode(), file);
             assertEquals("/assets/" + file, response.uri().getPath(), file);
@@ -193,12 +193,13 @@ class WebPagesTests {
                 "relay-usage-output", "server-time-output", "websocket-stats-output")) {
             assertTrue(fragment.body().contains("id=\"" + id + "\""), id);
         }
-        // As after a plain java -jar: both are off, and the page says how to switch them on.
-        for (String needed : List.of("data-i18n=\"server.offShare\"", "CC_SHARE_ENABLED=true", "data-i18n=\"server.offFinding\"",
+        // As after a plain java -jar: all of them are off, and the page says how to switch them on.
+        for (String needed : List.of("data-i18n=\"server.offShare\"", "CC_SHARE_ENABLED=true",
+                "data-i18n=\"server.offLinks\"", "CC_LINKS_ENABLED=true", "data-i18n=\"server.offFinding\"",
                 "CC_DISCOVERY_ENABLED=true", "start-server.bat")) {
             assertTrue(fragment.body().contains(needed), needed);
         }
-        for (String other : List.of("offFindingProxy", "offFindingHere", "offFindingFailed")) {
+        for (String other : List.of("offHeld", "offFindingProxy", "offFindingHere", "offFindingFailed")) {
             assertFalse(fragment.body().contains(other), other);
         }
         assertTrue(fragment.body().contains("signupEnabled="), "server settings must be shown");

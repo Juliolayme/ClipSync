@@ -304,6 +304,7 @@ class ShareTests {
             assertTrue(response.headers().firstValue("Location").orElse("").endsWith("/login"), path);
         }
         assertTrue(new Browser().get("/login").body().contains("href=\"/share\""));
+        assertTrue(visitor.get("/link").body().contains("href=\"/share\""), "what an iPhone can do instead");
         Matcher files = Pattern.compile("(?:src|href)=\"(/assets/[^\"#?]+)").matcher(visitor.get("/share").body());
         int count = 0;
         while (files.find()) {
@@ -318,6 +319,16 @@ class ShareTests {
             count++;
         }
         assertTrue(count > 8);
+        Matcher letters = Pattern.compile("url\\(\"?(?:\\.\\./|/assets/)(fonts/[^\")]+)").matcher(visitor.get("/assets/css/app.css").body());
+        int fonts = 0;
+        while (letters.find()) {
+            HttpResponse<String> font = visitor.get("/assets/" + letters.group(1));
+            assertEquals(200, font.statusCode(), letters.group(1));
+            assertEquals("font/woff2", font.headers().firstValue("Content-Type").orElse(""), letters.group(1));
+            assertEquals("public, max-age=2592000", font.headers().firstValue("Cache-Control").orElse(""), letters.group(1));
+            fonts++;
+        }
+        assertEquals(9, fonts);
         HttpResponse<String> plain = visitor.get("/assets/js/share-core.js");
         assertEquals("no-cache", plain.headers().firstValue("Cache-Control").orElse(""), "the home page names it like this");
         String changed = plain.headers().firstValue("Last-Modified").orElseThrow();

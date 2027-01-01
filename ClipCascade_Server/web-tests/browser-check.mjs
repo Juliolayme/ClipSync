@@ -6,7 +6,8 @@
  *   BASE_URL=http://localhost:8080 ADMIN_PASSWORD=... node browser-check.mjs <output folder>
  *
  * The server must have an empty database and CC_SIGNUP_ENABLED=true. With SHARE=true it only checks the
- * Share page, see share-check.mjs, for a server started with CC_SHARE_ENABLED=true. With P2P=true it only checks
+ * Share page, see share-check.mjs, for a server started with CC_SHARE_ENABLED=true, and with LINKS=true only the pages of
+ * links, see held-check.mjs, for one started with CC_LINKS_ENABLED=true. With P2P=true it only checks
  * that text travels directly between two pages, for a server started with CC_P2P_ENABLED=true and
  * CC_MAX_WS_CONNECTIONS_PER_USER=2.
  */
@@ -14,6 +15,7 @@ import {spawn} from 'node:child_process';
 import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {createHeldCheck} from './held-check.mjs';
 import {createShareCheck} from './share-check.mjs';
 
 const base = process.env.BASE_URL || 'http://localhost:8080';
@@ -111,9 +113,37 @@ class Page {
     }
     await this.waitFor(`location.href !== 'about:blank' && document.readyState === 'complete'`);
   }
+  /** Chrome that says it is Safari on an iPhone, without what Safari does not have. Call it before the first page. inside: in the browser of another app. */
+  async beIPhone({inside = false} = {}) {
+    const webKit = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+    await this.call('Emulation.setUserAgentOverride', {userAgent: inside ? `${webKit} Mobile/15E148` : `${webKit} Version/17.5 Mobile/15E148 Safari/604.1`, platform: 'iPhone'});
+    await this.call('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
+    await this.call('Page.addScriptToEvaluateOnNewDocument', {source: `delete window.showSaveFilePicker; delete window.showDirectoryPicker; delete window.BarcodeDetector;
+      window.handedOver = []; window.locks = [];
+      Object.defineProperties(navigator, {
+        canShare: {value: ({files}) => files.length > 0},
+        share: {value: async ({files}) => { window.handedOver.push(...files.map(({name, size}) => name + ' ' + size)); }},
+        wakeLock: {value: {request: async () => { const lock = {released: false, async release() { this.released = true; }}; window.locks.push(lock); return lock; }}},
+      });`});
+  }
+  /** Held sideways and as a tablet: nothing sticks out, and no field is so small that iOS would zoom in. */
+  async checkIPhoneSizes(name) {
+    for (const [width, height] of [[844, 390], [1024, 768], [390, 844]]) {
+      await this.call('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: true});
+      await sleep(100);
+      await this.checkLayout(`${name}-${width}`);
+      const small = await this.evaluate(`[...document.querySelectorAll('.input')].filter(node => parseFloat(getComputedStyle(node).fontSize) < 16).map(node => node.id).join()`);
+      if (small) problems.push(`${name}-${width}: fields with small letters: ${small}`);
+    }
+  }
   async look({language, theme, width}) {
     await this.call('Emulation.setDeviceMetricsOverride', {width, height: width < 700 ? 844 : 860, deviceScaleFactor: 1, mobile: width < 700});
     await this.evaluate(`localStorage.setItem('clipcascade-language', '${language}'); localStorage.setItem('clipcascade-theme', '${theme}')`);
+  }
+  /** The page as it stays: with its letters, and with everything that moves in at its place. In a tab behind others nothing moves. */
+  still() {
+    return this.evaluate(`Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 3000))]).then(() => {
+      for (const one of document.getAnimations()) if (one.effect.getComputedTiming().iterations !== Infinity) one.finish(); })`);
   }
   fill(id, value) {
     return this.evaluate(`(() => { const input = document.getElementById(${JSON.stringify(id)}); input.value = ${JSON.stringify(value)};
@@ -162,6 +192,7 @@ async function shoot(page, name, address, {ready, act, wholePage = true} = {}) {
     if (ready) await page.waitFor(ready);
     if (act) await act(page);
     await sleep(250);
+    await page.still();
     await page.checkLayout(label);
     await page.save(label, wholePage);
   }
@@ -210,6 +241,7 @@ const slowAnswer = (page, method) => page.evaluate(`(() => { const real = window
 /** Where the keyboard is. Any other place as its HTML, to say what took it. */
 const focused = page => page.evaluate(`document.activeElement.closest('#account-menu') ? 'menu' : document.activeElement.closest('#users-body') ? 'users' : document.activeElement.outerHTML.slice(0, 300)`);
 const share = createShareCheck({Page, call, step, same, shoot, sleep, signIn, base, problems});
+const links = createHeldCheck({Page, call, step, same, shoot, sleep, base, problems});
 const phone = {language: 'vi', theme: 'light', width: 390};
 
 async function main() {
@@ -248,6 +280,15 @@ async function main() {
     same(await mobile.evaluate(`document.getElementById('open-app').href`), `clipcascade://link?u=${encodeURIComponent(base)}${code}`, 'link to the app');
     same(await mobile.evaluate(`document.cookie + performance.getEntriesByType('resource').filter(({name}) => !name.startsWith(location.origin + '/assets/')).length`), '0', 'cookies and files from elsewhere');
   });
+  await step('the same page on an iPhone offers no app', async () => {
+    const iPhone = await Page.open('iphone');
+    await iPhone.beIPhone();
+    const shown = `[...document.querySelectorAll('[data-link-state]')].filter(part => part.offsetParent).map(part => part.dataset.linkState).join()`;
+    for (const address of [`/link#1,${'i'.repeat(22)},${'S'.repeat(43)}`, '/link']) await shoot(iPhone, 'link-iphone', address, {ready: `${shown} === 'apple'`});
+    same(await iPhone.evaluate(`[...document.querySelectorAll('main a')].filter(link => link.offsetParent).map(link => link.pathname).join()`), '/', 'ways on, when Share is switched off');
+    await iPhone.goto('/login');
+    await iPhone.checkIPhoneSizes('login-iphone');
+  });
   await step('language and theme switches work and are remembered', async () => {
     await guest.look({language: 'en', theme: 'light', width: 1280});
     await guest.goto('/login');
@@ -258,6 +299,8 @@ async function main() {
     await guest.goto('/login');
     same(await guest.text('h1'), 'Đăng nhập', 'heading after reload');
     same(await guest.evaluate('document.documentElement.lang + document.documentElement.dataset.theme'), 'vidark', 'saved choices');
+    await guest.still();
+    same(await guest.evaluate(`[...document.fonts].filter(face => face.status === 'loaded' && face.family.includes('Be Vietnam Pro')).length >= 4`), true, 'our own letters, with those of Vietnamese');
   });
   await step('wrong password is explained', async () => {
     await signIn(guest, 'admin', 'wrong');
@@ -370,6 +413,7 @@ async function main() {
     await first.waitFor(others(0));
     same(await first.text('#status-title'), 'Chưa có thiết bị nào kết nối', 'status');
     same(await first.evaluate(`document.getElementById('main-tabs').hidden`), true, 'administrator tabs hidden');
+    same(await first.evaluate(`document.getElementById('add-steps').open`), true, 'how to add a device is open');
     same(await first.evaluate(apart), true, 'the page does not connect by itself');
     await shoot(first, 'home-empty', '/', {ready});
   });
@@ -399,6 +443,10 @@ async function main() {
     await third.waitFor(others(1));
     await openLog(third);
     await shoot(first, 'home', '/', {ready: others(2)});
+    same(await first.evaluate(`document.getElementById('add-steps').open`), false, 'how to add a device is folded once there are some');
+    await first.click('#add-steps summary');
+    await first.waitFor(`document.querySelector('#add-steps .steps').offsetParent`);
+    await first.checkLayout('home-steps-360');
     await shoot(first, 'home-advanced', '/', {ready, act: async page => {
       await openLog(page);
       const text = `Địa chỉ giao hàng: ${page.step}`;
@@ -576,6 +624,7 @@ async function renameAdmin(admin) {
 
 async function mainP2P() {
   await share.whenSwitchedOff();
+  await links.whenSwitchedOff();
   const [first, second] = [await Page.open('first'), await Page.open('second')];
   await step('text travels directly between two connections (P2P)', async () => {
     for (const page of [first, second]) {
@@ -606,7 +655,8 @@ async function mainP2P() {
 }
 
 try {
-  await (process.env.P2P === 'true' ? mainP2P() : process.env.SHARE === 'true' ? share.run(['admin', adminPassword]) : main());
+  await (process.env.P2P === 'true' ? mainP2P() : process.env.SHARE === 'true' ? share.run(['admin', adminPassword])
+    : process.env.LINKS === 'true' ? links.run(['admin', adminPassword]) : main());
 } catch (error) {
   problems.push(error.stack || String(error));
 }

@@ -12,7 +12,7 @@ import {RADIUS, useTheme} from '../theme';
 
 // onScan is missing where there is no camera.
 export default function SignInScreen({
-  form, onChange, password, onPassword, remembered, busy, making, failure, onSubmit, onScan, settings, nearby = [],
+  form, onChange, password, onPassword, remembered, busy, making, failure, onSubmit, onScan, onOpenReport, settings, nearby = [],
 }) {
   const t = useT();
   const theme = useTheme();
@@ -150,6 +150,7 @@ export default function SignInScreen({
           <BackgroundSettings settings={settings} />
         </>
       )}
+      <TextButton onWall muted label={t('report.open')} icon="chevron" disabled={busy} onPress={onOpenReport} />
     </Screen>
   );
 }

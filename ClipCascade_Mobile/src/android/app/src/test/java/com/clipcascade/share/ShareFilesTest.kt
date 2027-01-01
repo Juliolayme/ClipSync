@@ -201,13 +201,13 @@ class ShareFilesTest {
     @Test fun aFolderIsReservedOnceAndWhatNobodySendsByAccidentIsRefused() {
         val folder = Folder(null)
         val saver = ShareSaver({ folder }, 6)
-        for (path in listOf("Ảnh/a.jpg", "Ảnh/Ngày 1/b.jpg", "c.txt")) {
+        for (path in listOf("Ảnh/a.jpg", "Ảnh/Ngày 1/.b", "c.txt")) {
             saver.start(path)
             assertEquals(if ('/' in path) "downloads/Ảnh (1)" else "downloads", saver.folder)
             saver.end()
         }
         assertEquals(listOf("Ảnh"), folder.reserved)
-        assertEquals(listOf("Ảnh/a.jpg", "Ảnh/Ngày 1/b.jpg", "c.txt"), folder.saved.keys.toList())
+        assertEquals(listOf("Ảnh/a.jpg", "Ảnh/Ngày 1/.b", "c.txt"), folder.saved.keys.toList())
         for (path in listOf("../a", "a/../b", "/a", "a//b", "a/", "a\\b", "C:/a", "a/\u202eb", "a/".repeat(32) + "b", "")) {
             assertThrows(path, Failure::class.java) { saver.start(path) }
         }

@@ -30,7 +30,7 @@ from p2p import p2p_manager  # noqa: E402
 from p2p.p2p_manager import P2PManager  # noqa: E402
 from stomp_ws import stomp_manager  # noqa: E402
 from stomp_ws.stomp_manager import STOMPManager  # noqa: E402
-from utils import binary_protocol, transport_manager  # noqa: E402
+from utils import binary_protocol, notification_manager, transport_manager  # noqa: E402
 from utils.cipher_manager import CipherManager  # noqa: E402
 from utils.transfer_limits import SIZE_FIELD  # noqa: E402
 
@@ -150,6 +150,21 @@ class TestEndedSession(unittest.TestCase):
             self.assertFalse(self.manager.connect()[0])
         self.assertEqual(self.status(), i18n.t("status_reconnecting"))
         self.notify.assert_not_called()
+
+
+class TestNotification(unittest.TestCase):
+    def shown(self, platform, message):
+        manager = notification_manager.NotificationManager(Config(file_name="unused"))
+        with mock.patch.object(notification_manager, "PLATFORM", platform), \
+                mock.patch.object(notification_manager, "notification", create=True) as desktop:
+            manager.notify("Có người gửi tệp cho bạn", message, preference=None)
+        return desktop.notify.call_args.kwargs["message"]
+
+    def test_a_name_stays_text(self):
+        """Linux desktops show links and pictures in there, and strangers can send files with a name of their choice."""
+        name = '<a href="http://x">Mẹ</a> & bạn'
+        self.assertEqual(self.shown("Linux_X11", name), '&lt;a href="http://x"&gt;Mẹ&lt;/a&gt; &amp; bạn')
+        self.assertEqual(self.shown("Windows", name), name)
 
 
 class TestDifferentEncryption(unittest.TestCase):
