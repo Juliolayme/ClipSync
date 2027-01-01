@@ -48,6 +48,13 @@ class HistoryParts:
         self.filter_buttons[self.filter].state(["selected"])
         # Below the words that say why the list is empty.
         self.filter_off_button = ttk.Button(self.list, text=t("filter_off"), command=lambda: self._set_filter("all"))
+        self.list.bind("<Configure>", lambda event: self._after(1, self._move_below_message), add="+")
+
+    def _move_below_message(self):
+        """The words have moved with the size of the window."""
+        for widget in (self.filter_off_button, self.state_buttons):
+            if widget.winfo_manager():
+                self._place_below_message(widget)
 
     def _set_filter(self, name):
         if name == self.filter:

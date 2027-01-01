@@ -78,6 +78,8 @@ class TestLooks(Group5Case):
             self.inspect(window.root, f"g5-none-{name}", window.theme)
             window.root.geometry(f"{window.theme.px(400)}x{window.theme.px(360)}")
             self.inspect(window.root, f"g5-none-small-{name}", window.theme)
+            button = window.filter_off_button
+            self.assertTrue(0 < button.winfo_y() < window.list.winfo_height() - button.winfo_height())
             window._set_filter("all")
             self.inspect(window.root, f"g5-deleted-small-{name}", window.theme)
             window.close()
