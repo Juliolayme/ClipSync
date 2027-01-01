@@ -19,6 +19,7 @@ class AndroidReadingService : Service() {
                 try {
                     val file = ParcelFileDescriptor.AutoCloseInputStream(picture).use { it.readBytes() }
                     System.loadLibrary("reading")
+                    Tesseract.endWithoutReport()
                     answer.done(AndroidPictures.textOn(file, assets.open("reading/vie.traineddata").use { it.readBytes() }))
                 } catch (_: Throwable) {
                     // What went wrong could quote the picture, so nobody is told.

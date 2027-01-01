@@ -47,6 +47,12 @@ internal class Tesseract(language: ByteArray) : WordFinder, Closeable {
             return if (line.isEmpty()) lines else lines + listOf(line)
         }
 
+        /**
+         * From now on a fault in native code ends this process at once. Otherwise Android writes down its memory,
+         * with parts of the picture, and some versions tell the person that the whole app has stopped.
+         */
+        @JvmStatic external fun endWithoutReport()
+
         @JvmStatic private external fun open(language: ByteArray): Long
         @JvmStatic private external fun read(handle: Long, levels: ByteArray, width: Int, height: Int, sparse: Boolean): ByteArray?
         @JvmStatic private external fun close(handle: Long)

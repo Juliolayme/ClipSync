@@ -1,6 +1,8 @@
 // What com.clipcascade.reading.Tesseract calls. Everything that decides what
 // counts as text is in Kotlin; this only hands over points and gets words back.
 #include <jni.h>
+#include <signal.h>
+#include <unistd.h>
 
 #include <memory>
 #include <string>
@@ -73,6 +75,14 @@ JNIEXPORT jbyteArray JNICALL Java_com_clipcascade_reading_Tesseract_read(JNIEnv 
   jbyteArray result = env->NewByteArray(found.size());
   if (result) env->SetByteArrayRegion(result, 0, found.size(), reinterpret_cast<const jbyte *>(found.data()));
   return result;
+}
+
+// Only for a process that does nothing but read.
+JNIEXPORT void JNICALL Java_com_clipcascade_reading_Tesseract_endWithoutReport(JNIEnv *, jclass) {
+  struct sigaction end {};
+  end.sa_handler = [](int) { _exit(1); };
+  end.sa_flags = SA_ONSTACK;
+  for (const int fault : {SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL}) sigaction(fault, &end, nullptr);
 }
 
 JNIEXPORT void JNICALL Java_com_clipcascade_reading_Tesseract_close(JNIEnv *, jclass, jlong handle) { delete api(handle); }

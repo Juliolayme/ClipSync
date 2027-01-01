@@ -4811,6 +4811,8 @@ class Walk:
         shell("kill", "-SEGV", *self.readers())
         wait_for(t("read.failed"), timeout=20)
         screen("read-failed", "light")
+        if "Fatal signal" in shell("logcat", "-d", "-b", "main,system,crash"):
+            problem("Android wrote down what was in the memory of the process that reads")
         shell("input", "keyevent", "4")
         wait_gone(t("read.title"))
         self.ask_for_the_text(called)
@@ -4840,7 +4842,7 @@ class Walk:
         shell("am", "force-stop", APP)
         launch()
         open_tab("history")
-        wait_for(called, timeout=60)
+        wait_for(t("history.more"), timeout=60)
         self.ask_for_the_text(called)
         self.text_read(timeout=8)
         if self.readers():
