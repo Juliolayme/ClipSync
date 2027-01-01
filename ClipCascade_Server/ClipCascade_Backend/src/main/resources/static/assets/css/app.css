@@ -494,6 +494,7 @@ dialog form > .notice { margin-top: 16px; }
 .share-top { justify-content: space-between; gap: 8px; max-width: 1040px; }
 .share-main { max-width: 480px; margin: 0 auto; }
 .share .share-main > section > h1 { margin-bottom: 6px; }
+.share .share-main > section > h1 + .card { margin-top: 14px; }
 .share-intro { margin-bottom: 16px; }
 .share-main .card + .card { margin-top: 14px; }
 .share-main > section > .notice { margin-bottom: 16px; }
