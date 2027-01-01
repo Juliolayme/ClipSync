@@ -412,6 +412,17 @@ NativeModules.SyncPause = {
   forgetArrived: pauseChanged(() => { Object.assign(phone.pause, {kept: 0, lost: 0}); }),
 };
 
+// report/AndroidReportModule.kt
+phone.about = {release: '14', api: 34, maker: 'Google', freeBytes: 5e9, permissions: {notifications: true, battery: false, overlay: false, readLogs: false, camera: true}};
+phone.log = [];
+phone.report = null;
+NativeModules.FaultReport = {
+  readPhone: jest.fn(async () => JSON.stringify(phone.about)),
+  readLog: jest.fn(async () => phone.log),
+  put: jest.fn(async (name, text) => { phone.report = text; return `content://com.clipcascade.fileprovider/my_cache/report/${name}`; }),
+  share: jest.fn(async () => {}),
+};
+
 NativeModules.ShizukuPermissions = {addListener: () => {}, removeListeners: () => {}};
 
 module.exports = phone;

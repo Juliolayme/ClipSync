@@ -47,7 +47,7 @@ test('every key used in the code exists', () => {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
     // Keys passed around before they are translated.
-    for (const match of source.matchAll(/'((?:common|tab|start|login|scan|link|pair|devices|signOut|sync|send|share|links|files|notify|history|filter|sensitive|clean|snippets|pause|settings|guide|update)\.[A-Za-z.]+)'/g)) {
+    for (const match of source.matchAll(/'((?:common|tab|start|login|scan|link|pair|devices|signOut|sync|send|share|links|files|notify|history|filter|sensitive|clean|snippets|pause|settings|guide|update|report)\.[A-Za-z.]+)'/g)) {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
   }

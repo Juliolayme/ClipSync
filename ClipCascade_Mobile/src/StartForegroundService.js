@@ -28,6 +28,7 @@ import {webSocketErrorMessage, webSocketCloseMessage} from './WebSocketStatus';
 import {isClipboardSyncEnabled, isTypeSharingEnabled} from './DevicePreferences';
 import {readClipboardStream, readClipboardBytes, fileUris, encodeFiles, deliverPendingShare} from './FileTransfer';
 import {fileErrorKey} from './FileErrors';
+import {noteStatus} from './FaultReport';
 import {acquireServiceRun, serviceRun} from './ServiceLifecycle';
 import {deactivateStompClient} from './StompShutdown';
 import {StompSocket} from './StompSocket';
@@ -105,7 +106,10 @@ module.exports = async (inputData = null) => {
     return [false, error];
   }
   const run = serviceRun(bridge, runId);
-  const setDataInAsyncStorage = run.setData;
+  const setDataInAsyncStorage = (key, value) => {
+    noteStatus(key, value);
+    return run.setData(key, value);
+  };
   // Signing in, out and moving stop this service first, so this cannot change while it runs.
   let keyId;
   try {

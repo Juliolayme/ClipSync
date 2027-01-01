@@ -16,7 +16,7 @@ const updateResult = ({result, newer, version}, t) => {
 };
 
 export default function SettingsScreen({
-  settings, account, history, sensitive, sharing, tile, restart, update, links, notify, onSignOut, onMove, onOpenDevices, onOpenGuide, advancedOpen, onAdvanced,
+  settings, account, history, sensitive, sharing, tile, restart, update, links, notify, onSignOut, onMove, onOpenDevices, onOpenGuide, onOpenReport, advancedOpen, onAdvanced,
 }) {
   const t = useT();
   const {override} = useLanguage();
@@ -138,6 +138,7 @@ export default function SettingsScreen({
         {!!updateResult(update, t) && <Small accessibilityLiveRegion="polite">{updateResult(update, t)}</Small>}
         {update.newer && <TextButton label={t('update.open')} onPress={update.onOpen} />}
         <TextButton label={t('update.check')} disabled={update.result === 'checking'} onPress={update.onCheck} />
+        <TextButton label={t('report.open')} icon="chevron" onPress={onOpenReport} />
         <TextButton label={t('settings.help')} onPress={() => openLink(links.help)} />
         <TextButton label={t('settings.server')} onPress={() => openLink(links.server)} />
         <TextButton label={t('settings.source')} onPress={() => openLink(links.source)} />

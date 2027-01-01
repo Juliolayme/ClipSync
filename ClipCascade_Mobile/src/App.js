@@ -51,6 +51,7 @@ import {
   waitForPreferenceWrites,
 } from './DevicePreferences';
 import {clearHistory, refreshHistory, showSensitive, useUndo} from './ClipboardHistory';
+import {noteStatus} from './FaultReport';
 import {fileErrorKey} from './FileErrors';
 import {forgetHeldBack, useHeldBack} from './HeldBack';
 import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
@@ -79,6 +80,7 @@ import ShareOffScreen from './screens/ShareOffScreen';
 import ShareScreen from './screens/ShareScreen';
 import BackgroundGuideScreen from './screens/BackgroundGuideScreen';
 import DevicesScreen from './screens/DevicesScreen';
+import FaultReportScreen from './screens/FaultReportScreen';
 
 const isCancel = error =>
   isErrorWithCode(error) && error.code === errorCodes.OPERATION_CANCELED;
@@ -111,11 +113,15 @@ const isCancel = error =>
  * (file) DevicePreferences.js
  * (file) DownloadDirectory.js
  * (file) DownloadNotifications.js
+ * (file) FaultReport.js
+ * (file) FaultRules.js
  * (file) FileErrors.js
  * (file) FileSharing.js
  * (file) FileSharingRules.js
  * (file) FileTransfer.js
  * (file) HeadlessTask.js
+ * (file) HeldBack.js
+ * (file) HistoryMarks.js
  * (file) HistoryRules.js
  * (file) I18n.js
  * (file) InboundFiles.js
@@ -129,6 +135,7 @@ const isCancel = error =>
  * (file) Pause.js
  * (file) RelayRecipients.js
  * (file) SealedLine.js
+ * (file) SensitiveRules.js
  * (file) ServerAddress.js
  * (file) ServerDiscovery.js
  * (file) ServiceLifecycle.js
@@ -190,6 +197,7 @@ const isCancel = error =>
  * (folder) android/app/src/main/java/com/clipcascade/keys/
  * (folder) android/app/src/main/java/com/clipcascade/link/
  * (folder) android/app/src/main/java/com/clipcascade/pause/
+ * (folder) android/app/src/main/java/com/clipcascade/report/
  * (folder) android/app/src/main/java/com/clipcascade/scan/
  * (folder) android/app/src/main/java/com/clipcascade/share/
  *
@@ -363,6 +371,7 @@ export default function App() {
   const [tab, setTab] = useState(() => (isSharing() ? 'share' : 'home'));
   const [guideOpen, setGuideOpen] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -452,6 +461,10 @@ export default function App() {
         setDevicesOpen(false);
         return true;
       }
+      if (tab === 'settings' && reportOpen) {
+        setReportOpen(false);
+        return true;
+      }
       if (tab !== 'home') {
         setTab('home');
         return true;
@@ -463,7 +476,7 @@ export default function App() {
       return false; // Android closes the screen; sync keeps running.
     });
     return () => subscription.remove();
-  }, [phase, tab, guideOpen, devicesOpen, sendOpen, closeLink]);
+  }, [phase, tab, guideOpen, devicesOpen, reportOpen, sendOpen, closeLink]);
 
   /* Newer versions */
   const openDownloads = () => openDownloadPage().catch(() => notify(t('update.openFailed')));
@@ -640,6 +653,7 @@ export default function App() {
       for (const on of steps) await applySync(on);
     } catch (error) {
       setRunning((await getDataFromAsyncStorage('wsIsRunning')) || 'false');
+      noteStatus('wsStatusMessage', '❌ Error: ' + error);
       setSyncMessage('❌ Error: ' + error);
     } finally {
       syncChangeInProgressRef.current = false;
@@ -1280,6 +1294,7 @@ export default function App() {
       setRemembered(kept);
       setGuideOpen(false);
       setDevicesOpen(false);
+      setReportOpen(false);
       setSendOpen(false);
       setLinks(null);
       closeSharing();
@@ -1765,6 +1780,8 @@ export default function App() {
   } else if (tab === 'settings') {
     content = guideOpen ? <BackgroundGuideScreen onBack={() => setGuideOpen(false)} /> : devicesOpen ? (
       <DevicesScreen server={data.server_url} fetchRequest={fetchTimeout} onSignIn={() => signOut({again: true})} onBack={() => setDevicesOpen(false)} />
+    ) : reportOpen ? (
+      <FaultReportScreen onBack={() => setReportOpen(false)} notify={notify} />
     ) : (
       <SettingsScreen
         settings={settings}
@@ -1781,6 +1798,7 @@ export default function App() {
         onMove={accountCheck?.canMove ? openMove : undefined}
         onOpenDevices={() => setDevicesOpen(true)}
         onOpenGuide={() => setGuideOpen(true)}
+        onOpenReport={() => setReportOpen(true)}
         advancedOpen={advancedOpen}
         onAdvanced={setAdvancedOpen}
       />
