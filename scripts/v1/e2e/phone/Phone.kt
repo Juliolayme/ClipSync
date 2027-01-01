@@ -4,6 +4,7 @@ import com.clipcascade.held.HeldFiles
 import com.clipcascade.held.HeldLinks
 import com.clipcascade.held.HeldRequest
 import com.clipcascade.held.HeldRequests
+import com.clipcascade.held.HeldRoom
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -186,8 +187,7 @@ private class Phone(private val options: JsonObject, private val kept: Kept) : F
             line.execute {
                 if (connection === this) {
                     engine.connected(this, options.text("name")!!, offer.number("relayLimitBytes")!!)
-                    val room = offer["held"] as? JsonObject
-                    held.connected(room?.number("accountBytes"), room?.get("links") == JsonPrimitive(true))
+                    held.connected(HeldRoom.read(offer["held"]))
                     ping()
                 }
             }

@@ -52,7 +52,7 @@ What the receiver needs first, sealed for it alone. At most 2,900 bytes sealed.
 {"v":1,"key":"<b64u F>","name":"Ảnh Đà Lạt","count":12,"folders":1,"bytes":81234567,"from":"Máy của Lan"}
 ```
 
-`name` is the first file or folder, at most 255 bytes of UTF-8, cut at a whole character. `bytes` is the sum of the files. `from` is the name of the sending device, for `inbox` what the visitor typed, may be empty, at most 64 characters. All of these are only for showing before the list is there, and are cleaned like names of files and devices.
+`name` is the first file or folder, at most 255 bytes of UTF-8, cut at a whole character. `bytes` is the sum of the files. `from` is the name of the sending device, for `inbox` what the visitor typed, may be empty, at most 64 characters. All of these are only for showing before the list is there, and are cleaned like names of files and devices. A long name is shown without its middle, never without its end, which says what kind of file it is. With links `count` and `bytes` have to be true: when the list says something else, the parcel is `damaged`, before any file is made.
 
 | Kind | note = |
 |---|---|
@@ -81,15 +81,17 @@ The server never lets the disk get fuller than to 1 GiB or 5 % of it free, which
 
 A parcel is only taken when the day and the month have enough left for all of it to come in. **The receiver never waits for tomorrow:** what it fetches counts, but it is refused with `usedUp` only after it has fetched twice the size of the parcel. So a day or month can end a little above its limit, by what the server had already taken in. That holds for `device` and `inbox`. A `link` may be fetched by many, so each download needs enough left for all of it, and each request for what it fetches.
 
+**A quarter is always the owner's.** What people without an account do (uploads into inboxes, downloads of links) may use at most three quarters of the account's room and of its day's traffic (`TrafficBudget`, `visitors:`), so that a stranger with a link cannot stop the owner from sending. Above that they are refused with `full` and `usedUp`, as when the account itself has nothing left. What the owner uploads for a link, and fetches from an inbox, is the owner's.
+
 When the folder cannot be written, the feature is off, one line in the log says so, and the server starts all the same.
 
 `GET /file-sharing` gets a new field, so that the apps can say what is the matter:
 
 ```
-{"version":1,"relayLimitBytes":104857600,"held":{"accountBytes":2147483648,"hours":24,"links":true}}
+{"version":1,"relayLimitBytes":104857600,"held":{"accountBytes":2147483648,"linkBytes":1610612736,"inboxBytes":1610612736,"hours":24,"links":true}}
 ```
 
-No `held`: an older server, the apps say that it needs an update. `accountBytes` is the largest `heldBytes` that a parcel may have here: `CC_HELD_FILES_ACCOUNT_MiB`, or `CC_HELD_FILES_TOTAL_GiB` or `CC_FILE_RELAY_DAILY_MiB` when that is less. 0: switched off on this server, the apps say so and name the setting to whoever runs it. `links` false: the same for links. **A feature that is off is shown with the reason, never just left out.**
+No `held`: an older server, the apps say that it needs an update. `accountBytes` is the largest `heldBytes` that a parcel may have here: `CC_HELD_FILES_ACCOUNT_MiB`, or `CC_HELD_FILES_TOTAL_GiB` or `CC_FILE_RELAY_DAILY_MiB` when that is less. 0: switched off on this server, the apps say so and name the setting to whoever runs it. `linkBytes` is the same for a download link: three quarters of `CC_FILE_RELAY_DAILY_MiB` when that is less than `accountBytes`, because nobody could ever load more in a day. `inboxBytes` is the largest `mostBytes` of an inbox, three quarters of `accountBytes`. `links` false: the same for links. **A feature that is off is shown with the reason, never just left out.**
 
 ## 4. The server for signed-in devices
 
@@ -117,7 +119,7 @@ GET /held → {"forMe":[{"id","kind":"device"|"inbox","note","plainBytes","secon
 
 `mine` has for `device` those that this login sent, for `link` those of the account. `state`: `coming`, `ready`, then `saved`, `unreadable`, `damaged`, `declined`, `expired`, `signedOut` (the receiver's login has ended), `usedUp` (a link whose last download is over). Ended ones lose their content at once and stay in the list for 24 h, or until `DELETE`, at most 100 for an account, and apart from them 100 that came from visitors. `secondsLeft` is then the time until they leave the list. `forMe` has the oldest first. `usedBytes` is the sum of `heldBytes`, counted from `POST /held` on.
 
-Refusals of `POST /held`: 400 `form`, 404 `noDevice` (not signed in any more), 409 `cannotTake` (its app is too old), 409 `exists` (the id is in use), 413 `tooLarge` (more than the account may ever have), 429 `full` (the account's room, with `usedBytes`), 507 `serverFull`, 429 `usedUp` with `"until":"day"|"month"` (traffic), 429 `tooMany` (100 parcels of an account that have not ended), 403 `off`. `to` is another device than the one that sends, or it is `form`.
+Refusals of `POST /held`: 400 `form`, 404 `noDevice` (not signed in any more), 409 `cannotTake` (its app is too old), 409 `exists` (the id is in use), 413 `tooLarge` (more than `accountBytes`, for a link more than `linkBytes`), 429 `full` (the account's room, with `usedBytes`), 507 `serverFull`, 429 `usedUp` with `"until":"day"|"month"` (traffic), 429 `tooMany` (100 parcels of an account that have not ended), 403 `off`. `to` is another device than the one that sends, or it is `form`.
 
 Refusals of the others: 403 `off` for all of them, 400 `form`, 404 `gone` (`DELETE` never says so).
 
@@ -164,17 +166,17 @@ An **inbox** is made by one device: `d`, `P` a P-256 pair, `d` kept sealed on th
 
 | | |
 |---|---|
-| `POST /inboxes` | `{"id":"<22 letters>","seconds":3600\|86400\|604800,"mostBytes":n}` → 201 without a body, 200 when the same login says the same again. 400 `form`, 403 `off`, 409 `exists`, 413 `tooLarge` (`mostBytes` is more than `accountBytes`), 429 `tooMany` (10 for an account, all that `GET /held` lists) |
+| `POST /inboxes` | `{"id":"<22 letters>","seconds":3600\|86400\|604800,"mostBytes":n}` → 201 without a body, 200 when the same login says the same again. 400 `form`, 403 `off`, 409 `exists`, 413 `tooLarge` (`mostBytes` is more than `inboxBytes`), 429 `tooMany` (10 for an account, all that `GET /held` lists) |
 | `DELETE /inboxes/{id}` | Every device of the account. What has come and was not taken goes too → 204, also when it is not there |
 
 `GET /held` has the inboxes of the account: `"inboxes":[{"id","mine":true,"secondsLeft","mostBytes","usedBytes","waiting":2}]`. `mine`: made by this login. `waiting`: parcels that are ready. `forMe` has these for the device that made the inbox, with `"kind":"inbox"` and `"inbox":"<inbox id>"`; both ids are needed to open the note.
 
 - **`mostBytes`** counts `heldBytes` of everything that comes through the link, once: what is taken or declined makes no room again, and neither do tries that broke off. A visitor can announce as long as `usedBytes`, which has what is announced too, stays below it. What was announced may still come after broken tries, until twice `mostBytes` have come.
-- What lies there counts in the account's room (`usedBytes` of the account), but not among its 100 parcels.
+- What lies there counts in the account's room (`usedBytes` of the account), of which all inboxes together have at most `inboxBytes`, but not among its 100 parcels.
 - **After its time** an inbox takes nothing new. What has begun may still finish, and what waits stays for its 7 days. The inbox stays in the list with `secondsLeft` 0 until nothing waits.
 - What became of a parcel is told to nobody: after `taken` it is in no list.
 
-**Nothing from a stranger is fetched before the person has pressed Nhận**, and the app shows name, number, size and who the visitor says they are, with L7. **Không nhận** says `declined`. Files are never opened by the app.
+**Nothing from a stranger is fetched before the person has pressed Nhận**, and the app shows name, number, size and who the visitor says they are, with L7. **Không nhận** says `declined`. Files are never opened by the app. On Windows each gets the mark of the web (`Zone.Identifier`, `ZoneId=3`) before anything is in it, so that Windows warns before a program runs, as after a download. A disk that cannot keep the mark is no error. Files of one's own devices get none.
 
 ### For people without an account
 
@@ -204,11 +206,11 @@ Tickets are in memory only, compared in constant time, at most 500 for a link, t
 
 When the traffic of the day or month is used up the pages say so and when to try again; the owner sees it as well.
 
-**The pages** (`held-core.js` is the protocol, `held-page.js`, `get-page.js` and `give-page.js` the pages) are made like `/share`: own scripts only, Vietnamese and English, light and dark, phone first, text put in as text. `/get` shows name, number, size, how long it lasts, and one button. It says that the files come from somebody with a link, not from ClipCascade. Saving as `share-save.js` and `share-zip.js` do it: to a file or folder that the visitor chooses where the browser can (Chrome and Edge on a computer), else kept in memory up to 1 GiB, 300 MiB on a phone. What is larger than that is said before, without the button. The first list is checked against the note: other numbers there are `damaged`. `/give` has a field for the visitor's name, a button and a drop area for files and folders, progress, and says at the end that it has arrived. Without `crypto.subtle` (an `http://` address) both say why it cannot work. What follows the `#` stays in the address, so the page can be loaded again.
+**The pages** (`held-core.js` is the protocol, `held-page.js`, `get-page.js` and `give-page.js` the pages) are made like `/share`: own scripts only, Vietnamese and English, light and dark, phone first, text put in as text. `/get` shows name, number, size, how long it lasts, and one button. It says that the files come from somebody with a link, not from ClipCascade. Saving as `share-save.js` and `share-zip.js` do it: to a file or folder that the visitor chooses where the browser can (Chrome and Edge on a computer), else kept in memory up to 1 GiB, 300 MiB on a phone. What is larger than that is said before, without the button. The first list is checked against the note: other numbers there are `damaged`. `/give` has a field for the visitor's name, a button and a drop area for files and folders, progress, and says at the end that it has arrived. It tells people to send only when they know who gave them the link (L24), and promises no more about the server than section 2 does. Without `crypto.subtle` (an `http://` address) both say why it cannot work. What follows the `#` stays in the address, so the page can be loaded again.
 
 Both go on by themselves for 10 minutes when the network breaks, then with a button for as long as the page is open. Somebody who stops a download, or could not save it, can begin again with the same ticket. Stopping or closing `/give` deletes what has come.
 
-**In the apps:** in the window or screen for sending files, a third choice beside devices: **Tạo link tải**, with the time (1 day chosen) and number of downloads (no limit chosen), then the link with **Sao chép** (Android also **Chia sẻ**) and a QR code. And a page **Link của tôi** with all links and inboxes, what is left, **Sao chép**, **Xóa**, and **Tạo link nhận tệp**.
+**In the apps:** in the window or screen for sending files, a third choice beside devices: **Tạo link tải**, with the time (1 day chosen) and number of downloads (no limit chosen), then the link with **Sao chép** (Android also **Chia sẻ**) and a QR code. And a page **Link của tôi** with all links and inboxes, what is left, **Sao chép**, **Xóa**, and **Tạo link nhận tệp**: how long, and how much may come (100 MB chosen, 1 GB, or `inboxBytes`; what is more than that is left out).
 
 **On the desktop** (`held/links.py`, `held/link_book.py`, `gui/link_pages.py`) all of it is in the window for files:
 
@@ -291,6 +293,8 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 | L21 pages, 10 minutes without network | Mất mạng quá 10 phút. Phần đã xong vẫn còn, miễn là bạn chưa đóng trang này. | There was no connection for 10 minutes. Everything up to here stays as long as this page is open. |
 | L22 `/give`, stopped | Bạn đã dừng. Máy chủ không giữ lại gì. | You stopped this. Nothing of it stays on the server. |
 | L23 `/give`, at the end | Đã gửi xong. Tệp đã mã hóa và đang chờ trên máy chủ. Người kia bấm Nhận trong ClipCascade là lấy được. | Everything has arrived. It waits on the server, encrypted, until the other person presses Receive in ClipCascade. |
+| L24 `/give`, always | Chỉ gửi khi bạn biết ai đã đưa link này cho bạn. | Send files only if you know who gave you this link. |
+| L25 app, `tooLarge` for a link | Tệp quá lớn. Mỗi link trên máy chủ này chứa tối đa {limit}. | Too large. A link on this server takes up to {limit}. |
 | LD1 | Tạo link tải… / Tiếp / Tạo link / Link của tôi / Tạo link nhận tệp… / Xem link / Mã QR / Sao chép link / Xóa tất cả link | Make a download link… / Next / Make link / My links / Make a receive link… / Show link / QR code / Copy link / Delete all links |
 | LD2 below the choice | Dành cho người không cài ClipCascade. Họ mở link bằng trình duyệt và tải tệp về. | For people without ClipCascade. They open the link in a browser and download the files. |
 | LD3 server on this computer | Máy chủ chạy trên chính máy này, nên link chỉ mở được ở đây. | The server runs on this computer, so this link opens only here. |

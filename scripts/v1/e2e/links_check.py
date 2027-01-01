@@ -393,6 +393,9 @@ def receive_by_hand():
     ended(an, parcel, "done")
     assert row(an, parcel)["way"] == "link", row(an, parcel)
     is_the_same(an.received / path.name, path)
+    if WINDOWS:  # Windows warns before it opens what a stranger has sent.
+        with open(f"{an.received / path.name}:Zone.Identifier") as mark:
+            assert "ZoneId=3" in mark.read()
     empty(an)
     press(an, "Escape")
     wait(lambda: not window(an, "Gửi tệp"), "the window to close", 10)
@@ -415,8 +418,7 @@ def file_and_folder(sender):
     assert got.name == f"{top.name}.zip", got.name
     with zipfile.ZipFile(got) as packed:
         found = {name.replace(" (1)", ""): packed.read(name) for name in packed.namelist()}  # One of Straße and Strasse has it.
-    # The page saves nothing hidden, so .gitignore becomes gitignore.
-    expected = {f"{top.name}/{re.sub(r'(^|/)[.]', r'\1', name)}": content for name, content in contents.items()}
+    expected = {f"{top.name}/{name}": content for name, content in contents.items()}
     assert found.keys() == expected.keys(), sorted(found.keys() ^ expected.keys())[:6]
     assert found == expected, "a file differs"
     for device in devices:
