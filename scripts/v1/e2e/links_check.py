@@ -56,6 +56,9 @@ if WINDOWS:
     KEYS = {"Return": win32con.VK_RETURN, "Tab": win32con.VK_TAB, "Escape": win32con.VK_ESCAPE, "o": ord("O")}
 
 
+CHROMES_OWN = "downloads.htm"  # Lies there for a moment while Chrome does not know the name of the file yet.
+
+
 class Visitor(Browser):
     """Chrome, as it is for somebody who was sent a link."""
 
@@ -79,9 +82,18 @@ class Visitor(Browser):
     def reads(self, words, seconds=30):
         self.wait(f"document.querySelector('main').innerText.includes({json.dumps(words)})", seconds)
 
+    @staticmethod
+    def _removed(path):
+        """Windows refuses while Chrome or a virus scanner still has the file open."""
+        try:
+            path.unlink(missing_ok=True)
+        except PermissionError:
+            return False
+        return True
+
     def begins(self, link, words=""):
         for path in self.folder.iterdir():
-            path.unlink()
+            wait(lambda: self._removed(path), f"{path.name} to be free", 20)
         self.opens(link, "offer", words)
         self.press("#offer-download")
 
@@ -91,7 +103,7 @@ class Visitor(Browser):
     def has_it(self, seconds=120):
         """The file that was saved."""
         self.shows("done", "Đã tải xong", seconds)
-        return wait(lambda: next((path for path in self.folder.iterdir() if path.suffix != ".crdownload"), None), "the file", 20)
+        return wait(lambda: next((path for path in self.folder.iterdir() if path.suffix != ".crdownload" and path.name != CHROMES_OWN), None), "the file", 20)
 
     def download(self, link, words=""):
         self.begins(link, words)

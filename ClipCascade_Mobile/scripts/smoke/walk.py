@@ -609,12 +609,16 @@ def fill_sign_in(server, name, password):
 def sign_in(server, password, *expected, name="admin", timeout=45, with_button=False):
     """Fills the form with the keyboard only: Enter moves on and signs in. A question about the older way to
     sign in, which http:// addresses get the first time (docs/v1/KEYS.md, T12), is answered with yes."""
-    question = t("login.olderWayTitle")
-    shown = send_sign_in(server, password, question, *expected, name=name, timeout=timeout, with_button=with_button)
+    question, wrong = t("login.olderWayTitle"), t("login.error.credentials")
+    shown = send_sign_in(server, password, question, *expected, wrong, name=name, timeout=timeout, with_button=with_button)
     if question in (shown.text, shown.label) and question not in expected:
         print("ok: asked about the older way to sign in")
         tap_dialog(t("login.anyway"))
-        shown = wait_for(*expected, timeout=timeout)
+        shown = wait_for(*expected, wrong, timeout=timeout)
+    if wrong in (shown.text, shown.label) and wrong not in expected:
+        # A busy emulator can lose a letter, and dots do not show it. A right password that is refused is refused again.
+        print("note: the server refused what was typed, typing it once more")
+        shown = send_sign_in(server, password, *expected, name=name, timeout=timeout, with_button=with_button)
     return shown
 
 

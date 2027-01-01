@@ -266,8 +266,10 @@ class TestSensitive(Group5Case):
     def test_never_on_the_screen_until_asked_and_only_in_this_window(self):
         self.look("vi", False)
         window = self.open(MIXED)
-        self.assertNotIn("482913", self.on_screen(window) + repr(window._found))
-        self.assertNotIn("4242", self.on_screen(window) + repr(window._found))
+        # Without the ids: those are long random numbers, and one held 4242.
+        known = self.on_screen(window) + repr([value for item in window._found for value in item.values() if isinstance(value, str)])
+        self.assertNotIn("482913", known)
+        self.assertNotIn("4242", known)
         self.assertIn("Có thể là mã OTP", self.on_screen(window))
         self.assertIn(DOTS, self.on_screen(window))
         window.search_var.set("482913")
