@@ -18,16 +18,15 @@ from core.clipboard_limit import (
     LIMIT_UNITS, NO_LOCAL_LIMIT, format_clipboard_limit, parse_clipboard_limit,
 )
 from files.service import computer_name, name_to_save
+from gui.hotkey_settings import HotkeySettings
 from gui.info import CustomDialog
 from gui.new_password import NewPasswordFields
 from gui.theme import Theme, Tooltip
 from gui.tk_owner import GuiWindow
 from core.constants import *
 
-DEFAULT_HOTKEY = "Ctrl+Alt+H"
 LOOK_FOR_SERVERS_SEC = (0, 30, 60, 90, 120)  # After the window has opened.
 MAX_FOUND_SERVERS = 4
-DEFAULT_PLAIN_TEXT_HOTKEY = "Ctrl+Alt+P"
 
 
 class LoginForm(GuiWindow):
@@ -137,6 +136,34 @@ class LoginForm(GuiWindow):
             self.programs_row.pack(fill="x", padx=(self.theme.px(28), 0), pady=(0, self.theme.px(4)),
                                    after=self.send_box)
 
+    def offer_hotkeys(self, panel):
+        """Let the user choose the shortcuts. `panel` is None where the system has none."""
+        self.hotkeys_panel = panel
+        self._show_hotkeys_setting()
+
+    def _show_hotkeys_setting(self):
+        if self.hotkeys_panel is None:
+            return
+
+        def ask(operation, callback=None, **values):
+            # In this process, so there is no pipe in between.
+            answer = self.hotkeys_panel.answer({"op": operation, **values})
+            if callback is not None:
+                callback(answer)
+
+        self.hotkey_settings = HotkeySettings(self.hotkeys_place, self.theme, ask, self.CONTENT_WIDTH - 30)
+        self.hotkey_settings.pack(fill="x", pady=(self.theme.px(8), 0))
+        self._keep_in_view(self.hotkey_settings)
+
+    def offer_report(self, panel):
+        """Let the user save a file for reporting a fault."""
+        self.report_panel = panel
+        self._show_report_setting()
+
+    def _show_report_setting(self):
+        if self.report_panel is not None:
+            self.report_button.pack(anchor="w", pady=(self.theme.px(12), self.theme.px(4)))
+
     def _show_updates(self):
         checker = self.update_checker
         if checker is None:
@@ -186,6 +213,7 @@ class LoginForm(GuiWindow):
         self.busy = False
         self.show_extra = False
         self.update_checker = self.update_panel = self.programs_panel = None
+        self.hotkeys_panel = self.report_panel = None
         self._shown_update = None
         self.found_servers = {}  # By their address.
         self._shown_servers = [], i18n.current_language()
@@ -242,10 +270,6 @@ class LoginForm(GuiWindow):
         self.flags = {
             field: tk.BooleanVar(master=self, value=data[field]) for field in self.PREFERENCE_FLAGS
         }
-        self._hotkey = data.get("history_hotkey") or DEFAULT_HOTKEY
-        self.hotkey_var = tk.BooleanVar(master=self, value=bool(data.get("history_hotkey")))
-        self._plain_hotkey = data.get("plain_text_hotkey") or DEFAULT_PLAIN_TEXT_HOTKEY
-        self.plain_hotkey_var = tk.BooleanVar(master=self, value=bool(data.get("plain_text_hotkey")))
 
         # Keep the saved preference in bytes while editing in readable units.
         amount, unit = format_clipboard_limit(
@@ -265,10 +289,6 @@ class LoginForm(GuiWindow):
         for field, variable in self.flags.items():
             variable.trace_add(
                 "write", lambda *_, key=field, var=variable: self._save_preference(key, var.get()))
-        self.hotkey_var.trace_add("write", lambda *_: self._save_preference(
-            "history_hotkey", self._hotkey if self.hotkey_var.get() else ""))
-        self.plain_hotkey_var.trace_add("write", lambda *_: self._save_preference(
-            "plain_text_hotkey", self._plain_hotkey if self.plain_hotkey_var.get() else ""))
         self.download_folder_var.trace_add("write", self._save_download_folder)
         self.device_name_var.trace_add("write", lambda *_: self._save_preference(
             "device_name", name_to_save(self.device_name_var.get())))
@@ -391,9 +411,8 @@ class LoginForm(GuiWindow):
 
         self._group("group_history", first=True)
         self._flag("history_enabled", "history_enabled", "help_history")
-        if PLATFORM == WINDOWS:
-            self._check(self.hotkey_var, t("history_hotkey", hotkey=self._hotkey), "help_hotkey")
-            self._check(self.plain_hotkey_var, t("plain_hotkey", hotkey=self._plain_hotkey), "help_plain_hotkey")
+        self.hotkeys_place = ttk.Frame(self.extra_frame)
+        self.hotkeys_place.pack(fill="x")
 
         self._group("group_sharing")
         self.send_box = self._flag("send_clipboard", "send_clipboard", "help_send")
@@ -432,8 +451,15 @@ class LoginForm(GuiWindow):
 
         self._group("group_general")
         self._language_setting()
+        self.report_button = ttk.Button(
+            self.extra_frame, text=t("report_make"), style="Small.TButton", command=lambda: self.report_panel.open())
+        self._show_report_setting()
 
-        for widget in self._descendants(self.extra_frame):
+        self._keep_in_view(self.extra_frame)
+        self._show_hotkeys_setting()
+
+    def _keep_in_view(self, parent):
+        for widget in self._descendants(parent):
             widget.bind("<FocusIn>", self._scroll_to_focus, add="+")
 
     @contextlib.contextmanager

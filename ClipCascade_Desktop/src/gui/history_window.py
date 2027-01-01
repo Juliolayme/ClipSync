@@ -10,6 +10,7 @@ from gui.item_list import ItemList
 from gui.snippet_pages import SnippetPages
 from history.present import item_details, item_title, pause_text
 from i18n import t, tn
+from utils import paste
 from utils.link_cleaner import is_web_address
 from utils.pause import MINUTES
 
@@ -18,6 +19,7 @@ MIN_WIDTH, MIN_HEIGHT = 400, 360
 SEARCH_DELAY_MS = 40  # Letters typed quickly are one search.
 TABS = ("history", "snippets")
 CLOSE_DELAY_MS = 550  # Long enough to read "Copied".
+READ_DELAY_MS = 2200  # Long enough to read why it was not pasted.
 
 
 class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
@@ -32,11 +34,13 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         self._can_clear = False
         self.enabled = self.persistent = True
         self.reads_images = False
+        self.pastes = False  # Whether Enter pastes into the window that was in front before.
+        self._pasting = False  # From that Enter until the window closes or says why not.
         self.tab = "history"
         self.pause = None  # What the app said about it, and when it is over by the clock of this process.
         self._pause_ends = None
         self._edited = None  # What the page for writing a snippet began with.
-        self._page_action = self._leave_page = None
+        self._page_action = self._page_enter = self._leave_page = None
         self._back_tab = "<ISO_Left_Tab>" if self.root.tk.call("tk", "windowingsystem") == "x11" else "<Shift-Tab>"
 
         self._build()
@@ -187,7 +191,7 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
             if isinstance(focused, (ttk.Button, ttk.Checkbutton)):
                 focused.invoke()
             else:
-                self._on_current_list(lambda: self._with_selected(self._copy))
+                self._on_current_list(lambda: self._with_selected(self._copy_and_paste))
         elif isinstance(focused, ttk.Button):
             focused.invoke()
         elif isinstance(focused, ttk.Entry):
@@ -196,17 +200,22 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
                 following.focus_set()
             elif self._edited is not None:
                 self.text_field.focus_set()
+            elif self._page_enter is not None:
+                self._page_enter()
             else:
                 self._on_page_action()
 
     def _on_page_action(self):
-        if self.prompt is not None and self._page_action is not None:
+        """Ctrl+Enter: what a page is for, and in the list a copy and no more."""
+        if self.prompt is None:
+            self._on_current_list(lambda: self._with_selected(self._copy))
+        elif self._page_action is not None:
             self._page_action()
 
     def _close_prompt(self):
         super()._close_prompt()
         then, self._leave_page = self._leave_page, None
-        self._edited = self._page_action = None
+        self._edited = self._page_action = self._page_enter = None
         if then is not None:
             then()
 
@@ -391,6 +400,7 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         self._show_pause(value.get("pause"))
         self.enabled, self.persistent = value["enabled"], value["persistent"]
         self.reads_images = value.get("reads_images", False)
+        self.pastes = value.get("pastes", False)
         self.enabled_var.set(self.enabled)
         items = value["items"]
         if query.strip():
@@ -423,6 +433,7 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         if value is None:
             return
         self._show_pause(value.get("pause"))
+        self.pastes = value.get("pastes", False)
         state = value["state"]
         if state != "ready":
             message = (t(f"snippets_state_title.{state}"), t(f"snippets_state_text.{state}"))
@@ -482,11 +493,13 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
     def _show_status(self):
         self._status_timer = None
         if self.tab == "snippets":
-            text = " · ".join((tn("snippets_count", self._total), t("snippets_hint"))) if self._total else ""
+            hint = t("snippets_hint_paste" if self.pastes else "snippets_hint")
+            text = " · ".join((tn("snippets_count", self._total), hint)) if self._total else ""
         elif not self.persistent:
-            text = t("history_memory_only")
+            text = " ".join(filter(None, (
+                t("history_memory_only"), t("history_hint_paste") + "." if self.pastes and self._total else "")))
         elif self._total:
-            text = tn("history_count", self._total) + " · " + t("history_hint")
+            text = tn("history_count", self._total) + " · " + t("history_hint_paste" if self.pastes else "history_hint")
         else:
             text = ""
         self.status_label.configure(text=text, foreground=self.theme.muted)
@@ -517,22 +530,65 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         self.refresh()
 
     def _copied(self, done):
+        if isinstance(done, dict):
+            self._paste(done)
+            return
+        self._pasting = False
         if done:
             self._flash(t("history_copied"), self.theme.ok)
             self._after(CLOSE_DELAY_MS, self.close)
         else:
             self._flash(t("history_copy_failed"), self.theme.danger)
 
-    def _copy(self, item):
+    def _copy(self, item, paste_it=False):
         if self._is_snippet(item):
-            self._use_snippet(item)
+            self._use_snippet(item, paste_it)
         else:
-            self._request("copy", self._copied, id=item["id"])
+            self._request_copy("copy", paste_it, id=item["id"])
 
-    def _copy_text(self, text, image=None):
+    def _copy_and_paste(self, item):
+        """What Enter does. Without a window to paste into it is a copy."""
+        self._copy(item, paste_it=True)
+
+    def _copy_text(self, text, image=None, paste_it=False):
         """`image` is the item that the text was read from."""
         about = {"id": image["id"], "here": bool(image.get("here"))} if image else {}
-        self._request("copy_text", self._copied, text=text, **about)
+        self._request_copy("copy_text", paste_it, text=text, **about)
+
+    def _request_copy(self, operation, paste_it, **values):
+        if self._pasting:
+            return  # The key is still down and repeats itself.
+        if paste_it and self.pastes:
+            self._pasting = values["paste"] = True
+        self._request(operation, self._copied, **values)
+
+    def _paste(self, order):
+        """It is on the clipboard. Go on once Enter and the keys of the shortcut are up."""
+        deadline = time.monotonic() + paste.LET_GO_SEC
+        self._pastes_into = order["into"]
+
+        def go_on():
+            if paste.keys_held() and time.monotonic() < deadline:
+                self._after(15, go_on)
+            else:
+                self._paste_ended(order["problem"] or paste.paste_into(order["into"], order["position"]))
+
+        go_on()
+
+    def _paste_ended(self, result):
+        self._request("paste_ended", result=result)
+        if result == paste.PASTED:
+            self.close()
+            return
+        changed = result == "changed"  # Something else is on the clipboard now, so Ctrl+V is no way out.
+        self._pasting = not changed
+        self.root.attributes("-topmost", True)  # Above the other window, which gets the keyboard where it can.
+        if result == "lines":
+            paste.bring_back(self._pastes_into)
+        self._flash(t("paste_not.changed" if changed else "paste_not.lines" if result == "lines" else "paste_not.by_hand"),
+                    self.theme.warn)
+        if not changed:
+            self._after(READ_DELAY_MS * (2 if result == "lines" else 1), self.close)
 
     # The menu of an item ------------------------------------------------------------
 
@@ -549,8 +605,13 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
                 menu.add_command(label=label, accelerator=key, command=lambda run=action: run(item))
         self._pop_up(menu, x, y)
 
+    def _copy_entries(self):
+        if self.pastes:
+            yield t("item_paste"), "Enter", self._copy_and_paste
+        yield t("item_copy"), "Ctrl+Enter" if self.pastes else "Enter", self._copy
+
     def _history_menu(self, item):
-        yield t("item_copy"), "Enter", self._copy
+        yield from self._copy_entries()
         if item.get("here"):
             yield t("item_send"), "", self._send_item
         if item["kind"] == "text":
@@ -564,7 +625,7 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         yield t("history_delete"), "Delete", self._delete
 
     def _snippet_menu(self, item):
-        yield t("item_copy"), "Enter", self._use_snippet
+        yield from self._copy_entries()
         yield t("snippet_edit"), "Ctrl+E", self._edit_item
         if not self._shown_query.strip():  # Among the results of a search the next one can be far away.
             yield t("snippet_up"), "Alt+↑", lambda chosen: self._move(chosen, -1)

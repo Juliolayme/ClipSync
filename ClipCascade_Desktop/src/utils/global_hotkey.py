@@ -30,6 +30,12 @@ def parse_hotkey(text):
     raise ValueError(f"Unsupported key in shortcut: {key!r}")
 
 
+def hotkey_text(modifiers, key):
+    """The way this app writes a shortcut, the opposite of parse_hotkey."""
+    names = [name for name, bit in (("Ctrl", 2), ("Alt", 1), ("Shift", 4), ("Win", 8)) if modifiers & bit]
+    return "+".join((*names, chr(key) if key < 0x70 else f"F{key - 0x70 + 1}"))
+
+
 class GlobalHotkey:
     """Calls back on its own thread. Does nothing when the shortcut is off or taken."""
 

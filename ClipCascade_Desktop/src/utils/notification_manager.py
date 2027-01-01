@@ -4,6 +4,7 @@ import threading
 from core.constants import *
 from core.config import Config
 from i18n import t, tn
+from utils.log_safe import kind_of
 
 if PLATFORM == WINDOWS or (
     PLATFORM.startswith(LINUX) and not LINUX_USE_CLI_UI
@@ -57,8 +58,8 @@ class NotificationManager:
                 },
                 daemon=True,
             ).start()
-        except Exception:
-            logging.exception("Failed to prepare clipboard notification")
+        except Exception as error:
+            logging.error("Failed to prepare clipboard notification: %s", kind_of(error))
 
     def notify(self, title: str, message: str, app_name: str = APP_NAME, timeout=10,
                preference="notification"):
@@ -89,4 +90,4 @@ class NotificationManager:
                         timeout=10,
                     )
             except Exception as e:
-                logging.error(f"Failed to handle notification: {e}")
+                logging.error("Failed to handle notification: %s", kind_of(e))

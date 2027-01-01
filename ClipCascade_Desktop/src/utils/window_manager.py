@@ -2,6 +2,7 @@ import logging
 import re
 import shutil
 from core.constants import *
+from utils.log_safe import kind_of
 
 
 def center_window(win, max_height=None):
@@ -36,7 +37,7 @@ def center_window(win, max_height=None):
                         )
                     break
     except Exception as e:
-        logging.warning(f"Failed to detect primary monitor: {e}. Using fallback dimensions.")
+        logging.warning(f"Failed to detect primary monitor: {kind_of(e)}. Using fallback dimensions.")
     x = primary_x + (primary_w - window_width) // 2
     y = primary_y + (primary_h - window_height) // 2
     x = max(primary_x, x)

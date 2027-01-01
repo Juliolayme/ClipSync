@@ -20,10 +20,12 @@ def _run_window(connection, options):
 
 
 class HistoryPanel(WindowProcess):
-    def __init__(self, service, copy, target=_run_window, snippets=None, send=None, pause=None, reader=None):
+    def __init__(self, service, copy, target=_run_window, snippets=None, send=None, pause=None, reader=None,
+                 paster=None):
         """copy(kind, content, here=False) puts something on the clipboard, send(kind, content) only sends it.
 
         `reader` reads the text on images; by default there is one where this build can do that.
+        `paster` pastes into the window that was in front before, and is there where that can be done.
         """
         super().__init__(target, "ClipCascadeHistory")
         self.service = service
@@ -31,6 +33,7 @@ class HistoryPanel(WindowProcess):
         self.pause = pause  # type= utils.pause.Pause
         self._copy, self._send_on = copy, send
         self.reader = reader or (reading.PictureReader() if reading.is_available() else None)
+        self.paster = paster  # type= utils.paste.Paster
         self._serving = threading.local()  # .connection is the window that this thread answers.
         self._reads_for = None  # The window that wants what is being read.
         self._stays_prepared = False
@@ -45,8 +48,10 @@ class HistoryPanel(WindowProcess):
     def closing(self):
         return self.service.closing
 
-    def open(self, **view):
+    def open(self, by_shortcut=False, **view):
         """Open it, or bring it to the front. `view` is tab="snippets" or link={old, new, gone}."""
+        if self.paster is not None:
+            self.paster.remember() if by_shortcut else self.paster.forget()
         self._view = view
         if not self.is_open:
             # The window takes a moment to start; have its list ready by then.
@@ -101,6 +106,7 @@ class HistoryPanel(WindowProcess):
                 "enabled": service.enabled, "persistent": service.persistent,
                 "saved": service.has_saved_files, "pause": self.pause and self.pause.snapshot(),
                 "view": self._take_view(), "reads_images": self.reader is not None,
+                "pastes": self._pastes,
             }
         if operation == "thumbnail":
             return service.thumbnail(item_id)
@@ -108,13 +114,15 @@ class HistoryPanel(WindowProcess):
             found = service.get(item_id)
             if found is None:
                 return False
-            self._copy(*found, **({"here": True} if service.is_here(item_id) else {}))
-            return True
+            copied = self._copy(*found, **({"here": True} if service.is_here(item_id) else {}))
+            return self._after_copy(request, found[0], copied)
         if operation == "copy_text":  # A finished snippet, a cleaned address, or the text on the image `id`.
             # The image may be gone by now; the window knows whether it was only for this device.
             here = request.get("here") or item_id and service.is_here(item_id)
-            self._copy("text", request["text"], **({"here": True} if here else {}))
-            return True
+            copied = self._copy("text", request["text"], **({"here": True} if here else {}))
+            return self._after_copy(request, "text", copied)
+        if operation == "paste_ended":
+            return self.paster.ended(request["result"])
         if operation == "read":
             return self._read_image(item_id, request["seq"])
         if operation == "read_stop":
@@ -146,6 +154,14 @@ class HistoryPanel(WindowProcess):
             return True
         return self._answer_about_snippets(operation, item_id, request)
 
+    @property
+    def _pastes(self):
+        return self.paster is not None and self.paster.ready
+
+    def _after_copy(self, request, kind, copied):
+        """True, or how the window goes on to paste it."""
+        return self.paster.order(kind, copied) if request.get("paste") and self._pastes else True
+
     def _read_image(self, item_id, number):
         """{state, text}. While the state is "reading", the rest comes later as an event with this number."""
         kind, content = self.service.get(item_id) or (None, None)
@@ -175,7 +191,7 @@ class HistoryPanel(WindowProcess):
         snippets = self.snippets
         if operation == "snippets":
             return {**snippets.snapshot(request.get("query", ""), again=request.get("again", False)),
-                    "pause": self.pause and self.pause.snapshot(), "view": self._take_view()}
+                    "pause": self.pause and self.pause.snapshot(), "view": self._take_view(), "pastes": self._pastes}
         if operation == "snippet":
             return snippets.get(snippet_id)
         if operation == "snippet_save":
