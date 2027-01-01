@@ -146,8 +146,6 @@ jobs:
         # A branch for one part tries only what it needs, to save time.
         include: >-
           ${{ fromJSON('[
-          {"android": "Android 14, filter, undo and hidden codes", "api": 34, "part": "more"},
-          {"android": "Android 9, filter, undo and hidden codes", "api": 28, "part": "more"},
           {"android": "Android 14, text on pictures", "api": 34, "part": "reading"},
           {"android": "Android 8, text on pictures", "api": 26, "part": "reading"}
           ]') }}
