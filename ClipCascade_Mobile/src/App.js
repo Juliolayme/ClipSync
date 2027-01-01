@@ -46,11 +46,14 @@ import {
   subscribeToUpdates,
 } from './UpdateChecker';
 import {
-  DEVICE_PREFERENCE_FIELDS, isValidClipboardLimit, saveClipboardLimit, saveDeviceName, saveDevicePreference,
+  DEVICE_PREFERENCE_FIELDS, isValidClipboardLimit, readSensitiveMode, saveClipboardLimit, saveDeviceName, saveDevicePreference,
+  saveSensitiveMode,
   waitForPreferenceWrites,
 } from './DevicePreferences';
-import {clearHistory} from './ClipboardHistory';
+import {clearHistory, refreshHistory, showSensitive, useUndo} from './ClipboardHistory';
+import {noteStatus} from './FaultReport';
 import {fileErrorKey} from './FileErrors';
+import {forgetHeldBack, useHeldBack} from './HeldBack';
 import {deviceNameChanged, offerContent, phoneModel, useFileSharing} from './FileSharing';
 import {forgetReceiveLinks, showLinks, takeWantedLinks} from './Links';
 import {recentTransfers} from './FileSharingRules';
@@ -77,6 +80,7 @@ import ShareOffScreen from './screens/ShareOffScreen';
 import ShareScreen from './screens/ShareScreen';
 import BackgroundGuideScreen from './screens/BackgroundGuideScreen';
 import DevicesScreen from './screens/DevicesScreen';
+import FaultReportScreen from './screens/FaultReportScreen';
 
 const isCancel = error =>
   isErrorWithCode(error) && error.code === errorCodes.OPERATION_CANCELED;
@@ -109,11 +113,15 @@ const isCancel = error =>
  * (file) DevicePreferences.js
  * (file) DownloadDirectory.js
  * (file) DownloadNotifications.js
+ * (file) FaultReport.js
+ * (file) FaultRules.js
  * (file) FileErrors.js
  * (file) FileSharing.js
  * (file) FileSharingRules.js
  * (file) FileTransfer.js
  * (file) HeadlessTask.js
+ * (file) HeldBack.js
+ * (file) HistoryMarks.js
  * (file) HistoryRules.js
  * (file) I18n.js
  * (file) InboundFiles.js
@@ -127,6 +135,7 @@ const isCancel = error =>
  * (file) Pause.js
  * (file) RelayRecipients.js
  * (file) SealedLine.js
+ * (file) SensitiveRules.js
  * (file) ServerAddress.js
  * (file) ServerDiscovery.js
  * (file) ServiceLifecycle.js
@@ -188,6 +197,7 @@ const isCancel = error =>
  * (folder) android/app/src/main/java/com/clipcascade/keys/
  * (folder) android/app/src/main/java/com/clipcascade/link/
  * (folder) android/app/src/main/java/com/clipcascade/pause/
+ * (folder) android/app/src/main/java/com/clipcascade/report/
  * (folder) android/app/src/main/java/com/clipcascade/scan/
  * (folder) android/app/src/main/java/com/clipcascade/share/
  *
@@ -330,7 +340,7 @@ function TabBar({tab, tabs, onChange}) {
   );
 }
 
-function Notice({notice, onClose}) {
+function Notice({notice, lifted, onClose}) {
   const theme = useTheme();
   if (!notice) return null;
   const color = notice.tone === 'info' ? theme.link : theme[notice.tone];
@@ -339,7 +349,7 @@ function Notice({notice, onClose}) {
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
       onPress={onClose}
-      style={[styles.notice, {backgroundColor: theme.surface, borderColor: theme.border, borderLeftColor: color}]}
+      style={[styles.notice, lifted && styles.lifted, {backgroundColor: theme.surface, borderColor: theme.border, borderLeftColor: color}]}
     >
       <Body>{notice.text}</Body>
     </Pressable>
@@ -361,11 +371,13 @@ export default function App() {
   const [tab, setTab] = useState(() => (isSharing() ? 'share' : 'home'));
   const [guideOpen, setGuideOpen] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [notice, setNotice] = useState(null);
 
-  const notify = useCallback((text, tone = 'info') => setNotice({text, tone}), []);
+  // Without a text: the one that is shown goes.
+  const notify = useCallback((text, tone = 'info') => setNotice(text ? {text, tone} : null), []);
   useEffect(() => {
     if (!notice) return undefined;
     let timer;
@@ -407,6 +419,8 @@ export default function App() {
   const [data, setData] = useState(DEFAULTS);
   const [historyEnabled, setHistoryEnabled] = useState(true);
   const [syncPins, setSyncPins] = useState(true);
+  const [sensitiveMode, setSensitiveMode] = useState('hide');
+  const [historyFilter, setHistoryFilter] = useState('all');
   const [clipboardLimitDraft, setClipboardLimitDraft] = useState(limitDraft(''));
   const [clipboardLimitError, setClipboardLimitError] = useState(false);
   const [donateUrl, setDonateUrl] = useState('');
@@ -447,6 +461,10 @@ export default function App() {
         setDevicesOpen(false);
         return true;
       }
+      if (tab === 'settings' && reportOpen) {
+        setReportOpen(false);
+        return true;
+      }
       if (tab !== 'home') {
         setTab('home');
         return true;
@@ -458,7 +476,7 @@ export default function App() {
       return false; // Android closes the screen; sync keeps running.
     });
     return () => subscription.remove();
-  }, [phase, tab, guideOpen, devicesOpen, sendOpen, closeLink]);
+  }, [phase, tab, guideOpen, devicesOpen, reportOpen, sendOpen, closeLink]);
 
   /* Newer versions */
   const openDownloads = () => openDownloadPage().catch(() => notify(t('update.openFailed')));
@@ -635,6 +653,7 @@ export default function App() {
       for (const on of steps) await applySync(on);
     } catch (error) {
       setRunning((await getDataFromAsyncStorage('wsIsRunning')) || 'false');
+      noteStatus('wsStatusMessage', '❌ Error: ' + error);
       setSyncMessage('❌ Error: ' + error);
     } finally {
       syncChangeInProgressRef.current = false;
@@ -768,8 +787,8 @@ export default function App() {
     } finally {
       setIsSending(false);
     }
-    if (result === 'sensitive') {
-      Alert.alert(t('send.sensitiveTitle'), t('send.sensitiveText'), [
+    if (result === 'sensitive' || result === 'maybeSensitive') {
+      Alert.alert(t('send.sensitiveTitle'), t(result === 'sensitive' ? 'send.sensitiveText' : 'sensitive.askText'), [
         {text: t('common.cancel'), style: 'cancel'},
         {text: t('send.sensitiveConfirm'), onPress: () => sendClipboard(true)},
       ], {cancelable: true});
@@ -781,9 +800,9 @@ export default function App() {
   // Something copied from the history goes to the other devices as well.
   const resendFromHistory = useCallback(async () => {
     try {
-      return (await AppTools.sendClipboard(true, 'history')) === 'sent';
+      return await AppTools.sendClipboard(true, 'history');
     } catch {
-      return false;
+      return 'failed';
     }
   }, [AppTools]);
 
@@ -1275,6 +1294,7 @@ export default function App() {
       setRemembered(kept);
       setGuideOpen(false);
       setDevicesOpen(false);
+      setReportOpen(false);
       setSendOpen(false);
       setLinks(null);
       closeSharing();
@@ -1430,6 +1450,8 @@ export default function App() {
         setData(saved);
         setHistoryEnabled((await getDataFromAsyncStorage('history_enabled')) !== 'false');
         setSyncPins((await getDataFromAsyncStorage('sync_pins')) !== 'false');
+        setSensitiveMode(await readSensitiveMode());
+        refreshHistory(); // What should have left the history while the app was closed leaves it now.
         const clipboardLimitDisplay = await getDataFromAsyncStorage('clipboard_limit_display');
         setClipboardLimitDraft(limitDraft(saved.max_clipboard_size_local_limit_bytes, clipboardLimitDisplay));
         setDownloadDirectory((await getDownloadDirectory()) || '');
@@ -1550,6 +1572,19 @@ export default function App() {
     }
   };
 
+  // From the next copy on. Only "like other content" also changes what is there: it is shown.
+  const changeSensitiveMode = async mode => {
+    const before = sensitiveMode;
+    setSensitiveMode(mode);
+    try {
+      await saveSensitiveMode(mode);
+      if (mode === 'normal') await showSensitive();
+    } catch {
+      setSensitiveMode(await readSensitiveMode().catch(() => before));
+      notify(t('settings.saveFailed'), 'danger');
+    }
+  };
+
   const changeClipboardLimit = draft => {
     if (loginInProgressRef.current) return;
     setClipboardLimitDraft(draft);
@@ -1619,6 +1654,9 @@ export default function App() {
     setIsDownloadingFiles(true);
   });
 
+  const canUndo = useUndo();
+  const heldBack = useHeldBack();
+
   /* View */
   const settings = {
     data,
@@ -1658,7 +1696,7 @@ export default function App() {
           running={running === 'true'}
           show={links}
           // As for pinned items: the server must not read what opens the files.
-          resend={pinsPossible ? resendFromHistory : undefined}
+          resend={pinsPossible ? async () => (await resendFromHistory()) === 'sent' : undefined}
           back={linksBack}
           onBack={() => setLinks(null)}
           notify={notify}
@@ -1734,17 +1772,22 @@ export default function App() {
         onEnable={() => changeHistory(true)}
         notify={notify}
         resend={resendFromHistory}
+        filter={historyFilter}
+        onFilter={setHistoryFilter}
         back={historyBack}
       />
     );
   } else if (tab === 'settings') {
     content = guideOpen ? <BackgroundGuideScreen onBack={() => setGuideOpen(false)} /> : devicesOpen ? (
       <DevicesScreen server={data.server_url} fetchRequest={fetchTimeout} onSignIn={() => signOut({again: true})} onBack={() => setDevicesOpen(false)} />
+    ) : reportOpen ? (
+      <FaultReportScreen onBack={() => setReportOpen(false)} notify={notify} />
     ) : (
       <SettingsScreen
         settings={settings}
         account={account}
         history={{enabled: historyEnabled, set: changeHistory, syncPins, setSyncPins: changeSyncPins, pinsPossible}}
+        sensitive={{mode: sensitiveMode, set: changeSensitiveMode}}
         sharing={{support: sharing.support, name: data.file_device_name, model: phoneModel(), onName: changeDeviceName}}
         tile={{canAsk: Platform.Version >= 33, add: addTile}}
         restart={{needed: needsRestart && running === 'true', busy: isChangingSync, run: () => changeSync(false, true)}}
@@ -1755,6 +1798,7 @@ export default function App() {
         onMove={accountCheck?.canMove ? openMove : undefined}
         onOpenDevices={() => setDevicesOpen(true)}
         onOpenGuide={() => setGuideOpen(true)}
+        onOpenReport={() => setReportOpen(true)}
         advancedOpen={advancedOpen}
         onAdvanced={setAdvancedOpen}
       />
@@ -1804,6 +1848,7 @@ export default function App() {
           },
           onSeen: forgetArrivals,
         }}
+        heldBack={{kind: heldBack, onClose: forgetHeldBack}}
         onSignIn={() => signOut({again: true})}
         protection={{
           onMove: accountCheck?.canMove ? openMove : undefined,
@@ -1840,7 +1885,7 @@ export default function App() {
     <View style={[styles.app, {backgroundColor: theme.bg}]}>
       <View style={styles.content}>
         {content}
-        <Notice notice={notice} onClose={() => setNotice(null)} />
+        <Notice notice={notice} lifted={tab === 'history' && canUndo} onClose={() => setNotice(null)} />
       </View>
       {phase === 'main' && !linkShown && !newPassword && (
         <TabBar
@@ -1877,6 +1922,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     elevation: 4,
   },
+  lifted: {bottom: 80}, // above the line with Undo
   tabs: {flexDirection: 'row', borderTopWidth: 1},
   tab: {flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', paddingVertical: 8},
   tabLabel: {fontSize: 12, lineHeight: 18, textAlign: 'center'},

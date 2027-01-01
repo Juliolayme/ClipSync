@@ -80,6 +80,7 @@ NativeModules.NativeBridgeModule = {
   // Clipboard and shares
   cancelClipboardReadsSync: () => 0,
   copyTextToClipboard: jest.fn(async text => { phone.clipboard.push(text); }),
+  copySensitiveTextToClipboard: jest.fn(async text => { phone.clipboard.push(text); }),
   copyBase64ImageToClipboardUsingCache: jest.fn(async () => {}),
   copyHistoryImageToClipboard: jest.fn(async () => {}),
   forgetClipboardImage: jest.fn(async () => {}),
@@ -119,6 +120,7 @@ NativeModules.AppTools = {
   setLanguage: jest.fn(async () => {}),
   sendClipboard: jest.fn(async () => 'sent'),
   finishSend: (id, result) => { phone.finishedSends[id] = result; },
+  setScreenPrivate: jest.fn(),
   requestAddTile: jest.fn(async () => 'added'),
 };
 
@@ -408,6 +410,17 @@ NativeModules.SyncPause = {
   end: pauseChanged(() => { phone.pause.end = 0; }),
   arrived: pauseChanged(kept => { phone.pause[kept ? 'kept' : 'lost'] += 1; }),
   forgetArrived: pauseChanged(() => { Object.assign(phone.pause, {kept: 0, lost: 0}); }),
+};
+
+// report/AndroidReportModule.kt
+phone.about = {release: '14', api: 34, maker: 'Google', freeBytes: 5e9, permissions: {notifications: true, battery: false, overlay: false, readLogs: false, camera: true}};
+phone.log = [];
+phone.report = null;
+NativeModules.FaultReport = {
+  readPhone: jest.fn(async () => JSON.stringify(phone.about)),
+  readLog: jest.fn(async () => phone.log),
+  put: jest.fn(async (name, text) => { phone.report = text; return `content://com.clipcascade.fileprovider/my_cache/report/${name}`; }),
+  share: jest.fn(async () => {}),
 };
 
 NativeModules.ShizukuPermissions = {addListener: () => {}, removeListeners: () => {}};

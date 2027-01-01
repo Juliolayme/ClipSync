@@ -16,6 +16,8 @@ on:
       - "docs/v1/next3_vectors.json"
       - "docs/v1/link_vectors.json"
       - "docs/v1/link_cleaner.json"
+      - "docs/v1/sensitive_rules.json"
+      - "docs/v1/sensitive_vectors.json"
       - "docs/v1/share_vectors.json"
       - "docs/v1/update_vectors.json"
       - "docs/v1/find_vectors.json"
@@ -149,6 +151,8 @@ jobs:
           {"android": "Android 9, a key of its own", "api": 28, "part": "keys"},
           {"android": "Android 14, links and snippets", "api": 34, "part": "snippets"},
           {"android": "Android 14, a full history", "api": 34, "part": "full-history"},
+          {"android": "Android 14, filter, undo and hidden codes", "api": 34, "part": "more"},
+          {"android": "Android 9, filter, undo and hidden codes", "api": 28, "part": "more"},
           {"android": "Android 9, pause", "api": 28, "part": "pause"},
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},

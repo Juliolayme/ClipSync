@@ -2,21 +2,24 @@
 // JavaScript runtime, so a single list and a single queue keep them in step,
 // also while no screen is open. Everything on disk goes through the native
 // ClipboardHistory module, which encrypts it with a key from AndroidKeyStore.
-import {NativeModules} from 'react-native';
+import {AppState, NativeModules} from 'react-native';
 import {useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {legacyContent} from './BinaryProtocol';
 import {base64ContentSize} from './TransferLimits';
-import {isClipboardSyncEnabled} from './DevicePreferences';
+import {isClipboardSyncEnabled, readSensitiveMode} from './DevicePreferences';
 import {getDataFromAsyncStorage} from './AsyncStorageManagement';
+import {findSensitive} from './SensitiveRules';
+import {UNDO_MS, hides, isReleased, markDeleted, markKept, markNotSensitive, nextOver, showAll} from './HistoryMarks';
 import * as rules from './PinRules';
 import {
-  INLINE_TEXT, addEntry, addPinned, canRecord, longTextsToSearch, normalizeSearch, parseEntries, pruneEntries, removeEntry,
-  searchEntries, searchText, serializeEntries, setPinned, togglePin, touchEntry,
+  INLINE_TEXT, addEntry, addPinned, canRecord, longTextsToSearch, normalizeSearch, parseEntries, pruneEntries,
+  sameContent, searchEntries, searchText, serializeEntries, setPinned, togglePin, touchEntry,
 } from './HistoryRules';
 
 const store = NativeModules.ClipboardHistory;
 
-let state = {status: 'loading', entries: []};
+// `visible` leaves out what was deleted, `undo` is the id of the item that can still be brought back.
+let state = {status: 'loading', entries: [], visible: [], undo: ''};
 const listeners = new Set();
 let queue = Promise.resolve();
 
@@ -25,8 +28,15 @@ let queue = Promise.resolve();
 let tables = {};
 let account = null; // whose pins are shared
 
-const publish = next => {
-  state = next;
+let undoable = []; // [{id, timer}], the last deleted one at the end
+const publish = ({status, entries}) => {
+  const deleted = new Set(entries.filter(entry => entry.deleted).map(({id}) => id));
+  state = {
+    status, entries,
+    visible: deleted.size ? entries.filter(entry => !entry.deleted) : entries,
+    undo: undoable.filter(({id}) => deleted.has(id)).at(-1)?.id ?? '',
+  };
+  watchOver();
   listeners.forEach(listener => listener());
 };
 
@@ -64,6 +74,8 @@ const load = async () => {
     await store.deleteItemsExcept(entries.map(entry => entry.id))
       .catch(() => { console.warn('Could not tidy up the copy history'); });
     publish({status: 'ready', entries});
+    // Deleted by the person just before the app ended.
+    if (entries.some(entry => entry.deleted)) finishDeleted();
     return entries;
   } catch (error) {
     // Never start over here: the items may only be locked for a moment.
@@ -90,7 +102,20 @@ export const refreshHistory = () => enqueue(async () => {
   const entries = await load();
   const pruned = pruneEntries(entries, Date.now());
   if (pruned.removed.length) await save(pruned.entries, pruned.removed);
-}).catch(() => {});
+}).catch(() => { watchOver(60000); });
+
+// What may be sensitive leaves the list a few minutes after it was last used, also while nobody
+// looks. The time is compared with the clock then: a sleeping phone is late, never early.
+let overTimer;
+const watchOver = (least = 0) => {
+  clearTimeout(overTimer);
+  const left = nextOver(state.entries, Date.now());
+  if (left !== null) overTimer = setTimeout(refreshHistory, Math.max(least, left) + 50);
+};
+AppState.addEventListener('change', now => {
+  if (now === 'background' && undoable.length) finishDeleted();
+  if (now === 'active' && state.status === 'ready') refreshHistory();
+});
 
 export const isHistoryEnabled = () => isClipboardSyncEnabled('history_enabled');
 
@@ -109,15 +134,24 @@ export const recordHistory = ({type, content, source, sensitive = false, whilePa
   const bytes = isText ? 0 : typeof content === 'string' ? base64ContentSize(content) : content?.length ?? 0;
   if (!canRecord({type, sensitive, length: isText ? content.length : 0, bytes})) return false;
   if (!(await isHistoryEnabled())) return false;
-  const entries = await load();
-  let entry = {id: newId(), type, source, at: 0, pinned: false, text: '', length: 0, bytes: 0, hash: '', whilePaused};
+  let entries = await load();
+  const kind = isText && !isReleased(entries, content) ? await sensitiveKind(content) : null;
+  if (kind && (await readSensitiveMode()) === 'skip') return false;
+  let entry = {id: newId(), type, source, at: 0, pinned: false, text: '', length: 0, bytes: 0, hash: '', whilePaused, sensitive: kind ?? undefined};
   if (isText) {
     entry = await addText({...entry, length: content.length}, content);
   } else {
     entry = {...entry, ...(await store.putImage(entry.id, legacyContent(content, type)))};
   }
+  // Deleted a moment ago, and now copied again: that is a new item, and the old one cannot come back beside it.
+  const isOld = item => item.deleted && sameContent(item, entry);
+  let old = {removed: []};
+  if (entries.some(isOld)) {
+    old = withoutDeleted(await loadPins(), isOld);
+    entries = old.entries;
+  }
   const next = addEntry(entries, entry, Date.now());
-  await save(next.entries, next.removed);
+  await save(next.entries, [...old.removed, ...next.removed], old.pins);
   measured('add an item', since, next.entries.length);
   return true;
 }).catch(() => {
@@ -128,13 +162,41 @@ export const recordHistory = ({type, content, source, sensitive = false, whilePa
 // The whole text of an entry. The list may hold only its beginning.
 export const readEntry = async entry => (entry.hash ? store.readText(entry.id) : entry.text);
 
+/* What may be sensitive, docs/v1/GROUP5.md */
+
+const sensitiveKind = async text => {
+  const kind = findSensitive(text);
+  return kind && (await readSensitiveMode()) !== 'normal' ? kind : null;
+};
+
+// What a text may be: 'otp', 'card', 'key', or null, also when the person has said that this one is none.
+export const kindOf = async text => {
+  const kind = await sensitiveKind(text);
+  if (!kind) return null;
+  return await enqueue(async () => isReleased(await load(), text)).catch(() => false) ? null : kind;
+};
+
+// Android hides the content in its own preview then.
+const putText = (text, kind) => {
+  const bridge = NativeModules.NativeBridgeModule;
+  return kind ? bridge.copySensitiveTextToClipboard(text) : bridge.copyTextToClipboard(text);
+};
+export const copyText = async text => putText(text, await kindOf(text));
+
+export const setNotSensitive = id => enqueue(async () => save(markNotSensitive(await load(), id)));
+// The person wants no difference any more.
+export const showSensitive = () => enqueue(async () => {
+  const entries = await load();
+  if (entries.some(hides)) await save(showAll(entries));
+});
+
 // Puts an entry back on the clipboard and to the top of the list.
 export const copyFromHistory = async entry => {
   const bridge = NativeModules.NativeBridgeModule;
   if (entry.type === 'image') {
     await bridge.copyHistoryImageToClipboard(entry.id);
   } else {
-    await bridge.copyTextToClipboard(await readEntry(entry));
+    await putText(await readEntry(entry), entry.sensitive);
   }
   enqueue(async () => save(touchEntry(await load(), entry.id, Date.now()))).catch(() => {});
 };
@@ -142,7 +204,7 @@ export const copyFromHistory = async entry => {
 // Copies a text that is not in the history yet, such as a snippet. It becomes
 // an item like anything else that was copied on this phone.
 export const copyNewText = async text => {
-  await NativeModules.NativeBridgeModule.copyTextToClipboard(text);
+  await copyText(text);
   recordHistory({type: 'text', content: text, source: 'local'});
 };
 
@@ -164,21 +226,71 @@ export const togglePinned = id => enqueue(async () => {
   return tooLarge.has(id) ? 'tooLarge' : unread.has(id) ? null : 'tooMany';
 });
 
-export const deleteFromHistory = id => enqueue(async () => {
-  const entries = await loadPins();
+/* Deleting one item, which can be taken back for a few seconds */
+
+// Without those, as if they had been deleted for good: now the other devices hear of a pin that goes.
+const withoutDeleted = (entries, isGoing = entry => entry.deleted) => {
   const pins = copyOf(tables);
-  const known = pins[account] && pinOf(pins[account], id);
-  if (known) rules.unpin(pins[account], known, false);
-  await save(removeEntry(entries, id), [id], pins);
+  const removed = entries.filter(isGoing).map(({id}) => id);
+  for (const id of removed) {
+    const known = pins[account] && pinOf(pins[account], id);
+    if (known) rules.unpin(pins[account], known, false);
+  }
+  return {entries: entries.filter(({id}) => !removed.includes(id)), removed, pins};
+};
+
+const isLeftOver = entry => entry.deleted && !undoable.some(({id}) => id === entry.id);
+
+// Gone from the list at once. The mark is saved with it, so it is deleted for good on the next
+// start if the app ends before the time is over. Each one has its own time.
+export const deleteFromHistory = (id, time = UNDO_MS) => enqueue(async () => {
+  const left = withoutDeleted(await loadPins(), isLeftOver);
+  const before = undoable;
+  undoable = [...before.filter(one => one.id !== id), {id}];
+  try {
+    await save(markDeleted(left.entries, id), left.removed, left.pins);
+  } catch (error) {
+    undoable = before;
+    throw error;
+  }
+  undoable.at(-1).timer = setTimeout(() => finishDeleted(id), time);
+});
+
+// The last one is back in its place, as it was. False when it is too late.
+export const undoDelete = () => enqueue(async () => {
+  const entries = await load();
+  const id = state.undo;
+  if (!id) return false;
+  await save(markKept(entries, id));
+  clearTimeout(undoable.find(one => one.id === id).timer);
+  undoable = undoable.filter(one => one.id !== id);
+  return true;
+});
+
+// That one, or all of them.
+export const finishDeleted = id => enqueue(async () => {
+  undoable = undoable.filter(one => {
+    if (id && one.id !== id) return true;
+    clearTimeout(one.timer);
+    return false;
+  });
+  const entries = await loadPins();
+  if (!entries.some(isLeftOver)) return;
+  const left = withoutDeleted(entries, isLeftOver);
+  await save(left.entries, left.removed, left.pins);
+}).catch(() => {
+  // It stays out of sight, and is tried again with the next one and on the next start.
+  console.warn('Could not finish deleting from the copy history');
+  publish(state);
 });
 
 // Also the way out when the saved items can no longer be unlocked.
 export const clearHistory = () => enqueue(async () => {
-  await loadPins().catch(() => {}); // For the table. It is gone when it cannot be opened.
+  const entries = await loadPins().catch(() => []); // For the table. It is gone when it cannot be opened.
+  const {pins} = withoutDeleted(entries);
   await store.clear();
   thumbnails.clear();
   // The other devices keep what is pinned there, and it does not come back here by itself.
-  const pins = copyOf(tables);
   Object.values(pins).forEach(rules.clear);
   if (Object.keys(pins).length) await save([], [], pins);
   else publish({status: 'ready', entries: []});
@@ -219,7 +331,7 @@ const compare = async (pins, entries) => {
     Object.values(other).filter(entry => name === account || entry.p).map(entry => entry.row)));
   for (const entry of entries) {
     if (rules.pinnedCount(table) >= rules.MAX_PINNED) break;
-    if (entry.pinned && !known.has(entry.id) && !tooLarge.has(entry.id) && !unread.has(entry.id)) await takeIn(table, entry);
+    if (entry.pinned && !entry.deleted && !known.has(entry.id) && !tooLarge.has(entry.id) && !unread.has(entry.id)) await takeIn(table, entry);
   }
 };
 
@@ -326,7 +438,8 @@ export const pinArrived = (id, base64, sum, age) => enqueue(async () => {
   try {
     if (whole) {
       if (!canRecord({type, length: whole.text?.trim() ? whole.text.length : 0})) throw Object.assign(new Error('No text'), {code: 'NO_TEXT'});
-      entry = await addText({...entry, length: whole.text.length}, whole.text);
+      // Hidden like any other, but kept: the pin rules stay as they are.
+      entry = await addText({...entry, length: whole.text.length, sensitive: (await sensitiveKind(whole.text)) ?? undefined}, whole.text);
     } else {
       entry = {...entry, ...(await store.putImage(item, base64))};
       if (rules.letters(entry.hash) !== sum) {
@@ -363,7 +476,7 @@ const subscribe = listener => {
 // Gets everything ready for a search while the person still looks at the list,
 // a little at a time so that nothing else has to wait for it.
 const prepareSearch = async isWanted => {
-  const texts = state.entries.filter(entry => entry.type === 'text');
+  const texts = state.visible.filter(entry => entry.type === 'text' && !hides(entry));
   for (let at = 0; at < texts.length && isWanted(); at += 20) {
     await new Promise(resolve => setTimeout(resolve, 20));
     const some = texts.slice(at, at + 20);
@@ -375,6 +488,9 @@ const prepareSearch = async isWanted => {
 
 export const onHistoryChanged = subscribe;
 
+// Whether there is something to bring back, for what lies over the same place of the screen.
+export const useUndo = () => useSyncExternalStore(subscribe, () => state.undo !== '');
+
 export function useHistory() {
   const value = useSyncExternalStore(subscribe, () => state);
   useEffect(() => {
@@ -383,12 +499,12 @@ export function useHistory() {
       .then(() => prepareSearch(() => open)).catch(() => {});
     return () => { open = false; };
   }, []);
-  return {status: value.status, entries: value.entries};
+  return {status: value.status, entries: value.visible, undo: value.undo};
 }
 
 // The list holds only the beginning of a long text. The rest is looked through
 // on the native side, a moment after the person stops typing.
-export function useHistorySearch(entries, query) {
+export function useHistorySearch(entries, query, names) {
   const [found, setFound] = useState({query: '', ids: new Set()});
   useEffect(() => {
     const ids = longTextsToSearch(entries, query);
@@ -407,7 +523,7 @@ export function useHistorySearch(entries, query) {
     };
   }, [entries, query]);
   return useMemo(
-    () => searchEntries(entries, query, found.query === query ? found.ids : undefined), [entries, query, found]);
+    () => searchEntries(entries, query, found.query === query ? found.ids : undefined, names), [entries, query, found, names]);
 }
 
 // Small previews, kept in memory only.

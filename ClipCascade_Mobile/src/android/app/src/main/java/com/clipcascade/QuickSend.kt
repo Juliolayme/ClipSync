@@ -14,7 +14,7 @@ import java.util.UUID
  *
  * Android only lets the focused app read the clipboard, so callers must be on
  * screen. Results: sent, noDevice, tooLarge, typeOff, sendOff, notConnected,
- * superseded, failed (from StartForegroundService.js), and notRunning, empty,
+ * superseded, maybeSensitive, failed (from StartForegroundService.js), and notRunning, empty,
  * sensitive, timeout (from here).
  */
 internal object QuickSend {
@@ -41,7 +41,8 @@ internal object QuickSend {
         // Reading it here also marks it as seen, so clipboard monitoring does
         // not send the same item a second time.
         val baseline = ClipboardObservations.beginShare(clip, context.contentResolver)
-        PendingShares.add(content, baseline, origin, id)
+        // What is copied from the history is sent without a question, but nobody was asked about it either.
+        PendingShares.add(content, baseline, origin, id, confirmed = sensitiveConfirmed && origin == "clipboard")
         main.postDelayed({ finish(id, "timeout") }, TIMEOUT_MS)
         // Too old to be sent by then, so nobody should keep waiting for it.
         main.postDelayed({

@@ -723,6 +723,16 @@ class NativeBridgeModule(reactContext: ReactApplicationContext) : ReactContextBa
         }
     }
 
+    /** The same, and Android hides the content wherever it shows the clipboard. */
+    @ReactMethod
+    fun copySensitiveTextToClipboard(text: String, promise: Promise) {
+        try {
+            writeAndroidClipboard(ClipboardContent.asSensitive(ClipData.newPlainText(null, text)), "text", promise)
+        } catch (error: Exception) {
+            promise.reject("TEXT_PREPARATION_ERROR", "Could not prepare text for the clipboard: ${error.message}", error)
+        }
+    }
+
     @ReactMethod
     fun copyBase64ImageToClipboardUsingCache(base64String: String, promise: Promise) {
         copyImageToClipboard(clipboardReadGeneration.get(), promise) { Base64.decode(base64String, Base64.DEFAULT) }

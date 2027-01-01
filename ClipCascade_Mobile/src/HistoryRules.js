@@ -3,11 +3,13 @@
 // Pure and CommonJS so the plain `node --test` suite can load it.
 //
 // entry: {id, type: 'text'|'image', at, pinned, source: 'local'|'remote',
-//         text, length, hash, bytes, width, height, whilePaused, keepFrom}
+//         text, length, hash, bytes, width, height, whilePaused, keepFrom,
+//         sensitive, notSensitive, deleted (these three: HistoryMarks.js)}
 // `text` is the whole text up to INLINE_TEXT characters; a longer text keeps
 // its beginning here and is whole in its own encrypted file. The list is written
 // anew for each item and read when the app opens, so it has to stay small.
 // `whilePaused` marks what came during a pause and has not been used since.
+const {fresh, fromFile, hides, isOver, toFile} = require('./HistoryMarks');
 
 const MAX_UNPINNED = 500;
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -39,11 +41,13 @@ const searchText = entry => {
 };
 
 // `more` holds ids found in the part of long texts that is not in the list.
-function searchEntries(entries, query, more = new Set()) {
+// What is hidden is found by what its row says, `names`, and not by what it holds.
+function searchEntries(entries, query, more = new Set(), names = {}) {
   const needle = normalizeSearch(query);
   if (!needle) return entries;
   return entries.filter(entry =>
-    entry.type === 'text' && (more.has(entry.id) || searchText(entry).includes(needle)));
+    hides(entry) ? normalizeSearch(names[entry.sensitive]).includes(needle)
+      : entry.type === 'text' && (more.has(entry.id) || searchText(entry).includes(needle)));
 }
 
 // Long texts whose beginning does not match: only their file can tell.
@@ -51,7 +55,7 @@ const longTextsToSearch = (entries, query) => {
   const needle = normalizeSearch(query);
   if (!needle) return [];
   return entries
-    .filter(entry => entry.type === 'text' && entry.hash && !searchText(entry).includes(needle))
+    .filter(entry => entry.type === 'text' && entry.hash && !hides(entry) && !searchText(entry).includes(needle))
     .map(entry => entry.id);
 };
 
@@ -59,10 +63,8 @@ const sameContent = (a, b) =>
   a.type === b.type &&
   (a.hash || b.hash ? a.hash === b.hash : a.length === b.length && a.text === b.text);
 
-// Since when an unpinned item counts as kept.
-const fresh = entry => Math.max(entry.at, entry.keepFrom ?? 0);
-
-// Drops what is too old, too much or too large. Pinned entries always stay.
+// Drops what is too old, too much or too large, and what may be sensitive after
+// its few minutes. Pinned entries always stay.
 function pruneEntries(entries, now) {
   let kept = 0;
   let bytes = entries.reduce((sum, entry) => sum + (entry.pinned ? entry.bytes || 0 : 0), 0);
@@ -74,7 +76,7 @@ function pruneEntries(entries, now) {
       continue;
     }
     const size = entry.bytes || 0;
-    const fits = kept < MAX_UNPINNED && now - fresh(entry) <= MAX_AGE_MS
+    const fits = kept < MAX_UNPINNED && now - fresh(entry) <= MAX_AGE_MS && !isOver(entry, now)
       && (!size || bytes + size <= MAX_STORED_BYTES);
     if (fits) {
       kept += 1;
@@ -88,11 +90,13 @@ function pruneEntries(entries, now) {
 }
 
 // Copying something already in the list moves it to the top instead of adding
-// it twice. `removed` lists entries whose files can be deleted.
+// it twice. `removed` lists entries whose files can be deleted. Whether it may be
+// sensitive is looked at anew each time, unless the person has answered that.
 function addEntry(entries, entry, now) {
   const existing = entries.find(item => sameContent(item, entry));
   const added = existing
-    ? {...existing, at: now, source: entry.source, whilePaused: entry.whilePaused}
+    ? {...existing, at: now, source: entry.source, whilePaused: entry.whilePaused,
+      sensitive: existing.notSensitive ? undefined : entry.sensitive}
     : {...entry, at: now, pinned: false};
   const others = entries.filter(item => item !== existing);
   const pruned = pruneEntries([added, ...others], now);
@@ -108,9 +112,10 @@ const touchEntry = (entries, id, now) =>
   sortEntries(entries.map(entry => (entry.id === id ? {...entry, at: now, whilePaused: undefined} : entry)));
 
 // An item that is unpinned starts new 30 days, instead of disappearing under the person's hand.
+// One that is pinned on another device just after it was deleted here is not deleted any more.
 const setPinned = (entries, id, pinned, now) =>
   sortEntries(entries.map(entry => (entry.id === id && entry.pinned !== pinned
-    ? {...entry, pinned, keepFrom: pinned ? undefined : now} : entry)));
+    ? {...entry, pinned, keepFrom: pinned ? undefined : now, deleted: pinned ? undefined : entry.deleted} : entry)));
 
 const togglePin = (entries, id, now) => setPinned(entries, id, !entries.find(entry => entry.id === id)?.pinned, now);
 
@@ -140,12 +145,12 @@ function parseEntries(json) {
   return saved.entries.filter(entry =>
     entry && typeof entry.id === 'string' && /^[a-z0-9-]+$/.test(entry.id)
     && (entry.type === 'image' || (entry.type === 'text' && typeof entry.text === 'string'))
-    && Number.isFinite(entry.at));
+    && Number.isFinite(entry.at)).map(fromFile);
 }
 
 // `pins`: what is known about pinned items on other devices, see PinRules.js. Older versions leave it out.
 const serializeEntries = (entries, pins = {}) =>
-  JSON.stringify({version: 1, entries, ...(Object.keys(pins).length ? {pins} : {})});
+  JSON.stringify({version: 1, entries: entries.map(entry => toFile(entry, MAX_AGE_MS)), ...(Object.keys(pins).length ? {pins} : {})});
 
 function timeAgo(at, now) {
   const minutes = Math.max(0, Math.floor((now - at) / 60000));
@@ -158,6 +163,6 @@ function timeAgo(at, now) {
 
 module.exports = {
   MAX_UNPINNED, MAX_AGE_MS, INLINE_TEXT, MAX_TEXT, MAX_IMAGE_BYTES, MAX_STORED_BYTES,
-  normalizeSearch, sortEntries, searchEntries, searchText, longTextsToSearch, pruneEntries, addEntry, touchEntry,
+  normalizeSearch, sortEntries, sameContent, searchEntries, searchText, longTextsToSearch, pruneEntries, addEntry, touchEntry,
   togglePin, setPinned, addPinned, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
 };
