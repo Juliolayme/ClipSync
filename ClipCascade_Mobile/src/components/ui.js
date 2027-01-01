@@ -6,6 +6,7 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  AppState,
   Easing,
   Pressable,
   ScrollView,
@@ -345,11 +346,18 @@ export function PageHeader({title, view, onBack}) {
 export function SearchField({value, onChange, label, clearLabel}) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
+  const box = useRef(null);
+  // Or Android opens the keyboard again when the person comes back, and the tabs make room for it.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => { if (state === 'background') box.current?.blur(); });
+    return () => subscription.remove();
+  }, []);
   return (
     <Pane corner={SHAPE.round} style={styles.search}>
       {focused && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.searchRing, {borderColor: theme.link}]} />}
       <Icon name="search" color={theme.muted} size={20} />
       <TextInput
+        ref={box}
         accessibilityLabel={label}
         placeholder={label}
         placeholderTextColor={theme.muted}

@@ -891,6 +891,9 @@ def open_tab(name):
         hide_keyboard()  # The tabs make room for it.
     if not find(read_nodes(), t(f"tab.{name}")):
         launch()
+        time.sleep(1)
+        if not find(read_nodes(), t(f"tab.{name}")):
+            hide_keyboard()  # Android opens it again for a box that somebody was typing in.
     if SDK < 33:
         tap(t(f"tab.{name}"), timeout=40)
         return
@@ -2345,7 +2348,7 @@ class Walk:
         receiving = self.in_background(lambda: self.computer.receive(pace=0.03))
         time.sleep(1)
         tap_node(reveal(t("share.sendTo", device=f"{self.computer_name} (Windows)")))
-        time.sleep(5)
+        time.sleep(3)  # After five seconds a quick runner has sent them all already.
         airplane_mode(True)
         time.sleep(5)
         airplane_mode(False)
@@ -4216,8 +4219,14 @@ class Walk:
             self.peer.send(f"Mục số {number}. " + "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà. " * (1 + number % 4))
             if number % 10 == 9:
                 time.sleep(1)
-        time.sleep(60)
-        open_tab("history")
+        for attempt in range(6):
+            time.sleep(60)
+            try:
+                open_tab("history")
+                break
+            except RuntimeError as error:
+                print(f"note: still busy with the items: {error}")
+                shell("input", "keyevent", "3")
         wait_until(lambda nodes: any(n.text.startswith("Mục số 499.") for n in nodes), "the newest item", 240)
         self.measure_this_app("glass")
         shell("dumpsys", "battery", "unplug")

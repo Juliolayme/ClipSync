@@ -68,6 +68,7 @@ Work is on `feat/ui-glass` and its branches `feat/ui-glass-web`, `-android`, `-w
 | Files that wait and files on their way, below the state | above it |
 | New on the first tab | the devices that are connected ("Xem tất cả" leads to the signed-in devices) and the two latest copies |
 | "Xóa tất cả" beside the title of the history | beside the line on where the history is kept |
+| A question to sign in again, below the files on their way | above them: then the state comes first |
 | What went wrong at sign-in, below the password | above the form; the page goes there |
 
 - `android/…/look`: `GlassHost` holds the wall and the page. From Android 12 on it records them in a RenderNode, and each `PaneView` of the kind "glass" draws that once more, a quarter as large, with a RenderEffect (blur, then saturation). It draws again only when something behind it has changed.

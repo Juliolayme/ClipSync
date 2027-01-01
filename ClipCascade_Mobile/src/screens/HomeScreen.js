@@ -246,14 +246,17 @@ export default function HomeScreen({
   const mayResume = pause.paused && !signedOut && !protection.problem;
 
   const {earlier} = splitTransfers(sharing.transfers);
+  const mustSignIn = signedOut || !!protection.problem;
+  const transfers = <CurrentTransfers transfers={sharing.transfers} />;
 
   return (
     <Screen>
       <Heading>{t('tab.home')}</Heading>
       <Small>{t('sync.account', account)}</Small>
 
-      {/* What is on its way or waits for an answer comes first, so that nobody has to look for it. */}
-      <CurrentTransfers transfers={sharing.transfers} />
+      {/* What is on its way or waits for an answer comes first, so that nobody has to look for it. Only
+          signing in again matters more. */}
+      {!mustSignIn && transfers}
       {files.visible && (
         <Card title={t('files.title')}>
           {files.available && <Body>{t('files.available', {count: files.count})}</Body>}
@@ -315,6 +318,8 @@ export default function HomeScreen({
         </View>
         {protection.onMove && <TextButton label={t('account.line')} icon="chevron" onPress={protection.onMove} style={styles.stop} />}
       </Pane>
+
+      {mustSignIn && transfers}
 
       {update.offered && (
         <Banner title={t('update.title', update)}>
