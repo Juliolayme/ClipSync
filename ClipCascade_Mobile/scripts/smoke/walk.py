@@ -518,7 +518,8 @@ def check_log():
         lines = [line for line in log.splitlines() if re.search(r"AndroidRuntime|ReactNativeJS|ANR in", line)]
         print("\n".join(lines[-80:]))
         problem(f"The app logged a crash: {crash.group(0)}")
-    return log
+    # The tool of read_nodes() itself notes every text that a list has moved past the edge. Only its own lines are left out.
+    return "\n".join(line for line in log.splitlines() if " I AccessibilityNodeInfoDumper: " not in line)
 
 
 def gradient_png(width, height):
