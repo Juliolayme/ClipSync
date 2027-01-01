@@ -2,7 +2,9 @@
 
 Ngày viết: 30/12/2026. Phần này dành cho bạn, chi tiết ở dưới.
 
-**Cập nhật 31/12/2026:** bạn đã đồng ý thêm Tesseract. Đọc thử 40 ảnh đạt, phần Windows đã làm trên nhánh `feat/ocr-windows`. Kết quả ở mục 8. Android chưa làm.
+**Cập nhật 31/12/2026:** bạn đã đồng ý thêm Tesseract. Đọc thử 40 ảnh đạt, phần Windows đã làm trên nhánh `feat/ocr-windows`. Kết quả ở mục 8.
+
+**Cập nhật 01/01/2027:** phần Android đã làm trên nhánh `feat/ocr-android`, đọc ra cùng kết quả với bản Windows. Chi tiết ở mục 9. Chưa thử trên điện thoại thật.
 
 ## Tóm tắt cho bạn
 
@@ -155,4 +157,39 @@ Hai cột đầu đọc trên Ubuntu với phông mở. Cột Windows vẽ bằn
 - Ảnh "Chỉ trên máy này" thì chữ chép ra từ ảnh đó cũng chỉ ở trên máy này.
 - Chưa có trên Linux và macOS: hai bản đó không kèm Tesseract nên không hiện mục này.
 
-**Còn lại:** trang ghi giấy phép các thư viện trong app (gói dùng thử đã có các tệp giấy phép của Tesseract, tesserocr, dữ liệu tiếng Việt và thư viện đi cùng, trong thư mục `Giay phep`), và phần Android.
+**Còn lại:** trang ghi giấy phép các thư viện trong app (gói dùng thử đã có các tệp giấy phép của Tesseract, tesserocr, dữ liệu tiếng Việt và thư viện đi cùng, trong thư mục `Giay phep`).
+
+### 9. Phần Android (01/01/2027)
+
+**Kết quả.** Cùng 40 ảnh, cùng cách tính như mục 8.
+
+| Chạy ở đâu | Phông | Máy tính | Android | Số ảnh ra chữ giống hệt |
+|---|---|---|---|---|
+| App đã cài, Android 9, 14 và 16 ảo | Mở | 0,89% | 0,89% | 40 trên 40 |
+| Mã của app, máy x64 và ARM của GitHub | Windows | 1,80% | 1,80% | 38 trên 40 |
+
+Ảnh chậm nhất mất 1,9 đến 2,9 giây trên máy ảo và 1,2 giây trên máy ARM. Điện thoại thật chưa đo.
+
+**Cách làm.**
+
+- Tesseract 5.5.4 và Leptonica 1.87.0, cùng phiên bản với app máy tính, dựng thẳng từ mã nguồn chính thức theo đúng mã commit. Không dùng JitPack, không dùng Tesseract4Android hay gói React Native nào.
+- Dữ liệu tiếng Việt được Gradle chép từ thư mục của app máy tính, nên hai app không lệch nhau.
+- Phần làm rõ ảnh và xếp thứ tự đọc là bản Kotlin của `picture.py`, `layout.py` và `reading.py`. Sửa một bên thì phải sửa bên kia; `v1-reading.yml` so hai bên trên 40 ảnh.
+- Ảnh được đọc trong một tiến trình cô lập: không có mạng, không có quyền, không mở được tệp của app. Ảnh hỏng làm tiến trình đó chết thì app vẫn chạy. Quá 30 giây thì dừng.
+- Ảnh HEIC và AVIF được hệ thống giải nén trong tiến trình của app trước, vì tiến trình cô lập không gọi được bộ giải nén đó.
+- Chữ đọc được nằm trong trường `found` của mục ảnh, đã mã hóa cùng lịch sử và tìm được. Xóa ảnh là mất theo.
+
+**Dung lượng.** Khoảng 2,4 MB thư viện cho mỗi loại chip và 1,4 MB dữ liệu tiếng Việt. Gói dùng thử có hai loại chip nên thêm khoảng 6 MB.
+
+**Giấy phép.** Tesseract và dữ liệu tiếng Việt: Apache-2.0. Leptonica: giấy phép riêng kiểu BSD 2 điều khoản. Các tệp nằm sẵn trong gói cài ở `assets/reading/licences`, xem [LICENSE_NOTE.md](LICENSE_NOTE.md).
+
+**Giới hạn.** Như bản Windows: ảnh nghiêng quá 10 độ và mờ thì đọc kém, chữ viết tay thì chưa. Dựng app lần đầu cần tải mã nguồn từ GitHub, và `gradlew clean` xóa phần đã tải.
+
+**Chưa kiểm:** điện thoại thật, ảnh chụp bằng camera thật, ảnh HEIC.
+
+**Thử trên máy thật.**
+
+1. Sao chép một ảnh chụp màn hình có chữ Việt. Mở **Lịch sử**, bấm dấu ba chấm ở ảnh đó, chọn **Lấy chữ từ ảnh**. Xem chữ có đúng dấu không, sửa một chỗ, bấm **Sao chép chữ**, rồi dán trên máy tính.
+2. Quay lại **Lịch sử**, tìm bằng một từ nằm trong ảnh, gõ không dấu. Ảnh đó phải hiện ra.
+3. Chụp một tờ giấy in bằng camera, cầm máy dọc, rồi làm như mục 1. Ghi lại khoảng mấy giây thì xong.
+4. Chọn một ảnh nhiều chữ, bấm **Dừng** khi app đang đọc. App quay lại bình thường và việc đồng bộ vẫn chạy.
