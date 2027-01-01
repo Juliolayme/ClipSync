@@ -428,7 +428,7 @@ class TestService(test_v1_history.ServiceCase):
         service.record("text", "khác")
         service.flush()
         service.add_listener(lambda: changes.append(1))
-        row = service.list()[0]["id"]
+        row = next(item["id"] for item in service.list() if not item.get("secret"))
         service.store().delete_later(row, seconds=0.2)
         service._wake()
         self.until(lambda: service.store().count() == 1)
