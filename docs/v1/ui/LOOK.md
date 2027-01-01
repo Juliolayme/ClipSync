@@ -27,6 +27,8 @@ It replaces the colours, the radius and the look in `DESIGN.md`. The wording, la
 | plain pane (see below) | `#fbfdff` | `#1a2438` |
 | line | `rgb(20 40 80 / 10%)` | white 11% |
 
+On a well, on glass and on a small coloured ground some of these are too faint when a spot of the wall lies below. The web has its own there: quiet `#36445a` (light; dark is muted) for muted words, ok `#0c5b40` / `#88e4bd`, bad `#9a2521` / `#fdb2ac`. What is switched off stands on a well in quiet words and is not faded.
+
 Rim: one pixel, light from the upper left: strong, nearly nothing in the middle, medium at the lower right. Light: 95%, 25%, 70% white. Dark: 50%, 6%, 24%.
 Words need 4.5 to 1 against the real pixels behind them (3 to 1 from 24px, or bold from 19px). Measured, not guessed.
 

@@ -196,11 +196,14 @@ async function shoot(page, name, address, {ready, act, wholePage = true} = {}) {
     await page.checkLayout(label);
     await page.save(label, wholePage);
   }
-  // Another size, checked without a picture.
-  await page.look({language: 'vi', theme: 'light', width: 360});
-  await page.goto(address);
-  if (ready) await page.waitFor(ready);
-  await page.checkLayout(`${name}-360`);
+  // A tablet and a small phone, checked without a picture.
+  for (const width of [768, 360]) {
+    await page.look({language: 'vi', theme: 'light', width});
+    await page.goto(address);
+    if (ready) await page.waitFor(ready);
+    await page.still();
+    await page.checkLayout(`${name}-${width}`);
+  }
 }
 async function step(name, run) {
   await run();
@@ -306,6 +309,7 @@ async function main() {
     await signIn(guest, 'admin', 'wrong');
     await guest.waitFor(`location.search === '?error'`);
     same(await guest.text('[role=alert]').then(text => text.includes('Sai tên đăng nhập hoặc mật khẩu')), true, 'Vietnamese message');
+    same(await guest.evaluate(`document.getElementById('username').value + ' ' + document.activeElement.id`), 'admin password', 'the name stays, and the password is next');
     await guest.goto('/login?error&locked=12');
     same(await guest.text('[role=alert]').then(text => text.includes('Thử lại sau 12 phút')), true, 'Vietnamese message while blocked');
   });
@@ -350,6 +354,12 @@ async function main() {
   });
   await step('administrator pages', async () => {
     await shoot(admin, 'users', '/#users', {ready: `document.querySelectorAll('#users-body tr').length === 3`});
+    await admin.look(phone);
+    await admin.goto('/#users');
+    await admin.waitFor(`document.querySelectorAll('#users-body tr').length === 3`);
+    await admin.still();
+    same(await admin.evaluate(`[...document.querySelectorAll('main :is(button, input, select), footer a')].filter(one => one.offsetParent && !one.disabled).filter(one => {
+      one.focus(); return one.getBoundingClientRect().bottom > document.getElementById('main-tabs').getBoundingClientRect().top; }).map(one => one.textContent).join()`), '', 'what the keyboard reaches behind the tabs at the bottom');
     await shoot(admin, 'user-edit', '/#users', {wholePage: false, ready: `document.querySelector('#users-body .btn')`, act: page => page.click('#users-body .btn')});
     await shoot(admin, 'user-delete', '/#users', {wholePage: false, ready: `document.querySelector('#users-body .btn-danger')`, act: page => page.click('#users-body .btn-danger')});
     await shoot(admin, 'server', '/#advanced', {ready: `document.querySelectorAll('#user-details-body tr').length >= 3 && document.getElementById('websocket-stats-output')?.textContent && document.getElementById('relay-usage-output').textContent.includes('GB') && document.getElementById('server-time-output').textContent`});

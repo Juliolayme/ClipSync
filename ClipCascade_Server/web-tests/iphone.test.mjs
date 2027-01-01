@@ -12,7 +12,8 @@ const read = name => readFileSync(path.join(resources, name), 'utf8');
 /** What theme.js says about this browser, in its window and for app.css. */
 function kind(navigator) {
   const root = {dataset: {}};
-  const window = loadScripts(['theme.js'], {navigator, document: {documentElement: root, querySelectorAll: () => [], addEventListener() {}},
+  const window = loadScripts(['theme.js'], {navigator,
+    document: {documentElement: root, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}}, // It runs in the head, before the rest is there.
     window: {matchMedia: () => ({matches: false, addEventListener() {}})}});
   assert.equal(root.dataset.apple, window.ClipCascadeApple);
   assert.equal(root.dataset.theme, 'light');

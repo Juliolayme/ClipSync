@@ -2,7 +2,7 @@
 <html lang="en" xmlns:th="https://www.thymeleaf.org">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title data-i18n="give.title">Send files - ClipCascade</title>
     <!-- Language and theme are applied before the page is painted. -->
     <script src="/assets/js/theme.js" th:src="@{/assets/js/theme.js}"></script>
@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="/assets/images/app-192.png" />
     <link rel="manifest" href="/assets/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
-    <meta name="theme-color" content="#2866c4" />
+    <meta name="theme-color" content="#dfeefc" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="ClipCascade" />
   </head>
@@ -30,13 +30,15 @@
         <noscript>
           <p class="notice notice-warn">This page needs JavaScript. / Trang này cần bật JavaScript.</p>
         </noscript>
-        <div class="card" th:unless="${linksEnabled}">
+        <div class="card share-center" th:unless="${linksEnabled}">
+          <span class="bubble"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#link" /></svg></span>
           <h1 tabindex="-1" data-i18n="held.offHeading">Links are switched off here</h1>
           <p data-i18n="held.offBody">The person who runs this server can switch them on. Tell whoever gave you this link.</p>
         </div>
         <th:block th:if="${linksEnabled}">
           <!-- give-page.js shows one of these at a time. -->
           <section class="card share-center" data-held-state="message" hidden>
+            <span class="bubble" id="message-picture"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#link" /></svg></span>
             <h1 tabindex="-1" id="message-heading"></h1>
             <p id="message-body"></p>
             <button type="button" class="btn btn-primary" id="message-retry" data-i18n="common.retry" hidden>Try again</button>
@@ -74,7 +76,7 @@
 
           <section class="card" data-held-state="moving" hidden>
             <h1 tabindex="-1" data-i18n="give.moving">Sending…</h1>
-            <p class="held-name" id="moving-name"></p>
+            <p class="held-name"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#file" /></svg><strong id="moving-name"></strong></p>
             <progress class="held-progress" id="moving-bar" data-i18n-attr="aria-label:held.progress" aria-label="Progress"></progress>
             <p class="muted" id="moving-amount"></p>
             <div class="notice" id="moving-notice" role="alert" hidden></div>
@@ -86,6 +88,7 @@
           </section>
 
           <section class="card share-center" data-held-state="done" hidden>
+            <span class="bubble" data-tone="ok"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#check" /></svg></span>
             <h1 tabindex="-1" data-i18n="give.doneHeading">Everything has arrived</h1>
             <p data-i18n="give.doneBody">It waits on the server, encrypted, until the other person presses Receive in ClipCascade. You can close this page.</p>
             <button type="button" class="btn" id="done-again" data-i18n="give.again">Send more</button>

@@ -36,7 +36,10 @@ import jakarta.servlet.http.HttpServletResponseWrapper;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 class PublicPagesFilter extends OncePerRequestFilter {
 
-    /** More than 130 people who open the pages for the first time at one moment, and as many every two hours. */
+    /**
+     * At one moment 140 people who open a page for the first time: the largest one, /share, needs about 0.5 MB with its letters
+     * and pictures, /login 0.36 MB. Or 120 who also sign in, about 0.6 MB. As many again every two hours. See PageLettersTests.
+     */
     static final long AT_ONCE = 72L << 20;
     static final Duration AGAIN_AFTER = Duration.ofHours(2);
     /** The heads of both directions and the encryption, also when nothing else is sent. */

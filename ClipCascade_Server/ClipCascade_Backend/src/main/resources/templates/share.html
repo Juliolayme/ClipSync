@@ -2,7 +2,7 @@
 <html lang="en" xmlns:th="https://www.thymeleaf.org">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title data-i18n="share.title">Share - ClipCascade</title>
     <!-- Language and theme are applied before the page is painted. -->
     <script src="/assets/js/theme.js" th:src="@{/assets/js/theme.js}"></script>
@@ -90,6 +90,7 @@
           </section>
 
           <section class="card share-center" data-share-state="wait" hidden>
+            <span class="bubble"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#devices" /></svg></span>
             <h1 tabindex="-1" id="wait-heading"></h1>
             <p id="wait-body"></p>
             <button type="button" class="btn" id="wait-cancel" data-i18n="common.cancel">Cancel</button>

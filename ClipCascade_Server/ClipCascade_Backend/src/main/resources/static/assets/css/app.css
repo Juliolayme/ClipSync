@@ -24,6 +24,10 @@
   unicode-range: U+D, U+20, U+A0, U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+306, U+308-309, U+31B, U+323, U+1EA0-1EF9, U+20AB; }
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 700; font-display: swap; src: url("../fonts/be-vietnam-pro-latin-700.woff2") format("woff2");
   unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-304, U+308-309, U+323, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215; }
+/* What stands there until then: a letter of the system made as wide as ours, so that nothing moves when ours arrive. */
+@font-face { font-family: "As wide"; font-weight: 400; src: local("Arial"), local("Roboto"), local("Liberation Sans"); size-adjust: 108%; ascent-override: 92.5%; descent-override: 25%; }
+@font-face { font-family: "As wide"; font-weight: 600; src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Medium"), local("Liberation Sans Bold"); size-adjust: 103%; ascent-override: 97%; descent-override: 26%; }
+@font-face { font-family: "As wide"; font-weight: 700; src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold"), local("Liberation Sans Bold"); size-adjust: 104%; ascent-override: 96%; descent-override: 26%; }
 
 :root {
   color-scheme: light;
@@ -40,6 +44,7 @@
   --rim-1: rgb(255 255 255 / 95%); --rim-2: rgb(255 255 255 / 25%); --rim-3: rgb(255 255 255 / 70%);
   --text: #0e1c33;
   --muted: #43536b;
+  --quiet: #36445a; /* muted, where it stands on a well or on glass */
   --border: rgb(20 40 80 / 10%);
   --field-border: rgb(20 40 80 / 14%);
   --accent: #0b5fd6;
@@ -48,6 +53,7 @@
   --ok: #0c6b43;
   --warn: #8a4b00;
   --danger: #b3261e;
+  --ok-on-tone: #0c5b40; --danger-on-tone: #9a2521; --danger-ground: var(--surface); /* The same on a small coloured or see-through ground. */
   --ok-soft: rgb(12 107 67 / 12%);
   --warn-soft: rgb(170 100 0 / 13%);
   --danger-soft: rgb(179 38 30 / 10%);
@@ -77,6 +83,7 @@ html[data-theme="dark"] {
   --rim-1: rgb(255 255 255 / 50%); --rim-2: rgb(255 255 255 / 6%); --rim-3: rgb(255 255 255 / 24%);
   --text: #f2f6fc;
   --muted: #c6d0e0;
+  --quiet: #c6d0e0;
   --border: rgb(255 255 255 / 11%);
   --field-border: rgb(255 255 255 / 16%);
   --accent: #1863cf;
@@ -85,6 +92,7 @@ html[data-theme="dark"] {
   --ok: #6ee0ad;
   --warn: #ffcb6b;
   --danger: #ffa69e;
+  --ok-on-tone: #88e4bd; --danger-on-tone: #fdb2ac; --danger-ground: var(--inset);
   --ok-soft: rgb(110 224 173 / 14%);
   --warn-soft: rgb(255 203 107 / 14%);
   --danger-soft: rgb(255 130 120 / 15%);
@@ -107,7 +115,7 @@ html[data-glass="plain"][data-theme] {
   }
 }
 @media (prefers-contrast: more) {
-  html, html[data-theme] { --muted: var(--text); --border: var(--text); --field-border: var(--text); }
+  html, html[data-theme] { --muted: var(--text); --quiet: var(--text); --border: var(--text); --field-border: var(--text); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   html, html[data-theme] { --pane: var(--solid); }
@@ -118,6 +126,9 @@ html[data-glass="plain"][data-theme] {
 /* Words for an iPhone or iPad, and for where the page is open there, see theme.js. */
 html:not([data-apple]) .on-apple, html[data-apple] .not-apple,
 html:not([data-apple="safari"]) .on-safari, html:not([data-apple="inside"]) .on-inside { display: none !important; }
+@media (prefers-contrast: more) {
+  .btn:not(.btn-quiet, .btn-link) { border: 1px solid var(--border); }
+}
 /* Two quick taps press twice and do not zoom. */
 a, button, summary, label { touch-action: manipulation; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -127,8 +138,11 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0;
+  /* Beside the camera of a phone that is held sideways. The wall goes on below it. */
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   color: var(--text);
-  font: 15px/1.5 "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
+  overflow-wrap: break-word;
+  font: 15px/1.5 "Be Vietnam Pro", "As wide", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
 }
 html { background: var(--bg); scroll-padding-top: 92px; } /* What is scrolled to stops below the top bar. */
 /* The wall. As tall as the screen without the browser's own bars, so that it does not move with them. */
@@ -204,11 +218,13 @@ code, pre, .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "Libera
   border: 0; background: var(--accent) linear-gradient(180deg, var(--accent-hover) -60%, var(--accent) 62%); color: #fff; box-shadow: var(--glow);
 }
 .btn-primary:hover { background: var(--accent) linear-gradient(180deg, var(--accent-hover) -120%, var(--accent) 40%); }
-.btn-danger { background: var(--inset); color: var(--danger); box-shadow: none; }
+.btn-danger { background: var(--danger-ground); color: var(--danger-on-tone); box-shadow: none; }
 .btn-danger:hover { background: var(--danger-soft); }
 .btn-danger-fill { background: var(--danger-fill); border-color: var(--danger-fill); color: #fff; }
 .btn-danger-fill:hover { background: var(--danger-fill); filter: brightness(.92); }
-.btn:disabled { opacity: .55; cursor: not-allowed; }
+/* Off, and still to be read. */
+.btn:disabled { background: var(--inset); color: var(--quiet); box-shadow: none; cursor: not-allowed; }
+.btn:disabled::before { display: none; }
 .btn-block { width: 100%; }
 .btn-sm { min-height: 36px; padding: 5px 14px; font-size: 14px; }
 .btn-icon { width: 44px; min-width: 44px; padding: 0; }
@@ -233,10 +249,10 @@ code, pre, .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "Libera
   .input { font-size: 16px; }
 }
 textarea.input { min-height: 104px; resize: vertical; }
-.input::placeholder { color: var(--muted); opacity: 1; }
+.input::placeholder { color: var(--quiet); opacity: 1; }
 .input:focus-visible { outline: 3px solid var(--link); outline-offset: 0; border-color: transparent; }
 .input[aria-invalid="true"] { border-color: var(--danger); }
-.input:disabled { opacity: .7; }
+.input:disabled { color: var(--quiet); -webkit-text-fill-color: currentColor; opacity: 1; }
 select.input { width: auto; }
 .field > select.input { width: 100%; }
 select.input {
@@ -287,7 +303,7 @@ progress::-moz-progress-bar { border-radius: 99px; background: var(--accent-hove
 .segmented, .share-tabs { position: relative; display: flex; padding: 3px; border-radius: 99px; background: var(--inset); }
 .segmented button {
   position: relative; flex: 1; min-width: 40px; min-height: 38px; padding: 0 10px; border: 0; border-radius: 99px;
-  background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  background: none; color: var(--quiet); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .segmented button:hover { color: var(--text); }
 .segmented button[aria-pressed="true"], .share-tabs button[aria-selected="true"], .tabs a[aria-current="page"] {
@@ -312,10 +328,11 @@ html[data-theme="dark"] .tabs a[aria-current="page"] { color: var(--text); }
 
 /* ---- Sign in, sign up, sign out ---- */
 .auth { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 16px; }
-.auth-top { width: 100%; display: flex; justify-content: flex-end; }
+.auth-top { width: 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; }
 .auth-main { width: 100%; max-width: 420px; margin: auto; padding: 24px 0; }
+noscript .notice { margin-bottom: 16px; }
 .auth-brand { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 20px; text-align: center; }
-.auth-brand strong { font-size: 28px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
+.auth-brand strong { max-width: 100%; overflow-wrap: anywhere; font-size: 28px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
 .brand-mark {
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px;
   background: var(--accent) linear-gradient(180deg, var(--accent-hover) -60%, var(--accent) 62%); color: #fff;
@@ -343,16 +360,17 @@ html[data-theme="dark"] .tabs a[aria-current="page"] { color: var(--text); }
 /* The glass is a layer of its own: inside it a menu could not blur the page, and the tabs of a phone could not stand at the bottom. */
 .topbar::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; }
 .topbar-inner { display: flex; align-items: center; gap: 8px 16px; min-height: 60px; padding: 8px 8px 8px 14px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-size: 16px; font-weight: 700; text-decoration: none; }
+.brand { flex: none; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); font-size: 16px; font-weight: 700; text-decoration: none; }
 .tabs { --count: 3; --gap: 0px; position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-right: auto; }
+.tabs, .topbar .controls { flex: none; }
 .tabs a {
   position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px;
-  border-radius: 99px; color: var(--muted); font-weight: 600; text-decoration: none; white-space: nowrap;
+  border-radius: 99px; color: var(--quiet); font-weight: 600; text-decoration: none; white-space: nowrap;
 }
 .tabs a:hover { color: var(--text); }
 .topbar .controls { margin-left: auto; }
-.menu { position: relative; }
-.menu > summary { list-style: none; max-width: 220px; }
+.menu { position: relative; min-width: 48px; }
+.menu > summary { list-style: none; max-width: min(220px, 100%); } /* A long name is cut before anything sticks out. */
 .menu > summary::-webkit-details-marker { display: none; }
 .menu > summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-panel {
@@ -475,8 +493,8 @@ th[aria-sort="ascending"] .sort .icon { transform: rotate(180deg); }
 .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; color: var(--muted); }
 .pager .input { min-height: 36px; padding: 4px 34px 4px 14px; border-radius: 99px; }
 .pager .push { margin-left: auto; }
-.badge { display: inline-block; padding: 2px 10px; border-radius: 99px; background: var(--inset); color: var(--muted); font-size: 13px; font-weight: 600; }
-.badge-ok { background: var(--ok-soft); color: var(--ok); }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 99px; background: var(--inset); color: var(--quiet); font-size: 13px; font-weight: 600; }
+.badge-ok { background: var(--ok-soft); color: var(--ok-on-tone); }
 .output { margin: 12px 0 0; padding: 14px 16px; border-radius: var(--radius); background: var(--inset); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Two short tools of the Server page side by side, the long ones in full width */
 #advanced-tools > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
@@ -495,7 +513,7 @@ dialog h2 + p { color: var(--muted); }
 dialog p { overflow-wrap: anywhere; }
 dialog form { margin-top: 16px; }
 dialog form > .notice { margin-top: 16px; }
-.toasts { position: fixed; left: 50%; bottom: 24px; z-index: 30; display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: min(480px, calc(100vw - 32px)); transform: translateX(-50%); }
+.toasts { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 30; display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: min(480px, calc(100vw - 32px)); transform: translateX(-50%); }
 .toast { display: flex; gap: 10px; padding: 13px 20px; border-radius: 26px; font-weight: 600; overflow-wrap: anywhere; }
 .toast .icon { margin-top: 1px; color: var(--ok); }
 .toast-danger .icon { color: var(--danger); }
@@ -504,16 +522,17 @@ dialog form > .notice { margin-top: 16px; }
 #share-card { flex-wrap: wrap; }
 #share-card .status-text { flex: 1 1 190px; }
 .share-top { justify-content: space-between; gap: 8px; max-width: 1040px; }
-.share-main { max-width: 480px; margin: 0 auto; }
+.share-main { flex: 1 0 auto; max-width: 480px; margin: 0 auto; } /* So the lines at the end stay there, whatever part is shown. */
 .share .share-main > section > h1 { margin-bottom: 6px; }
 .share .share-main > section > h1 + .card { margin-top: 14px; }
 .share-intro { margin-bottom: 16px; }
-.share-main .card + .card { margin-top: 14px; }
+.share-main section > .card + .card { margin-top: 14px; }
+.share-main > .card { margin-top: 0; } /* Only one of them is ever there. */
 .share-main > section > .notice { margin-bottom: 16px; }
 .share-tabs { margin-bottom: 20px; }
 .share-tabs button {
   position: relative; flex: 1; min-width: 0; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 99px;
-  background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer;
+  background: none; color: var(--quiet); font: inherit; font-weight: 600; cursor: pointer;
 }
 .share-tabs button:hover { color: var(--text); }
 /* White in both themes, so that every camera can read it. */
@@ -527,7 +546,15 @@ dialog form > .notice { margin-top: 16px; }
 .share-camera { overflow: hidden; border-radius: 26px; background: #000; aspect-ratio: 1; }
 .share-camera video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .share-center { text-align: center; }
-.share-center h1 { overflow-wrap: anywhere; }
+/* What is going on, as a picture above the words */
+.bubble {
+  display: grid; place-items: center; width: 76px; height: 76px; margin: 8px auto 16px; border-radius: 50%; color: var(--link);
+  background: var(--raised); box-shadow: var(--lift), inset 0 1px 0 var(--rim-1);
+}
+.bubble .icon { width: 30px; height: 30px; }
+.bubble[data-tone="ok"] { color: var(--ok); }
+.bubble[data-tone="warn"] { color: var(--warn); }
+.auth .share-center h1 { margin-bottom: 6px; overflow-wrap: anywhere; }
 .share-center > .btn, .share-center > .actions { margin-top: 20px; }
 .share-number { margin: 4px 0 12px; font-size: 56px; font-weight: 700; line-height: 1.2; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
 .share-answer { justify-content: center; }
@@ -564,6 +591,8 @@ dialog form > .notice { margin-top: 16px; }
 /* ---- The pages of a link, with the parts of the Share page ---- */
 .held .share-main p + p { margin-top: 8px; }
 .held .share-main .card > .notice, .held .share-main .card > .btn-block, .held .share-main .card > .actions { margin: 16px 0 0; }
+.held .share-main .card > .btn-block ~ .hint { margin-top: 12px; }
+.held .share-main .card > .btn-block ~ .hint ~ .hint { margin-top: 6px; }
 .held-name { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
 .held-name .icon { color: var(--muted); }
 .held .share-drop .held-name { justify-content: center; }
@@ -579,12 +608,21 @@ dialog form > .notice { margin-top: 16px; }
 .footer .push { margin-left: auto; }
 .auth-footer { width: 100%; text-align: center; }
 
+@media (max-width: 960px) {
+  .tabs a { padding: 8px 12px; }
+  /* With the pages of an administrator there is only room for the picture of the account. */
+  .has-tabs .menu > summary { width: 48px; padding: 0; }
+  .has-tabs .menu > summary #user-name { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .has-tabs .menu > summary .icon ~ .icon { display: none; }
+}
 @media (max-width: 860px) {
   .grid, #advanced-tools > div { grid-template-columns: minmax(0, 1fr); }
   .tabs a .icon { display: none; }
+  .topbar-inner { gap: 8px 10px; }
 }
 @media (max-width: 720px) {
   html { scroll-padding-top: 82px; }
+  html:has(.has-tabs) { scroll-padding-bottom: calc(82px + max(14px, env(safe-area-inset-bottom))); } /* And above the tabs. */
   h1 { font-size: 31px; }
   /* 48px targets and 16px fields (smaller fields make iOS zoom in). */
   .btn, .input, .menu-panel button, .menu-panel a, .sort { min-height: 48px; }
@@ -600,15 +638,16 @@ dialog form > .notice { margin-top: 16px; }
   .footer .push { margin-left: 0; }
   .topbar { top: 8px; width: calc(100% - 20px); margin-top: 8px; }
   .topbar-inner { gap: 4px; min-height: 58px; padding: 5px 5px 5px 12px; }
-  .topbar .brand { flex: 1; gap: 8px; font-size: 15px; }
+  .topbar .brand { flex: 1; min-width: 0; overflow: hidden; gap: 8px; font-size: 15px; white-space: nowrap; }
   .topbar .controls { margin-left: 0; }
   /* The pages of an administrator, where the thumb is, as in the phone app */
-  .tabs { --gap: 5px; position: fixed; z-index: 10; left: 16px; right: 16px; bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; padding: 5px; border-radius: 99px;
+  .tabs { --gap: 5px; position: fixed; z-index: 10; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; padding: 5px; border-radius: 99px;
     background: var(--pane); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass); box-shadow: var(--lift), inset 0 1px 0 var(--rim-3); }
   .tabs a { flex-direction: column; gap: 1px; min-height: 56px; padding: 4px; font-size: 13px; line-height: 1.3; }
   .tabs a .icon { display: block; width: 22px; height: 22px; }
-  .has-tabs .footer { padding-bottom: 92px; }
-  .has-tabs .toasts { bottom: 98px; }
+  .tabs a:focus-visible { outline-offset: -4px; } /* Within the bar, or the page below it would swallow the ring. */
+  .has-tabs .footer { padding-bottom: calc(78px + max(14px, env(safe-area-inset-bottom))); }
+  .has-tabs .toasts { bottom: calc(84px + max(14px, env(safe-area-inset-bottom))); }
   .menu > summary { width: 48px; padding: 0; }
   /* Only the picture. Screen readers still hear the name. */
   .menu > summary #user-name { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
@@ -619,11 +658,15 @@ dialog form > .notice { margin-top: 16px; }
   details.card > summary { margin: -16px; padding: 12px 16px; min-height: 60px; }
   .devices li { flex-wrap: wrap; }
   .devices li .btn { flex: 1 0 100%; }
-  #status-card { flex-direction: column; gap: 2px; min-height: 0; padding: 14px 20px 20px; text-align: center; }
+  #status-card { flex-direction: column; gap: 2px; min-height: 290px; padding: 14px 20px 20px; text-align: center; } /* As high as with all its words. */
   #status-card .status-text { flex: none; width: 100%; }
   #status-card .status-mark { margin: 20px 20px 22px; }
   #status-action { margin-top: 14px; }
   #share-card > .btn, .share-other > .btn { margin-left: 58px; }
+  /* The whole address, because it has to be typed on another device. */
+  .input-group:has(#server-address) { flex-wrap: wrap; }
+  #server-address { flex-basis: 100%; }
+  #copy-address { flex: 1; }
   .platforms { grid-template-columns: minmax(0, 1fr); }
   .toolbar .search { flex: 1 1 140px; max-width: none; }
   .toolbar .push { margin-left: 0; }
@@ -647,7 +690,6 @@ dialog form > .notice { margin-top: 16px; }
   .topbar-inner { gap: 2px; padding-left: 10px; }
   .topbar .brand { gap: 6px; font-size: 14px; }
   .segmented button { min-width: 34px; padding: 0 6px; }
-  #server-address { flex-basis: 100%; }
   .input-group { flex-wrap: wrap; }
   .input-group .btn { flex: 1; }
 }
@@ -687,6 +729,7 @@ dialog form > .notice { margin-top: 16px; }
   .btn, .card, .notice, .badge, .topbar, .menu-panel, .toast, .segmented, .share-tabs, .share-drop, .share-log > li { border: 1px solid; }
   .segmented button[aria-pressed="true"], .tabs a[aria-current="page"], .share-tabs button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -4px; }
   .segmented::before, .share-tabs::before, .tabs::before { display: none; }
-  progress { border: 1px solid; }
+  progress, .tabs { border: 1px solid; }
+  .icon { color: inherit !important; background: none !important; } /* Pictures keep their own colour otherwise, which may be the one behind them. */
   .topbar::before, .menu-panel, dialog, .toast, .tabs { background: Canvas; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

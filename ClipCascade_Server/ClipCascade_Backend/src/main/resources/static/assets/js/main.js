@@ -71,6 +71,11 @@
       return;
     }
     isAdmin = user.role === "ADMIN";
+    try {
+      window.sessionStorage.removeItem("clipcascade.login.tried"); // See login.js: there was no mistake.
+    } catch (error) {
+      // This browser keeps nothing.
+    }
     byId("main-tabs").hidden = !isAdmin;
     document.body.classList.toggle("has-tabs", isAdmin); // On a phone they stand over the end of the page.
     byId("change-username-link").hidden = !isAdmin;
