@@ -4139,9 +4139,10 @@ class Walk:
         open_tab("history")
         scroll()
         for what, on, off, says in (
-                ("battery", ("settings put global low_power 1",), ("settings put global low_power 0",), "battery saver"),
+                ("battery", (), ("settings put global low_power 0",), "battery saver"),
                 ("contrast", ("settings put secure high_text_contrast_enabled 1",), ("settings put secure high_text_contrast_enabled 0",), "high contrast")):
-            shell("dumpsys", "battery", "unplug")
+            if what == "battery":
+                self.battery_saver_on()
             for command in on:
                 adb("shell", command)
             self.glass_says(says)
@@ -4288,8 +4289,7 @@ class Walk:
                 shell("input", "keyevent", "3")
         wait_until(lambda nodes: any(n.text.startswith("Mục số 499.") for n in nodes), "the newest item", 240)
         self.measure_this_app("glass")
-        shell("dumpsys", "battery", "unplug")
-        shell("settings", "put", "global", "low_power", "1")
+        self.battery_saver_on()
         self.glass_says("battery saver")
         self.measure_this_app("plain pane")
         shell("settings", "put", "global", "low_power", "0")
@@ -4299,11 +4299,28 @@ class Walk:
             print(adb("install", "-r", "-d", before, timeout=180).decode(errors="replace").strip()[-200:])
             self.measure_this_app("before")
 
+    def battery_saver_on(self):
+        """Android switches it off again while it still believes in the charger, so it is asked until it says yes."""
+        for _ in range(4):
+            shell("dumpsys", "battery", "unplug")
+            time.sleep(2)
+            shell("settings", "put", "global", "low_power", "0")
+            shell("settings", "put", "global", "low_power", "1")
+            time.sleep(3)
+            said = re.findall(r"ClipLook: (.*)", adb("logcat", "-d", "-s", "ClipLook").decode(errors="replace"))
+            states = re.findall(r"(?m)^\s*((?:Battery saver is currently|mPowerSave|mIsPowerSaveMode|mLowPowerModeEnabled|Enabled)\b.*)$",
+                                shell("dumpsys", "power") + shell("dumpsys", "uimode"))
+            print("battery saver, Android says:", states[:4], "the app says:", said[-1:])
+            # Once Android says so there is no second try: then the app has to know it as well, see glass_says().
+            if any(re.search(r"\bON\b|=\s*true\b", state) for state in states) or said and "battery saver" in said[-1]:
+                return
+
     def every_tap_on_a_tab_arrives(self):
         """One after the other, also over a list that goes on behind the tabs."""
         places = {tab: find_tab(tab).center for tab in ("home", "history", "settings")}
         titles = {t("tab.home"): "home", t("history.title"): "history", t("settings.title"): "settings"}
-        for tab in ("home", "history", "settings", "history", "home", "settings") * 2:
+        # From another page each time: the same one stays where it was scrolled to.
+        for tab in ("settings", "home", "history", "settings", "history", "home") * 2:
             shell("input", "tap", *map(str, places[tab]))
             time.sleep(1.2)
             first = next((n.text or n.label for n in read_nodes() if n.package == APP and n.part == "page" and (n.text or n.label)), None)
