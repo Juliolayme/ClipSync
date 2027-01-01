@@ -683,7 +683,7 @@ class HeldLinksTests {
     void whenLinksAreOffTheyStayButDoNothing() throws IOException {
         start(RECORD);
         String id = smallLink(DAY, 0);
-        String inbox = inbox(DAY, RECORD);
+        String inbox = inbox(DAY, 1000);
         String ticket = links.download(id);
         HeldLinks off = new HeldLinks(false, held, () -> 0);
         assertFalse(off.isOn());
