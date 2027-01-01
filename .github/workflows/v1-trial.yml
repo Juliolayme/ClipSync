@@ -5,7 +5,7 @@ name: V1 trial kit
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/licences]
+    branches: [feat/v1-app, feat/next3]
     paths:
       - "docs/v1/trial/**"
       - "scripts/v1/trial/**"

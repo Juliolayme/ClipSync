@@ -22,8 +22,8 @@ Từ 01/01/2027, mỗi lần dựng gói thì máy tự liệt kê mọi phần 
 
 | Gói | Số phần | Số giấy phép khác nhau về câu chữ | Dung lượng chữ |
 |---|---|---|---|
-| App Windows | 155 | 108 | 810 KB |
-| App Android | 219 | 102 | 320 KB |
+| App Windows | 155 | 109 | 811 KB |
+| App Android | 219 | 102 | 312 KB |
 | Máy chủ | 114 | 59 | 343 KB |
 
 Số đo ngày 01/01/2027, sẽ đổi theo từng bản.
@@ -66,7 +66,7 @@ Mỗi thư viện là một tệp `.jar` nguyên vẹn nằm trong tệp `.jar` 
 | Hibernate ORM | LGPL-2.1 trở lên | Tệp `.jar` riêng, không sửa | Gọi qua Spring Data |
 | H2, cơ sở dữ liệu | MPL-2.0 hoặc EPL-1.0 | Tệp `.jar` riêng, không sửa | Được chọn một trong hai |
 | Logback | EPL-1.0 hoặc LGPL-2.1 | Hai tệp `.jar` riêng, không sửa | Được chọn một trong hai |
-| AspectJ | EPL-2.0, có phần BSD-3-Clause và Apache-1.1 | Tệp `.jar` riêng, không sửa | Không thấy lựa chọn nào khác ngoài EPL-2.0 |
+| AspectJ | EPL-2.0, có phần BSD-3-Clause và Apache-1.1 | Tệp `.jar` riêng, không sửa | Tệp giấy phép đi kèm không nêu lựa chọn nào khác ngoài EPL-2.0. Phần BCEL bên trong theo Apache-1.1 |
 | Jakarta Annotations, Jakarta Transactions | EPL-2.0 hoặc GPL-2.0 kèm Classpath Exception | Tệp `.jar` riêng, không sửa | Được chọn một trong hai |
 | Jakarta Persistence | EPL-2.0 hoặc BSD-3-Clause | Tệp `.jar` riêng, không sửa | Được chọn một trong hai |
 | JNA | Apache-2.0 hoặc LGPL-2.1 trở lên | Hai tệp `.jar` riêng, không sửa | Được chọn một trong hai |
@@ -125,7 +125,7 @@ Trong câu chữ trên có ba việc khác nhau: cho người khác **dùng máy
 10. Thuê Amazon chạy máy chủ có phải là đưa bản chương trình cho Amazon theo mục 2 không?
 
 **Thư viện**
-11. Có thư viện mang LGPL, MPL hoặc EPL trong máy chủ và app, gói thành một tệp (bảng ở mục 2). Cần làm thêm gì khi giao cho người khác, và có thư viện nào không đi cùng GPL-3.0 được? Nhất là AspectJ (EPL-2.0) và thư viện chạy của Microsoft.
+11. Có thư viện mang LGPL, MPL hoặc EPL trong máy chủ và app, gói thành một tệp (bảng ở mục 2). Cần làm thêm gì khi giao cho người khác, và có thư viện nào không đi cùng GPL-3.0 được? Nhất là AspectJ (EPL-2.0, có phần theo Apache-1.1) và thư viện chạy của Microsoft.
 12. FFmpeg, x264 và x265 trong app Windows là GPL. Chỉ ghi địa chỉ mã nguồn của dự án PyAV thì đã đủ "Corresponding Source" ở mục 6 chưa, hay phải tự giữ một bản mã nguồn?
 13. Nếu sau này có một bản app Windows theo giấy phép khác GPL, thì có được giữ bộ FFmpeg này không, hay phải thay bằng bản dựng khác hoặc bỏ hẳn?
 14. Hai bộ nén H.264 và H.265 có liên quan tới bằng sáng chế video. Kèm chúng trong gói mà không dùng tới thì có phải xin phép ai không?
