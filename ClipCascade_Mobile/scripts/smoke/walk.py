@@ -270,8 +270,18 @@ def print_nodes(nodes):
             print(list(node.box), node.kind, repr(node.text or node.label))
 
 
+def screen_bytes(*options):
+    """What is on the screen. A busy emulator sometimes answers with nothing."""
+    for _ in range(5):
+        taken = adb("exec-out", "screencap", *options)
+        if len(taken) > 1000:
+            return taken
+        time.sleep(2)
+    fail("The phone gives no picture of its screen")
+
+
 def pixels(points):
-    raw = adb("exec-out", "screencap")
+    raw = screen_bytes()
     width, height = struct.unpack("<II", raw[:8])
     header = len(raw) - width * height * 4
     return [tuple(raw[header + (y * width + x) * 4:][:3]) for x, y in ((x % width, y % height) for x, y in points)]
@@ -279,7 +289,7 @@ def pixels(points):
 
 def print_screen():
     """A small picture of the screen in the log, for what no text tells."""
-    raw = adb("exec-out", "screencap")
+    raw = screen_bytes()
     width, height = struct.unpack("<II", raw[:8])
     header = len(raw) - width * height * 4
     rows = b"".join(b"\0" + b"".join(raw[header + (y * width + x) * 4:][:3] for x in range(0, width - 3, 4)) for y in range(0, height - 3, 4))
@@ -373,7 +383,7 @@ def screen(name, theme=None, layout=True):
     if SDK < 30:  # Nothing here can tell where these versions draw their own bars, and they have no dark mode to switch on.
         theme, layout = None, False
     with open(OUT / f"{name}.png", "wb") as image:
-        image.write(adb("exec-out", "screencap", "-p"))
+        image.write(screen_bytes("-p"))
     nodes = read_nodes()
     print(f"=== {name}")
     print_nodes(nodes)
@@ -3028,13 +3038,13 @@ class Walk:
         Chrome's own input here. Nobody can press the buttons of its window for choosing a place on this machine, so a
         stand-in answers for that window; web-tests/save_dialog_check.py uses the real one, on Windows."""
         browser = self.browser
-        picture = self.files / "ảnh màn hình.png"
-        picture.write_bytes(adb("exec-out", "screencap", "-p"))
-        digests = {picture.name: hashlib.sha256(picture.read_bytes()).hexdigest()}
+        shown = self.files / "ảnh màn hình.png"
+        shown.write_bytes(screen_bytes("-p"))
+        digests = {shown.name: hashlib.sha256(shown.read_bytes()).hexdigest()}
         large, digests["phim 50 MB.bin"] = self.make_file("phim 50 MB.bin", 50 * 1024 * 1024)
         saved = """(async () => { const file = await (await (await navigator.storage.getDirectory()).getFileHandle(%s)).getFile();
             return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join(''); })()"""
-        for file in (picture, large):
+        for file in (shown, large):
             digest = digests[file.name]
             open_tab("share")
             browser.choose(file)
