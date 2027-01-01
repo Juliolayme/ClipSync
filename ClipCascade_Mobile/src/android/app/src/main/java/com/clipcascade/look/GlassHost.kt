@@ -41,7 +41,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         private set
 
     private val panes = LinkedHashSet<PaneView>()
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val area = RectF()
 
     private val settings = object : ContentObserver(Handler(Looper.getMainLooper())) {

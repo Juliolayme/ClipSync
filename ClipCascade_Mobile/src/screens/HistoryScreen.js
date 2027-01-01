@@ -350,7 +350,7 @@ const styles = StyleSheet.create({
   behind: {display: 'none'},
   // With large text the button goes below the words.
   header: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', marginTop: 6, marginLeft: 4, columnGap: 12},
-  headerText: {flexGrow: 1, flexShrink: 1, flexBasis: 200},
+  headerText: {flexGrow: 1, flexShrink: 1, flexBasis: 240},
   group: {marginTop: 14, marginHorizontal: 4},
   medium: {fontWeight: '500'},
   middle: {textAlign: 'center'},

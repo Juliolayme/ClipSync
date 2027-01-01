@@ -135,6 +135,7 @@ export default function SignInScreen({
         {busy && making && <Body muted accessibilityLiveRegion="polite" style={styles.making}>{t('newKey.making')}</Body>}
       </Card>
       <TextButton
+        onWall
         label={t('login.advanced')}
         icon={advanced ? 'down' : 'chevron'}
         onPress={() => setAdvanced(value => !value)}
@@ -142,7 +143,7 @@ export default function SignInScreen({
       />
       {advanced && (
         <>
-          <Small>{t('login.advancedHelp')}</Small>
+          <Small style={styles.making}>{t('login.advancedHelp')}</Small>
           <SecuritySettings settings={settings} />
           <ClipboardSettings settings={settings} />
           <NotificationSettings settings={settings} />

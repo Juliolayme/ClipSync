@@ -3,7 +3,7 @@
 import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
-import {Body, Button, Card, PageHeader, Screen, Small, TextButton} from '../components/ui';
+import {Body, Button, Card, PageHeader, Pair, Screen, Small, TextButton} from '../components/ui';
 import {CurrentTransfers, TransferList} from '../components/transfers';
 import {
   describeFiles, forgetFiles, pickFiles, pickFolder, sendFiles, sendFolder, stopCounting, takeShared,
@@ -163,22 +163,24 @@ export default function SendFilesScreen({sharing, toDevices, onByCode, onBack, n
 
       {text === null && <Card title={t('share.filesTitle')}>
         {files.length > 0 ? <ChosenFiles files={files} /> : folder ? <ChosenFolder folder={folder} /> : <Body muted>{t('share.filesText')}</Body>}
-        <Button
-          kind={chosen ? 'plain' : 'accent'}
-          icon="file"
-          label={reading ? t('share.reading') : files.length ? t('share.pickOthers') : t('share.pick')}
-          busy={reading}
-          disabled={busy}
-          onPress={() => choose(pickFiles)}
-        />
-        <Button
-          icon="folder"
-          label={counted === null ? t(folder ? 'share.pickOtherFolder' : 'share.pickFolder')
-            : counted > 0 ? t('share.countingSoFar', {count: counted}) : t('share.counting')}
-          busy={counted !== null}
-          disabled={busy}
-          onPress={chooseFolder}
-        />
+        <Pair>
+          <Button
+            kind={chosen ? 'plain' : 'accent'}
+            icon="file"
+            label={reading ? t('share.reading') : files.length ? t('share.pickOthers') : t('share.pick')}
+            busy={reading}
+            disabled={busy}
+            onPress={() => choose(pickFiles)}
+          />
+          <Button
+            icon="folder"
+            label={counted === null ? t(folder ? 'share.pickOtherFolder' : 'share.pickFolder')
+              : counted > 0 ? t('share.countingSoFar', {count: counted}) : t('share.counting')}
+            busy={counted !== null}
+            disabled={busy}
+            onPress={chooseFolder}
+          />
+        </Pair>
         {counted !== null && <TextButton label={t('common.cancel')} onPress={stopCounting} />}
       </Card>}
 

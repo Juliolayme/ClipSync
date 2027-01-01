@@ -116,6 +116,7 @@ export default function SettingsScreen({
       <NotificationSettings settings={settings} />
 
       <TextButton
+        onWall
         label={t('settings.advanced')}
         icon={advancedOpen ? 'down' : 'chevron'}
         accessibilityState={{expanded: advancedOpen}}

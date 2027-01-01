@@ -210,7 +210,7 @@ function OtherApps() {
         icon="chevron"
         accessibilityState={{expanded: open}}
         onPress={() => setOpen(true)}
-        style={styles.gap}
+        onWall
       />
       {open && (
         <Sheet title={t('send.hintTitle')} opener={opener} onClose={() => setOpen(false)}>

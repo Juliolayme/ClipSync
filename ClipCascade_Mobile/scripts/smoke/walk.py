@@ -4164,6 +4164,13 @@ class Walk:
                              ("gpu 50%", r"50th gpu percentile: (\d+)ms"), ("gpu 95%", r"95th gpu percentile: (\d+)ms")):
             found = re.search(pattern, report)
             values[key] = found.group(1) if found else "-"
+        # How that is divided for the last frames: the app's own work, which is the same on a phone, and the drawing.
+        rows = [line.split(",") for line in shell("dumpsys", "gfxinfo", APP, "framestats").splitlines() if line.count(",") > 12]
+        heads = next((row for row in rows if "IntendedVsync" in row), None)
+        frames = [dict(zip(heads, map(int, row))) for row in rows if heads and row[0] == "0" and len(row) == len(heads)]
+        for key, start, end in (("app ms", "HandleInputStart", "SyncQueued"), ("recording ms", "DrawStart", "SyncQueued"), ("drawing ms", "IssueDrawCommandsStart", "FrameCompleted")):
+            spent = sorted((frame[end] - frame[start]) / 1e6 for frame in frames)
+            values[key] = f"{spent[len(spent) // 2]:.1f} (90%: {spent[len(spent) * 9 // 10]:.1f})" if spent else "-"
         memory = shell("dumpsys", "meminfo", APP)
         for key, pattern in (("PSS MB", r"TOTAL PSS:\s+(\d+)"), ("Graphics MB", r"Graphics:\s+(\d+)"), ("Java MB", r"Java Heap:\s+(\d+)"), ("Native MB", r"Native Heap:\s+(\d+)")):
             found = re.search(pattern, memory)

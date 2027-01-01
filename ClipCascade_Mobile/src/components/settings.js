@@ -92,17 +92,15 @@ function DownloadFolder({folder, disabled}) {
 export function ClipboardSettings({settings}) {
   const t = useT();
   return (
-    <>
-      <Group title={t('settings.clipboard')}>
-        {preference(settings, 'send_clipboard', 'send', t('settings.send'), t('settings.sendHelp'))}
-        {preference(settings, 'receive_clipboard', 'copy', t('settings.receive'), t('settings.receiveHelp'))}
-        {preference(settings, 'enable_image_sharing', 'image', t('settings.images'))}
-        {preference(settings, 'enable_file_sharing', 'file', t('settings.files'))}
-        <SizeLimit limit={settings.limit} disabled={settings.disabled} />
-        <DownloadFolder folder={settings.folder} disabled={settings.disabled} />
-      </Group>
-      <Small style={styles.note}>{t('settings.sensitiveNote')}</Small>
-    </>
+    <Group title={t('settings.clipboard')}>
+      {preference(settings, 'send_clipboard', 'send', t('settings.send'), t('settings.sendHelp'))}
+      {preference(settings, 'receive_clipboard', 'copy', t('settings.receive'), t('settings.receiveHelp'))}
+      {preference(settings, 'enable_image_sharing', 'image', t('settings.images'))}
+      {preference(settings, 'enable_file_sharing', 'file', t('settings.files'))}
+      <SizeLimit limit={settings.limit} disabled={settings.disabled} />
+      <DownloadFolder folder={settings.folder} disabled={settings.disabled} />
+      <RowBlock help={t('settings.sensitiveNote')} />
+    </Group>
   );
 }
 
@@ -128,24 +126,22 @@ export function FileSharingSettings({settings, sharing}) {
     );
   }
   return (
-    <>
-      <Group title={t('settings.sharing')}>
-        {preference(settings, 'receive_files', 'folder', t('settings.receiveFiles'), t('settings.receiveFilesHelp'))}
-        <RowBlock>
-          <Field
-            label={t('settings.deviceName')}
-            help={t('settings.deviceNameHelp')}
-            value={name}
-            placeholder={sharing.model}
-            maxLength={64}
-            returnKeyType="done"
-            onChangeText={setName}
-            onEndEditing={() => save.current()}
-          />
-        </RowBlock>
-      </Group>
-      <Small style={styles.note}>{t('settings.receivedFolder', {folder: folderLabel(settings.folder.uri)})}</Small>
-    </>
+    <Group title={t('settings.sharing')}>
+      {preference(settings, 'receive_files', 'folder', t('settings.receiveFiles'), t('settings.receiveFilesHelp'))}
+      <RowBlock>
+        <Field
+          label={t('settings.deviceName')}
+          help={t('settings.deviceNameHelp')}
+          value={name}
+          placeholder={sharing.model}
+          maxLength={64}
+          returnKeyType="done"
+          onChangeText={setName}
+          onEndEditing={() => save.current()}
+        />
+      </RowBlock>
+      <RowBlock help={t('settings.receivedFolder', {folder: folderLabel(settings.folder.uri)})} />
+    </Group>
   );
 }
 
@@ -226,6 +222,5 @@ export function SecuritySettings({settings}) {
 }
 
 const styles = StyleSheet.create({
-  note: {marginTop: 8, marginHorizontal: 4},
   actions: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 16},
 });

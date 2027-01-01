@@ -171,8 +171,14 @@ export function BigButton({label, help, icon, onPress, accent = false, busy = fa
   );
 }
 
-// A quieter action inside a card or at the end of a form.
-export function TextButton({label, onPress, danger, muted, disabled, icon, before, style, ...props}) {
+// Two buttons beside each other, or below when there is no room for that.
+export function Pair({children}) {
+  return <View style={styles.pair}>{children.map((child, index) => <View key={index} style={styles.half}>{child}</View>)}</View>;
+}
+
+// A quieter action inside a card or at the end of a form. `onWall`: outside of any tile. Then it gets
+// one of its own, because the wall is too deep in places for words in colour.
+export function TextButton({label, onPress, danger, muted, disabled, icon, onWall = false, style, ...props}) {
   const theme = useTheme();
   const color = danger ? theme.danger : muted ? theme.muted : theme.link;
   return (
@@ -181,10 +187,10 @@ export function TextButton({label, onPress, danger, muted, disabled, icon, befor
       accessibilityState={{disabled: !!disabled}}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.textButton, disabled && styles.off, style]}
+      style={[styles.textButton, onWall && styles.onWall, disabled && styles.off, style]}
       {...props}
     >
-      {before && <Icon name={before} color={color} size={18} />}
+      {onWall && <Pane corner={SHAPE.round} style={StyleSheet.absoluteFill} />}
       <Text style={[styles.letters, styles.buttonText, styles.textButtonLabel, {color}]}>{label}</Text>
       {icon && <Icon name={icon} color={color} size={18} />}
     </Press>
@@ -418,7 +424,7 @@ export function Choices({label, options, value, onChange}) {
             android_ripple={{color: theme.hover}}
             style={[styles.choice, {backgroundColor: checked ? theme.raised : theme.inset, borderColor: checked ? theme.link : 'transparent'}]}
           >
-            <Text style={[styles.letters, styles.buttonText, {color: checked ? theme.link : theme.text}]}>{option.label}</Text>
+            <Text style={[styles.letters, styles.buttonText, {color: checked && !theme.dark ? theme.link : theme.text}]}>{option.label}</Text>
           </Pressable>
         );
       })}
@@ -548,6 +554,9 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     maxWidth: '100%',
   },
+  onWall: {marginTop: 16, paddingLeft: 18, paddingRight: 14},
+  pair: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 10},
+  half: {flexGrow: 1, flexBasis: 145},
   textButtonLabel: {textAlign: 'left', marginHorizontal: 4, marginLeft: 0},
   iconButton: {minWidth: TOUCH, minHeight: TOUCH, alignItems: 'center', justifyContent: 'center'},
   round: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},
