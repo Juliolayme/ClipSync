@@ -125,10 +125,15 @@ jobs:
           mkdir -p "$phone"
           cp ClipCascade_Mobile/src/android/reading/licences/* "$phone/"
           cp ClipCascade_Desktop/src/tessdata/LICENSE "$phone/apache-2.0.txt"
-          # The same texts have to be inside the phone's app.
-          for text in README.txt leptonica.txt apache-2.0.txt; do
-            unzip -p "$kit/ClipCascade.apk" "assets/reading/licences/$text" | cmp - <(tr -d '\r' < "$phone/$text")  # Git on Windows adds \r.
-          done
+          # The same texts have to be inside the phone's app. Git on Windows changes the ends of lines.
+          python - "$kit/ClipCascade.apk" "$phone" <<'END'
+          import pathlib, sys, zipfile
+          app, folder = zipfile.ZipFile(sys.argv[1]), pathlib.Path(sys.argv[2])
+          for name in ("README.txt", "leptonica.txt", "apache-2.0.txt"):
+              inside = app.read(f"assets/reading/licences/{name}")
+              assert inside and inside.splitlines() == (folder / name).read_bytes().splitlines(), name
+          print("The phone's app has the same licences inside.")
+          END
           jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
             --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$kit/May chu/runtime"
           du -sh "$kit"/* "$kit/May chu"/*
