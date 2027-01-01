@@ -39,6 +39,9 @@ class MainApplication : Application(), ReactApplication {
   override fun onCreate() {
     super.onCreate()
     if (AndroidReadingService.isItsProcess()) return
+    // Android 8 can make this only on a thread like this one and keeps it. React asks for it on another
+    // thread first, and the app would end right after its start.
+    getSystemService(CLIPBOARD_SERVICE)
     AndroidHomeServer.install(this)
     ServerTls.install()
     SoLoader.init(this, OpenSourceMergedSoMapping)
