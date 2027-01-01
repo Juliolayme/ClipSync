@@ -40,6 +40,7 @@ What happens:
 - **Không phải nội dung nhạy cảm** in the menu: this item is then like any other, and stays so when copied again.
 - The words say "có thể là" / "may be". The screen does not promise to find everything, and says what it cannot do: remove what was pasted elsewhere or already arrived on another device.
 - Not run: text from pictures on its own, and nothing of it goes to a log beyond the kind.
+- Text read from a picture is shown to who asked and not kept when it may be sensitive (D266). On the phone a text of more than 4,000 characters is looked at for this too, in parts, because nothing is hidden or deleted for it. A text that was kept under **Như nội dung khác** is forgotten when it is read again under another choice. While such a text is on the screen, Android keeps no picture of it for the recent apps (D275).
 - On Android, when our app writes such a text to the clipboard it sets the system's own "sensitive" hint.
 - The marks that exist (Windows markers, D30, Android's hint, "only on this device", programs that are not synced, pause) come first and stay as they are.
 
@@ -63,6 +64,7 @@ Measured for the desktop with 1,000 items, from the key to the rows on the scree
 - Holds: version, system, language, the switches of the settings by name from an allow list, connection state and the last kinds of error with times, whether permissions are given, free room in steps, the log of the app passed through a filter.
 - Never holds: clipboard content or names of files, snippets, account or device names, server address (only http/https, home network or not, port default or not), IP addresses, tokens, keys, paths with the user's name. Built from an allow list, and the log filter removes addresses, long hexadecimal and base64 runs, e-mail addresses, home paths. Test with planted secrets in every field: none may come out.
 - Nothing is sent anywhere by the app.
+- Phone: also from the sign-in screen, because somebody who cannot sign in needs it most. The last errors then say why signing in failed (`signIn.refused`, `code.expired`), and the server is described from what stands in the form.
 
 ## Everywhere
 

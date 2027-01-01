@@ -675,6 +675,30 @@ def too_many_attempts(port):
     screen("login-error-locked", "light")
 
 
+def a_fault_report_without_a_sign_in():
+    """For somebody who cannot get in, which is when it is needed most."""
+    sign_in("10.0.2.2:9", "wrong-password", t("login.error.refused"))
+    hide_keyboard()
+    button = reveal(t("report.open"))
+    screen("login-report", "light")
+    print_screen()
+    tap_node(button)
+    wait_for(t("report.all"), timeout=40)
+    report = next(n.text for n in read_nodes() if n.text.startswith("== "))
+    print(report)
+    if " signIn.refused\n" not in report or t("report.place.home") not in report:
+        problem("The report does not say why signing in failed, or what kind of server it was")
+    for secret in ("10.0.2.2", "admin", "wrong-password"):
+        if secret in report:
+            problem(f"In the report: {secret}")
+    shell("input", "keyevent", "4")
+    wait_gone(t("report.all"))
+    scroll(down=False)
+    wait_for(t("login.title"))
+    if not any(n.kind == "EditText" and "10.0.2.2:9" in n.text for n in read_nodes()):
+        problem("The form was emptied by looking at the report")
+
+
 def copy_elsewhere(value, sensitive=False):
     tag = str(int(time.time() * 1000))
     shell("am", "start", "-n", f"{APP}.cliphelper/.ClipHelper", "--es", "text", value, "--es", "tag", tag,
@@ -5349,17 +5373,20 @@ class Walk:
             shell("input", "keyevent", "4")
             wait_gone(t("read.title"))
 
-    def ask_for_the_text(self, called):
+    def choose_for_the_picture(self, called, choice):
         open_tab("history")
         row = reveal(called)
-        below = [n for n in read_nodes() if n.text == t("history.readPicture") and 0 < n.center[1] - row.center[1] < 450]
+        below = [n for n in read_nodes() if n.text == t(choice) and 0 < n.center[1] - row.center[1] < 450]
         if not below:  # Not unfolded yet. Another row may be, so this only looks for what belongs to this one.
             self.more_of(called)
             row = reveal(called)
-            below = [n for n in read_nodes() if n.text == t("history.readPicture") and 0 < n.center[1] - row.center[1] < 450]
+            below = [n for n in read_nodes() if n.text == t(choice) and 0 < n.center[1] - row.center[1] < 450]
         if not below:
-            fail("There is no button to get the text from the picture")
+            fail(f"The picture has no button: {t(choice)}")
         tap_node(below[0])
+
+    def ask_for_the_text(self, called):
+        self.choose_for_the_picture(called, "history.readPicture")
         wait_for(t("read.title"))
 
     def text_read(self, timeout=40):
@@ -5549,6 +5576,107 @@ class Walk:
         if self.readers():
             problem("What was read before is read again")
         shell("input", "keyevent", "4")
+
+    def a_sheet_arrives(self, lines, size):
+        """A white picture with these lines. Returns its name in the history."""
+        import io
+
+        import pictures
+        from PIL import Image, ImageDraw
+
+        self.leave_the_text()
+        sheet = Image.new("RGB", (900, 100 + len(lines) * size * 3 // 2), "white")
+        for number, line in enumerate(lines):
+            ImageDraw.Draw(sheet).text((50, 50 + number * size * 3 // 2), line, font=pictures.font("ui", size), fill="black")
+        with io.BytesIO() as file:
+            sheet.save(file, "PNG")
+            self.peer.send(file.getvalue(), "image")
+        open_tab("history")
+        called = t("history.imageSize", width=sheet.width, height=sheet.height)
+        wait_for(called, timeout=40)
+        return called
+
+    def a_code_on_a_picture_is_shown_and_not_kept(self):
+        as_root()
+        before = {name for name in self.history_files() if name.endswith(".txt")}
+        called = self.a_sheet_arrives([f"Mã OTP của bạn là {self.digits}.", "Không chia sẻ cho ai."], 56)
+        self.ask_for_the_text(called)
+        if self.digits not in (read := self.text_read()):
+            fail(f"The code was not read: {read!r}")
+        # Android's own picture of the app, for the list of recent apps, is to be empty then.
+        shell("input", "keyevent", "3")
+        time.sleep(3)
+        shell("input", "keyevent", "187")
+        time.sleep(3)
+        print_screen()
+        self.says_nothing(read_nodes(), "the recent apps")
+        shell("input", "keyevent", "3")
+        time.sleep(1)
+        launch()
+        if self.digits not in self.text_read():
+            problem("The text of the picture is gone after a look at another app")
+        self.leave_the_text()
+        self.says_nothing(read_nodes(), "the list, with the picture")
+        enter(t("history.search"), self.digits)
+        hide_keyboard()
+        wait_for(t("history.noMatchTitle"))
+        tap_node(reveal(t("history.clearSearch")))
+        hide_keyboard()
+        if {name for name in self.history_files() if name.endswith(".txt")} != before:
+            problem("There is a new file with a text")
+        # What is copied from there is hidden like any other copy.
+        self.ask_for_the_text(called)
+        self.text_read()
+        tap_node(reveal(t("read.copy")))
+        wait_for(t("sensitive.kind.otp"))
+        if not is_marked_for_android():
+            problem("Android was not told that the text of the picture is sensitive")
+        self.says_nothing(read_nodes(), "the copy of the text")
+        launch()
+
+    def a_picture_goes_with_its_text(self):
+        """Filter and search together, then deleted, brought back, and deleted for good."""
+        as_root()
+        before = set(self.history_files())
+        # More letters than the list itself holds.
+        called = self.a_sheet_arrives([f"Dòng số {number}: gạo, nước mắm và đường trắng" for number in range(1, 41)], 32)
+        self.ask_for_the_text(called)
+        read = self.text_read(timeout=60)
+        self.leave_the_text()
+        its_files = set(self.history_files()) - before
+        print(len(read), "letters,", len(its_files), "files")
+        if sorted(name.rsplit(".", 1)[1] for name in its_files) != ["img", "thumb", "txt"]:
+            problem(f"Not a picture, its preview and its text: {its_files}")
+        tap_node(reveal(t("filter.image")))
+        enter(t("history.search"), "dong so 39")  # Only the file holds that.
+        hide_keyboard()
+        reveal(called)
+        tap_node(reveal(t("history.clearSearch")))
+        hide_keyboard()
+        shell("settings", "put", "secure", "accessibility_interactive_ui_timeout_ms", "30000")
+        try:
+            for name in ("home", "history"):  # The time is asked for when the list opens.
+                open_tab(name)
+            self.choose_for_the_picture(called, "history.delete")
+            tap_node(wait_for(t("history.undo")))
+            reveal(called)
+            self.ask_for_the_text(called)
+            if self.text_read(timeout=8) != read or self.readers():
+                problem("A picture that was brought back has lost its text")
+            self.leave_the_text()
+            self.choose_for_the_picture(called, "history.delete")
+            wait_for(t("history.undo"))
+            shell("input", "keyevent", "3")  # Leaving the app ends the time for it.
+            time.sleep(4)
+            if left := its_files & set(self.history_files()):
+                problem(f"Files of a deleted picture are left: {left}")
+        finally:
+            shell("settings", "put", "secure", "accessibility_interactive_ui_timeout_ms", "8000")
+        launch()
+        open_tab("history")
+        if find(read_nodes(), called) or find(read_nodes(), t("history.undo")):
+            problem("A deleted picture is still in the list")
+        tap_node(reveal(t("filter.all")))
 
     def the_pictures_of_the_trial(self):
         """All 40 with the code and the library of the installed app, outside of it: judged like the desktop app's."""
@@ -5939,6 +6067,8 @@ class Walk:
         nothing_on_it_and_too_large,
         a_reader_that_dies_or_is_stopped_harms_nobody,
         what_was_read_is_kept_and_not_readable,
+        a_code_on_a_picture_is_shown_and_not_kept,
+        a_picture_goes_with_its_text,
         the_pictures_of_the_trial,
     ]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
@@ -5984,6 +6114,9 @@ if len(sys.argv) > 3:
         run_step("an unprotected address is questioned", unprotected_address_is_questioned)
         launch()
         run_step("too many attempts", lambda: too_many_attempts(server_port))
+    if part == "more":
+        launch()
+        run_step("a fault report without a sign-in", a_fault_report_without_a_sign_in)
     launch()
     Walk(server_port, admin_password).run(part)
 print("\n##### end", flush=True)
