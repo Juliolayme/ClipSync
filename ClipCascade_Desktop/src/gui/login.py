@@ -11,6 +11,7 @@ import i18n
 from account import notes
 from account.sign_in import CANCELLED, FIRST_ON_HTTP, NEW_PASSWORD, OLDER_WAY, Question
 from i18n import t
+from utils import sensitive
 from utils.window_manager import center_window
 from utils.login_errors import normalize_server_url
 from core.config import Config
@@ -395,6 +396,8 @@ class LoginForm(GuiWindow):
             self._check(self.hotkey_var, t("history_hotkey", hotkey=self._hotkey), "help_hotkey")
             self._check(self.plain_hotkey_var, t("plain_hotkey", hotkey=self._plain_hotkey), "help_plain_hotkey")
 
+        self._sensitive_setting()
+
         self._group("group_sharing")
         self.send_box = self._flag("send_clipboard", "send_clipboard", "help_send")
         self.programs_row = ttk.Frame(self.extra_frame)
@@ -543,6 +546,21 @@ class LoginForm(GuiWindow):
         ).pack(anchor="w")
         self._show_limit_state()
         Tooltip(self.theme, [label_widget, self.local_clipboard_size_entry, unit_box], t("help_size_limit"))
+
+    def _sensitive_setting(self):
+        self._setting_label("sensitive_setting")
+        box = self.sensitive_box = ttk.Combobox(
+            self.extra_frame, state="readonly", font=self.theme.body,
+            values=[t(f"sensitive_choice.{choice}") for choice in sensitive.CHOICES])
+        box.current(sensitive.CHOICES.index(sensitive.choice(self.config)))
+        box.pack(fill="x")
+        box.bind("<<ComboboxSelected>>", lambda event: self._save_preference(
+            sensitive.FIELD, sensitive.CHOICES[box.current()]))
+        self._keep_wheel_for_scrolling(box)
+        ttk.Label(
+            self.extra_frame, text=t("sensitive_limits"), style="Muted.TLabel", justify="left",
+            wraplength=self.theme.px(self.CONTENT_WIDTH - 30),
+        ).pack(anchor="w", pady=(self.theme.px(4), 0))
 
     def _language_setting(self):
         self._setting_label("language")

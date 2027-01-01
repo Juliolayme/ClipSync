@@ -289,7 +289,7 @@ class TestTrayMenu(unittest.TestCase):
             "Thêm điện thoại…", "Link của tôi…", "Thiết bị đang đăng nhập…", "Ngôn ngữ", "Trợ giúp", "Đăng xuất và thoát", "Thoát"])
         self.assertEqual(self.default(), ["Lịch sử sao chép…"])
         for name in ("Nội dung tôi chép", "Tạm dừng"):
-            self.assertLessEqual(len(list(next(row for row in self.rows() if row.text == name).submenu)), 5)
+            self.assertLessEqual(len(list(next(row for row in self.rows() if row.text == name).submenu)), 6)
 
     def test_pausing(self):
         self.with_pause()

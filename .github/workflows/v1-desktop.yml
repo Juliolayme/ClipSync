@@ -2,13 +2,14 @@ name: V1 Desktop
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/hold, feat/links-last]
+    branches: [feat/v1-app, feat/next3, feat/hold, feat/links-last, feat/more-desktop]
     paths:
       - "ClipCascade_Desktop/**"
       - "docs/v1/find_vectors.json"
       - "docs/v1/held_vectors.json"
       - "docs/v1/keys_vectors.json"
       - "docs/v1/pins_vectors.json"
+      - "docs/v1/sensitive_*.json"
       - "docs/v1/common_passwords.txt"
       # What is bold in there has to be on a screen, see test_v1_i18n.py.
       - "docs/v1/trial/*.md"
@@ -68,14 +69,14 @@ jobs:
         run: |
           run=""; if [ "$RUNNER_OS" = "Linux" ]; then run='xvfb-run -a -s "-screen 0 1280x900x24 -dpi 96"'; fi
           # A stuck window prints where it is stuck instead of using up the time limit.
-          eval "$run python -m pytest -v -s -o faulthandler_timeout=90 -o faulthandler_exit_on_timeout=true ClipCascade_Desktop/src/tests/test_v1_ui.py ClipCascade_Desktop/src/tests/test_v1_ui_group1.py ClipCascade_Desktop/src/tests/test_v1_ui_account.py"
+          eval "$run python -m pytest -v -s -o faulthandler_timeout=90 -o faulthandler_exit_on_timeout=true ClipCascade_Desktop/src/tests/test_v1_ui.py ClipCascade_Desktop/src/tests/test_v1_ui_group1.py ClipCascade_Desktop/src/tests/test_v1_ui_group5.py ClipCascade_Desktop/src/tests/test_v1_ui_account.py"
       - name: The same windows at 150% display scaling
         if: runner.os == 'Linux'
         env:
           CLIPCASCADE_SCREENSHOTS: ${{ github.workspace }}/screens/Linux-150
         run: |
           xvfb-run -a -s "-screen 0 1920x1350x24 -dpi 144" \
-            python -m pytest -v -s ClipCascade_Desktop/src/tests/test_v1_ui.py ClipCascade_Desktop/src/tests/test_v1_ui_group1.py ClipCascade_Desktop/src/tests/test_v1_ui_account.py \
+            python -m pytest -v -s ClipCascade_Desktop/src/tests/test_v1_ui.py ClipCascade_Desktop/src/tests/test_v1_ui_group1.py ClipCascade_Desktop/src/tests/test_v1_ui_group5.py ClipCascade_Desktop/src/tests/test_v1_ui_account.py \
               -k "looks or dialogs or fits or Looks"
       - name: The windows about the account's key at 125% display scaling
         if: runner.os == 'Linux'

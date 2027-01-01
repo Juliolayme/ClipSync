@@ -47,6 +47,7 @@ from utils.share_page import SharePage, SharePanel
 from utils.signed_in import SignedInPanel
 from utils.transport_manager import CHANGED, SIGNED_OUT, TransportManager
 from utils.unreadable_notice import UnreadableNotice
+from utils.withheld import Withheld
 from utils.cipher_manager import CipherManager
 from utils.update_checker import UpdateChecker
 from utils.update_panel import UpdatePanel
@@ -142,6 +143,7 @@ class Application:
             self.cipher_manager = CipherManager(self.config)
             self.pause = Pause(self.config)
             self.hold = HoldNext(clipboard_manager.clipboard_monitor.position)
+            self.withheld = Withheld()
             self.program_rules = ProgramRules(self.config)
         except Exception as e:
             CustomDialog(t("init_failed", error=e), msg_type="error").mainloop()
@@ -159,7 +161,7 @@ class Application:
     def prepare_pause(self):
         """What keeps copies on this device, before anything looks at the clipboard."""
         for clipboard in self._clipboards():
-            clipboard.pause, clipboard.hold = self.pause, self.hold
+            clipboard.pause, clipboard.hold, clipboard.withheld = self.pause, self.hold, self.withheld
             if programs_supported():
                 clipboard.program_rules = self.program_rules
         changes = [self.pause.count]
@@ -233,6 +235,26 @@ class Application:
                 self.history_panel.open(link=link)
 
         threading.Thread(target=work, name="CleanLink", daemon=True).start()
+
+    def send_withheld(self):
+        """The last copy was not sent because it may be sensitive, and the user wants it sent all the same."""
+        def work():
+            try:
+                kind, text = self._clipboard().read_now()
+            except Exception as error:
+                logging.error("Could not read the clipboard (%s)", type(error).__name__)
+                kind, text = "busy", None
+            if kind == "busy":
+                self._tell("withheld_gone_title", "plain_not.busy")
+            elif kind != "text" or not self.withheld.is_it(text):
+                self._tell("withheld_gone_title", "withheld_gone")
+            elif self.transport_manager.is_connected and self._clipboard().send_by_hand(kind, text):
+                self.withheld.clear()
+                self._tell("withheld_sent_title", "item_sent")
+            else:
+                self._tell("withheld_gone_title", "item_not_sent")
+
+        threading.Thread(target=work, name="SendWithheld", daemon=True).start()
 
     def _tell(self, title, text):
         NotificationManager(self.config).notify(t(title), t(text), preference=None)
@@ -859,6 +881,7 @@ class Application:
                     "update_panel": self.update_panel, "signed_in_panel": self.signed_in_panel,
                     "on_sign_in_again_callback": self.sign_in_again,
                     "hold": self.hold, "programs_panel": self.programs_panel, "pins": self.pins,
+                    "withheld": self.withheld, "on_send_withheld": self.send_withheld,
                     "on_plain_text": self.remove_formatting, "on_clean_link": self.clean_last_link,
                 }),
             )

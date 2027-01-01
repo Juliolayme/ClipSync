@@ -80,6 +80,10 @@ class HistoryPanel(WindowProcess):
 
     def _window_closed(self):
         self.service.keep_ready(False)
+        try:
+            self.service.finish_deleting()
+        except Exception as error:  # The history tries again, at the latest when it is opened next.
+            logging.error("Could not delete an item for good (%s)", type(error).__name__)
         if self._stays_prepared:
             self.prepare()
 
@@ -101,6 +105,7 @@ class HistoryPanel(WindowProcess):
                 "enabled": service.enabled, "persistent": service.persistent,
                 "saved": service.has_saved_files, "pause": self.pause and self.pause.snapshot(),
                 "view": self._take_view(), "reads_images": self.reader is not None,
+                "deleted": service.last_deleted(),
             }
         if operation == "thumbnail":
             return service.thumbnail(item_id)
@@ -134,7 +139,11 @@ class HistoryPanel(WindowProcess):
         if operation == "pin":
             return service.set_pinned(item_id, bool(request["pinned"]))
         if operation == "delete":
-            return service.delete(item_id)
+            return service.delete_later(item_id)
+        if operation == "undo":
+            return service.undo()
+        if operation == "not_sensitive":
+            return service.not_sensitive(item_id)
         if operation == "clear":
             return service.clear()
         if operation == "enable":

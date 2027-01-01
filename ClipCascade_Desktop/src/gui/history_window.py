@@ -5,12 +5,12 @@ import tkinter as tk
 from tkinter import ttk
 
 from gui import child_window
+from gui.history_parts import HistoryParts
 from gui.image_text_page import ImageTextPage
 from gui.item_list import ItemList
 from gui.snippet_pages import SnippetPages
-from history.present import item_details, item_title, pause_text
+from history.present import pause_text
 from i18n import t, tn
-from utils.link_cleaner import is_web_address
 from utils.pause import MINUTES
 
 WIDTH, HEIGHT = 480, 600
@@ -20,13 +20,15 @@ TABS = ("history", "snippets")
 CLOSE_DELAY_MS = 550  # Long enough to read "Copied".
 
 
-class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
+class HistoryWindow(HistoryParts, SnippetPages, ImageTextPage, child_window.ChildWindow):
     def __init__(self, connection, root=None):
         super().__init__(connection, t("history_title"), root)
         self._latest_list = None
         self._shown_query = ""
         self._waiting = []  # Keys pressed before the list for the typed search has arrived.
         self._loading = set()
+        self._revealed = {}  # Item: the text of one that may be sensitive, after the user asked to see it.
+        self._message = None  # What the list says when the search finds nothing.
         self._search_timer = self._status_timer = None
         self._total = None
         self._can_clear = False
@@ -114,6 +116,8 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         body.pack(fill="both", expand=True)
         self.list = ItemList(body, theme, self._describe, self._act_on, self._load_thumbnail)
         self.list.pack(fill="both", expand=True)
+        self._build_filter(header)
+        self._build_undo()
         # For snippets that cannot be opened: what to do about it, below the words in the list.
         self.state_buttons = ttk.Frame(self.list)
         self.again_button = ttk.Button(
@@ -140,6 +144,10 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
             f"<{command}-n>": self._new_snippet,
             f"<{command}-e>": lambda: self._on_current_list(self._edit_selected),
             f"<{command}-p>": self._pause_or_resume,
+            "<Alt-Left>": lambda: self._step_filter(-1),
+            "<Alt-Right>": lambda: self._step_filter(1),
+            f"<{command}-z>": self._undo,
+            f"<{command}-Z>": self._undo,
             "<F6>": self._next_button,
             "<Shift-F6>": lambda: self._next_button(backwards=True),
             "<Shift-F10>": self._menu_for_selected,
@@ -244,8 +252,9 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
     def _next_button(self, backwards=False):
         """F6 goes round everything outside the list; Tab changes over between the history and the snippets."""
         stops = [widget for widget in (
-            self.search_entry, self.enabled_box, self.new_button, self.pause_button, self.resume_button,
-            self.again_button, self.start_again_button, self.clear_button)
+            self.search_entry, self.enabled_box, self.new_button, self.filter_buttons[self.filter],
+            self.filter_off_button, self.pause_button, self.resume_button, self.again_button, self.start_again_button,
+            self.undo_button, self.clear_button)
             if widget.winfo_viewable() and widget.instate(["!disabled"])]
         focused = self.root.focus_get()
         place = stops.index(focused) if focused in stops else 0
@@ -277,6 +286,12 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         of_history = self.tab == "history"
         for widget, wanted in ((self.enabled_box, of_history), (self.new_button, not of_history)):
             widget.pack(side="right", padx=(px(12), 0), before=self.search_entry) if wanted else widget.pack_forget()
+        if of_history:
+            self.filter_row.pack(fill="x", pady=(px(8), 0))
+        else:
+            self.filter_row.pack_forget()
+            self._place_below_message(self.filter_off_button, False)
+            self._show_deleted(None)
         self.state_buttons.place_forget()
 
     # What the app wants to be seen first ----------------------------------------
@@ -362,7 +377,7 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
                 "actions": (("delete", t("history_delete"), theme.danger),
                             ("edit", t("snippet_edit"), theme.link), more)}
         return {
-            "title": "", "text": item_title(item), "details": item_details(item),
+            **self._words_of(item),
             "actions": (("delete", t("history_delete"), theme.danger),
                         ("pin", t("history_unpin" if item["pinned"] else "history_pin"), theme.link), more)}
 
@@ -392,19 +407,20 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         self.enabled, self.persistent = value["enabled"], value["persistent"]
         self.reads_images = value.get("reads_images", False)
         self.enabled_var.set(self.enabled)
-        items = value["items"]
+        items = self._found = value["items"]
         if query.strip():
             message = (t("history_no_match_title"), t("history_no_match_text"))
         elif not self.enabled:
             message = (t("history_off_title"), t("history_off_text"))
         else:
             message = (t("history_empty_title"), t("history_empty_text"))
-        self._total = len(items)
+        self._message = message
         # Saved items that cannot be shown now, for example while the password store is locked.
         self._can_clear = bool(items or query.strip() or value.get("saved"))
         self.clear_button.state(["!disabled" if self._can_clear else "disabled"])
-        self.list.show(items, message, from_start=query != self._shown_query)
-        self._shown_query = query
+        from_start, self._shown_query = query != self._shown_query, query
+        self._show_deleted(value.get("deleted"))
+        self._show_found(from_start)
         if self._status_timer is None:
             self._show_status()
         for action in waiting:
@@ -443,7 +459,6 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         self._show_view(value.get("view"))
 
     def _show_state_buttons(self, state):
-        px = self.theme.px
         self.again_button.pack_forget()
         self.start_again_button.pack_forget()
         if state in ("ready", "newer"):
@@ -451,10 +466,8 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
             return
         self.again_button.pack(side="left")
         if state in ("key_lost", "damaged"):
-            self.start_again_button.pack(side="left", padx=(px(8), 0))
-        self.list.update_idletasks()
-        bottom = max((self.list.bbox(shown[-1])[3] for shown in self.list.shown), default=0)
-        self.state_buttons.place(relx=0.5, y=bottom + px(16), anchor="n")
+            self.start_again_button.pack(side="left", padx=(self.theme.px(8), 0))
+        self._place_below_message(self.state_buttons)
 
     def _load_thumbnail(self, item_id):
         if item_id in self._loading:
@@ -553,13 +566,21 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         yield t("item_copy"), "Enter", self._copy
         if item.get("here"):
             yield t("item_send"), "", self._send_item
+        hidden = item.get("secret") and item["id"] not in self._revealed
         if item["kind"] == "text":
-            if is_web_address(item["text"]):
+            if hidden:
+                yield t("item_show"), "", self._reveal
+            elif item.get("secret"):
+                yield t("item_hide"), "", self._hide_again
+            if item["link"]:
                 yield t("item_clean_link"), "", self._clean_item
-            yield t("item_to_snippet"), "", self._item_to_snippet
+            if not hidden:
+                yield t("item_to_snippet"), "", self._item_to_snippet
         elif self.reads_images:
             yield t("item_read_image"), "", self._read_image
         yield "", "", None
+        if item.get("secret"):
+            yield t("item_not_sensitive"), "", self._not_sensitive
         yield t("history_unpin" if item["pinned"] else "history_pin"), "", self._pin
         yield t("history_delete"), "Delete", self._delete
 

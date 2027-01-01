@@ -4,6 +4,7 @@ import threading
 from core.constants import *
 from core.config import Config
 from i18n import t, tn
+from utils import sensitive
 
 if PLATFORM == WINDOWS or (
     PLATFORM.startswith(LINUX) and not LINUX_USE_CLI_UI
@@ -28,6 +29,8 @@ class NotificationManager:
             if content_type == "text":
                 title = t("notify_text_received")
                 message = content
+                if sensitive.choice(self.config) != sensitive.NORMAL and (kind := sensitive.kind_of(content)):
+                    message = t(f"sensitive_name.{kind}")  # Others can see the screen too.
             elif content_type == "image":
                 title = t("notify_image_received")
                 message = t("notify_image_message", width=content.width, height=content.height)
