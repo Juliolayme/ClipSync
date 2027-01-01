@@ -1,19 +1,19 @@
 // The text on a picture of the history. It is read on this phone, and nothing
 // is copied before somebody has seen it and could correct it.
 import {useEffect, useState} from 'react';
-import {AccessibilityInfo, ActivityIndicator, Image, StyleSheet, View} from 'react-native';
-import {Banner, Body, Button, Card, Field, PageHeader, Screen, useSpokenFirst} from '../components/ui';
+import {AccessibilityInfo, Image, StyleSheet} from 'react-native';
+import {Pane} from '../components/Glass';
+import {Banner, Body, Button, Card, Field, PageHeader, Screen, useSpokenFirst, Waiting} from '../components/ui';
 import {usePrivateScreen} from '../components/history';
 import {historyThumbnail, readPicture, stopReading} from '../ClipboardHistory';
 import {useT} from '../I18n';
-import {RADIUS, useTheme} from '../theme';
+import {SHAPE} from '../theme';
 
 // What somebody corrected and then left with Back, until the app ends. Opening the same picture brings it back.
 let corrected = {id: '', text: ''};
 
 export default function ReadPictureScreen({entry, onCopy, onBack}) {
   const t = useT();
-  const theme = useTheme();
   const first = useSpokenFirst();
   const [uri, setUri] = useState('');
   const [state, setState] = useState('reading');
@@ -47,15 +47,13 @@ export default function ReadPictureScreen({entry, onCopy, onBack}) {
     <Screen>
       <PageHeader title={t('read.title')} view={first} onBack={onBack} />
       {!!uri && (
-        <Image source={{uri}} style={[styles.picture, {backgroundColor: theme.inset, borderColor: theme.border}]}
-          resizeMode="contain" accessible={false} />
+        <Pane corner={SHAPE.card} style={styles.frame}>
+          <Image source={{uri}} style={styles.picture} resizeMode="contain" accessible={false} />
+        </Pane>
       )}
       {state === 'reading' ? (
         <Card>
-          <View style={styles.reading} accessibilityLiveRegion="polite">
-            <ActivityIndicator color={theme.link} />
-            <Body style={styles.readingText}>{t('read.working')}</Body>
-          </View>
+          <Waiting text={t('read.working')} />
           <Button label={t('read.stop')} onPress={onBack} />
         </Card>
       ) : state === 'done' ? (
@@ -73,8 +71,7 @@ export default function ReadPictureScreen({entry, onCopy, onBack}) {
 }
 
 const styles = StyleSheet.create({
-  picture: {width: '100%', height: 200, borderWidth: 1, borderRadius: RADIUS},
-  check: {marginTop: 12},
-  reading: {flexDirection: 'row', alignItems: 'center'},
-  readingText: {flex: 1, marginLeft: 12},
+  frame: {padding: 8, marginTop: 4},
+  picture: {width: '100%', height: 200, borderRadius: SHAPE.card - 8},
+  check: {marginTop: 12, marginHorizontal: 4},
 });

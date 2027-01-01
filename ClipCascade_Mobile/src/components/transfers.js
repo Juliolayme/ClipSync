@@ -26,7 +26,7 @@ function Progress({transfer, label}) {
   );
 }
 
-function TransferItem({transfer}) {
+function TransferItem({transfer, first}) {
   const t = useT();
   const theme = useTheme();
   const {language} = useLanguage();
@@ -39,7 +39,7 @@ function TransferItem({transfer}) {
     .catch(() => Alert.alert(t('files.openFailedTitle'), `${folderLabel(transfer.folder)}\n\n${t('files.openFailedText')}`));
 
   return (
-    <View style={[styles.item, {borderTopColor: theme.border}]}>
+    <View style={[styles.item, {borderTopColor: theme.border}, first && styles.first]}>
       <Body style={styles.title}>{title}</Body>
       <Small>{fileNames(transfer, t)}</Small>
       {(isMoving(transfer) || isWaiting(transfer)) && <Progress transfer={transfer} label={title} />}
@@ -82,7 +82,7 @@ function TransferItem({transfer}) {
 
 // The newest on top.
 export function TransferList({transfers}) {
-  return [...transfers].reverse().map(transfer => <TransferItem key={transfer.id} transfer={transfer} />);
+  return [...transfers].reverse().map((transfer, index) => <TransferItem key={transfer.id} transfer={transfer} first={index === 0} />);
 }
 
 // What is going on now, for the top of a screen, so that nobody has to scroll
@@ -100,9 +100,10 @@ export function CurrentTransfers({transfers}) {
 
 const styles = StyleSheet.create({
   item: {borderTopWidth: 1, marginTop: 12, paddingTop: 12},
+  first: {borderTopWidth: 0, marginTop: 0, paddingTop: 0},
   title: {fontWeight: '600'},
   status: {marginTop: 4},
-  track: {height: 6, borderRadius: 3, marginTop: 8, overflow: 'hidden'},
-  bar: {height: 6, borderRadius: 3},
+  track: {height: 8, borderRadius: 4, marginTop: 8, overflow: 'hidden'},
+  bar: {height: 8, borderRadius: 4},
   actions: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 16},
 });

@@ -285,7 +285,7 @@ test('what is on its way stands above everything else on both screens', async ()
   const second = {...COMING, id: `second-${number}`, device: 'SECOND'};
   await report({...READY, transfers: [first, second]});
   above('From SECOND', 'From FIRST');
-  above('From FIRST', en['send.title']);
+  above('From FIRST', en['send.action']);
   await press(en['share.title']);
   await shows(en['share.pickFirst']);
   above('From FIRST', en['share.filesTitle']);

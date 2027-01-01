@@ -1,9 +1,9 @@
 // The file for reporting a fault, docs/v1/GROUP5.md, section 4. All of it is on the screen
 // before anything leaves the app.
 import {useEffect, useState} from 'react';
-import {ActivityIndicator, Platform, StyleSheet} from 'react-native';
+import {Platform, StyleSheet} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
-import {Body, Button, Card, PageHeader, Screen, Small, useSpokenFirst} from '../components/ui';
+import {Banner, Body, Bones, Button, Card, PageHeader, Screen, Small, useSpokenFirst} from '../components/ui';
 import {makeReport, saveReport, shareReport} from '../FaultReport';
 import {useLanguage, useT} from '../I18n';
 
@@ -38,12 +38,12 @@ export default function FaultReportScreen({server, onBack, notify}) {
       <PageHeader title={t('report.title')} view={heading} onBack={onBack} />
       <Body>{t('report.intro')}</Body>
       <Body muted style={styles.gap}>{t('report.never')}</Body>
-      {failed && <Body style={styles.gap}>{t('report.failed')}</Body>}
-      {!text && !failed && <ActivityIndicator style={styles.gap} />}
+      {failed && <Banner tone="danger">{t('report.failed')}</Banner>}
+      {!text && !failed && <Bones count={3} label={t('start.loading')} />}
       {!!text && (
         <>
-          <Button kind="accent" label={t('report.share')} disabled={busy} onPress={() => give(() => shareReport(text, `ClipCascade, ${t('report.title')}`))} />
-          <Button label={t('report.save')} disabled={busy} onPress={() => give(() => saveReport(text), 'report.saved')} />
+          <Button kind="accent" icon="share" label={t('report.share')} disabled={busy} onPress={() => give(() => shareReport(text, `ClipCascade, ${t('report.title')}`))} />
+          <Button icon="down" label={t('report.save')} disabled={busy} onPress={() => give(() => saveReport(text), 'report.saved')} />
           <Card title={t('report.all')}>
             <Small selectable style={styles.text}>{text}</Small>
           </Card>

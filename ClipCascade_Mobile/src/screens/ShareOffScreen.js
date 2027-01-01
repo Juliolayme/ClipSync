@@ -1,10 +1,9 @@
 // The Share tab while the server does not offer it: why, and what to do. The
 // tab stays where it is, because a missing one looks like a missing feature.
 import {useEffect, useState} from 'react';
-import {ActivityIndicator, StyleSheet, View} from 'react-native';
-import {Body, Button, Card, Heading, Screen} from '../components/ui';
+import {StyleSheet, View} from 'react-native';
+import {Body, Button, Card, Heading, Screen, Waiting} from '../components/ui';
 import {useT} from '../I18n';
-import {useTheme} from '../theme';
 
 const PATIENCE_MS = 1000;
 
@@ -12,7 +11,6 @@ const PATIENCE_MS = 1000;
 // way to the links of the account, which the server can have without Share.
 export default function ShareOffScreen({support, silent, links, onCheck}) {
   const t = useT();
-  const theme = useTheme();
   const [checking, setChecking] = useState(false);
   const [patient, setPatient] = useState(true);
 
@@ -31,12 +29,7 @@ export default function ShareOffScreen({support, silent, links, onCheck}) {
   if (support === 'unknown' && !silent) {
     return (
       <Screen>
-        {!patient && (
-          <View accessibilityLiveRegion="polite" style={styles.waiting}>
-            <ActivityIndicator color={theme.link} />
-            <Body muted style={styles.waitingText}>{t('shareOff.asking')}</Body>
-          </View>
-        )}
+        {!patient && <Waiting text={t('shareOff.asking')} />}
       </Screen>
     );
   }
@@ -45,7 +38,7 @@ export default function ShareOffScreen({support, silent, links, onCheck}) {
   return (
     <Screen>
       <Card>
-        <Heading>{t(`shareOff.${why}Title`)}</Heading>
+        <Heading level="page">{t(`shareOff.${why}Title`)}</Heading>
         <Body style={styles.gap} accessibilityLiveRegion="polite">{t(`shareOff.${why}Text`)}</Body>
         {steps.map((step, index) => (
           <View key={step} style={styles.step}>
@@ -63,6 +56,4 @@ export default function ShareOffScreen({support, silent, links, onCheck}) {
 const styles = StyleSheet.create({
   gap: {marginTop: 8},
   step: {marginTop: 16},
-  waiting: {flexDirection: 'row', alignItems: 'center', minHeight: 48},
-  waitingText: {flex: 1, marginLeft: 12},
 });

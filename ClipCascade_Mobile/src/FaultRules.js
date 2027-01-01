@@ -65,11 +65,12 @@ const MESSAGES = [
   'Not allowed to start after', 'Error connecting to database', 'A key from a password took # ms', 'Error disconnecting from database',
   'Database is not connected.', 'Could not delete cipher temporary file', 'Could not start', 'Failed to read clipboard',
   'Error scheduling job', 'Error retrieving value for key', 'Error running worker', 'Cipher cache cleanup failed',
+  'Android gives no tile', 'asked for the tile again', 'Glass blurs what is behind it', 'Glass is a plain pane', 'The blur did not work',
 ].map(text => new RegExp(`^'?(${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('#', '\\d{1,5}')})`))
   .sort((a, b) => b.source.length - a.source.length);
 
 const TAGS = ['ReactNativeJS', 'ClipCascade', 'FileSharing', 'Share', 'BootReceiver', 'ScheduleService', 'AsyncStorageBridge',
-  'AccountKey', 'ClipboardPreparation'];
+  'AccountKey', 'ClipboardPreparation', 'ClipLook', 'ClipTile'];
 const ERRORS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'AbortError', 'InvariantViolation',
   'IOException', 'EOFException', 'FileNotFoundException', 'SocketException', 'SocketTimeoutException', 'ConnectException',
   'UnknownHostException', 'SSLException', 'SSLHandshakeException', 'SSLPeerUnverifiedException', 'CertificateException',

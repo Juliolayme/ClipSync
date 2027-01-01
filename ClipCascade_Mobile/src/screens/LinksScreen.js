@@ -1,9 +1,10 @@
 // All links of the account, and what strangers have sent through one: each
 // waits here for a yes or a no. The state comes from held/HeldLinks.kt.
 import {useEffect, useState} from 'react';
-import {ActivityIndicator, Alert, Share, StyleSheet, useWindowDimensions, View} from 'react-native';
-import {Banner, Body, Button, Card, Choices, PageHeader, Screen, Small, TextButton} from '../components/ui';
+import {Alert, Share, StyleSheet, useWindowDimensions, View} from 'react-native';
+import {Banner, Body, Button, Card, Choices, Heading, PageHeader, Pair, Screen, Small, Waiting} from '../components/ui';
 import {LinkTimes} from '../components/links';
+import ListRow from '../components/ListRow';
 import QrPicture from '../components/QrPicture';
 import {CurrentTransfers} from '../components/transfers';
 import {useFreshHeld} from '../FileSharing';
@@ -13,7 +14,6 @@ import {
   DAY, inboxFacts, inboxName, linkFacts, linkName, linkProblem, linksOf, requestFacts, roomChoices, usualRoom,
 } from '../LinkRules';
 import {answerRequest, copyLink, linkAddress, linksSeen, makeReceiveLink, removeAllLinks, removeLink} from '../Links';
-import {useTheme} from '../theme';
 
 // What others get, once it is here. '' when this phone does not have it.
 const useAddress = id => {
@@ -50,50 +50,55 @@ function Request({request, first}) {
       <Small>{requestFacts(request, t, language)}</Small>
       <Body style={styles.gap}>{request.from ? t('links.requestFrom', {name: request.from}) : t('links.requestUnnamed')}</Body>
       <Body muted style={styles.gap}>{t('links.stranger')}</Body>
-      <Button
-        kind={first ? 'accent' : 'plain'}
-        label={t('pair.accept')}
-        accessibilityLabel={`${t('pair.accept')}: ${name}`}
-        onPress={() => answerRequest(request.id, true)}
-      />
-      <Button
-        label={t('pair.decline')}
-        accessibilityLabel={`${t('pair.decline')}: ${name}`}
-        onPress={() => answerRequest(request.id, false)}
-      />
+      <Pair>
+        <Button
+          kind={first ? 'accent' : 'plain'}
+          label={t('pair.accept')}
+          accessibilityLabel={`${t('pair.accept')}: ${name}`}
+          onPress={() => answerRequest(request.id, true)}
+        />
+        <Button
+          label={t('pair.decline')}
+          accessibilityLabel={`${t('pair.decline')}: ${name}`}
+          onPress={() => answerRequest(request.id, false)}
+        />
+      </Pair>
     </Card>
   );
 }
 
 /* ---- The list ---- */
 
-function Row({entry, name, facts, onShow, onCopy, onRemove}) {
+// A tap shows the link, and the sheet has the rest. One that has ended can do neither.
+function Row({entry, name, icon, facts, open, onOpen, onShow, onCopy, onRemove}) {
   const t = useT();
-  const theme = useTheme();
-  const usable = entry.own && !entry.end && !entry.removing;
-  const actions = [
-    usable && [t('links.show'), () => onShow(entry.id)],
-    usable && [t('history.copy'), () => onCopy(linkAddress(entry.id))],
-    !entry.end && !entry.removing && [t('history.delete'), () => onRemove(entry), true],
-  ].filter(Boolean);
+  const lasts = !entry.end && !entry.removing;
+  const usable = entry.own && lasts;
   return (
-    <View style={[styles.item, {borderTopColor: theme.border}]}>
-      <Body style={styles.strong}>{name}</Body>
+    <ListRow
+      icon={icon}
+      title={name}
+      hint={usable ? t('links.show') : undefined}
+      open={open}
+      onPress={usable ? () => onShow(entry.id) : undefined}
+      onMore={lasts ? () => onOpen(open ? '' : entry.id) : undefined}
+      actions={[
+        usable && {label: t('links.show'), icon: 'show', onPress: () => onShow(entry.id)},
+        usable && {label: t('history.copy'), icon: 'copy', onPress: () => onCopy(linkAddress(entry.id))},
+        {label: t('history.delete'), icon: 'trash', danger: true, onPress: () => onRemove(entry)},
+      ]}
+    >
+      <Body style={styles.name}>{name}</Body>
       {facts.map(fact => <Small key={fact}>{fact}</Small>)}
       {entry.removing && <Small accessibilityLiveRegion="polite">{t('links.removing')}</Small>}
-      <View style={styles.actions}>
-        {actions.map(([label, onPress, danger]) => (
-          <TextButton key={label} label={label} accessibilityLabel={`${label}: ${name}`} danger={danger} onPress={onPress} />
-        ))}
-      </View>
-    </View>
+    </ListRow>
   );
 }
 
 function List({sharing, running, resend, onShow, onNew, onBack, notify}) {
   const t = useT();
-  const theme = useTheme();
   const {language} = useLanguage();
+  const [openId, setOpenId] = useState('');
   const problem = linkProblem(sharing, running);
   const {links, inboxes, requests, used, limit} = linksOf(running ? sharing : {});
   const now = Date.now();
@@ -105,39 +110,38 @@ function List({sharing, running, resend, onShow, onNew, onBack, notify}) {
   ], {cancelable: true});
   const remove = ({id, waiting}) => (waiting > 0
     ? ask('links.removeWaiting', 'links.removeWaitingText', 'history.delete', () => removeLink(id)) : removeLink(id));
-  const row = {onShow, onCopy: useCopy(resend, notify), onRemove: remove};
+  const row = {onOpen: setOpenId, onShow, onCopy: useCopy(resend, notify), onRemove: remove};
 
   return (
     <Screen>
       <PageHeader title={t('links.title')} onBack={onBack} />
-      {problem === 'wait' && (
-        <View accessibilityLiveRegion="polite" style={styles.waiting}>
-          <ActivityIndicator color={theme.link} />
-          <Body muted style={styles.waitingText}>{t('shareOff.asking')}</Body>
-        </View>
-      )}
+      {problem === 'wait' && <Waiting text={t('shareOff.asking')} />}
       {!!problem && problem !== 'wait' && <Banner tone="warn">{t(`links.problem.${problem}`)}</Banner>}
       {requests.map((request, index) => <Request key={request.id} request={request} first={index === 0} />)}
       <CurrentTransfers transfers={sharing.transfers.filter(transfer => isLink(transfer) || isFromLink(transfer))} />
       {(!problem || links.length > 0) && (
-        <Card title={t('links.downloadTitle')}>
-          {!links.length && <Body muted>{t('links.none')}</Body>}
+        <>
+          <Heading level="section" style={styles.part}>{t('links.downloadTitle')}</Heading>
+          {!links.length && <Body muted style={styles.edge}>{t('links.none')}</Body>}
           {links.map(link => (
-            <Row key={link.id} entry={link} name={linkName(link, t)} facts={linkFacts(link, t, language, now)} {...row} />
+            <Row key={link.id} entry={link} icon="link" name={linkName(link, t)} facts={linkFacts(link, t, language, now)}
+              open={openId === link.id} {...row} />
           ))}
-        </Card>
+        </>
       )}
       {(!problem || inboxes.length > 0) && (
-        <Card title={t('links.receiveTitle')}>
-          <Body muted>{t('links.receiveText')}</Body>
+        <>
+          <Heading level="section" style={styles.part}>{t('links.receiveTitle')}</Heading>
+          <Body muted style={styles.edge}>{t('links.receiveText')}</Body>
           {inboxes.map(inbox => (
-            <Row key={inbox.id} entry={inbox} name={inboxName(inbox, t)} facts={inboxFacts(inbox, t, language, now)} {...row} />
+            <Row key={inbox.id} entry={inbox} icon="down" name={inboxName(inbox, t)} facts={inboxFacts(inbox, t, language, now)}
+              open={openId === inbox.id} {...row} />
           ))}
-          {!problem && <Button label={t('links.receive')} onPress={onNew} />}
-        </Card>
+          {!problem && <Button icon="plus" label={t('links.receive')} onPress={onNew} />}
+        </>
       )}
       {used > 0 && (
-        <Small style={styles.gap}>{t('links.used', {used: formatBytes(used, language), limit: formatBytes(limit, language)})}</Small>
+        <Small style={[styles.gap, styles.edge]}>{t('links.used', {used: formatBytes(used, language), limit: formatBytes(limit, language)})}</Small>
       )}
       {links.length + inboxes.length > 0 && (
         <Button
@@ -177,8 +181,8 @@ function One({id, sharing, resend, onBack, notify}) {
               <QrPicture text={address} size={Math.min(width - 96, 264)} label={t('links.qrLabel')} />
             </View>
             <Body selectable style={styles.gap}>{address}</Body>
-            <Button kind="accent" label={t('history.copy')} onPress={() => copy(address)} />
-            <Button label={t('links.share')} onPress={share} />
+            <Button kind="accent" icon="copy" label={t('history.copy')} onPress={() => copy(address)} />
+            <Button icon="share" label={t('links.share')} onPress={share} />
             <Body style={styles.gap}>{t(inbox ? 'links.receiveAnybody' : 'links.anybody')}</Body>
             {local && <Small style={styles.gap}>{t('links.local')}</Small>}
           </View>
@@ -263,9 +267,8 @@ const styles = StyleSheet.create({
   gap: {marginTop: 8},
   choice: {marginTop: 12},
   strong: {fontWeight: '600'},
-  waiting: {flexDirection: 'row', alignItems: 'center', minHeight: 48},
-  waitingText: {flex: 1, marginLeft: 12},
+  name: {fontWeight: '500'},
+  part: {marginTop: 20, marginHorizontal: 4},
+  edge: {marginHorizontal: 4},
   code: {marginTop: 16},
-  item: {borderTopWidth: 1, marginTop: 12, paddingTop: 12},
-  actions: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 16},
 });

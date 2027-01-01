@@ -1,9 +1,10 @@
-<!-- docs/v1/DESIGN.md, the same values as theme.js -->
+<!-- docs/v1/ui/LOOK.md, the same values as theme.js. What Android draws itself has no glass, so "surface" is the plain pane. -->
 <resources>
-    <color name="background">#11151c</color>
-    <color name="surface">#1a202a</color>
-    <color name="text">#e2e8f2</color>
-    <color name="border">#303c4e</color>
-    <color name="accent">#3472d0</color>
-    <color name="link">#91baff</color>
+    <color name="background">#0a1426</color>
+    <color name="surface">#1a2438</color>
+    <color name="text">#f2f6fc</color>
+    <color name="muted">#c6d0e0</color>
+    <color name="border">#1cffffff</color>
+    <color name="accent">#1863cf</color>
+    <color name="link">#a9d0ff</color>
 </resources>

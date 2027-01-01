@@ -1,47 +1,62 @@
-// One item of the history or of the snippets: a tap uses it, and a button
-// unfolds what else can be done, right below and as ordinary buttons. Nothing
-// covers the screen, so large text, a turned phone and TalkBack need no care.
+// One item of the history or of the snippets, on a tile of its own: a tap uses
+// it, and a button opens a sheet with what else can be done. The sheet scrolls
+// when it is tall, as with large text or on a turned phone, and takes care of
+// TalkBack and of Back by itself, see Sheet.js.
+import {useRef} from 'react';
 import {Pressable, StyleSheet, View} from 'react-native';
-import {IconButton, TextButton} from './ui';
+import {Pane} from './Glass';
+import {Sheet, SheetActions} from './Sheet';
+import {IconButton, Kind} from './ui';
 import {useT} from '../I18n';
-import {RADIUS, useTheme} from '../theme';
+import {useTheme} from '../theme';
 
-// For the list around the rows.
-export const listStyle = {padding: 16, paddingBottom: 32, width: '100%', maxWidth: 640, alignSelf: 'center'};
-
-// icons: buttons beside the item. actions: [{label, onPress, danger}], where false leaves one out.
-export default function ListRow({children, hint, marked, icons, open, actions, onPress, onMore}) {
+// icon: what kind of item it is, or `lead`, a picture in its place. icons: buttons beside the item.
+// below: under all of it, over the whole width. title: what the sheet is about. actions: [{label, icon, danger, onPress, staysOpen}], where false leaves one out.
+// Without onPress a tap does nothing, and without onMore there is no such button.
+export default function ListRow({children, hint, marked, icon, lead, icons, below, title, open, actions, onPress, onMore}) {
   const t = useT();
   const theme = useTheme();
+  const more = useRef(null);
   return (
-    <View style={[styles.item, {backgroundColor: theme.surface, borderColor: marked ? theme.ok : theme.border}]}>
-      <View style={styles.row}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityHint={hint}
-          onPress={onPress}
-          android_ripple={{color: theme.hover}}
-          style={styles.main}
-        >
-          {children}
-        </Pressable>
+    <Pane style={[styles.item, below && styles.wraps]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint={hint}
+        disabled={!onPress}
+        onPress={onPress}
+        android_ripple={{color: theme.hover}}
+        style={styles.main}
+      >
+        {lead ?? (icon && <Kind icon={marked ? 'check' : icon} color={marked ? theme.ok : undefined} tone={marked ? theme.found : undefined} />)}
+        <View style={styles.words}>{children}</View>
+      </Pressable>
+      <View style={styles.icons}>
         {icons}
-        <IconButton icon="more" label={t('history.more')} accessibilityState={{expanded: open}} onPress={onMore} />
+        {onMore && <IconButton view={more} icon="more" label={t('history.more')} accessibilityState={{expanded: !!open}} onPress={onMore} />}
       </View>
+      {below && <View style={styles.below}>{below}</View>}
       {open && (
-        <View style={[styles.actions, {borderTopColor: theme.border}]}>
-          {actions.filter(Boolean).map(({label, danger, onPress: act}) => (
-            <TextButton key={label} label={label} danger={danger} onPress={act} />
-          ))}
-        </View>
+        <Sheet title={title ?? t('history.more')} opener={more} onClose={onMore}>
+          <SheetActions actions={actions} onClose={onMore} />
+        </Sheet>
       )}
-    </View>
+    </Pane>
   );
 }
 
 const styles = StyleSheet.create({
-  item: {borderWidth: 1, borderRadius: RADIUS, marginTop: 8, overflow: 'hidden'},
-  row: {flexDirection: 'row', alignItems: 'center'},
-  main: {flex: 1, padding: 12, minHeight: 64, justifyContent: 'center'},
-  actions: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, borderTopWidth: 1, paddingHorizontal: 12},
+  item: {flexDirection: 'row', alignItems: 'center', marginTop: 8},
+  main: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 68,
+    padding: 12,
+    paddingRight: 4,
+  },
+  words: {flex: 1},
+  wraps: {flexWrap: 'wrap'},
+  below: {width: '100%'},
+  icons: {flexDirection: 'row', marginRight: 2, marginLeft: -4},
 });

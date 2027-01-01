@@ -3,9 +3,11 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Alert,
+  Animated,
   AppState,
   BackHandler,
   DeviceEventEmitter,
+  Easing,
   Linking,
   NativeModules,
   PermissionsAndroid,
@@ -62,10 +64,14 @@ import {forgetArrivals, pauseSync, resumeSync, usePause} from './Pause';
 import {describeTransfer} from './ShareRules';
 import {canShareByCode, checkSharing, closeSharing, isSharing, sendToSomeone, takeNews, useShare} from './ShareSession';
 import {refreshLanguage, useT} from './I18n';
-import {RADIUS, useTheme} from './theme';
+import {PageEnd, refreshEdges, useEdges, useStill} from './Look';
+import {FONT, TOUCH, useTheme} from './theme';
 import Icon from './components/Icon';
 import {hasCamera} from './components/CodeScanner';
+import {Drop, Enter, GlassHost, Pane, Press} from './components/Glass';
+import {UndoNote} from './components/history';
 import {MyLinks} from './components/links';
+import {closeSheet, SheetHost, useSheetOpen} from './components/Sheet';
 import {Body, Heading} from './components/ui';
 import SignInScreen from './screens/SignInScreen';
 import LinkScreen from './screens/LinkScreen';
@@ -133,6 +139,7 @@ const isCancel = error =>
  * (file) LinkSession.js
  * (file) LoginErrors.js
  * (file) LoginSession.js
+ * (file) Look.js
  * (file) Pause.js
  * (file) RelayRecipients.js
  * (file) SealedLine.js
@@ -198,6 +205,7 @@ const isCancel = error =>
  * (folder) android/app/src/main/java/com/clipcascade/held/
  * (folder) android/app/src/main/java/com/clipcascade/keys/
  * (folder) android/app/src/main/java/com/clipcascade/link/
+ * (folder) android/app/src/main/java/com/clipcascade/look/
  * (folder) android/app/src/main/java/com/clipcascade/pause/
  * (folder) android/app/src/main/java/com/clipcascade/reading/
  * (folder) android/app/src/main/java/com/clipcascade/report/
@@ -228,6 +236,9 @@ const HELP_URL = 'https://github.com/Juliolayme/ClipSync/blob/main/README.md';
 const METADATA_URL = 'https://raw.githubusercontent.com/Sathvik-Rao/ClipCascade/main/metadata.json';
 
 const LOOK_NEARBY_MS = [0, 30000, 60000, 90000, 120000]; // after the form has opened
+
+// Before Android 10 nobody can ask for more time to read, so everybody gets more.
+const NOTICE_MS = Platform.Version < 29 ? 8000 : 5000;
 
 // The sync service reads these once, when it starts.
 const NEEDS_SYNC_RESTART = new Set(['enable_websocket_status_notification']);
@@ -319,45 +330,86 @@ const deriveKey = (data, password) => new Promise((resolve, reject) => {
   );
 });
 
-function TabBar({tab, tabs, onChange}) {
+// Floats over the page, which scrolls through behind the glass. onHeight hears how much room that takes.
+function TabBar({tab, tabs, onChange, onHeight}) {
   const t = useT();
   const theme = useTheme();
+  const edges = useEdges();
+  const covered = useSheetOpen();
   return (
-    <View accessibilityRole="tablist" style={[styles.tabs, {backgroundColor: theme.surface, borderTopColor: theme.border}]}>
-      {tabs.map(([name, icon]) => {
-        const selected = tab === name;
-        const color = selected ? theme.link : theme.muted;
-        return (
-          <Pressable
-            key={name}
-            accessibilityRole="tab"
-            accessibilityState={{selected}}
-            onPress={() => onChange(name)}
-            android_ripple={{color: theme.hover}}
-            style={styles.tab}
-          >
-            <Icon name={icon} color={color} />
-            <Text style={[styles.tabLabel, {color}, selected && styles.tabLabelSelected]}>{t(`tab.${name}`)}</Text>
-          </Pressable>
-        );
-      })}
+    <View
+      testID="tabs"
+      importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+      pointerEvents="box-none"
+      style={[styles.tabs, {paddingBottom: edges.bottom + 8, paddingLeft: edges.left + 16, paddingRight: edges.right + 16}]}
+      onLayout={({nativeEvent}) => onHeight(nativeEvent.layout.height)}
+    >
+      <Pane kind="glass" corner={34} accessibilityRole="tablist" style={styles.tabPane}>
+        <Drop at={Math.max(0, tabs.findIndex(([name]) => name === tab))} count={tabs.length} gap={5} corner={29} kind="drop" />
+        {tabs.map(([name, icon]) => {
+          const selected = tab === name;
+          const color = selected ? theme.link : theme.muted;
+          return (
+            <Press
+              key={name}
+              accessibilityRole="tab"
+              accessibilityState={{selected}}
+              onPress={() => onChange(name)}
+              style={styles.tab}
+            >
+              <Icon name={icon} color={color} />
+              <Text maxFontSizeMultiplier={1.5} style={[styles.tabLabel, {color}]}>{t(`tab.${name}`)}</Text>
+            </Press>
+          );
+        })}
+      </Pane>
     </View>
   );
 }
 
-function Notice({notice, lifted, onClose}) {
+const NOTICE_ICONS = {info: 'bell', ok: 'check', warn: 'alert', danger: 'alert'};
+
+function Notice({notice, onClose}) {
   const theme = useTheme();
+  const still = useStill();
+  const pop = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!notice) return;
+    pop.setValue(still ? 1 : 0);
+    if (!still) Animated.timing(pop, {toValue: 1, duration: 350, easing: Easing.bezier(0.25, 1.3, 0.4, 1), useNativeDriver: true}).start();
+  }, [notice, pop, still]);
   if (!notice) return null;
   const color = notice.tone === 'info' ? theme.link : theme[notice.tone];
   return (
-    <Pressable
-      accessibilityRole="alert"
-      accessibilityLiveRegion="polite"
-      onPress={onClose}
-      style={[styles.notice, lifted && styles.lifted, {backgroundColor: theme.surface, borderColor: theme.border, borderLeftColor: color}]}
+    <Animated.View
+      style={{transform: [
+        {translateY: pop.interpolate({inputRange: [0, 1], outputRange: [16, 0]})},
+        {scale: pop.interpolate({inputRange: [0, 1], outputRange: [0.9, 1]})},
+      ]}}
     >
-      <Body>{notice.text}</Body>
-    </Pressable>
+      <Pressable accessibilityRole="alert" accessibilityLiveRegion="polite" onPress={onClose} style={styles.notice}>
+        <Pane kind="glass" corner={26} style={styles.noticePane}>
+          <Icon name={NOTICE_ICONS[notice.tone]} color={color} size={22} />
+          <Body style={styles.noticeText}>{notice.text}</Body>
+        </Pane>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+// The page and the wall. Out of reach for a screen reader while a sheet lies over it.
+function Page({children}) {
+  const edges = useEdges();
+  const covered = useSheetOpen();
+  return (
+    <GlassHost style={styles.content} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
+      <View style={[styles.content, {paddingTop: edges.top, paddingLeft: edges.left, paddingRight: edges.right}]}>{children}</View>
+      {/* What scrolls fades out below the clock and behind Android's lower bar. */}
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Pane kind="top" corner={0} style={[styles.edge, {top: edges.top, height: 14}]} />
+        {edges.bottom > 0 && <Pane kind="bottom" corner={edges.bottom} style={[styles.edge, {bottom: 0, height: edges.bottom + 18}]} />}
+      </View>
+    </GlassHost>
   );
 }
 
@@ -368,6 +420,8 @@ export default function App() {
   const {NativeBridgeModule, AppTools} = NativeModules;
   const t = useT();
   const theme = useTheme();
+  const edges = useEdges();
+  const [tabsHeight, setTabsHeight] = useState(100); // until it is measured
 
   // 'loading' | 'signIn' | 'main' | 'failed'
   const [phase, setPhase] = useState('loading');
@@ -389,7 +443,7 @@ export default function App() {
     let timer;
     let active = true;
     // Longer for people who asked Android for more time to read messages.
-    AccessibilityInfo.getRecommendedTimeoutMillis(5000).catch(() => 5000).then(duration => {
+    AccessibilityInfo.getRecommendedTimeoutMillis(NOTICE_MS).catch(() => NOTICE_MS).then(duration => {
       if (active) timer = setTimeout(() => setNotice(null), duration);
     });
     return () => {
@@ -434,6 +488,7 @@ export default function App() {
   /* Going back */
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (closeSheet()) return true;
       if (newPasswordRef.current) {
         newPasswordRef.current();
         return true;
@@ -524,6 +579,7 @@ export default function App() {
 
   useEffect(() => {
     refreshLanguage();
+    refreshEdges();
     openInitialDownloadNotification();
   }, []);
 
@@ -1710,16 +1766,18 @@ export default function App() {
     <>
       {behind && <View style={links ? styles.behind : styles.content}>{behind}</View>}
       {links && (
-        <LinksScreen
-          sharing={sharing}
-          running={running === 'true'}
-          show={links}
-          // As for pinned items: the server must not read what opens the files.
-          resend={pinsPossible ? async () => (await resendFromHistory()) === 'sent' : undefined}
-          back={linksBack}
-          onBack={() => setLinks(null)}
-          notify={notify}
-        />
+        <Enter style={styles.content}>
+          <LinksScreen
+            sharing={sharing}
+            running={running === 'true'}
+            show={links}
+            // As for pinned items: the server must not read what opens the files.
+            resend={pinsPossible ? async () => (await resendFromHistory()) === 'sent' : undefined}
+            back={linksBack}
+            onBack={() => setLinks(null)}
+            notify={notify}
+          />
+        </Enter>
       )}
     </>
   );
@@ -1781,7 +1839,8 @@ export default function App() {
   } else if (phase !== 'main') {
     content = (
       <View style={styles.loading}>
-        <Heading>ClipCascade</Heading>
+        <Pane kind="accent" corner={25} style={styles.mark}><Icon name="logo" color={theme.onAccent} size={40} /></Pane>
+        <Heading level="page">ClipCascade</Heading>
         <Body muted style={styles.loadingText}>{t(phase === 'failed' ? 'start.failed' : loadingText)}</Body>
         {phase === 'loading' && <ActivityIndicator size="large" color={theme.link} />}
       </View>
@@ -1895,6 +1954,7 @@ export default function App() {
         }}
         sharing={{
           available: canSendFiles,
+          all: sharing,
           transfers: recentTransfers(sharing.transfers),
           onOpen: () => setSendOpen(true),
           // Somebody has sent something, and a notification can be missed.
@@ -1902,20 +1962,35 @@ export default function App() {
         }}
         account={account}
         update={{...update, current: APP_VERSION, onOpen: openDownloads, onLater: remindLater, onSkip: skipUpdate}}
+        notify={notify}
+        resend={resendFromHistory}
+        onHistory={() => setTab('history')}
+        onDevices={() => {
+          setDevicesOpen(true);
+          setTab('settings');
+        }}
       />
     );
   }
 
+  const hasTabs = phase === 'main' && !linkShown && !newPassword;
+  // While somebody types, the keyboard takes enough room already.
+  const showsTabs = hasTabs && !edges.keyboard;
+  const pageEnd = showsTabs ? Math.max(tabsHeight, edges.bottom) : edges.bottom;
+  // Which page this is, so that a new one comes in and the same one stays.
+  const pageName = newPassword ? 'password' : linkShown ? 'link' : scanShown ? 'scan' : phase !== 'main' ? `${phase} ${reportOpen}`
+    : tab === 'settings' ? `settings ${guideOpen} ${devicesOpen} ${reportOpen} ${licencesOpen}` : tab === 'home' ? `home ${sendOpen}` : tab;
+
   return (
-    <View style={[styles.app, {backgroundColor: theme.bg}]}>
-      <View style={styles.content}>
-        {content}
-        <Notice notice={notice} lifted={tab === 'history' && canUndo} onClose={() => setNotice(null)} />
-      </View>
-      {phase === 'main' && !linkShown && !newPassword && (
+    <View style={styles.app}>
+      <PageEnd.Provider value={pageEnd}>
+        <Page><Enter key={pageName} style={styles.content}>{content}</Enter></Page>
+      </PageEnd.Provider>
+      {showsTabs && (
         <TabBar
           tab={tab}
           tabs={TABS}
+          onHeight={setTabsHeight}
           onChange={name => {
             if (name === tab && !links) setSendOpen(false);
             setLinks(null);
@@ -1923,6 +1998,12 @@ export default function App() {
           }}
         />
       )}
+      {/* Above the tabs or Android's own bar. */}
+      <View testID="notice" pointerEvents="box-none" style={[styles.notes, {bottom: pageEnd + 12}]}>
+        <Notice notice={notice} onClose={() => setNotice(null)} />
+        {phase === 'main' && tab === 'history' && canUndo && <UndoNote notify={notify} />}
+      </View>
+      <SheetHost />
     </View>
   );
 }
@@ -1931,25 +2012,16 @@ const styles = StyleSheet.create({
   app: {flex: 1},
   content: {flex: 1},
   behind: {display: 'none'},
+  edge: {position: 'absolute', left: 0, right: 0},
   loading: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24},
+  mark: {width: 76, height: 76, alignItems: 'center', justifyContent: 'center', marginBottom: 12},
   loadingText: {marginTop: 8, marginBottom: 24, textAlign: 'center'},
-  notice: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 16,
-    minHeight: 48,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    borderRadius: RADIUS,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    elevation: 4,
-  },
-  lifted: {bottom: 80}, // above the line with Undo
-  tabs: {flexDirection: 'row', borderTopWidth: 1},
-  tab: {flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', paddingVertical: 8},
-  tabLabel: {fontSize: 12, lineHeight: 18, textAlign: 'center'},
-  tabLabelSelected: {fontWeight: '700'},
+  notes: {position: 'absolute', left: 16, right: 16, alignItems: 'center', gap: 8},
+  notice: {maxWidth: 560},
+  noticePane: {minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingVertical: 11},
+  noticeText: {flexShrink: 1, fontWeight: '500'},
+  tabs: {position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center'},
+  tabPane: {flexDirection: 'row', width: '100%', maxWidth: 520, minHeight: 68, padding: 5},
+  tab: {flex: 1, minHeight: 58, alignItems: 'center', justifyContent: 'center', gap: 2, paddingVertical: 4},
+  tabLabel: {fontFamily: FONT, includeFontPadding: false, fontSize: 13, lineHeight: 18, fontWeight: '600', textAlign: 'center'},
 });

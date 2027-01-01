@@ -57,3 +57,46 @@ The same screens with the plain pane in place of glass and no blur. Used by itse
 ## How it merges
 
 Work is on `feat/ui-glass` and its branches `feat/ui-glass-web`, `-android`, `-windows`. Others are changing screens on `feat/next3`, `feat/hold*`, `feat/links*`, `feat/ocr-android`. So: the look lives in the shared pieces (`app.css`; `theme.js` and `components/`; `gui/theme.py`), keeps the names those pieces already have, and edits to a screen are small and explained in the commit. The workflow `ui-pictures.yml` and `scripts/v1/ui/` help only this work and may go after the merge.
+
+## Android: where things went, and how the glass works
+
+| Before | Now |
+|---|---|
+| "Gửi từ ứng dụng khác", a card at the end of the first tab | the last line of the first tab, opens a sheet |
+| Lengths of a pause, unfolded below the button | a sheet |
+| "Dừng đồng bộ", a button | a quiet line below "Tạm dừng đồng bộ" |
+| What else can be done with an item or a snippet, unfolded in the list | a sheet, also with "Sao chép" and "Ghim". It stays open while a snippet is moved |
+| The unit of the size limit, a menu | a sheet |
+| Files that wait and files on their way, below the state | above it |
+| New on the first tab | the devices that are connected ("Xem tất cả" leads to the signed-in devices) and the two latest copies |
+| "Xóa tất cả" beside the title of the history | beside the line on where the history is kept |
+| A question to sign in again, below the files on their way | above them: then the state comes first |
+| What went wrong at sign-in, below the password | above the form; the page goes there |
+| Undo, a line between the history and the tabs | a note above the tabs, with the other notes. The list leaves room for it |
+| "Pinned" in the line below an item | the headings "Đã ghim" and "Gần đây" |
+| "Không phải nội dung nhạy cảm", unfolded when hidden content is shown | right below that content, and in the sheet of the item |
+| The buttons below each link | a tap shows the link, the sheet has "Chép" and "Xóa" |
+| "Link của tôi" inside the card for sending | a row of its own below it |
+| "Nội dung có thể nhạy cảm", "Giấy phép" and "Tạo tệp báo lỗi" in the settings | the same places, as rows with icons |
+
+- `android/…/look`: `GlassHost` holds the wall and the page. From Android 12 on it records them in a RenderNode, and each `PaneView` of the kind "glass" draws that once more, a quarter as large, with a RenderEffect (blur, then saturation). It draws again only when something behind it has changed.
+- How little is drawn for it, because every frame covers the whole window again. Each of these was measured (numbers below), and the rest of the ideas were dropped:
+  - The wall is 800 cells with a colour at each corner (`Look.drawWall`), not a picture looked up for every point. Before Android 10 it is the picture. The window's own colour is drawn only where no wall is (`Ground`).
+  - The corners and the rim of a surface are drawn once for each size, kind and theme and then copied (`Edges`); the middle is one plain rectangle. So a tile has one fill and no shadow.
+  - The ends of a page, where it fades into the wall, are pictures too.
+  - A row cuts nothing off at its round corners, except for a moment after a tap, for the spreading colour.
+- Numbers from the emulator of the workflow, which draws without a graphics chip, in milliseconds, the app before this look and now on the same machine (three machines, runs 53186315141 and 53190592130; "first" is this look before this work, from an earlier run):
+
+  | Median | Before | First | Now |
+  |---|---|---|---|
+  | A frame while 500 rows are scrolled | 65 to 81 | 121 to 150 | 81 to 101 |
+  | Only the drawing of it | 37 to 50 | about 75 | 48 to 61 |
+  | A frame while the tabs are changed | 32 to 48 | 150 | 77 to 105 |
+  | Only the drawing of it | 29 to 37 | about 76 | 47 to 62 |
+
+  So scrolling still takes a fifth to a quarter longer than before, and that is the look itself: without any blur ("plain pane") it is 15 to 20 percent, and the rest is the wall and seeing it through the tiles. Changing tabs draws three times as many frames, because the drop, the button and the page move. Nobody has measured it yet on a phone, where a graphics chip does this work.
+- What did not help: hardware layers while a page comes in, a wall without transparency or in full size, a blur from an eighth of the size, and a picture in place of Android's shadow under the glass.
+- The plain pane: before Android 12, in battery saver, with high contrast text or more contrast, when blur is switched off for windows, on a device with little memory, and after an error. `adb logcat -s ClipLook` says which.
+- The ring on the first tab runs twice when the phone gets connected and then rests, also when somebody comes back to the tab. One that runs for ever would draw the glass of the tabs again and again.
+- `theme.js` keeps its names. `bg` is see-through now, because the wall is behind every page; `ground` is the colour of the wall.
+- A page needs no care for Android's bars or the tabs when it uses `Screen`, or `usePageStyle()` for a list.

@@ -1,11 +1,9 @@
 // What is inside the app, and the licences of all of it. The build writes the text, see scripts/licences.
 // It is long, so it is cut into pieces and only those near the screen are drawn.
 import {useEffect, useState} from 'react';
-import {ActivityIndicator, FlatList, Linking, NativeModules, StyleSheet} from 'react-native';
-import {Body, Heading, PageHeader, Small, TextButton, useSpokenFirst} from '../components/ui';
-import {listStyle} from '../components/ListRow';
+import {FlatList, Linking, NativeModules, StyleSheet} from 'react-native';
+import {Banner, Body, Bones, Heading, PageHeader, Small, TextButton, usePageStyle, useSpokenFirst} from '../components/ui';
 import {useT} from '../I18n';
-import {useTheme} from '../theme';
 
 const SOURCE = 'https://github.com/Juliolayme/ClipSync';
 const LINES = 24; // in one piece, at most
@@ -36,7 +34,7 @@ export const pieces = text => {
 
 export default function LicencesScreen({onBack, notify}) {
   const t = useT();
-  const theme = useTheme();
+  const page = usePageStyle();
   const heading = useSpokenFirst();
   const [shown, setShown] = useState(null);
   const [source, setSource] = useState(SOURCE);
@@ -56,8 +54,7 @@ export default function LicencesScreen({onBack, notify}) {
     <FlatList
       data={shown}
       keyExtractor={(piece, index) => String(index)}
-      style={{backgroundColor: theme.bg}}
-      contentContainerStyle={listStyle}
+      contentContainerStyle={page}
       initialNumToRender={8}
       maxToRenderPerBatch={12}
       windowSize={7}
@@ -67,9 +64,9 @@ export default function LicencesScreen({onBack, notify}) {
         <>
           <PageHeader title={t('licences.title')} view={heading} onBack={onBack} />
           <Body>{t('licences.intro')}</Body>
-          <TextButton label={t('licences.source')} onPress={() => Linking.openURL(source).catch(() => notify(t('settings.openFailed'), 'info'))} />
-          {failed && <Body>{t('licences.missing')}</Body>}
-          {!shown && !failed && <ActivityIndicator style={styles.waiting} color={theme.link} />}
+          <TextButton onWall label={t('licences.source')} onPress={() => Linking.openURL(source).catch(() => notify(t('settings.openFailed'), 'info'))} />
+          {failed && <Banner tone="warn">{t('licences.missing')}</Banner>}
+          {!shown && !failed && <Bones count={4} label={t('start.loading')} />}
         </>
       }
       renderItem={({item}) => (item.title
@@ -80,8 +77,7 @@ export default function LicencesScreen({onBack, notify}) {
 }
 
 const styles = StyleSheet.create({
-  top: {marginHorizontal: -16, paddingHorizontal: 16},
-  waiting: {marginTop: 24},
+  top: {marginHorizontal: -18, paddingHorizontal: 18},
   title: {marginTop: 28, marginBottom: 4},
   text: {marginTop: 8},
 });

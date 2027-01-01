@@ -46,6 +46,9 @@ const button = label => app.root.findAll(node =>
   node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0]
   ?? app.root.findAll(node => node.props.label === label && typeof node.props.onPress === 'function')[0];
 const press = async label => { await act(async () => { button(label).props.onPress(); }); };
+// What can be done with a link stands in its sheet.
+const row = name => app.root.findAll(node => node.props.title === name && node.props.actions)[0];
+const more = async name => { await act(async () => { row(name).props.onMore(); }); };
 const report = async state => { await act(async () => { DeviceEventEmitter.emit('FILE_SHARING', JSON.stringify(state)); }); };
 const notifications = () => notifee.displayNotification.mock.calls.map(([notification]) => notification);
 const pressTab = async name => {
@@ -155,7 +158,8 @@ test('a server that could read it does not get a copied link', async () => {
   phone.write('cipher_enabled', 'false');
   await start();
   await openLinks(withLinks({links: [LINK]}));
-  await press(`${en['history.copy']}: a.pdf`);
+  await more('a.pdf');
+  await press(en['history.copy']);
   await shows(en['history.copiedNotice']);
   expect(phone.clipboard).toEqual([ADDRESS]);
   expect(NativeModules.AppTools.sendClipboard).not.toHaveBeenCalled();
@@ -194,10 +198,14 @@ test('all links with what is left of them, also those of other devices', async (
   await shows(say('links.waitingElsewhere', {count: 2}));
   await shows('The server keeps 1.0 GB of your 2.1 GB.');
   // Only where the secret is, and only while it works.
-  expect(button(`${en['history.copy']}: a.pdf`)).toBeDefined();
-  expect(button(`${en['history.copy']}: ${en['links.elsewhere']}`)).toBeUndefined();
-  expect(button(`${en['history.delete']}: old.zip`)).toBeUndefined();
-  await press(`${en['history.delete']}: ${en['links.elsewhere']}`);
+  await more('a.pdf');
+  expect(button(en['history.copy'])).toBeDefined();
+  expect(row('a.pdf').props.onPress).toBeDefined();
+  await more(en['links.elsewhere']);
+  expect(button(en['history.copy'])).toBeUndefined();
+  for (const name of [en['links.elsewhere'], 'old.zip']) expect(row(name).props.onPress).toBeUndefined();
+  expect(row('old.zip').props.onMore).toBeUndefined();
+  await press(en['history.delete']);
   expect(native.removeLink).toHaveBeenCalledWith('other');
   await report(withLinks({links: [LINK, {...other, removing: true}]}));
   await shows(en['links.removing']);
@@ -212,7 +220,8 @@ test('all links with what is left of them, also those of other devices', async (
 
 test('a receive link with files in it is deleted only after a question', async () => {
   await openLinks(withLinks({inboxes: [{...INBOX, waiting: 1}]}));
-  await press(`${en['history.delete']}: ${en['links.receiveName']}`);
+  await more(en['links.receiveName']);
+  await press(en['history.delete']);
   expect(native.removeLink).not.toHaveBeenCalled();
   expect(Alert.alert.mock.calls.at(-1)[1]).toBe(en['links.removeWaitingText']);
   await act(async () => Alert.alert.mock.calls.at(-1)[2].at(-1).onPress());

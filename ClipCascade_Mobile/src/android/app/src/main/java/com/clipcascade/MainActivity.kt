@@ -4,13 +4,17 @@ package com.clipcascade
 import android.content.Intent
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.clipcascade.look.Ground
+import com.clipcascade.look.LookModule
 import com.facebook.react.ReactActivity
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.ReactActivityDelegate
@@ -55,7 +59,7 @@ class MainActivity : ReactActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        keepClearOfSystemBars()
+        drawBehindSystemBars()
         applySystemBarColors()
         intent?.let {
             if (savedInstanceState == null) handleIntent(it) else clearShareIntent(it)
@@ -74,27 +78,39 @@ class MainActivity : ReactActivity() {
         }
     }
 
-    // From Android 15 on, apps draw behind the system bars and the keyboard.
-    // Older versions already keep the content clear of them.
-    private fun keepClearOfSystemBars() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+    // The wall and the bar with the tabs reach behind Android's own bars, as Android 15 wants it from every app.
+    // The screens keep clear of them by themselves (Look.js); only the keyboard takes its room here.
+    private fun drawBehindSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
         ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(android.R.id.content)) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val isTyping = keyboard > bars.bottom
+            view.setPadding(0, 0, 0, if (isTyping) keyboard else 0)
+            val dp = resources.displayMetrics.density
+            LookModule.edges(
+                bars.left / dp, bars.top / dp, bars.right / dp, if (isTyping) 0f else bars.bottom / dp, isTyping,
+                try { reactInstanceManager.currentReactContext } catch (_: RuntimeException) { null },
             )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
     }
 
     @Suppress("DEPRECATION") // Still needed below Android 15.
     private fun applySystemBarColors() {
-        val background = ContextCompat.getColor(this, R.color.background)
         val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        window.decorView.setBackgroundColor(background)
-        window.statusBarColor = background
-        window.navigationBarColor = background
+        window.decorView.background = Ground(ContextCompat.getColor(this, R.color.background))
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
