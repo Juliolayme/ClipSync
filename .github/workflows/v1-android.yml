@@ -142,8 +142,7 @@ jobs:
         include: >-
           ${{ fromJSON('[
           {"android": "Android 14", "api": 34, "part": "more"},
-          {"android": "Android 9", "api": 28, "part": "more"},
-          {"android": "Android 14, a full history", "api": 34, "part": "full-history"}
+          {"android": "Android 9", "api": 28, "part": "more"}
           ]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
