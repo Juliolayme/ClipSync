@@ -78,6 +78,8 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     private var isStale = true
     private var edges: Edges? = null
     private var fade: Bitmap? = null
+    private val isFade get() = kind == "top" || kind == "bottom"
+    private val fadeFor = IntArray(3) // where it was when it was drawn: top, and the size of the window
     private var isBlurred = false // whether the glass was blurred when this was prepared
     private var isTapped = false
     private val afterTap = Runnable {
@@ -86,7 +88,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     }
 
     private var blurred: RenderNode? = null
-    private var effectFor: Boolean? = null
+    private var effectFor: Pair<Boolean, Boolean>? = null
     private val here = IntArray(2)
     private val behind = IntArray(2)
     private var drawnX = 0
@@ -146,9 +148,9 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     private fun takePart() {
         leave()
-        if ((kind != "glass" && kind != "drop") || !isAttachedToWindow) return
-        if (kind == "glass") viewTreeObserver.addOnPreDrawListener(this)
-        host = GlassHost.current?.also { it.add(this) }
+        if (!isAttachedToWindow) return
+        if (kind == "glass" || kind == "drop") host = GlassHost.current?.also { it.add(this) }
+        if (kind == "glass" || isFade) viewTreeObserver.addOnPreDrawListener(this)
     }
 
     private fun leave() {
@@ -159,7 +161,24 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     // A sheet that rises shows another part of the page at every step.
     override fun onPreDraw(): Boolean {
-        if (host == null) host = GlassHost.current?.also { it.add(this) }
+        if (isFade) {
+            // It shows the part of the wall that it covers, which is another one when only the window has changed.
+            getLocationInWindow(here)
+            val window = rootView
+            if (fadeFor[0] != here[1] || fadeFor[1] != window.width || fadeFor[2] != window.height) {
+                fadeFor[0] = here[1]
+                fadeFor[1] = window.width
+                fadeFor[2] = window.height
+                isStale = true
+                invalidate()
+            }
+            return true
+        }
+        val now = GlassHost.current
+        if (host !== now) {
+            host?.remove(this)
+            host = now?.also { it.add(this) }
+        }
         if (Look.blurs) {
             getLocationInWindow(here)
             if (here[0] != drawnX || here[1] != drawnY) {
@@ -174,7 +193,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     override fun dispatchDraw(canvas: Canvas) {
         if (width > 0 && height > 0) {
             if (isStale || kind == "drop" && isBlurred != Look.blurs) prepare()
-            if (kind == "top" || kind == "bottom") {
+            if (isFade) {
                 fade?.let { canvas.drawBitmap(it, 0f, 0f, plain) }
                 return
             }
@@ -285,10 +304,17 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
             true
         } catch (error: RuntimeException) {
             Look.gaveUp(error)
-            host?.invalidate()
+            host?.redrawAll()
             false
         }
     }
+
+    private fun moved(by: FloatArray, sign: Int) = ColorMatrix(floatArrayOf(
+        1f, 0f, 0f, 0f, sign * by[0],
+        0f, 1f, 0f, 0f, sign * by[1],
+        0f, 0f, 1f, 0f, sign * by[2],
+        0f, 0f, 0f, 1f, 0f,
+    ))
 
     @RequiresApi(Build.VERSION_CODES.S)
     private fun blur(canvas: Canvas, page: RenderNode) {
@@ -296,13 +322,21 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         val deviation = BLUR_DP * dp / SHRINK
         val margin = ceil(BLUR_DP * dp * 2).toInt()
         val node = blurred ?: RenderNode("glass").also { blurred = it }
-        if (effectFor != isDark) {
-            effectFor = isDark
+        if (effectFor != isDark to dims) {
+            effectFor = isDark to dims
             // Android turns a radius into a standard deviation this way.
             val spread = (deviation - 0.5f) / 0.57735f
+            // A dark picture under light glass, or a white one under dark glass, would leave too little contrast for the
+            // words. Each colour ends at 0 and at 255: so what is taken away first and given back afterwards is a limit.
+            val limit = if (dims) shades.dimLimit else shades.limit
+            val shift = FloatArray(3) { (if (isDark) 255 - limit[it] else -limit[it]).toFloat() }
+            val colors = ColorMatrix().apply { setSaturation(shades.saturation) }
+            colors.postConcat(moved(shift, 1))
             node.setRenderEffect(RenderEffect.createColorFilterEffect(
-                ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(shades.saturation) }),
-                RenderEffect.createBlurEffect(spread, spread, Shader.TileMode.CLAMP),
+                ColorMatrixColorFilter(moved(shift, -1)),
+                RenderEffect.createColorFilterEffect(
+                    ColorMatrixColorFilter(colors), RenderEffect.createBlurEffect(spread, spread, Shader.TileMode.CLAMP),
+                ),
             ))
         }
         getLocationInWindow(here)
@@ -322,11 +356,14 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
             node.endRecording()
         }
         val saved = canvas.save()
-        canvas.clipPath(shape)
-        canvas.translate(-margin.toFloat(), -margin.toFloat())
-        canvas.scale(SHRINK.toFloat(), SHRINK.toFloat())
-        canvas.drawRenderNode(node)
-        canvas.restoreToCount(saved)
+        try {
+            canvas.clipPath(shape)
+            canvas.translate(-margin.toFloat(), -margin.toFloat())
+            canvas.scale(SHRINK.toFloat(), SHRINK.toFloat())
+            canvas.drawRenderNode(node)
+        } finally {
+            canvas.restoreToCount(saved)
+        }
         if (dims) canvas.drawPath(shape, fill.apply { color = shades.scrim })
         canvas.drawPath(shape, fill.apply { color = shades.glass })
     }

@@ -24,9 +24,13 @@ const TONES = {
   starting: ['warn', 'sync'], stopping: ['warn', 'sync'], stopped: ['muted', 'stop'], paused: ['muted', 'pause'],
 };
 
+// What only a new sign-in helps against.
+const SIGN_IN_AGAIN = ['signInExpired', 'stranger', 'accountChanged', 'olderServer'];
+const needsSignIn = message => SIGN_IN_AGAIN.includes(syncDetail(message)?.kind);
+
 const noteOf = ({notes = {}}, language) => notes[language] || Object.values(notes)[0];
 
-function Problem({message, onSignIn}) {
+function Problem({message, second, onSignIn}) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const detail = syncDetail(message);
@@ -35,7 +39,7 @@ function Problem({message, onSignIn}) {
   return (
     <Banner tone="warn">
       <Body>{t(`sync.detail.${detail.kind}`)}</Body>
-      {['signInExpired', 'stranger', 'accountChanged', 'olderServer'].includes(detail.kind) && <TextButton label={t('sync.signInAgain')} onPress={onSignIn} />}
+      {needsSignIn(message) && <Button kind={second ? 'plain' : 'accent'} label={t('sync.signInAgain')} onPress={onSignIn} />}
       <TextButton
         label={t('common.details')}
         icon={open ? 'down' : 'chevron'}
@@ -149,14 +153,14 @@ function Devices({sharing, onAll}) {
     <>
       <View style={styles.head}>
         <Heading level="section" style={styles.headTitle}>{t('home.devices')}</Heading>
-        <TextButton label={t('home.allDevices')} accessibilityLabel={t('devices.title')} icon="chevron" onPress={onAll} />
+        <TextButton label={t('home.allDevices')} accessibilityLabel={`${t('home.allDevices')}: ${t('devices.title')}`} icon="chevron" onPress={onAll} />
       </View>
       {state === 'sync' ? <Bones count={1} label={t('share.connecting')} /> : state === 'alone' ? (
         <Pane style={styles.alone}><Body muted>{t('home.alone')}</Body></Pane>
       ) : (
         <Group>
           {sharing.devices.map(({id, name, kind}) => (
-            <RowBlock key={id} icon={KINDS[kind] ?? 'computer'} label={name || t('share.unnamed')}>
+            <RowBlock key={id} accessible icon={KINDS[kind] ?? 'computer'} label={name || t('share.unnamed')}>
               <View style={styles.live}>
                 <View style={[styles.dot, {backgroundColor: theme.ok}]} />
                 <Small>{t('home.deviceOn')}</Small>
@@ -175,6 +179,12 @@ function Latest({notify, resend, onAll}) {
   const theme = useTheme();
   const {entries} = useHistory();
   const [copiedId, copy] = useCopyAgain(notify, resend);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => { setNow(Date.now()); }, [entries]);
   const latest = entries.filter(({pinned}) => !pinned).slice(0, LATEST);
   if (!latest.length) return null;
   return (
@@ -193,7 +203,7 @@ function Latest({notify, resend, onAll}) {
             style={styles.copyRow}
           >
             <Words entry={entry} copied={entry.id === copiedId}>
-              <Facts entry={entry} now={Date.now()} copied={entry.id === copiedId} />
+              <Facts entry={entry} now={now} copied={entry.id === copiedId} />
             </Words>
           </Pressable>
         </Pane>
@@ -251,16 +261,10 @@ export default function HomeScreen({
 
   const {earlier} = splitTransfers(sharing.transfers);
   const mustSignIn = signedOut || !!protection.problem;
-  const transfers = <CurrentTransfers transfers={sharing.transfers} />;
-
-  return (
-    <Screen>
-      <Heading>{t('tab.home')}</Heading>
-      <Small>{t('sync.account', account)}</Small>
-
-      {/* What is on its way or waits for an answer comes first, so that nobody has to look for it. Only
-          signing in again matters more. */}
-      {!mustSignIn && transfers}
+  const asksSignIn = mustSignIn || needsSignIn(sync.message) || (running && needsSignIn(directStatus(sync.direct)?.problem));
+  const onTheWay = (
+    <>
+      <CurrentTransfers transfers={sharing.transfers} />
       {files.visible && (
         <Card title={t('files.title')}>
           {files.available && <Body>{t('files.available', {count: files.count})}</Body>}
@@ -276,6 +280,17 @@ export default function HomeScreen({
           {!!files.status && <Body muted style={styles.gap} accessibilityLiveRegion="polite">{files.status}</Body>}
         </Card>
       )}
+    </>
+  );
+
+  return (
+    <Screen>
+      <Heading>{t('tab.home')}</Heading>
+      <Small>{t('sync.account', account)}</Small>
+
+      {/* What is on its way or waits for an answer comes first, so that nobody has to look for it. Only
+          signing in again matters more. */}
+      {!mustSignIn && onTheWay}
 
       <Pane corner={32} style={styles.hero}>
         <Orb tone={tone} icon={icon} beats={state === 'connected' && !paused} />
@@ -292,27 +307,27 @@ export default function HomeScreen({
         )}
         <View style={styles.wide}>
           <Arrivals pause={pause} />
-          <Problem message={sync.message} onSignIn={onSignIn} />
+          <Problem message={sync.message} second={!!protection.problem} onSignIn={onSignIn} />
           {running && <DirectConnections message={sync.direct} />}
-          {running && <Problem message={directStatus(sync.direct)?.problem} onSignIn={onSignIn} />}
+          {running && <Problem message={directStatus(sync.direct)?.problem} second={needsSignIn(sync.message)} onSignIn={onSignIn} />}
           {!!protection.problem && (
             <Banner tone="warn">
               <Body>{t(protection.problem === 'changed' ? 'sync.detail.accountChanged' : 'sync.detail.olderServer')}</Body>
-              <TextButton label={t('sync.signInAgain')} onPress={onSignIn} />
+              <Button kind="accent" label={t('sync.signInAgain')} onPress={onSignIn} />
             </Banner>
           )}
           {running && protection.otherKey && <Banner tone="warn">{t('account.otherKey')}</Banner>}
-          {protection.readable && <Body color={theme.warn} style={[styles.middle, styles.gap]}>{t('account.notEncrypted')}</Body>}
+          {protection.readable && <Banner tone="warn">{t('account.notEncrypted')}</Banner>}
         </View>
-        {/* Only one accent button: starting comes first, then going on after a pause, then sending. */}
+        {/* Only one accent button: signing in again comes first, then starting, going on after a pause, sending. */}
         <View style={[styles.wide, styles.buttons, {alignItems: fontScale > 1.3 ? 'stretch' : 'center'}]}>
-          {mayResume && <Button kind={running ? 'accent' : 'plain'} icon="play" label={t('pause.resume')} onPress={pause.onResume} />}
+          {mayResume && <Button kind={running && !asksSignIn ? 'accent' : 'plain'} icon="play" label={t('pause.resume')} onPress={pause.onResume} />}
           {running && !pause.paused && !sync.changing && !signedOut && <PauseChoices onStart={pause.onStart} />}
           {running && !sync.changing ? (
             <TextButton label={t('sync.stop')} muted onPress={onToggle} style={styles.stop} />
           ) : (
             <Button
-              kind="accent"
+              kind={asksSignIn ? 'plain' : 'accent'}
               icon="play"
               label={sync.changing ? t('common.wait') : t('sync.start')}
               busy={sync.changing}
@@ -334,7 +349,7 @@ export default function HomeScreen({
         </Banner>
       )}
 
-      {mustSignIn && transfers}
+      {mustSignIn && onTheWay}
 
       {update.offered && (
         <Banner title={t('update.title', update)}>
@@ -350,7 +365,7 @@ export default function HomeScreen({
 
       {running && (
         <BigButton
-          accent={!mayResume && !sync.changing}
+          accent={!mayResume && !sync.changing && !asksSignIn}
           icon="send"
           label={sending ? t('send.busy') : t('send.action')}
           help={t('home.sendHelp')}

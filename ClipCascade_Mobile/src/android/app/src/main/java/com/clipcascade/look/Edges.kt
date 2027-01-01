@@ -79,7 +79,7 @@ internal class Edges private constructor(private val width: Int, private val hei
 
         /** `paint` draws the whole shape; `color` is what is in its middle, 0 for nothing. */
         fun of(width: Int, height: Int, radius: Float, line: Float, color: Int, kind: String, isDark: Boolean, paint: (Canvas) -> Unit): Edges {
-            val key = listOf(width, height, radius, kind, isDark)
+            val key = listOf(width, height, radius, line, color, kind, isDark)
             return known.get(key) ?: Edges(width, height, radius, line, color, paint).also { known.put(key, it) }
         }
     }

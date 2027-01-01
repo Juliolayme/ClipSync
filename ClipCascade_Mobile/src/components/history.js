@@ -3,6 +3,7 @@
 import {memo, useCallback, useEffect, useRef, useState} from 'react';
 import {AccessibilityInfo, AppState, NativeModules, Pressable, StyleSheet, View} from 'react-native';
 import {Pane} from './Glass';
+import {useSheetOpen} from './Sheet';
 import {Body, TextButton} from './ui';
 import {undoDelete} from '../ClipboardHistory';
 import {FILTERS, UNDO_MS} from '../HistoryMarks';
@@ -104,11 +105,12 @@ export function useUndoTime() {
 // Stands with the other notes above the tabs, see App.js. The list leaves room for it at its end.
 export function UndoNote({notify}) {
   const t = useT();
+  const covered = useSheetOpen();
   const undo = () => undoDelete().then(isBack => {
     if (isBack) AccessibilityInfo.announceForAccessibility(t('history.restored'));
   }).catch(() => notify(t('history.changeFailed'), 'danger'));
   return (
-    <Pane kind="glass" corner={26} style={styles.undo}>
+    <Pane kind="glass" corner={26} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} style={styles.undo}>
       <Body style={styles.undoText}>{t('history.deleted')}</Body>
       <TextButton label={t('history.undo')} accessibilityLabel={t('history.undo')} onPress={undo} style={styles.undoButton} />
     </Pane>

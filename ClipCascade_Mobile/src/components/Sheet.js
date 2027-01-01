@@ -9,7 +9,7 @@
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {AccessibilityInfo, Animated, Easing, Keyboard, Pressable, ScrollView, StyleSheet, useWindowDimensions, View} from 'react-native';
 import {Pane} from './Glass';
-import {Heading, RowButton, useSpokenFirst} from './ui';
+import {Heading, RowButton, spokenSoFar, useSpokenFirst} from './ui';
 import {useT} from '../I18n';
 import {useEdges, useStill} from '../Look';
 import {SHAPE, useTheme} from '../theme';
@@ -104,7 +104,9 @@ export function SheetHost() {
     if (isOpen || !opened) return undefined;
     const back = opened;
     opened = null;
-    const timer = setTimeout(() => { if (back.current) AccessibilityInfo.sendAccessibilityEvent(back.current, 'focus'); }, SETTLED_MS);
+    // Not when what was chosen has opened a page, which the screen reader begins to read.
+    const before = spokenSoFar();
+    const timer = setTimeout(() => { if (back.current && spokenSoFar() === before) AccessibilityInfo.sendAccessibilityEvent(back.current, 'focus'); }, SETTLED_MS);
     return () => clearTimeout(timer);
   }, [isOpen]);
   const close = useCallback(() => { closeSheet(); }, []);

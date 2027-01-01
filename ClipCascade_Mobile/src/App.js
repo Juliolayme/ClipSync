@@ -1966,6 +1966,10 @@ export default function App() {
         resend={resendFromHistory}
         onHistory={() => setTab('history')}
         onDevices={() => {
+          // Another page of the settings may still be open from before.
+          setGuideOpen(false);
+          setReportOpen(false);
+          setLicencesOpen(false);
           setDevicesOpen(true);
           setTab('settings');
         }}
@@ -1999,7 +2003,7 @@ export default function App() {
         />
       )}
       {/* Above the tabs or Android's own bar. */}
-      <View testID="notice" pointerEvents="box-none" style={[styles.notes, {bottom: pageEnd + 12}]}>
+      <View testID="notice" pointerEvents="box-none" style={[styles.notes, {bottom: pageEnd + 12, left: edges.left + 16, right: edges.right + 16}]}>
         <Notice notice={notice} onClose={() => setNotice(null)} />
         {phase === 'main' && tab === 'history' && canUndo && <UndoNote notify={notify} />}
       </View>
@@ -2016,7 +2020,7 @@ const styles = StyleSheet.create({
   loading: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24},
   mark: {width: 76, height: 76, alignItems: 'center', justifyContent: 'center', marginBottom: 12},
   loadingText: {marginTop: 8, marginBottom: 24, textAlign: 'center'},
-  notes: {position: 'absolute', left: 16, right: 16, alignItems: 'center', gap: 8},
+  notes: {position: 'absolute', alignItems: 'center', gap: 8},
   notice: {maxWidth: 560},
   noticePane: {minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingVertical: 11},
   noticeText: {flexShrink: 1, fontWeight: '500'},

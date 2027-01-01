@@ -320,6 +320,27 @@ def pixels(points):
     return [tuple(raw[header + (y * width + x) * 4:][:3]) for x, y in ((x % width, y % height) for x, y in points)]
 
 
+def contrast_of(nodes):
+    """How well the words of each node can be read, from what is on the screen: 4.5 or more is wanted."""
+    raw = screen_bytes()
+    width, height = struct.unpack("<II", raw[:8])
+    header = len(raw) - width * height * 4
+
+    def light(x, y):
+        parts = [part / 255 for part in raw[header + (y * width + x) * 4:][:3]]
+        parts = [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+    found = {}
+    for node in nodes:
+        left, top, right, bottom = node.box
+        lights = sorted(light(x, y) for y in range(max(0, top), min(bottom, height)) for x in range(max(0, left), min(right, width)))
+        # Most of the box is the ground. The words are its darkest or its lightest points, whichever is further away.
+        ground, few = lights[len(lights) // 2], len(lights) // 50
+        found[node.text] = round(max((ground + 0.05) / (lights[few] + 0.05), (lights[-1 - few] + 0.05) / (ground + 0.05)), 1)
+    return found
+
+
 def print_screen():
     """A small picture of the screen in the log, for what no text tells."""
     raw = screen_bytes()
@@ -4558,6 +4579,77 @@ class Walk:
             shell("dumpsys", "battery", "reset")
             self.glass_says("blurs")
 
+    def words_on_glass_over_any_picture(self):
+        """A white picture under dark glass and a black one under light glass, in a low window as in split screen."""
+        if SDK < 31:
+            return
+        for name, value, is_dark in (("white", 255, True), ("black", 0, False)):
+            width = 1700 + value % 2  # so that each has a name of its own
+            self.peer.send(png(width, 1000, (b"\0" + bytes((value, value, value)) * width) * 1000), "image")
+            self.ask_for_the_text(t("history.imageSize", width=width, height=1000))
+            dark(is_dark)
+            shell("wm", "size", "1080x900")
+            time.sleep(4)
+            with open(OUT / f"look-over-{name}.png", "wb") as image:
+                image.write(screen_bytes("-p"))
+            labels = [n for n in read_nodes() if n.part == "tabs" and n.text]
+            found = contrast_of(labels)
+            print(f"words of the tabs over a {name} picture:", found)
+            if len(found) < 4 or min(found.values()) < 4.5:
+                problem(f"The tabs cannot be read well over a {name} picture: {found}")
+            shell("wm", "size", "reset")
+            dark(False)
+            time.sleep(3)
+            self.leave_the_text()
+
+    def the_glass_survives_all_that_android_does(self):
+        """Screens that are made anew, other sizes, three buttons at the lower end, and all of it with a sheet open."""
+        def is_whole(what):
+            time.sleep(3)
+            nodes = read_nodes()
+            if not any(n.package == APP and n.text for n in nodes):
+                problem(f"Nothing of the app is on the screen: {what}")
+            print("ok:" if nodes else "-", what, re.findall(r"Activities:\s+\d+|ViewRootImpl:\s+\d+", shell("dumpsys", "meminfo", APP)))
+
+        open_tab("home")
+        tap_node(reveal(t("pause.action")))
+        wait_for(t("pause.choose"))
+        for turned in (1, 0):
+            turn(turned)
+            wait_for(t("pause.choose"))
+        shell("wm", "size", "1080x1400")
+        is_whole("a lower window")
+        wait_for(t("pause.choose"))
+        shell("wm", "size", "reset")
+        time.sleep(3)
+        self.close_the_sheet()
+        normal = re.findall(r"\d+", shell("wm", "density"))[0]
+        for size in ("560", normal, "560", normal):  # Android makes the screen anew for this.
+            shell("wm", "density", size)
+            is_whole(f"made anew at {size}")
+        shell("wm", "density", "reset")
+        left = re.search(r"Activities:\s+(\d+)", shell("dumpsys", "meminfo", APP))
+        if left and int(left.group(1)) > 2:
+            problem(f"Screens from before are still there: {left.group(0)}")
+        launch()
+        open_tab("history")
+        for name, overlay in (("three-buttons", "threebutton"), ("gestures", "gestural")):
+            shell("cmd", "overlay", "enable-exclusive", "--category", f"com.android.internal.systemui.navbar.{overlay}")
+            time.sleep(5)
+            if overlay == "threebutton":
+                launch()
+                open_tab("history")
+                screen(f"look-{name}", "light")
+                turn(1)
+                screen(f"look-{name}-turned")
+                tap_node(reveal(t("history.more")))
+                wait_for(t("history.copy"))
+                screen(f"look-{name}-turned-sheet")
+                self.close_the_sheet()
+                turn(0)
+        if SDK >= 31:
+            self.glass_says("blurs")
+
     def the_sign_in_in_the_new_look(self):
         self.sign_out()
         for language, tag in (("en", "en-US"), ("vi", "vi-VN")) if SDK >= 33 else ():
@@ -6533,6 +6625,8 @@ class Walk:
         every_tab_at_twice_the_size,
         the_other_pages_at_twice_the_size,
         the_glass_makes_room_for_the_battery,
+        words_on_glass_over_any_picture,
+        the_glass_survives_all_that_android_does,
         the_sign_in_in_the_new_look,
     ]
     PARTS["smooth"] = [sign_in_and_start_sync, scrolling_is_compared_with_the_app_before]

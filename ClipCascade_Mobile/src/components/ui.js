@@ -245,9 +245,10 @@ export function RowButton({label, help, icon, danger, more = false, busy = false
 }
 
 // What belongs into a group and is no button itself: words, and smaller actions below them.
-export function RowBlock({icon, label, help, children, style}) {
+// `accessible`, when there are only words: a screen reader says them in one go.
+export function RowBlock({icon, label, help, children, style, ...props}) {
   return (
-    <View style={[styles.row, styles.block, style]}>
+    <View style={[styles.row, styles.block, style]} {...props}>
       {icon && <Kind icon={icon} />}
       <View style={styles.rowText}>
         {!!label && <Body style={styles.medium}>{label}</Body>}
@@ -321,10 +322,15 @@ export function Tabs({label, tab, tabs, onChange}) {
   );
 }
 
+let spoken = 0;
+// How many headings the screen reader was sent to, see SheetHost.
+export const spokenSoFar = () => spoken;
+
 // The heading and not a button, so that nobody agrees without having heard the question.
 export const useSpokenFirst = () => {
   const heading = useRef(null);
   useEffect(() => {
+    spoken += 1;
     if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, 'focus');
   }, []);
   return heading;
@@ -429,8 +435,10 @@ export function Choices({label, options, value, onChange}) {
             accessibilityLabel={option.label}
             onPress={() => onChange(option.value)}
             android_ripple={{color: theme.hover}}
-            style={[styles.choice, {backgroundColor: checked ? theme.raised : theme.inset, borderColor: checked ? theme.link : 'transparent'}]}
+            style={[styles.choice, {backgroundColor: theme.inset}]}
           >
+            {/* A view of its own. Seen after another language was chosen: Android went on drawing the colours from before. */}
+            {checked && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.chosen, {backgroundColor: theme.raised, borderColor: theme.link}]} />}
             <Text style={[styles.letters, styles.buttonText, {color: checked && !theme.dark ? theme.link : theme.text}]}>{option.label}</Text>
           </Pressable>
         );
@@ -563,7 +571,7 @@ const styles = StyleSheet.create({
   },
   onWall: {marginTop: 16, paddingLeft: 18, paddingRight: 14},
   pair: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 10},
-  half: {flexGrow: 1, flexBasis: 145},
+  half: {flexGrow: 1, minWidth: 145, maxWidth: '100%'}, // as wide as its words, or a line of its own
   textButtonLabel: {textAlign: 'left', marginHorizontal: 4, marginLeft: 0},
   iconButton: {minWidth: TOUCH, minHeight: TOUCH, alignItems: 'center', justifyContent: 'center'},
   round: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},
@@ -600,12 +608,12 @@ const styles = StyleSheet.create({
     minHeight: TOUCH,
     minWidth: 72,
     justifyContent: 'center',
-    borderWidth: 2,
     borderRadius: SHAPE.round,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
     overflow: 'hidden',
   },
+  chosen: {borderWidth: 2, borderRadius: SHAPE.round},
   banner: {marginTop: 12},
   bannerPane: {flexDirection: 'row', padding: 14},
   bannerIcon: {marginRight: 10},

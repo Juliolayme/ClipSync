@@ -25,6 +25,8 @@ internal class Shades(
     val raised: Int,
     val glass: Int,
     val saturation: Float,
+    val limit: IntArray, // red, green and blue of what shines through glass: at least that in the light, at most that in the dark
+    val dimLimit: IntArray, // the same under a sheet, where the page is darkened
     val plain: Int,
     val scrim: Int,
     val shadow: Int,
@@ -42,7 +44,7 @@ internal object Look {
         spots = intArrayOf(0xFF8FD0FF.toInt(), 0xFF7FE3DC.toInt(), 0xFFB6C4FF.toInt(), 0xFFFFF3DC.toInt()),
         accent = 0xFF0B5FD6.toInt(), accentTop = 0xFF1A86EE.toInt(),
         tile = white(0.56), raised = white(0.78),
-        glass = white(0.58), saturation = 1.7f, plain = 0xFFFBFDFF.toInt(),
+        glass = white(0.58), saturation = 1.7f, limit = intArrayOf(154, 154, 154), dimLimit = intArrayOf(208, 208, 208), plain = 0xFFFBFDFF.toInt(),
         scrim = Color.argb(71, 15, 28, 52), shadow = 0xFF142850.toInt(),
         rim = intArrayOf(white(0.95), white(0.25), white(0.70)),
     )
@@ -51,7 +53,7 @@ internal object Look {
         spots = intArrayOf(0xFF0E3F73.toInt(), 0xFF0A555E.toInt(), 0xFF2F3886.toInt(), 0xFF14233F.toInt()),
         accent = 0xFF1863CF.toInt(), accentTop = 0xFF2F7FE6.toInt(),
         tile = white(0.085), raised = white(0.15),
-        glass = Color.argb(148, 34, 46, 70), saturation = 1.5f, plain = 0xFF1A2438.toInt(),
+        glass = Color.argb(148, 34, 46, 70), saturation = 1.5f, limit = intArrayOf(88, 92, 180), dimLimit = intArrayOf(88, 92, 180), plain = 0xFF1A2438.toInt(),
         scrim = Color.argb(122, 0, 0, 0), shadow = Color.BLACK,
         rim = intArrayOf(white(0.50), white(0.06), white(0.24)),
     )

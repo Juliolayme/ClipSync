@@ -74,7 +74,11 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
     }
 
     private fun check() {
-        if (!Look.check(context)) return
+        if (Look.check(context)) redrawAll()
+    }
+
+    /** After the frame that is drawn now, because that one is not invalidated by itself. */
+    fun redrawAll() = post {
         invalidate()
         panes.forEach { it.invalidate() }
     }
@@ -116,7 +120,8 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !Look.blurs || panes.isEmpty() || !canvas.isHardwareAccelerated) {
+        if (!canvas.isHardwareAccelerated) return drawAll(canvas) // A picture of the screen: the next frame is as before.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !Look.blurs || panes.isEmpty()) {
             content = null
             drawAll(canvas)
             return
