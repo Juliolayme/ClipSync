@@ -29,7 +29,6 @@ from pathlib import Path
 ADB, OUT = sys.argv[1], Path(sys.argv[2])
 APP = "com.clipcascade"
 SOURCES = Path(__file__).resolve().parents[2] / "src"
-BACKGROUND = {"light": (0xF4, 0xF6, 0xF9), "dark": (0x11, 0x15, 0x1C)}
 STRINGS = json.loads(subprocess.check_output(
     ["node", "-e", "process.stdout.write(JSON.stringify(require('./Strings.js').STRINGS))"], cwd=SOURCES))
 for language, folder in (("en", "values"), ("vi", "values-vi")):
@@ -77,6 +76,10 @@ class Node:
         self.focused = element.get("focused") == "true"
         self.box = tuple(map(int, re.findall(r"-?\d+", element.get("bounds", "[0,0][0,0]"))))
         self.parent = parent
+        self.part = parent.part if parent else "page"  # or "tabs", "notice", "sheet": what floats over the page
+        if self.package == APP and self.id in ("tabs", "notice", "sheet"):
+            self.part = self.id
+        self.cover = None  # the box of the tabs, for what can be hidden behind them
 
     @property
     def center(self):
@@ -89,7 +92,9 @@ class Node:
         return x2 - x1, y2 - y1
 
 
-def read_nodes():
+def read_nodes(behind=False):
+    """What is on the screen. While a sheet is open the page behind it is out of reach for people, and left out here
+    as well unless it is asked for. Android's tool for this lists it all the same."""
     # An old file must never pass for the current screen. Not on the memory card, where a file picker would show it.
     for attempt in range(8):
         # Android's own tool ends itself over some lists. Leaving out what is not important for a person helps.
@@ -115,6 +120,14 @@ def read_nodes():
             shell("input", "keyevent", "4")
             time.sleep(1)
             continue
+        sheet = next((n for n in nodes if n.part == "sheet"), None)
+        if sheet and not behind:
+            above = {id(n) for n in ancestors(sheet)}
+            nodes = [n for n in nodes if n.package != APP or n.part == "sheet" or id(n) in above]
+        tabs = next((n for n in nodes if n.part == "tabs"), None)
+        for node in nodes:
+            if tabs and node.part == "page" and node.package == APP:
+                node.cover = tabs.box
         return nodes
     print("uiautomator:", shell("cat", f"{UI_FOLDER}/ui.txt").strip())
     print_screen()
@@ -181,7 +194,14 @@ def wait_gone(wanted, timeout=20):
         time.sleep(0.5)
 
 
+def is_covered(node):
+    """The page goes on behind the tabs, so a part of it can be there and still be out of reach."""
+    return bool(node.cover) and node.center[1] >= node.cover[1]
+
+
 def tap_node(node):
+    if is_covered(node):
+        raise StepFailed(f"{node.text or node.label!r} {node.box} is behind the tabs")
     shell("input", "tap", *map(str, node.center))
     time.sleep(0.6)
 
@@ -200,7 +220,8 @@ def finger_tap(node):
 
 
 def tap(wanted, timeout=30, kind=None):
-    tap_node(wait_for(wanted, timeout=timeout, kind=kind))
+    node = wait_for(wanted, timeout=timeout, kind=kind)
+    tap_node(reveal(wanted, kind) if is_covered(node) else node)
 
 
 def scroll(down=True):
@@ -212,7 +233,14 @@ def scroll(down=True):
 def in_view(wanted):
     """Whether it is on the screen as it stands, above the tabs."""
     node = find(read_nodes(), wanted)
-    return bool(node) and 120 < node.center[1] < 1980
+    return bool(node) and is_comfortable(node)
+
+
+def is_comfortable(node):
+    """Well on the screen, above the tabs."""
+    # A sheet stands at the lower end and is there as a whole, or it scrolls.
+    limit = 2250 if node.part == "sheet" else min(1980, node.cover[1] - 40) if node.cover else 1980
+    return 120 < node.center[1] < limit
 
 
 def reveal(wanted, kind=None):
@@ -222,7 +250,7 @@ def reveal(wanted, kind=None):
         for _ in range(12):
             node = find(read_nodes(), wanted, kind)
             # At the end of a page it stays where it is, however low.
-            if node and (120 < node.center[1] < 1980 or node.box == before):
+            if node and (is_comfortable(node) or node.box == before and not is_covered(node)):
                 return node
             before = node and node.box
             scroll(down)
@@ -329,6 +357,8 @@ def check_layout(name, nodes):
         if a.box[0] < 0 or a.box[2] > area[2]:
             problem(f"{name}: text runs off the screen: {a.text!r} {a.box}")
         for b in texts[i + 1:]:
+            if a.part != b.part:
+                continue  # The page scrolls through behind what floats over it.
             w = min(a.box[2], b.box[2]) - max(a.box[0], b.box[0])
             h = min(a.box[3], b.box[3]) - max(a.box[1], b.box[1])
             if w > 4 and h > 4:
@@ -338,6 +368,11 @@ def check_layout(name, nodes):
         problem(f"{name}: the system bars could not be found: {bars}")
     for node in texts + [n for n in ours if n.clickable and (n.text or n.label)]:
         for bar, box in bars.items():
+            # What scrolls goes on behind the lower bar; see the_end_of_a_page_is_in_reach() for where it ends.
+            if bar == "navigation" and node.part == "page" and any(n.scrollable for n in ancestors(node)):
+                continue
+            if node.part == "sheet" and node.label == text_now("common.close"):
+                continue  # the darkened page around a sheet
             w = min(node.box[2], box[2]) - max(node.box[0], box[0])
             h = min(node.box[3], box[3]) - max(node.box[1], box[1])
             if w > 4 and h > 4:
@@ -362,6 +397,30 @@ def check_layout(name, nodes):
             problem(f"{name}: touch target too small: {node.text or node.label or node.kind!r} {node.box}")
 
 
+def text_now(key):
+    """In the language of the app at the moment, for the few places that do not know it."""
+    shown = {n.text for n in read_nodes(behind=True)}
+    return text("en" if text("en", "tab.settings") in shown else "vi", key)
+
+
+def the_end_of_a_page_is_in_reach(name):
+    """Scrolled as far as it goes, nothing stays behind the tabs or behind Android's own bar."""
+    before = None
+    for _ in range(25):
+        nodes = read_nodes()
+        now = [(n.text, n.box) for n in nodes if n.part == "page" and n.text]
+        if now == before:
+            break
+        before = now
+        scroll()
+    navigation = system_areas().get("navigation", (0, 10_000))[1]
+    for node in nodes:
+        if node.package == APP and node.part == "page" and (node.text or node.clickable) and node.kind != "ScrollView":
+            limit = min(navigation, node.cover[1] if node.cover else navigation)
+            if node.box[3] > limit + 2:
+                problem(f"{name}: at the end of the page {node.text or node.label!r} {node.box} is still behind what begins at {limit}")
+
+
 def missing_texts(name, nodes):
     for node in nodes:
         if node.package == APP and re.fullmatch(r"[a-zA-Z]+(\.[a-zA-Z]+)+", node.text or node.label or "") \
@@ -381,15 +440,20 @@ def screen(name, theme=None, layout=True):
     if layout:
         check_layout(name, nodes)
     if theme:
+        # The wall is light or dark and reaches behind Android's own bars without an edge.
+        below = system_areas().get("status", (0, 0, 0, 130))[3] + 4
         for _ in range(3):
-            page, status_bar, navigation_bar = pixels([(6, 1100), (300, 8), (6, -8)])
-            if page == status_bar == navigation_bar:
+            page, status_bar, under_it, navigation_bar = colours = pixels([(6, 1100), (300, 8), (300, below), (6, -8)])
+            fits = all(max(c) < 165 if theme == "dark" else min(c) > 120 for c in colours)
+            edge = max(abs(x - y) for x, y in zip(status_bar, under_it))
+            if fits and edge <= 30:
                 break
             time.sleep(1)  # the system bars may still be fading in
-        print(f"colours: page {page}, status bar {status_bar}, navigation bar {navigation_bar}")
-        for place, colour in (("page", page), ("status bar", status_bar), ("navigation bar", navigation_bar)):
-            if max(abs(a - b) for a, b in zip(colour, BACKGROUND[theme])) > 3:
-                problem(f"{name}: {place} is {colour}, not the {theme} background")
+        print(f"colours: page {page}, status bar {status_bar} and below it {under_it}, navigation bar {navigation_bar}")
+        if not fits:
+            problem(f"{name}: this is not the {theme} wall: {colours}")
+        if edge > 30:
+            problem(f"{name}: there is an edge below the status bar: {status_bar} and {under_it}")
     return nodes
 
 
@@ -620,8 +684,8 @@ def send_sign_in(server, password, *expected, name, timeout=60, with_button=Fals
             fill_sign_in(server, name, password)
             hide_keyboard()
             nodes = read_nodes()
-        # The title has the same words; the button is the lower one.
-        tap_node(max((n for n in nodes if text("vi", "login.submit") in (n.text, n.label)), key=lambda n: n.box[1]))
+        # The title has the same words, and the button can be further down.
+        tap_node(reveal(text("vi", "login.submit"), "Button"))
     else:
         shell("input", "keyevent", "66")
     return wait_for(*expected, timeout=timeout)
@@ -823,6 +887,8 @@ def airplane_mode(on):
 
 
 def open_tab(name):
+    if not find(read_nodes(), t(f"tab.{name}")):
+        hide_keyboard()  # The tabs make room for it.
     if not find(read_nodes(), t(f"tab.{name}")):
         launch()
     if SDK < 33:
@@ -1301,9 +1367,12 @@ class Walk:
             print("note: this server can do it")
             return
         open_tab("home")
+        for _ in range(4):
+            if find(read_nodes(), t("share.title")):
+                problem("Sending files is offered although the server cannot do it")
+                break
+            scroll()
         reveal(t("send.hintTitle"))
-        if find(read_nodes(), t("share.homeTitle")):
-            problem("Sending files is offered although the server cannot do it")
         open_tab("settings")
         reveal(t("settings.sharingOldServer"))
         screen("settings-old-server", "light")
@@ -3731,7 +3800,7 @@ class Walk:
             computer.disconnect()
 
     def more_of(self, text_of_item):
-        """Unfolds what else can be done with an item."""
+        """Opens the sheet with what else can be done with an item."""
         row = reveal(text_of_item)
         dots = [n for n in read_nodes() if n.label == t("history.more")]
         tap_node(min(dots, key=lambda n: abs(n.center[1] - row.center[1])))
@@ -3822,7 +3891,8 @@ class Walk:
     def snippets(self):
         """Their titles from the top."""
         titles = {"Loi chao", "Hen gap", "Dia chi", "Dia chi moi"}
-        return [n.text for n in sorted(read_nodes(), key=lambda n: n.box[1]) if n.text in titles]
+        # A snippet can be moved several times while its sheet is open. The list is behind it then.
+        return [n.text for n in sorted(read_nodes(behind=True), key=lambda n: n.box[1]) if n.text in titles and n.part == "page"]
 
     def open_snippets(self):
         open_tab("history")
@@ -3935,6 +4005,218 @@ class Walk:
         wait_for(t("snippets.deleteTitle"))
         tap_dialog(t("snippets.delete"))
         wait_gone("Hen gap")
+
+    # The look (docs/v1/ui/LOOK.md): glass, sheets, large text, and the plain version.
+
+    def glass_says(self, wanted):
+        """What the app wrote down about its glass the last time that changed."""
+        end = time.time() + 15
+        while time.time() < end:
+            said = re.findall(r"ClipLook: (.*)", adb("logcat", "-d", "-s", "ClipLook").decode(errors="replace"))
+            if said and wanted in said[-1]:
+                print("ok:", said[-1])
+                return
+            time.sleep(1)
+        problem(f"The glass does not say {wanted!r}: {said[-1:]}")
+
+    def the_first_tab_in_the_new_look(self):
+        for number in range(12):
+            self.peer.send(f"Mục thứ {number}: " + ["Mua sữa, trứng và bánh mì", "https://example.com/tin?utm_source=zalo", "Họp lúc 9 giờ 30 sáng thứ Hai, phòng tầng 3. Nhớ mang bản in báo cáo tháng 12 và danh sách khách mời."][number % 3])
+            time.sleep(0.4)
+        if SDK >= 31:
+            self.glass_says("blurs")
+        open_tab("home")
+        wait_for(t("home.latest"))
+        screen("look-home", "light")
+        scroll()
+        screen("look-home-scrolled", "light")
+        the_end_of_a_page_is_in_reach("home")
+        screen("look-home-end", "light")
+        tap_node(reveal(t("send.hintTitle")))
+        wait_for(t("send.hintTile"))
+        screen("look-sheet-hints", "light")
+        shell("input", "keyevent", "4")
+        wait_gone(t("send.hintTile"))
+        wait_for(t("tab.history"))
+
+    def sheets_close_in_every_way(self):
+        open_tab("home")
+        tap_node(reveal(t("pause.action")))
+        wait_for(t("pause.choose"))
+        screen("look-sheet-pause-light", "light")
+        if find(read_nodes(), t("tab.history")):
+            problem("The page behind a sheet can be reached")
+        dark(True)
+        screen("look-sheet-pause-dark", "dark")
+        dark(False)
+        shell("input", "keyevent", "4")
+        wait_gone(t("pause.choose"))
+        wait_for(t("sync.stop"))
+        tap_node(reveal(t("pause.action")))
+        wait_for(t("pause.choose"))
+        shell("input", "tap", "540", "300")  # the darkened page
+        wait_gone(t("pause.choose"))
+        wait_for(t("sync.stop"))
+
+    def the_history_in_the_new_look(self):
+        open_tab("history")
+        scroll()
+        screen("look-history-scrolled-light", "light")
+        dark(True)
+        screen("look-history-scrolled-dark", "dark")
+        dark(False)
+        the_end_of_a_page_is_in_reach("history")
+        for _ in range(4):
+            scroll(down=False)
+        dots = [n for n in read_nodes() if n.label == t("history.more")]
+        tap_node(dots[1])
+        wait_for(t("history.cleanLink"), t("history.toSnippet"))
+        screen("look-sheet-item-light", "light")
+        dark(True)
+        screen("look-sheet-item-dark", "dark")
+        dark(False)
+        turn(1)
+        screen("look-sheet-item-turned")
+        reveal(t("history.delete"))
+        screen("look-sheet-item-turned-end")
+        turn(0)
+        tap_node(reveal(t("history.pin")))
+        wait_for(t("history.recent"))
+        screen("look-history-pinned", "light")
+        tap(t("history.unpin"))
+
+    def every_tab_at_twice_the_size(self):
+        font_scale(2.0)
+        for name in ("home", "history", "share", "settings"):
+            open_tab(name)
+            time.sleep(1)
+            screen(f"look-{name}-200", "light")
+            scroll()
+            screen(f"look-{name}-200-2", "light")
+            the_end_of_a_page_is_in_reach(f"{name}, 200%")
+        open_tab("history")
+        for _ in range(8):
+            scroll(down=False)
+        tap_node(reveal(t("history.more")))
+        wait_for(t("history.copy"))
+        screen("look-sheet-item-200", "light")
+        reveal(t("history.delete"))
+        screen("look-sheet-item-200-end", "light")
+        shell("input", "keyevent", "4")
+        wait_gone(t("history.copy"))
+        font_scale(1.0)
+        open_tab("settings")
+        the_end_of_a_page_is_in_reach("settings")
+
+    def the_glass_makes_room_for_the_battery(self):
+        """In battery saver, and with text of high contrast, the same screens with a plain pane."""
+        if SDK < 31:
+            return
+        open_tab("history")
+        scroll()
+        for what, on, off, says in (
+                ("battery", ("settings put global low_power 1",), ("settings put global low_power 0",), "battery saver"),
+                ("contrast", ("settings put secure high_text_contrast_enabled 1",), ("settings put secure high_text_contrast_enabled 0",), "high contrast")):
+            shell("dumpsys", "battery", "unplug")
+            for command in on:
+                adb("shell", command)
+            self.glass_says(says)
+            screen(f"look-plain-{what}", "light")
+            tap_node(reveal(t("history.more")))
+            wait_for(t("history.copy"))
+            screen(f"look-plain-{what}-sheet", "light")
+            shell("input", "keyevent", "4")
+            for command in off:
+                adb("shell", command)
+            shell("dumpsys", "battery", "reset")
+            self.glass_says("blurs")
+
+    def the_sign_in_in_the_new_look(self):
+        self.sign_out()
+        for language, tag in (("en", "en-US"), ("vi", "vi-VN")) if SDK >= 33 else ():
+            set_language(tag)
+            wait_for(text(language, "login.title"), timeout=40)
+            screen(f"look-login-{language}", "light")
+        scroll()
+        screen("look-login-form", "light")
+        dark(True)
+        screen("look-login-form-dark", "dark")
+        dark(False)
+        font_scale(2.0)
+        wait_for(t("login.title"), timeout=40)
+        screen("look-login-200", "light")
+        the_end_of_a_page_is_in_reach("sign-in, 200%")
+        font_scale(1.0)
+
+    def measured(self, name, action):
+        """What drawing costs here. The emulator draws without a graphics chip, so this is only good to compare."""
+        shell("dumpsys", "gfxinfo", APP, "reset")
+        action()
+        time.sleep(1)
+        report = shell("dumpsys", "gfxinfo", APP)
+        values = {}
+        for key, pattern in (("frames", r"Total frames rendered: (\d+)"), ("janky", r"Janky frames: (\d+ \([\d.]+%\))"), ("50%", r"\n50th percentile: (\d+)ms"),
+                             ("90%", r"\n90th percentile: (\d+)ms"), ("95%", r"\n95th percentile: (\d+)ms"), ("99%", r"\n99th percentile: (\d+)ms"),
+                             ("gpu 50%", r"50th gpu percentile: (\d+)ms"), ("gpu 95%", r"95th gpu percentile: (\d+)ms")):
+            found = re.search(pattern, report)
+            values[key] = found.group(1) if found else "-"
+        memory = shell("dumpsys", "meminfo", APP)
+        for key, pattern in (("PSS MB", r"TOTAL PSS:\s+(\d+)"), ("Graphics MB", r"Graphics:\s+(\d+)"), ("Java MB", r"Java Heap:\s+(\d+)"), ("Native MB", r"Native Heap:\s+(\d+)")):
+            found = re.search(pattern, memory)
+            values[key] = round(int(found.group(1)) / 1024) if found else "-"
+        print(f"MEASURED {name}:", ", ".join(f"{key} {value}" for key, value in values.items()), flush=True)
+
+    def measure_this_app(self, name):
+        for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+            shell("settings", "put", "global", setting, "1")
+        shell("am", "force-stop", APP)
+        launch()
+        wait_for(t("tab.history"), timeout=90)
+        wait_for(t("sync.connected"), timeout=90)
+        time.sleep(5)
+        places = {tab: wait_for(t(f"tab.{tab}")).center for tab in ("home", "history", "settings")}
+
+        def go(tab):
+            shell("input", "tap", *map(str, places[tab]))
+            time.sleep(1.2)
+
+        def along():
+            for _ in range(15):
+                shell("input", "swipe", "540", "1700", "540", "500", "200")
+                time.sleep(0.25)
+            for _ in range(15):
+                shell("input", "swipe", "540", "600", "540", "1800", "200")
+                time.sleep(0.25)
+
+        go("history")
+        time.sleep(3)
+        self.measured(f"{name}, warming up", along)
+        for again in (1, 2):
+            self.measured(f"{name}, scrolling 500 rows, {again}", along)
+        for again in (1, 2):
+            self.measured(f"{name}, changing tabs, {again}", lambda: [go(tab) for tab in ("home", "history", "settings", "history") * 3])
+        go("home")
+        time.sleep(4)
+        self.measured(f"{name}, ten seconds of rest", lambda: time.sleep(10))
+
+    def scrolling_is_compared_with_the_app_before(self):
+        for number in range(500):
+            self.peer.send(f"Mục số {number}. " + "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà. " * (1 + number % 4))
+            if number % 10 == 9:
+                time.sleep(1)
+        open_tab("history")
+        wait_until(lambda nodes: any(n.text.startswith("Mục số 499.") for n in nodes), "the newest item", 240)
+        self.measure_this_app("glass")
+        shell("dumpsys", "battery", "unplug")
+        shell("settings", "put", "global", "low_power", "1")
+        self.glass_says("battery saver")
+        self.measure_this_app("plain pane")
+        shell("settings", "put", "global", "low_power", "0")
+        shell("dumpsys", "battery", "reset")
+        before = os.environ.get("APK_BEFORE")
+        if before:
+            print(adb("install", "-r", "-d", before, timeout=180).decode(errors="replace").strip()[-200:])
+            self.measure_this_app("before")
 
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
@@ -4956,6 +5238,18 @@ class Walk:
         the_pause_runs_out_by_itself,
         snippets_survive_everything,
     ]
+    # For work on the look only.
+    PARTS["look"] = [
+        sign_in_and_start_sync,
+        texts_and_an_image_arrive_from_another_device,
+        the_first_tab_in_the_new_look,
+        sheets_close_in_every_way,
+        the_history_in_the_new_look,
+        every_tab_at_twice_the_size,
+        the_glass_makes_room_for_the_battery,
+        the_sign_in_in_the_new_look,
+    ]
+    PARTS["smooth"] = [sign_in_and_start_sync, scrolling_is_compared_with_the_app_before]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
