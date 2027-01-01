@@ -230,9 +230,10 @@ def by_hand():
     turn_on(binh)
     arrives(an, binh, {path.name: path.read_bytes()}, parcel)
     if not WINDOWS:
-        here, there = (next((line for line in app.notifications() if text in line), None) for app, text in (
-            (binh, "Sent while this device was off"), (an, f"{BINH} đã nhận.")))
-        assert here and path.name in here and AN in here and there, (binh.notifications(), an.notifications())
+        here, there = (wait(lambda: next((line for line in app.notifications() if text in line), None),
+                            lambda: f"{app.name} to say {text!r}; it said {app.notifications()}", 5)
+                       for app, text in ((binh, "Sent while this device was off"), (an, f"{BINH} đã nhận.")))
+        assert path.name in here and AN in here, here
         return f"{here!r}; {there!r}"
 
 
