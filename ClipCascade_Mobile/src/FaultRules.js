@@ -48,7 +48,7 @@ const room = bytes => (!(bytes >= 0) ? '?' : ROOM.find(([limit]) => bytes < limi
 const MESSAGES = [
   // JavaScript
   'Could not add an item to the copy history', 'Could not shorten the copy history', 'Could not tidy up the copy history',
-  'Could not finish deleting from the copy history', 'A pinned item could not be read', 'A pinned item was damaged on its way',
+  'Could not finish deleting from the copy history', 'Could not keep the text of a picture', 'A pinned item could not be read', 'A pinned item was damaged on its way',
   'Pinned items could not be compared', 'Could not count what came during the pause', 'Could not end the pause',
   'Could not change the notification', 'Could not check foreground service flags', 'Could not show download notification',
   'Could not read initial download notification', 'Could not show a file notification', 'Could not show a notification about sharing',

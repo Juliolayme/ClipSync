@@ -5318,6 +5318,268 @@ class Walk:
             computer.disconnect()
             subprocess.run([SERVER, "stop", "direct"], check=True)
 
+    # The text on pictures, docs/v1/OCR_PLAN.md. The pictures are those of docs/v1/ocr_trial, made up like their texts.
+
+    def a_picture_arrives(self, kind, name, change=None):
+        """One of the trial, as a PNG or as `change` makes it, which the server passes on up to 1 MiB. Returns what it says on it and its name in the history."""
+        import io
+        from PIL import Image
+
+        self.leave_the_text()
+        sys.path.insert(0, str(SOURCES.parents[1] / "docs/v1/ocr_trial"))
+        import pictures
+
+        picture, says = next((one, says) for some, called, one, says in pictures.pictures() if (some, called) == (kind, name))
+        with io.BytesIO() as file:
+            if change:
+                change(picture, file)
+            else:
+                picture.save(file, "PNG")
+            self.peer.send(file.getvalue(), "image")
+            width, height = Image.open(file).size
+        open_tab("history")
+        called = t("history.imageSize", width=width, height=height)
+        wait_for(called, timeout=40)
+        return says, called
+
+    @staticmethod
+    def leave_the_text():
+        hide_keyboard()
+        if find(read_nodes(), t("read.title")):
+            shell("input", "keyevent", "4")
+            wait_gone(t("read.title"))
+
+    def ask_for_the_text(self, called):
+        open_tab("history")
+        row = reveal(called)
+        below = [n for n in read_nodes() if n.text == t("history.readPicture") and 0 < n.center[1] - row.center[1] < 450]
+        if not below:  # Not unfolded yet. Another row may be, so this only looks for what belongs to this one.
+            self.more_of(called)
+            row = reveal(called)
+            below = [n for n in read_nodes() if n.text == t("history.readPicture") and 0 < n.center[1] - row.center[1] < 450]
+        if not below:
+            fail("There is no button to get the text from the picture")
+        tap_node(below[0])
+        wait_for(t("read.title"))
+
+    def text_read(self, timeout=40):
+        """What is in the box that can be corrected."""
+        wait_for(t("read.copy"), timeout=timeout)
+        return next(n.text for n in read_nodes() if n.kind == "EditText")
+
+    @staticmethod
+    def mistakes(read, says):
+        """In percent, as the trial counts them."""
+        from read_trial import corrections, in_one_line
+
+        wanted = in_one_line(says)
+        return 100 * corrections(in_one_line(read), wanted) / len(wanted)
+
+    @staticmethod
+    def readers():
+        """The processes that read pictures. They belong to nobody and have names of their own."""
+        return re.findall(r"^\S+\s+(\d+).*" + re.escape(APP) + r":reading\S*$", shell("ps", "-A"), re.M)
+
+    def the_text_on_a_picture_is_read(self):
+        says, called = self.a_picture_arrives("screens", "phone ticket")
+        self.read_before = {called: says}
+        self.more_of(called)
+        reveal(t("history.readPicture"))
+        screen("read-more", "light")
+        if self.readers():
+            problem("A picture is read although nobody asked")
+        started = time.time()
+        self.ask_for_the_text(called)
+        read = self.text_read()
+        print(f"read after at most {time.time() - started:.1f} s, {self.mistakes(read, says):.1f} % wrong:\n{read}")
+        if self.mistakes(read, says) > 3:
+            problem("Too many mistakes on a clear screenshot")
+        time.sleep(1)
+        if self.readers():
+            problem("The process that reads goes on afterwards")
+        looks("read-picture", lambda: (open_tab("history"), self.ask_for_the_text(called), self.text_read()))
+        check_names("read-picture")
+        self.peer.forget()
+        tap_node(reveal(t("read.found"), "EditText"))
+        shell("input", "text", "Sua42")
+        time.sleep(1)
+        check_keyboard()
+        hide_keyboard()
+        corrected = self.text_read()
+        if "Sua42" not in corrected or len(corrected) != len(read) + 5:
+            problem(f"Could not write into the text: {corrected!r}")
+        tap_node(reveal(t("read.copy")))
+        expect_peer(self.peer, corrected, "the corrected text of a picture")
+        if clipboard() != corrected:
+            problem("The corrected text is not in the clipboard")
+
+    def a_search_finds_the_picture(self):
+        called, says = next(iter(self.read_before.items()))
+        self.peer.send("Something else")
+        open_tab("history")
+        wait_for("Something else")
+        from read_trial import without_marks
+
+        word = max((word for word in without_marks(says).split() if word.isalpha()), key=len).lower()
+        enter(t("history.search"), word)
+        hide_keyboard()
+        wait_until(lambda nodes: find(nodes, called) and not find(nodes, "Something else"), f"only what has {word!r} on it")
+        screen("read-found-by-search", "light")
+        tap(t("history.clearSearch"))
+        hide_keyboard()
+
+    def other_kinds_of_pictures(self):
+        """Light letters on dark, a page of a book as a photo that lies on its side, and letters on nothing."""
+        from PIL import Image
+
+        def lying(picture, file):
+            exif = Image.Exif()
+            exif[0x0112] = 6
+            picture.resize((picture.width // 2, picture.height // 2), Image.Resampling.LANCZOS) \
+                .transpose(Image.Transpose.ROTATE_90).save(file, "JPEG", quality=70, exif=exif)
+
+        def on_nothing(picture, file):
+            grey = picture.convert("L")
+            letters = Image.new("RGBA", picture.size, "white")
+            letters.putalpha(grey.point([255 - level for level in range(256)]))
+            letters.save(file, "PNG")
+
+        def newer(picture, file):  # Like the HEIC of many phones it is unpacked by a service of Android.
+            picture.save(file, "AVIF", quality=90)
+
+        cases = [("chats", "chat trip", None, 3), ("pages", "letter", lying, 5), ("screens", "article", on_nothing, 5)]
+        if SDK >= 31:
+            cases.append(("chats", "chat family", newer, 5))
+        for kind, name, change, most in cases:
+            says, called = self.a_picture_arrives(kind, name, change)
+            started = time.time()
+            self.ask_for_the_text(called)
+            read = self.text_read()
+            wrong = self.mistakes(read, says)
+            print(f"{name}: read after at most {time.time() - started:.1f} s, {wrong:.1f} % wrong")
+            if wrong > most:
+                problem(f"{name}: {wrong:.1f} % wrong:\n{read}")
+            shell("input", "keyevent", "4")
+            wait_gone(t("read.title"))
+
+    def nothing_on_it_and_too_large(self):
+        self.leave_the_text()
+        open_tab("history")
+        self.peer.send(gradient_png(300, 210), "image")
+        called = t("history.imageSize", width=300, height=210)
+        wait_for(called)
+        self.ask_for_the_text(called)
+        wait_for(t("read.nothing"), timeout=40)
+        screen("read-nothing", "light")
+        shell("input", "keyevent", "4")
+        wait_gone(t("read.title"))
+        # More points than a phone could hold at once.
+        self.peer.send(huge_png(9000, 7000), "image")
+        called = t("history.imageSize", width=9000, height=7000)
+        wait_for(called, timeout=60)
+        self.ask_for_the_text(called)
+        wait_for(t("read.nothing"), timeout=40)
+        shell("input", "keyevent", "4")
+        wait_gone(t("read.title"))
+
+    def a_reader_that_dies_or_is_stopped_harms_nobody(self):
+        """A page that takes a while. Its reader is held for a moment, so that there is time to get in between."""
+        from PIL import Image
+
+        def many(picture, file):
+            sheet = Image.new("RGB", (picture.width * 3, picture.height * 6), "white")
+            for place in range(18):
+                sheet.paste(picture, (place % 3 * picture.width, place // 3 * picture.height))
+            sheet.save(file, "PNG")
+
+        as_root()
+        services_before = shell("pidof", APP).split()
+        _, called = self.a_picture_arrives("screens", "article", many)
+        self.ask_for_the_text(called)
+        wait_until(lambda _: self.readers(), "the process that reads", timeout=20)
+        time.sleep(0.5)  # It loads its library first.
+        shell("kill", "-STOP", *self.readers())
+        owner = shell("ps", "-o", "USER", "-p", self.readers()[0]).split()[-1]
+        print("the process that reads belongs to", owner)
+        if not re.fullmatch(r"u0_i\d+", owner):
+            problem(f"The pictures are not read apart from the app: {owner}")
+        screen("read-working", layout=False)
+        readers = self.readers()
+        shell("kill", "-SEGV", *readers)
+        shell("kill", "-CONT", *readers)
+        wait_for(t("read.failed"), timeout=20)
+        screen("read-failed", "light")
+        if "Fatal signal" in shell("logcat", "-d", "-b", "main,system,crash"):
+            problem("Android wrote down what was in the memory of the process that reads")
+        shell("input", "keyevent", "4")
+        wait_gone(t("read.title"))
+        self.ask_for_the_text(called)
+        wait_until(lambda _: self.readers(), "the process that reads", timeout=20)
+        readers = self.readers()
+        shell("kill", "-STOP", *readers)
+        tap(t("read.stop"))
+        wait_gone(t("read.title"))
+        shell("kill", "-CONT", *readers)
+        time.sleep(1)
+        if self.readers():
+            problem("Reading goes on after it was stopped")
+        if shell("pidof", APP).split() != services_before:
+            problem("The app itself was started again")
+        self.ask_for_the_text(called)
+        print("a full page after all:", len(self.text_read(timeout=60)), "letters")
+        shell("input", "keyevent", "4")
+        self.peer.send("Still connected")
+        wait_for("Still connected")
+
+    def what_was_read_is_kept_and_not_readable(self):
+        as_root()
+        called, says = next(iter(self.read_before.items()))
+        line = max(says.splitlines(), key=len)
+        for needle in (line, "Sua42"):
+            if (found := shell("grep", "-rlF", needle, self.folder).strip()):
+                problem(f"Readable text of a picture on disk: {found}")
+            if needle in check_log():
+                problem("The text of a picture is in the log")
+        shell("am", "force-stop", APP)
+        launch()
+        open_tab("history")
+        wait_for(t("history.more"), timeout=60)
+        self.ask_for_the_text(called)
+        self.text_read(timeout=8)
+        if self.readers():
+            problem("What was read before is read again")
+        shell("input", "keyevent", "4")
+
+    def the_pictures_of_the_trial(self):
+        """All 40 with the code and the library of the installed app, outside of it: judged like the desktop app's."""
+        trial, texts = OUT / "trial", OUT / "trial-read-by-the-phone"
+        script = SOURCES.parents[1] / "docs/v1/ocr_trial/read_trial.py"
+        desktop = subprocess.run([sys.executable, script, trial], capture_output=True, encoding="utf-8")
+        print("The desktop app:\n" + "\n".join(line for line in desktop.stdout.splitlines() if re.match(r"\S.* \(\d+\) ", line)))
+        package = shell("pm", "path", APP).split(":", 1)[1].split()[0]
+        with tempfile.TemporaryDirectory() as work:
+            subprocess.run([Path(__file__).parent / "reading-trial/build.sh", f"{work}/trial.jar"], check=True)
+            adb("pull", package, f"{work}/app.apk", check=True, timeout=120)
+            with zipfile.ZipFile(f"{work}/app.apk") as apk:
+                kind = shell("getprop", "ro.product.cpu.abi").strip()
+                Path(work, "libreading.so").write_bytes(apk.read(f"lib/{kind}/libreading.so"))
+                Path(work, "vie.traineddata").write_bytes(apk.read("assets/reading/vie.traineddata"))
+            there = f"{UI_FOLDER}/trial"
+            shell("rm", "-rf", there)
+            shell("mkdir", "-p", f"{there}/pictures", f"{there}/texts")
+            for name in ("trial.jar", "libreading.so", "vie.traineddata"):
+                adb("push", f"{work}/{name}", f"{there}/{name}", check=True)
+        for picture in trial.glob("*.png"):
+            adb("push", str(picture), f"{there}/pictures/{picture.name}", check=True)
+        print(adb("shell", f"cd {there}; CLASSPATH={there}/trial.jar:{package} app_process {there} com.clipcascade.trial.ReadPictures "
+                           f"{there} 2>&1", timeout=600).decode(errors="replace")[-1500:])
+        shutil.rmtree(texts, ignore_errors=True)
+        adb("pull", f"{there}/texts", str(texts), check=True)
+        phone = subprocess.run([sys.executable, script, "--read-by-phone", trial, texts], capture_output=True, encoding="utf-8")
+        print("This phone:\n" + phone.stdout + phone.stderr)
+        if phone.returncode:
+            problem("The pictures of the trial are read worse than they have to be")
+
     # The app and the whole desktop app (whole_computer.py) over the real server, with nothing standing in for either:
     # one account before, while and after it gets a key of its own.
 
@@ -5668,6 +5930,16 @@ class Walk:
         it_leaves_after_ten_minutes_also_while_the_app_is_closed,
         a_file_for_reporting_a_fault,
         the_same_in_english,
+    ]
+    PARTS["reading"] = [
+        sign_in_and_start_sync,
+        the_text_on_a_picture_is_read,
+        a_search_finds_the_picture,
+        other_kinds_of_pictures,
+        nothing_on_it_and_too_large,
+        a_reader_that_dies_or_is_stopped_harms_nobody,
+        what_was_read_is_kept_and_not_readable,
+        the_pictures_of_the_trial,
     ]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.

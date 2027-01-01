@@ -5,6 +5,7 @@ import Icon from '../components/Icon';
 import ListRow, {listStyle} from '../components/ListRow';
 import {FilterBar, HiddenContent, UndoLine, useRevealed, useUndoTime} from '../components/history';
 import CleanLinkScreen from './CleanLinkScreen';
+import ReadPictureScreen from './ReadPictureScreen';
 import SnippetsScreen, {SnippetEditor, SnippetFiller} from './SnippetsScreen';
 import {
   clearHistory, copyFromHistory, copyNewText, deleteFromHistory, historyThumbnail, measured, readEntry, refreshHistory,
@@ -40,14 +41,15 @@ function Preview({entry}) {
           ? <Image source={{uri}} style={styles.thumbnailImage} resizeMode="contain" accessible={false} />
           : <Icon name="image" color={theme.muted} />}
       </View>
-      <Body style={styles.imageText}>
-        {entry.width ? t('history.imageSize', {width: entry.width, height: entry.height}) : t('history.image')}
-      </Body>
+      <View style={styles.imageText}>
+        <Body>{entry.width ? t('history.imageSize', {width: entry.width, height: entry.height}) : t('history.image')}</Body>
+        {!!entry.found && <Small numberOfLines={2}>{entry.found.slice(0, PREVIEW_LENGTH).replace(/\s+/g, ' ')}</Small>}
+      </View>
     </View>
   );
 }
 
-const Row = memo(function Row({entry, now, copied, open, revealed, onCopy, onPin, onOpen, onReveal, onRelease, onClean, onKeep, onDelete}) {
+const Row = memo(function Row({entry, now, copied, open, revealed, onCopy, onPin, onOpen, onReveal, onRelease, onRead, onClean, onKeep, onDelete}) {
   const t = useT();
   const theme = useTheme();
   const {unit, count} = timeAgo(entry.at, now);
@@ -84,6 +86,7 @@ const Row = memo(function Row({entry, now, copied, open, revealed, onCopy, onPin
         // These show the content, so they come after Show.
         !hidden && entry.type === 'text' && isLink(entry.text) && {label: t('history.cleanLink'), onPress: () => onClean(entry)},
         !hidden && entry.type === 'text' && {label: t('history.toSnippet'), onPress: () => onKeep(entry)},
+        entry.type === 'image' && {label: t('history.readPicture'), onPress: () => onRead(entry)},
         {label: t('history.delete'), danger: true, onPress: () => onDelete(entry)},
       ]}
     >
@@ -98,7 +101,7 @@ const Row = memo(function Row({entry, now, copied, open, revealed, onCopy, onPin
   );
 });
 
-function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, onFilter, onClean, onKeep}) {
+function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, onFilter, onRead, onClean, onKeep}) {
   const t = useT();
   const theme = useTheme();
   const {status, entries, undo} = useHistory();
@@ -252,6 +255,7 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, filter, 
           onCopy={copy}
           onPin={pin}
           onOpen={open}
+          onRead={onRead}
           onClean={onClean}
           onKeep={onKeep}
           onDelete={remove}
@@ -303,6 +307,7 @@ export default function HistoryScreen({enabled, syncPins, onEnable, notify, rese
     }
   }, [notify, t]);
   const clean = useCallback(entry => withText(entry, link => setPage({kind: 'clean', link})), [withText]);
+  const read = useCallback(entry => setPage({kind: 'read', entry}), []);
   const keep = useCallback(entry => withText(entry, text => {
     if (lengthOf(text) > MAX_TEXT) notify(t('history.tooLongForSnippet', {max: MAX_TEXT}), 'warn');
     else edit(null, text.replaceAll('{{', '{{{{')); // Two braces would come out as one, as in the desktop app.
@@ -322,9 +327,10 @@ export default function HistoryScreen({enabled, syncPins, onEnable, notify, rese
       <View style={page ? styles.behind : styles.full}>
         {part === 'history'
           ? <HistoryList top={top} enabled={enabled} syncPins={syncPins} onEnable={onEnable} notify={notify} resend={resend}
-              filter={filter} onFilter={onFilter} onClean={clean} onKeep={keep} />
+              filter={filter} onFilter={onFilter} onRead={read} onClean={clean} onKeep={keep} />
           : <SnippetsScreen top={top} onCopy={copyText} onEdit={edit} onFill={fill} notify={notify} />}
       </View>
+      {page?.kind === 'read' && <ReadPictureScreen entry={page.entry} onCopy={copyText} onBack={close} />}
       {page?.kind === 'clean' && <CleanLinkScreen link={page.link} onCopy={copyText} onBack={close} />}
       {page?.kind === 'fill' && <SnippetFiller snippet={page.snippet} onCopy={copyText} onBack={close} />}
       {page?.kind === 'edit' && <SnippetEditor draft={page.draft} back={back} onDone={close} notify={notify} />}

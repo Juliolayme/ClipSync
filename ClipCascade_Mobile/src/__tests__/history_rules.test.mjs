@@ -148,3 +148,27 @@ test('the mark of a pause stays until the item is used or comes again', () => {
   assert.ok(!rules.addEntry(list, text('b', 'one'), NOW).entries[0].whilePaused);
   assert.equal(rules.addEntry(list, text('b', 'one', {whilePaused: true}), NOW).entries[0].whilePaused, true);
 });
+
+test('the text that was read on a picture is found, kept and counted', () => {
+  let list = [image('a', 'h1'), image('b', 'h2'), text('c', 'Hóa đơn nước')];
+  assert.deepEqual(ids(rules.searchEntries(list, 'hoa don')), ['c']);
+  list = rules.addFound(list, 'a', 'HÓA ĐƠN\nTiền điện', 0);
+  assert.deepEqual(ids(rules.searchEntries(list, 'hoa don tien')), ['a']);
+  assert.equal(list[0].bytes, 1000);
+  assert.deepEqual(rules.longTextsToSearch(list, 'xyz'), []);
+
+  const long = 'Điều 1. '.repeat(400);
+  list = rules.addFound(list, 'b', long, 4000);
+  assert.equal(list[1].found.length, rules.INLINE_TEXT);
+  assert.equal(list[1].bytes, 5000);
+  assert.deepEqual(rules.longTextsToSearch(list, 'dieu 9'), ['b']);
+  assert.deepEqual(rules.longTextsToSearch(list, 'dieu 1'), []);
+  assert.deepEqual(ids(rules.searchEntries(list, 'dieu 9', new Set(['b']))), ['b']);
+
+  // Saved, read again, pinned and copied once more, it stays.
+  list = rules.parseEntries(rules.serializeEntries(list));
+  list = rules.togglePin(list, 'a', NOW);
+  list = rules.addEntry(list, image('new', 'h1'), NOW + 5).entries;
+  assert.equal(list.find(entry => entry.id === 'a').found, 'HÓA ĐƠN\nTiền điện');
+  assert.equal(rules.parseEntries(rules.serializeEntries(list)).find(entry => entry.id === 'b').foundMore, true);
+});

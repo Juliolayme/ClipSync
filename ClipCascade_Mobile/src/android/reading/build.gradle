@@ -1,0 +1,78 @@
+// Tesseract for the phone, built from the unchanged sources of its project: no finished library of somebody
+// else and no further place to download from. What uses it is in app/src/main/java/com/clipcascade/reading.
+import javax.inject.Inject
+
+plugins {
+    id "com.android.library"
+}
+
+android {
+    namespace "com.clipcascade.reading.library"
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        minSdkVersion 26
+        ndk {
+            abiFilters(*(findProperty("reactNativeArchitectures") ?: "armeabi-v7a,arm64-v8a,x86,x86_64").split(","))
+        }
+        externalNativeBuild {
+            cmake {
+                // Also in a debug build: unoptimised it would take minutes for a picture.
+                arguments "-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_static",
+                    "-DSOURCES=${layout.buildDirectory.dir("sources").get().asFile}"
+                targets "reading"
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.22.1"
+        }
+    }
+}
+
+/** What Tesseract knows about Vietnamese letters, the same file as in the desktop app, and the licences. */
+abstract class CollectAssets extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getLanguage()
+
+    @InputFile
+    abstract RegularFileProperty getApache()
+
+    @InputDirectory
+    abstract DirectoryProperty getLicences()
+
+    @OutputDirectory
+    abstract DirectoryProperty getFolder()
+
+    @Inject
+    abstract FileSystemOperations getFiles()
+
+    @TaskAction
+    void collect() {
+        files.sync {
+            into folder
+            from(language) { into "reading" }
+            from(licences) { into "reading/licences" }
+            from(apache) {
+                into "reading/licences"
+                rename { "apache-2.0.txt" }
+            }
+        }
+    }
+}
+
+def desktop = file("$rootDir/../../../ClipCascade_Desktop/src/tessdata")
+def assets = tasks.register("collectAssets", CollectAssets) {
+    language = new File(desktop, "vie.traineddata")
+    apache = new File(desktop, "LICENSE")
+    licences = file("licences")
+}
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(assets) { it.folder }
+    }
+}

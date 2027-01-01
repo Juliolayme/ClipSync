@@ -4,11 +4,13 @@
 //
 // entry: {id, type: 'text'|'image', at, pinned, source: 'local'|'remote',
 //         text, length, hash, bytes, width, height, whilePaused, keepFrom,
-//         sensitive, notSensitive, deleted (these three: HistoryMarks.js)}
+//         found, foundMore, sensitive, notSensitive, deleted (the last three: HistoryMarks.js)}
 // `text` is the whole text up to INLINE_TEXT characters; a longer text keeps
 // its beginning here and is whole in its own encrypted file. The list is written
 // anew for each item and read when the app opens, so it has to stay small.
 // `whilePaused` marks what came during a pause and has not been used since.
+// `found` is the text on a picture, once somebody had it read. `foundMore` says
+// that it only begins here and is whole in a file, like that of a long text.
 const {fresh, fromFile, hides, isOver, toFile} = require('./HistoryMarks');
 
 const MAX_UNPINNED = 500;
@@ -36,9 +38,12 @@ const sortEntries = entries =>
 // entry itself, because making it takes longer than the whole search.
 const searchable = new WeakMap();
 const searchText = entry => {
-  if (!searchable.has(entry)) searchable.set(entry, normalizeSearch(entry.text));
+  if (!searchable.has(entry)) searchable.set(entry, normalizeSearch(entry.type === 'text' ? entry.text : entry.found));
   return searchable.get(entry);
 };
+
+// Whether the list holds only the beginning of the text, and a file the rest.
+const hasMoreText = entry => (entry.type === 'text' ? !!entry.hash : !!entry.foundMore);
 
 // `more` holds ids found in the part of long texts that is not in the list.
 // What is hidden is found by what its row says, `names`, and not by what it holds.
@@ -47,7 +52,7 @@ function searchEntries(entries, query, more = new Set(), names = {}) {
   if (!needle) return entries;
   return entries.filter(entry =>
     hides(entry) ? normalizeSearch(names[entry.sensitive]).includes(needle)
-      : entry.type === 'text' && (more.has(entry.id) || searchText(entry).includes(needle)));
+      : more.has(entry.id) || searchText(entry).includes(needle));
 }
 
 // Long texts whose beginning does not match: only their file can tell.
@@ -55,7 +60,7 @@ const longTextsToSearch = (entries, query) => {
   const needle = normalizeSearch(query);
   if (!needle) return [];
   return entries
-    .filter(entry => entry.type === 'text' && entry.hash && !hides(entry) && !searchText(entry).includes(needle))
+    .filter(entry => hasMoreText(entry) && !hides(entry) && !searchText(entry).includes(needle))
     .map(entry => entry.id);
 };
 
@@ -127,6 +132,11 @@ function addPinned(entries, entry) {
     : {entries: sortEntries([{...entry, pinned: true}, ...entries]), id: entry.id};
 }
 
+// What was read on a picture. `bytes` is the size of the file with the whole text, 0 if the list holds all of it.
+const addFound = (entries, id, text, bytes) =>
+  entries.map(entry => (entry.id === id
+    ? {...entry, found: text.slice(0, INLINE_TEXT), foundMore: bytes > 0 || undefined, bytes: entry.bytes + bytes} : entry));
+
 const removeEntry = (entries, id) => entries.filter(entry => entry.id !== id);
 
 // Nothing the phone marked as sensitive is ever kept.
@@ -163,6 +173,6 @@ function timeAgo(at, now) {
 
 module.exports = {
   MAX_UNPINNED, MAX_AGE_MS, INLINE_TEXT, MAX_TEXT, MAX_IMAGE_BYTES, MAX_STORED_BYTES,
-  normalizeSearch, sortEntries, sameContent, searchEntries, searchText, longTextsToSearch, pruneEntries, addEntry, touchEntry,
-  togglePin, setPinned, addPinned, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
+  normalizeSearch, sortEntries, sameContent, searchEntries, searchText, hasMoreText, longTextsToSearch, pruneEntries, addEntry, touchEntry,
+  togglePin, setPinned, addPinned, addFound, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
 };

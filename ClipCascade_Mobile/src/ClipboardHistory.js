@@ -12,11 +12,12 @@ import {findSensitive} from './SensitiveRules';
 import {UNDO_MS, hides, isReleased, markDeleted, markKept, markNotSensitive, nextOver, showAll} from './HistoryMarks';
 import * as rules from './PinRules';
 import {
-  INLINE_TEXT, addEntry, addPinned, canRecord, longTextsToSearch, normalizeSearch, parseEntries, pruneEntries,
-  sameContent, searchEntries, searchText, serializeEntries, setPinned, togglePin, touchEntry,
+  INLINE_TEXT, addEntry, addFound, addPinned, canRecord, hasMoreText, longTextsToSearch, normalizeSearch, parseEntries,
+  pruneEntries, sameContent, searchEntries, searchText, serializeEntries, setPinned, togglePin, touchEntry,
 } from './HistoryRules';
 
 const store = NativeModules.ClipboardHistory;
+const reading = NativeModules.PictureReading;
 
 // `visible` leaves out what was deleted, `undo` is the id of the item that can still be brought back.
 let state = {status: 'loading', entries: [], visible: [], undo: ''};
@@ -188,6 +189,50 @@ export const setNotSensitive = id => enqueue(async () => save(markNotSensitive(a
 export const showSensitive = () => enqueue(async () => {
   const entries = await load();
   if (entries.some(hides)) await save(showAll(entries));
+});
+
+let asked = 0; // Goes up with each picture to read and each stop.
+
+// The text on a picture, as {state, text}. Read on this phone and only when
+// somebody asks; then it is kept with the picture, so that a search finds it.
+// state: 'done', 'stopped', 'slow', 'failed', or 'gone' without a picture.
+export const readPicture = async id => {
+  const mine = ++asked;
+  const stopped = {state: 'stopped', text: ''};
+  const entry = (await enqueue(load)).find(item => item.id === id);
+  if (mine !== asked) return stopped; // The history was busy for a while.
+  if (!entry) return {state: 'gone', text: ''};
+  if (entry.found) {
+    // Without the rest of it the picture is read once more.
+    const text = entry.foundMore ? await store.readText(id).catch(() => '') : entry.found;
+    if (text) return {state: 'done', text};
+  }
+  const answer = await reading.read(id);
+  if (mine !== asked) return stopped;
+  // "Nothing found" is not kept, so that a later version can find more.
+  if (answer.state !== 'done' || !answer.text) return answer;
+  // A code or a card number on a picture is shown to who asked, and not kept (D266).
+  if (await sensitiveKind(answer.text)) return answer;
+  const isThere = await keepFound(id, answer.text).catch(() => {
+    console.warn('Could not keep the text of a picture');
+    return true;
+  });
+  return isThere ? answer : {state: 'gone', text: ''};
+};
+
+export const stopReading = () => {
+  asked += 1;
+  reading.stop();
+};
+
+const keepFound = (id, text) => enqueue(async () => {
+  const entries = await load();
+  const entry = entries.find(item => item.id === id);
+  if (!entry) return false; // Deleted while it was read.
+  const bytes = text.length > INLINE_TEXT ? (await store.putText(id, text)).bytes : 0;
+  if (entry.found) return true; // Only its file was lost, or it was read twice.
+  await save(addFound(entries, id, text, bytes));
+  return true;
 });
 
 // Puts an entry back on the clipboard and to the top of the list.
@@ -476,12 +521,12 @@ const subscribe = listener => {
 // Gets everything ready for a search while the person still looks at the list,
 // a little at a time so that nothing else has to wait for it.
 const prepareSearch = async isWanted => {
-  const texts = state.visible.filter(entry => entry.type === 'text' && !hides(entry));
+  const texts = state.visible.filter(entry => (entry.type === 'text' && !hides(entry)) || entry.found);
   for (let at = 0; at < texts.length && isWanted(); at += 20) {
     await new Promise(resolve => setTimeout(resolve, 20));
     const some = texts.slice(at, at + 20);
     some.forEach(searchText);
-    const long = some.filter(entry => entry.hash).map(entry => entry.id);
+    const long = some.filter(hasMoreText).map(entry => entry.id);
     if (long.length) await store.prepareSearch(long);
   }
 };
