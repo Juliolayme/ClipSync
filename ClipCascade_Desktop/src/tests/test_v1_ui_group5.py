@@ -2,6 +2,7 @@
 import sys
 import time
 import unittest
+from unittest import mock
 
 import v1_support
 
@@ -258,9 +259,23 @@ class TestSensitive(Group5Case):
         window._menu_for_selected()
         self.choose(self.menus[-1], "Ẩn lại")
         self.assertNotIn("482913", self.on_screen(window))
+        window._reveal(self.secret(window))
+        self.wait(window, lambda: window._revealed)
+        window.search_var.set("")
+        self.wait(window, lambda: len(window.list.items) == len(MIXED))
+        self.assertTrue(window._revealed)
         window._copy(self.secret(window))
         self.wait(window, lambda: self.copied)
         self.assertEqual(self.copied, [(CODE, False)])
+        self.service.delete(self.secret(window)["id"])
+        self.wait(window, lambda: not window._revealed)
+
+    def test_a_deletion_that_fails_is_said(self):
+        window = self.open(MIXED)
+        with mock.patch.object(self.service, "delete_later", side_effect=OSError("disk full")):
+            window._delete(window.list.items[0])
+            self.wait(window, lambda: window.status_label.cget("text") == i18n.t("history_clear_failed"))
+        self.assertEqual(len(window.list.items), len(MIXED))
 
     def test_marked_by_mistake(self):
         self.look("vi", False)

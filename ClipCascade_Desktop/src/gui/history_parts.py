@@ -85,6 +85,9 @@ class HistoryParts:
             # Without the filter there would be nothing either.
             message = t("history_no_match_title" if self._shown_query else "filter_none_title"), text if self._found else f"{text} {t('history_no_match_text')}"
         self._total = len(items)
+        if not self._shown_query:
+            there = {item["id"] for item in self._found}
+            self._revealed = {item_id: text for item_id, text in self._revealed.items() if item_id in there}
         self.list.show(items, message, from_start=from_start)
         if self._selects is not None:
             self.list.select(self._selects)

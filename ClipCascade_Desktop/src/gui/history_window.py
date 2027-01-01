@@ -661,7 +661,11 @@ class HistoryWindow(HistoryParts, SnippetPages, ImageTextPage, child_window.Chil
         self._request("pin", pinned, id=item["id"], pinned=not item["pinned"])
 
     def _delete(self, item):
-        self._request("delete", id=item["id"])
+        def deleted(done):
+            if done is None:
+                self._flash(t("history_clear_failed"), self.theme.danger)
+
+        self._request("delete", deleted, id=item["id"])
 
     def _toggle_enabled(self):
         enabled = self.enabled_var.get()
