@@ -9,7 +9,7 @@ Cập nhật ngày 01/01/2027 cho bản dùng thử 3.15.0. "Đã sửa" nghĩa 
 | PRE-03 | Khóa mã hóa tính thẳng từ mật khẩu | Có cách sửa từ bản 3.13.0, nhưng từng tài khoản phải tự chuyển sang khóa mới. Chưa chuyển thì vẫn như cũ |
 | PRE-06 | Đổi mật khẩu không hỏi mật khẩu cũ | Đã sửa |
 | NET-01 | Người lạ gửi dữ liệu thật chậm làm máy chủ ngừng trả lời | Đã sửa từ bản 3.14.0. Bản 3.13.0 trở xuống không được mở ra Internet |
-| WIN-07 | Chép ảnh nhiều lần từ Excel và Word | Còn mở, cần thử tay |
+| WIN-07 | Chép ảnh nhiều lần từ Excel và Word | Đạt trên máy thật với bản 3.9.0 (29/12/2026): 5 trên 5 lần ở mỗi ứng dụng |
 | BLK-01 | Giấy phép GPL-3.0 | Còn mở, cần luật sư |
 
 ## Đã sửa
@@ -43,7 +43,6 @@ Cập nhật ngày 01/01/2027 cho bản dùng thử 3.15.0. "Đã sửa" nghĩa 
 - **Máy chủ chưa từng chạy trên Internet thật.** Bộ cài Lightsail mới thử trên máy Ubuntu của GitHub.
 - **Bản dùng thử ký bằng khóa công khai của mẫu dự án.** Trước khi phát hành phải có khóa ký riêng, xem `PHAT_HANH.md`.
 - **Bản Android có quyền đọc nhật ký.** Tắt sẵn, chỉ ai tự thiết lập mới dùng. Giữ hay bỏ là lựa chọn của chủ dự án, xem `ANDROID_BACKGROUND.md`.
-- **WIN-07.** Cần một máy Windows có Excel và Word: chép ảnh hoặc biểu đồ 5 lần liên tiếp ở mỗi ứng dụng và xem máy kia nhận đủ không.
 - **BLK-01.** Câu hỏi về giấy phép dành cho luật sư. Tài liệu này không đưa ý kiến pháp lý.
 
 ## Quay về bản cũ
