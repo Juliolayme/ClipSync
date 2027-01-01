@@ -82,7 +82,8 @@ jobs:
           - {api: 34, part: look}
           - {api: 28, part: look}
           - {api: 34, part: smooth}
-          - {api: 34, part: snippets}
+          - {api: 34, part: share}
+          - {api: 34, part: screens}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
