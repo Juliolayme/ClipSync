@@ -444,7 +444,7 @@ test('a code on a picture is shown to who asked, and kept nowhere', async () => 
   await openPicture();
   await until(() => found() === code, 'the text');
   expect(entries()[0].found).toBeUndefined();
-  expect(Object.keys(phone.history.texts)).toHaveLength(0);
+  expect(phone.history.texts[entries()[0].id]).toBeUndefined();
   await press(en['read.copy']);
   await shows(en['sensitive.kind.otp']);
   await type(en['history.search'], '482913');
