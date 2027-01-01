@@ -307,7 +307,8 @@
 
     "give.title": "Send files - ClipCascade",
     "give.heading": "Send files with this link",
-    "give.intro": "They go to the person who made the link. They are encrypted in this browser, so the server cannot read them. No account needed.",
+    "give.intro": "They go to the person who made the link. They are encrypted in this browser before they are sent. No account needed.",
+    "give.stranger": "Send files only if you know who gave you this link.",
     "give.incompleteBody": "The part of the link after # is missing, so nothing can be sent. Copy the whole link again.",
     "give.goneHeading": "This link takes no more files",
     "give.goneBody": "It may have expired, or the person who made it has deleted it. Ask for a new one.",
@@ -933,7 +934,8 @@
 
     "give.title": "Gửi tệp - ClipCascade",
     "give.heading": "Gửi tệp bằng link này",
-    "give.intro": "Tệp sẽ đến người đã tạo link. Tệp được mã hóa ngay trong trình duyệt này, máy chủ không đọc được. Không cần tài khoản.",
+    "give.intro": "Tệp sẽ đến người đã tạo link. Tệp được mã hóa ngay trong trình duyệt này trước khi gửi đi. Không cần tài khoản.",
+    "give.stranger": "Chỉ gửi khi bạn biết ai đã đưa link này cho bạn.",
     "give.incompleteBody": "Link thiếu phần sau dấu #, nên chưa gửi được gì. Hãy chép lại cả link.",
     "give.goneHeading": "Link này không nhận tệp nữa",
     "give.goneBody": "Có thể đã hết hạn, hoặc người tạo đã xóa. Hãy hỏi họ link mới.",

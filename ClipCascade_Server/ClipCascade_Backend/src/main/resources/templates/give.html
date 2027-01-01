@@ -44,7 +44,7 @@
 
           <section data-held-state="form" hidden>
             <h1 tabindex="-1" data-i18n="give.heading">Send files with this link</h1>
-            <p class="muted share-intro" data-i18n="give.intro">They go to the person who made the link. They are encrypted in this browser, so the server cannot read them. No account needed.</p>
+            <p class="muted share-intro" data-i18n="give.intro">They go to the person who made the link. They are encrypted in this browser before they are sent. No account needed.</p>
             <form class="card" id="give-form">
               <div class="field">
                 <label for="give-name" data-i18n="give.nameLabel">Your name</label>
@@ -68,6 +68,7 @@
               <div class="notice" id="give-notice" role="alert" hidden></div>
               <button type="submit" class="btn btn-primary btn-block" id="give-send" data-i18n="share.textSend">Send</button>
               <p class="hint" id="give-limit"></p>
+              <p class="hint" data-i18n="give.stranger">Send files only if you know who gave you this link.</p>
             </form>
           </section>
 
