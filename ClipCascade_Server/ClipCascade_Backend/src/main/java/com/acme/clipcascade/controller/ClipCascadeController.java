@@ -176,7 +176,8 @@ public class ClipCascadeController {
 
     /** Opened by scanning the code of a computer. The page itself reads what follows the # in its address. */
     @GetMapping("/link")
-    public String link() {
+    public String link(Model model) {
+        model.addAttribute("shareEnabled", clipCascadeProperties.isShareEnabled());
         return "link"; // link.html
     }
 

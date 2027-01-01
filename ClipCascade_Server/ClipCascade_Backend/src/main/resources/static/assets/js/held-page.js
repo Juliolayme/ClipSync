@@ -2,6 +2,7 @@
 (function () {
   "use strict";
   const { t, tn } = window.ClipCascadeI18n;
+  const { keepAwake } = window.ClipCascadeUI;
   const { formatSize } = window.ClipCascadeShareLog;
   const byId = (id) => document.getElementById(id);
   const SPEED_MS = 3000;
@@ -85,6 +86,15 @@
     crypto: window.crypto, fetch: window.fetch,
     clock: { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (timer) => clearTimeout(timer), time: () => performance.now() },
   };
+  /** The screen stays on until this promise has ended. */
+  async function awake(work) {
+    keepAwake(true);
+    try {
+      return await work;
+    } finally {
+      keepAwake(false);
+    }
+  }
   /** current() gives the transfer that is under way, or null. Leaving the page then asks first. */
   function watch(current, render) {
     const hurry = () => { if (!document.hidden) current()?.hurry(); };
@@ -103,5 +113,5 @@
     });
   }
 
-  window.ClipCascadeHeldPage = { byId, text, show, message, whyNot, sentence, until, nameOf, sizeOf, createProgress, tools, watch };
+  window.ClipCascadeHeldPage = { byId, text, show, message, whyNot, sentence, until, nameOf, sizeOf, createProgress, tools, awake, watch };
 })();
