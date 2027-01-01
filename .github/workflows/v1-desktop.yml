@@ -92,6 +92,31 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  # Temporary, for feat/more-keys: the answer about real keys without waiting for everything else.
+  windows-keys:
+    name: Pasting and shortcuts on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      CLIPCASCADE_REAL_DEPS: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ClipCascade_Desktop/src/requirements_*.txt
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r ClipCascade_Desktop/src/requirements_win.txt pytest
+      - run: >-
+          python -m pytest -v -s -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true
+          ClipCascade_Desktop/src/tests/test_v1_windows_paste.py ClipCascade_Desktop/src/tests/test_v1_ui_keys.py
+
   # Temporary, for feat/more-keys: the log lines of the macOS monitor and the new windows, on a Mac.
   macos:
     name: The new parts on macOS
