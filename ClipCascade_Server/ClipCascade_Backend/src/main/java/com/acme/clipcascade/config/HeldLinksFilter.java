@@ -13,6 +13,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -37,7 +38,7 @@ class HeldLinksFilter extends OncePerRequestFilter {
         } else if (hasBody && (isReading || request.getContentType() == null || !TYPES.contains(request.getContentType()))) {
             response.setStatus(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE);
         } else {
-            chain.doFilter(request, new StatusOnly(response));
+            chain.doFilter(request, hasBody ? new LastAnswer(request, response) : new StatusOnly(response));
         }
         if (hasBody) {
             cutWhenUnread(request, response);
@@ -49,15 +50,37 @@ class HeldLinksFilter extends OncePerRequestFilter {
      * keep a thread for that. What is here already can go, so that a small body does not cost the connection.
      */
     static void cutWhenUnread(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        if (isUnread(request)) {
+            response.setHeader(HttpHeaders.CONNECTION, "close"); // Or the next request might still use this one.
+            response.getOutputStream().close(); // All of the answer goes out first.
+            throw new CloseNowException();
+        }
+    }
+
+    private static boolean isUnread(HttpServletRequest request) throws IOException {
         ServletInputStream body = request.getInputStream();
         byte[] some = new byte[8 << 10];
         for (int i = 0; i < 8 && !body.isFinished() && body.available() > 0; i++) {
             body.read(some);
         }
-        if (!body.isFinished()) {
-            response.setHeader(HttpHeaders.CONNECTION, "close"); // Or the next request might still use this one.
-            response.getOutputStream().close(); // All of the answer goes out first.
-            throw new CloseNowException();
+        return !body.isFinished();
+    }
+
+    /** One with a text begins to go out before the filter is asked again, so it says here already that it is the last one. */
+    private static final class LastAnswer extends StatusOnly {
+        private final HttpServletRequest request;
+
+        private LastAnswer(HttpServletRequest request, HttpServletResponse response) {
+            super(response);
+            this.request = request;
+        }
+
+        @Override
+        public ServletOutputStream getOutputStream() throws IOException {
+            if (!isCommitted() && isUnread(request)) {
+                setHeader(HttpHeaders.CONNECTION, "close");
+            }
+            return super.getOutputStream();
         }
     }
 }

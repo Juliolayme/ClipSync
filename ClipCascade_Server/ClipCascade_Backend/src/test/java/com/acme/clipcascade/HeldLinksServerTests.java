@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -434,6 +435,22 @@ class HeldLinksServerTests {
         refused(400, "form", hoa.put(records + "x", random(128), parcel[1]));
         is(409, "{\"reason\":\"other\",\"received\":0}", hoa.put(records + 1, random(128), parcel[1]));
         is(200, "{\"received\":1}", hoa.put(records + 0, random(128), parcel[1]));
+    }
+
+    /** The body is still on its way when the answer goes out. */
+    @Test
+    void anAnswerAfterWhichTheConnectionIsCutSaysSo() throws Exception {
+        start(false);
+        try (Socket visitor = new Socket("localhost", port())) {
+            visitor.setSoTimeout(20_000);
+            visitor.getOutputStream().write(("PUT /open/inboxes/" + b64u(16) + "/parcels/" + b64u(16) + "/records/0 HTTP/1.1\r\n"
+                    + "Host: localhost:" + port() + "\r\nContent-Type: application/octet-stream\r\nContent-Length: 128\r\n"
+                    + "X-Ticket: " + b64u(16) + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            String answer = new String(visitor.getInputStream().readAllBytes(), StandardCharsets.UTF_8); // Until it is cut.
+            assertTrue(answer.startsWith("HTTP/1.1 404"), answer);
+            assertTrue(answer.contains("{\"reason\":\"gone\"}"), answer);
+            assertTrue(answer.toLowerCase(Locale.ROOT).contains("\r\nconnection: close\r\n"), answer);
+        }
     }
 
     @Test
