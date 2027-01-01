@@ -5374,16 +5374,25 @@ class Walk:
             wait_gone(t("read.title"))
 
     def choose_for_the_picture(self, called, choice):
-        open_tab("history")
-        row = reveal(called)
-        below = [n for n in read_nodes() if n.text == t(choice) and 0 < n.center[1] - row.center[1] < 450]
-        if not below:  # Not unfolded yet. Another row may be, so this only looks for what belongs to this one.
-            self.more_of(called)
+        def button():  # Another row may be unfolded too, so this only looks for what belongs to this one.
             row = reveal(called)
-            below = [n for n in read_nodes() if n.text == t(choice) and 0 < n.center[1] - row.center[1] < 450]
-        if not below:
+            return next((n for n in read_nodes() if n.text == t(choice) and 0 < n.center[1] - row.center[1] < 450), None)
+
+        open_tab("history")
+        if not button():
+            self.more_of(called)
+        before = None
+        for _ in range(4):
+            found = button()
+            if found and (found.center[1] < 1900 or found.box == before):  # It stays there at the end of the list.
+                break
+            before = found and found.box
+            # Below the picture, so it can lie behind the tabs, and a tap would open one of them.
+            shell("input", "swipe", "540", "1500", "540", "1100", "400")
+            time.sleep(0.7)
+        else:
             fail(f"The picture has no button: {t(choice)}")
-        tap_node(below[0])
+        tap_node(found)
 
     def ask_for_the_text(self, called):
         self.choose_for_the_picture(called, "history.readPicture")
