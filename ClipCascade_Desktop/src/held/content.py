@@ -125,10 +125,13 @@ class Source:
 
 
 class Target:
-    """Takes the pieces in their order and makes the files. Nothing is made before the whole list has been checked."""
+    """Takes the pieces in their order and makes the files. Nothing is made before the whole list has been checked.
 
-    def __init__(self, root, plain_bytes):
-        self._root, self._plain_bytes = os.path.realpath(root), plain_bytes
+    `stranger_said` is the note of somebody without an account, which has to be true.
+    """
+
+    def __init__(self, root, plain_bytes, stranger_said=None):
+        self._root, self._plain_bytes, self._stranger_said = os.path.realpath(root), plain_bytes, stranger_said
         self._front = bytearray()
         self._places = None
         self._part = None
@@ -152,7 +155,8 @@ class Target:
         while self.finished < len(self.files):
             path, size = self.files[self.finished]
             if self._part is None:
-                self._part = PartFile(self._root, path, size, find_place=lambda: self._places.find(path))
+                self._part = PartFile(self._root, path, size, find_place=lambda: self._places.find(path),
+                                      from_stranger=self._stranger_said is not None)
             block = piece[:size - self._part.written]
             self._part.write(block)
             self.done += len(block)
@@ -178,6 +182,9 @@ class Target:
         except (ValueError, RecursionError):
             entries = None
         if not isinstance(entries, list) or not 1 <= len(entries) <= folders.MAX_FILES:
+            raise TransferError("damaged")
+        said = self._stranger_said
+        if said is not None and (said["count"], said["bytes"]) != (len(entries), self._plain_bytes - end):
             raise TransferError("damaged")
         self.files = folders.check_list(entries, self._plain_bytes - end)
         self._places = folders.Places(self._root, self.files)

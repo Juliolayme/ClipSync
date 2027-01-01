@@ -1623,7 +1623,7 @@ class TestFilesWindow(WindowCase):
         window = self.open(links=self.links(most=500 << 20))
         self.open_links(window)
         window.receive_button.invoke()
-        self.assertEqual(int(window.most_var.get()), 500 << 20, "less than 1 GB is all there is")
+        self.assertEqual(int(window.most_var.get()), 100 << 20, "little at first")
         self.app.answers["link_inbox"] = {"id": None, "reason": "link_too_many"}
         window.make_button.invoke()
         self.assertTrue(window.make_button.instate(["disabled"]))
@@ -1632,10 +1632,10 @@ class TestFilesWindow(WindowCase):
         self.assertTrue(any(str(widget.cget("text")) == i18n.t("files_end.link_too_many")
                             for widget in descendants(window.prompt) if isinstance(widget, ttk.Label)))
         self.app.answers.update(link_inbox={"id": self.ID, "reason": None}, link_shown={**self.LINK, "kind": "inbox"})
-        window.most_var.set(str(100 << 20))
+        window.most_var.set(str(500 << 20))  # Less than 1 GB is all there is.
         window.make_button.invoke()
         pump(window.root)
-        self.assertEqual([(one["seconds"], one["bytes"]) for one in self.app.asked("link_inbox")][-1], (86_400, 100 << 20))
+        self.assertEqual([(one["seconds"], one["bytes"]) for one in self.app.asked("link_inbox")][-1], (86_400, 500 << 20))
         self.button(window, "links_copy")
         window.root.focus_get().event_generate("<Escape>")
         pump(window.root)
@@ -1650,10 +1650,12 @@ class TestFilesWindow(WindowCase):
         self.assertIs(window.root.focus_get(), window.choose_button)
 
     def test_what_somebody_has_sent(self):
-        requests = [self.request(number) for number in range(1, 6)]
+        requests = [self.request(1, name=f"Hóa đơn.pdf{' ' * 50}{'x' * 200}.exe", count=1, folders=0),
+                    *(self.request(number) for number in range(2, 6))]
         window = self.open(devices=[self.PHONE], requests=requests)
         self.assertEqual(window.requests_title.cget("text"), "Waiting for you (5)")
         self.assertEqual(len(window.request_list.winfo_children()), 3)
+        self.assertRegex(window.request_list.winfo_children()[0].winfo_children()[0].cget("text"), r"^Hóa đơn.*…x+\.exe$")
         window.requests_more.invoke()
         first, second, *_ = window.request_list.winfo_children()
         self.assertIsNot(window.root.focus_get(), first.accept_button, "nothing is taken by pressing Enter in haste")

@@ -7,6 +7,7 @@ from i18n import current_language, t, tn
 KIND_NAMES = {"windows": "Windows", "mac": "Mac", "linux": "Linux", "android": "Android"}
 _UNITS = ("KB", "MB", "GB", "TB")
 _MAX_MESSAGE = 250  # Windows cuts or refuses longer notifications.
+_MAX_NAME = 80  # In one of them.
 
 
 def size_text(size):
@@ -61,6 +62,28 @@ def title_text(transfer):
     if transfer["folders"] or transfer["count"] == 1:
         return transfer["name"]
     return t("files_name_more", name=transfer["name"], count=transfer["count"] - 1)
+
+
+def _without_middle(name, length):
+    """A long name keeps its end, which says what kind of file it is."""
+    return name if len(name) <= length else name[:length - length // 2 - 1] + "…" + name[-(length // 2):]
+
+
+def title_line(transfer, width, measure):
+    """title_text() in one line of this width, if need be without the middle of the name."""
+    name = " ".join(transfer["name"].split())
+
+    def title(length):
+        return title_text({**transfer, "name": _without_middle(name, length)})
+
+    low, high = 3, max(3, len(name))
+    while low < high:
+        middle = (low + high + 1) // 2
+        if measure(title(middle)) <= width:
+            low = middle
+        else:
+            high = middle - 1
+    return title(low)
 
 
 def choice_text(names, folders, count, size, skipped):
@@ -203,10 +226,9 @@ def notification(transfer):
     else:
         title = t("files_sent_title" if done else "files_not_sent_title")
     if receiving and done:
-        name = title_text(transfer) if transfer["folders"] else transfer["name"]
+        name = title_line(transfer, _MAX_NAME, len) if transfer["folders"] else _without_middle(transfer["name"], _MAX_NAME)
         message = tn("files_from_to", 1 if transfer["folders"] else transfer["count"],
-                     name=name if len(name) <= 80 else name[:79] + "…",
-                     device=transfer["device"], folder=transfer["folder"])
+                     name=name, device=transfer["device"], folder=transfer["folder"])
         if transfer.get("held"):
             message += ". " + _how_it_came(transfer)
     elif done and _is_for_link(transfer):
@@ -234,9 +256,9 @@ def request_text(request):
 
 
 def request_notification(request):
-    sender, name = request["from"] or t("links_somebody"), title_text(request)
+    sender = request["from"] or t("links_somebody")
     return t("links_waits_title"), _shortened(t(
-        "links_waits_text", name=name if len(name) <= 80 else name[:79] + "…", sender=sender[0].upper() + sender[1:]))
+        "links_waits_text", name=title_line(request, _MAX_NAME, len), sender=sender[0].upper() + sender[1:]))
 
 
 def link_title(row):

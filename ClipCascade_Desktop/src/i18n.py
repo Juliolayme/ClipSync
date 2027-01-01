@@ -737,7 +737,7 @@ STRINGS = {
         "links_receive_how": "Others open the link in a browser and send files to this computer. They need no ClipCascade.",
         "links_receive_working": "Asking the server…",
         "links_most_label": "It takes at most",
-        "links_all_room": "All my room ({size})",
+        "links_all_room": "Maximum ({size})",
         "links_download": "Download link",
         "links_inbox": "Receive link",
         "links_inbox_elsewhere": "Receive link of another device",
@@ -786,6 +786,7 @@ STRINGS = {
         "files_end.link_off": (
             "Links are switched off on this server. Whoever runs it can switch them on with CC_LINKS_ENABLED=true."
         ),
+        "files_end.link_too_large": "Too large. A link on this server takes up to {limit}.",
         "files_end.link_http": (
             "Others cannot open links from this server yet, because its address is http://. Links need a server with "
             "HTTPS."
@@ -1909,6 +1910,7 @@ STRINGS = {
         "files_end.link_off": (
             "Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng CC_LINKS_ENABLED=true."
         ),
+        "files_end.link_too_large": "Tệp quá lớn. Mỗi link trên máy chủ này chứa tối đa {limit}.",
         "files_end.link_http": (
             "Người khác chưa mở được link từ máy chủ này, vì địa chỉ của nó là http://. Link cần máy chủ có HTTPS."
         ),

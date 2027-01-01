@@ -69,7 +69,7 @@ class Links:
         with self._lock:
             rows = [{**row, "state": "deleting"} if row["id"] in self._deleting else row for row in self._rows]
             rows += self._ended.values()
-        return {"refusal": self.refusal, "most": self._held.limit, "is_kept": self._book.is_kept,
+        return {"refusal": self.refusal, "most": self._held.room("inboxBytes"), "is_kept": self._book.is_kept,
                 "used_up": self._used_up, "rows": [{**row, "left": max(0, row["until"] - now)} for row in rows]}
 
     def open_book(self):

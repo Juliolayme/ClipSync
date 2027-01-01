@@ -13,7 +13,7 @@ from link import qr
 LINK = "link"  # In place of the id of a device.
 TIMES = (3_600, 86_400, 604_800)
 DOWNLOADS = (1, 5, 20, 0)  # 0: no limit.
-INBOX_BYTES = (100 << 20, 1 << 30)  # And all of the room of the account.
+INBOX_BYTES = (100 << 20, 1 << 30)  # And all that the server takes.
 CODE_WIDTH = 190  # At least, without the light border around it.
 COPIED_MS = 2000
 
@@ -153,7 +153,7 @@ class LinkPages:
         self.most_var = self._choices(
             body, t("links_most_label"),
             [(size, present.size_text(size)) for size in sizes] + [(most, t("links_all_room", size=present.size_text(most)))],
-            sizes[1] if len(sizes) > 1 else most)
+            sizes[0] if sizes else most)
         self._wrapped(body, "Muted.TLabel", t("links_anybody_sends")).pack(fill="x", pady=(px(16), 0))
         show_error, page = self._page_error(body), self.prompt
 

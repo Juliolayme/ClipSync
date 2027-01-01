@@ -120,8 +120,7 @@ class TransferRow(ttk.Frame):
     def _fit_title(self):
         width = self.title.winfo_width()
         if self.transfer is not None and width > 1:
-            self.title.configure(text=fit_lines(
-                present.title_text(self.transfer), width, self.theme.body.measure, 1))
+            self.title.configure(text=present.title_line(self.transfer, width, self.theme.body.measure))
 
     def _press(self):
         (self.on_cancel if self.can_cancel else self.on_link if self.has_link else self.on_open)(self.transfer["id"])
@@ -135,8 +134,8 @@ class RequestRow(ttk.Frame):
         px = theme.px
         title = ttk.Label(self)
         title.pack(fill="x")
-        title.bind("<Configure>", lambda event: title.configure(text=fit_lines(
-            present.title_text(request), event.width, theme.body.measure, 1)))
+        title.bind("<Configure>", lambda event: title.configure(
+            text=present.title_line(request, event.width, theme.body.measure)))
         status = ttk.Label(self, text=present.request_text(request), style="Muted.TLabel", justify="left")
         status.pack(fill="x", pady=(px(2), 0))
         status.bind("<Configure>", lambda event: status.configure(wraplength=event.width))

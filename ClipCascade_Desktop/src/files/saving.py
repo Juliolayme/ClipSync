@@ -99,13 +99,24 @@ def _move_without_replacing(source, target):
         raise
 
 
+def _mark_as_from_the_web(path):
+    """Windows then asks before a program runs, as after every download. The mark stays when the file is renamed."""
+    if os.name != "nt":
+        return
+    try:
+        with open(f"{path}:Zone.Identifier", "w", encoding="ascii") as mark:
+            mark.write("[ZoneTransfer]\nZoneId=3\n")
+    except OSError:
+        pass  # Not every disk can keep it, for example a USB stick with FAT.
+
+
 class PartFile:
     """One file while it arrives. Only finish() gives it its name; discard() removes it.
 
     `find_place`, for a file in a received folder, says in the end where it goes and under which name.
     """
 
-    def __init__(self, folder, name, size, find_place=None):
+    def __init__(self, folder, name, size, find_place=None, from_stranger=False):
         self.folder, self.name, self.size = os.path.realpath(folder), name, size
         self._find_place = find_place
         self.written = 0
@@ -115,6 +126,8 @@ class PartFile:
             self._stream = open(self._path, "xb", buffering=0)
         except OSError as error:
             raise TransferError(reason_of(error)) from error
+        if from_stranger:
+            _mark_as_from_the_web(self._path)
 
     def write(self, data):
         if self.written + len(data) > self.size:

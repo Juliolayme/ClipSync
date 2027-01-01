@@ -1,5 +1,6 @@
 """Links to download and links with which others send files (docs/v1/HELD.md, section 6): the vectors, and real endpoints
 over a stand-in server, with somebody without an account at the other end."""
+import errno
 import json
 import logging
 import os
@@ -18,7 +19,7 @@ from account.keys import unb64u  # noqa: E402
 from fake_held_server import Refused  # noqa: E402
 from files import present, saving  # noqa: E402
 from files.panel import FilesPanel  # noqa: E402
-from held import client, notes, transfer  # noqa: E402
+from held import client, content, notes, transfer  # noqa: E402
 from held.link_book import LinkBook, LinkStore  # noqa: E402
 from held.links import is_here_only  # noqa: E402
 from held.service import HeldService  # noqa: E402
@@ -363,7 +364,7 @@ class TestDownloadLinks(LinkCase):
     def test_refusals_of_the_server(self):
         desk = self.device()
         path = self.write("a.bin", bytes(2 * MIB))
-        for reason, change in (("held_too_large", {"held": {**self.server.held, "accountBytes": MIB}}),
+        for reason, change in (("link_too_large", {"held": {**self.server.held, "linkBytes": MIB}}),
                                ("held_server_full", {"disk_full": True}), ("held_used_up_day", {"traffic": 100}),
                                ("link_off", {"held": {**self.server.held, "links": False}})):
             before = {name: getattr(self.server, name) for name in change}
@@ -377,6 +378,14 @@ class TestDownloadLinks(LinkCase):
             desk.clear_ended()
         wait(lambda: not desk.book.entries(), "no secret of these stays")
         self.assertEqual(desk.held.links.send([path + "x"], DAY, 0)["reason"], "unreadable")
+
+    def test_too_large_is_said_with_the_limit_of_a_link(self):
+        self.server.held["linkBytes"] = MIB
+        desk = self.device()
+        desk.held.links.send([self.write("a.bin", bytes(2 * MIB))], DAY, 0)
+        self.assertEqual(self.wait_end(desk), "link_too_large")
+        self.assertTrue(present.status_text(self.last(desk)).endswith("takes up to 1\u00a0MB."))
+        self.assertEqual(desk.snapshot()["links"]["most"], 1536 * MIB, "a quarter of the room is never for strangers")
 
     def test_traffic_that_is_used_up_is_said(self):
         desk = self.device()
@@ -425,10 +434,9 @@ class TestReceiveLinks(LinkCase):
         desk = self.device()
         link = self.make_inbox(desk)
         self.assertRegex(link, "^" + re.escape(self.server.url) + "/give#1,[A-Za-z0-9_-]{22},[A-Za-z0-9_-]{87}$")
-        Visitor(self.server).send(link, self.FILES, "Hoa", bytes=1)
+        Visitor(self.server).send(link, self.FILES, "Hoa")
         request, = self.asked_for(desk)
         self.assertEqual([request[field] for field in ("name", "count", "folders", "from")], ["Hồ sơ", 2, 1, "Hoa"])
-        self.assertGreater(request["size"], 9000 * 256, "what the server says counts, not the note")
         self.assertEqual(present.request_text(request).replace("\u00a0", " "), "From Hoa · 2 files, 2.2 MB")
         wait(lambda: self.requested, "the notice")
         self.assertEqual(present.request_notification(self.requested[0]), (
@@ -447,6 +455,50 @@ class TestReceiveLinks(LinkCase):
         self.assertIn("Sent with your link", present.notification(row)[1])
         wait(lambda: not self.server.parcels, "the server throws it away")
         self.assertEqual((desk.snapshot()["requests"], len(self.requested)), ([], 1))
+
+    def test_a_note_that_lies_makes_no_file(self):
+        desk = self.device()
+        link = self.make_inbox(desk)
+        for lie in ({"bytes": 1}, {"count": 1}):
+            Visitor(self.server).send(link, self.FILES, "Hoa", **lie)
+            request, = self.asked_for(desk)
+            self.assertGreater(request["size"], 9000 * 256, "what the server says counts, not the note")
+            with mock.patch.object(content, "PartFile") as made:
+                desk.held.accept(request["id"])
+                self.assertEqual(self.wait_end(desk), "damaged")
+            made.assert_not_called()
+            wait(lambda: not self.server.parcels, "the server throws it away")
+            desk.clear_ended()
+
+    @staticmethod
+    def mark_of(path):
+        with open(f"{path}:Zone.Identifier", encoding="ascii") as mark:
+            return mark.read()
+
+    @unittest.skipUnless(os.name == "nt", "Only Windows has such a mark")
+    def test_windows_warns_before_a_program_of_a_stranger_runs(self):
+        desk = self.device()
+        link = self.make_inbox(desk)
+        Visitor(self.server).send(link, {"game.exe": b"MZ", "Hồ sơ/a.exe": bytes(2 * MIB)})
+        request, = self.asked_for(desk)
+        desk.held.accept(request["id"])
+        self.assertEqual(self.wait_end(desk), "done")
+        for name in ("game.exe", "Hồ sơ/a.exe"):
+            self.assertEqual(self.mark_of(os.path.join(desk.test_folder, name)), "[ZoneTransfer]\nZoneId=3\n")
+        # Not what comes from one's own devices, and a disk that cannot keep the mark is no error.
+        for from_stranger, said in ((False, FileNotFoundError), (True, FileNotFoundError)):
+            with mock.patch.object(saving, "open", create=True, side_effect=self.open_without_streams):
+                part = saving.PartFile(desk.test_folder, "own.exe", 2, from_stranger=from_stranger)
+            part.write(b"MZ")
+            path = part.finish()
+            with self.assertRaises(said):
+                self.mark_of(path)
+
+    @staticmethod
+    def open_without_streams(path, *more, **options):
+        if path.endswith("Zone.Identifier"):
+            raise OSError(errno.EINVAL, "This disk has only files")
+        return open(path, *more, **options)
 
     def test_not_wanted(self):
         desk = self.device()
@@ -579,7 +631,7 @@ class TestReceiveLinks(LinkCase):
             self.assertIsNone(desk.held.links.create_inbox(DAY, 1 << 20)["reason"])
         self.assertEqual(desk.held.links.create_inbox(DAY, 1 << 20)["reason"], "link_too_many")
         self.server.inboxes.clear()
-        self.assertEqual(desk.held.links.create_inbox(DAY, 1 << 40)["reason"], "held_too_large")
+        self.assertEqual(desk.held.links.create_inbox(DAY, 1 << 40)["reason"], "link_too_large")
         wait(lambda: not self.server.inboxes, "none was made")
 
     def test_answers_that_get_lost(self):
@@ -721,6 +773,14 @@ class TestWords(unittest.TestCase):
         self.assertEqual(said(inbox), "còn 7 ngày · đã nhận 34 MB / 1 GB · 2 lần gửi chờ bạn")
         self.assertEqual(said(inbox, left=0, waiting=0), "không nhận thêm · đã nhận 34 MB / 1 GB")
         self.assertEqual(present.link_title({**inbox, "mine": False, "own": False}), "Link nhận tệp của máy khác")
+
+    def test_a_long_name_shows_its_end(self):
+        name = f"Hóa đơn.pdf{' ' * 50}{'x' * 200}.exe"
+        request = {"name": name, "count": 3, "folders": 0, "from": ""}
+        self.assertEqual(present.title_line(request, 40, len), "Hóa đơn.pdf x…xxxxxxxxx.exe và 2 tệp nữa")
+        self.assertEqual(present.title_line({**request, "name": "a.exe"}, 40, len), "a.exe và 2 tệp nữa")
+        self.assertEqual(present.title_line(request, 1, len), "H…e và 2 tệp nữa")
+        self.assertIn("xxx.exe và 2 tệp nữa. Mở", present.request_notification(request)[1])
 
     def test_the_tray(self):
         upload = {"direction": "send", "device": "", "phase": "moving", "reason": None, "way": "link"}

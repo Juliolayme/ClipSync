@@ -103,7 +103,8 @@ class Inbox:
 class FakeHeldServer(FakeFileServer):
     def __init__(self, port=0, address="127.0.0.1"):
         super().__init__(port, address)
-        self.held = {"accountBytes": 2048 << 20, "hours": 24, "links": False}  # None: an older server.
+        # None: an older server. What may go through links follows from "accountBytes" unless it is said.
+        self.held = {"accountBytes": 2048 << 20, "hours": 24, "links": False}
         self.disk_full = False
         self.traffic = None  # Bytes that may still pass today.
         self.now = time.monotonic
@@ -114,7 +115,12 @@ class FakeHeldServer(FakeFileServer):
         self._busy = Counter()
 
     def info(self):
-        return {**super().info(), **({"held": self.held} if self.held else {})}
+        return {**super().info(), **({"held": {
+            **self.held, "linkBytes": self._room("linkBytes"), "inboxBytes": self._room("inboxBytes")}} if self.held else {})}
+
+    def _room(self, name):
+        account = self.held["accountBytes"]
+        return self.held.get(name, account if name == "linkBytes" else account // 4 * 3)
 
     def sign_in(self, cookie, name, kind, held=True):
         """A login whose app is off. Returns its id."""
@@ -212,7 +218,9 @@ class FakeHeldServer(FakeFileServer):
             parcel = Parcel({"id": parcel_id, "kind": "inbox", "to": device_id(inbox.device), "note": note,
                              "plainBytes": plain_bytes}, inbox.id, self.now(), inbox.user)
             if (inbox.came_bytes + parcel.held_bytes > inbox.most_bytes
-                    or self._used(inbox.user) + parcel.held_bytes > self.held["accountBytes"]):
+                    or self._used(inbox.user) + parcel.held_bytes > self.held["accountBytes"]
+                    or sum(one.held_bytes for one in self._open_of(inbox.user) if one.kind == "inbox") + parcel.held_bytes
+                    > self._room("inboxBytes")):
                 raise Refused(429, "full")
             self.parcels[parcel_id] = parcel
             parcel.records = records
@@ -362,7 +370,7 @@ class FakeHeldServer(FakeFileServer):
         if not is_link:
             self._look_for_receiver(asked["to"], user)
         parcel = Parcel(asked, cookie, self.now())
-        if parcel.held_bytes > limit:
+        if parcel.held_bytes > (self._room("linkBytes") if is_link else limit):
             raise Refused(413, "tooLarge")
         if sum(one.kind != "inbox" for one in self._open_of(user)) >= MOST_PARCELS:
             raise Refused(429, "tooMany")
@@ -406,7 +414,7 @@ class FakeHeldServer(FakeFileServer):
             if there.asked != asked or there.device != cookie:
                 raise Refused(409, "exists")
             return 200, None
-        if asked["mostBytes"] > self.held["accountBytes"]:
+        if asked["mostBytes"] > self._room("inboxBytes"):
             raise Refused(413, "tooLarge")
         if sum(inbox.user == cookie.split(".")[0] for inbox in self.inboxes.values()) >= MOST_INBOXES:
             raise Refused(429, "tooMany")

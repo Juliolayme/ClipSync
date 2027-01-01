@@ -116,9 +116,13 @@ class HeldService:
     def key(self):
         return notes.account_key(self._config)
 
+    def room(self, name):
+        """One of the limits of the server, docs/v1/HELD.md, section 3."""
+        return (self.files.signals.held or {}).get(name, 0)
+
     @property
     def limit(self):
-        return (self.files.signals.held or {}).get("accountBytes", 0)
+        return self.room("accountBytes")
 
     @property
     def refusal(self):

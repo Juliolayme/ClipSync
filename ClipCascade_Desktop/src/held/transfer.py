@@ -28,7 +28,7 @@ REFUSALS = {
 
 
 # The same words said of a link.
-LINK_REFUSALS = {**REFUSALS, "off": "link_off"}
+LINK_REFUSALS = {**REFUSALS, "off": "link_off", "tooLarge": "link_too_large"}
 NOBODY = {"id": "", "name": "", "kind": ""}
 
 
@@ -270,6 +270,10 @@ class LinkUpload(Upload):
         if not self._is_there:
             self.held.links.forget(self.id)
 
+    def snapshot(self):
+        said = super().snapshot()
+        return {**said, "limit": self.held.room("linkBytes")} if self.reason == "link_too_large" else said
+
 
 class Kept(_Held):
     """Waits on the server for its device. Nothing runs here: the list of the server says what becomes of it."""
@@ -320,7 +324,7 @@ class Download(_Moving):
         super().__init__(
             held, {**NOBODY, "name": sender}, parcel, count=note["count"], total=note["bytes"],
             name=note["name"], folder_count=note["folders"])
-        self._key, self._plain_bytes, self._root = note["key"], plain_bytes, root
+        self._note, self._plain_bytes, self._root = note, plain_bytes, root
         self._until = time.monotonic() + seconds_left
         self._target = None
         self._wrong = None  # The record that did not open.
@@ -339,7 +343,8 @@ class Download(_Moving):
     def _work(self):
         self._set_phase(MOVING)
         saving.prepare_folder(self._root, self._plain_bytes)
-        self._target = content.Target(self._root, self._plain_bytes)
+        self._target = content.Target(
+            self._root, self._plain_bytes, stranger_said=self._note if self.means == "link" else None)
         there, records = 0, content.records_of(self._plain_bytes)
         while there < records:
             self._wait_while_held_back()
@@ -375,7 +380,7 @@ class Download(_Moving):
     def _take(self, number, last, record):
         """Returns False when it has to be fetched once more."""
         try:
-            piece = content.open_record(self._key, number, last, record)
+            piece = content.open_record(self._note["key"], number, last, record)
         except ValueError:
             if self._wrong == number:
                 raise TransferError("damaged") from None

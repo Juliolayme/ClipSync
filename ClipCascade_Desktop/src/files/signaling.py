@@ -202,7 +202,8 @@ class SignalConnection:
         self.relay_limit = limit if type(limit) is int and limit >= -1 else 0
         held = info.get("held")
         self.held = held if isinstance(held, dict) and all(
-            type(held.get(field)) is int and held[field] >= 0 for field in ("accountBytes", "hours")) else None
+            type(held.get(field)) is int and held[field] >= 0
+            for field in ("accountBytes", "linkBytes", "inboxBytes", "hours")) else None
         return CONNECTING
 
     def _stay_connected(self):
