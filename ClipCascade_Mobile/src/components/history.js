@@ -45,24 +45,20 @@ export function HiddenContent({kind}) {
   );
 }
 
-let isShowing = false;
+let showing = 0; // How many parts of the screen show such content now: the list, the text of a picture.
 
-// Which hidden items are shown, until this list closes or the person leaves the app. Meanwhile
-// Android makes no picture of the screen for its list of recent apps.
-export function useRevealed() {
-  const [revealed, setRevealed] = useState(() => new Set());
-  const any = revealed.size > 0;
+// Meanwhile Android makes no picture of the screen for its list of recent apps.
+export function usePrivateScreen(isPrivate) {
   useEffect(() => {
-    if (!any) return undefined;
+    if (!isPrivate) return undefined;
     const {AppTools} = NativeModules;
-    isShowing = true;
+    showing += 1;
     AppTools.setScreenPrivate(true);
-    const away = AppState.addEventListener('change', state => { if (state === 'background') setRevealed(new Set()); });
     return () => {
-      away.remove();
-      isShowing = false;
+      showing -= 1;
+      const end = () => { if (!showing) AppTools.setScreenPrivate(false); };
       if (AppState.currentState !== 'background') {
-        AppTools.setScreenPrivate(false);
+        end();
         return;
       }
       // While the app is away nothing is drawn, so the content is still on the picture that Android
@@ -70,9 +66,21 @@ export function useRevealed() {
       const back = AppState.addEventListener('change', state => {
         if (state !== 'active') return;
         back.remove();
-        setTimeout(() => { if (!isShowing) AppTools.setScreenPrivate(false); }, 1000);
+        setTimeout(end, 1000);
       });
     };
+  }, [isPrivate]);
+}
+
+// Which hidden items are shown, until this list closes or the person leaves the app.
+export function useRevealed() {
+  const [revealed, setRevealed] = useState(() => new Set());
+  const any = revealed.size > 0;
+  usePrivateScreen(any);
+  useEffect(() => {
+    if (!any) return undefined;
+    const away = AppState.addEventListener('change', state => { if (state === 'background') setRevealed(new Set()); });
+    return () => away.remove();
   }, [any]);
   const toggle = useCallback(id => setRevealed(current => {
     const next = new Set(current);

@@ -64,4 +64,21 @@ function findSensitive(text) {
   return hasCard(folded) ? 'card' : hasCode(folded) ? 'otp' : null;
 }
 
-module.exports = {findSensitive};
+// What was read on a picture. Nothing is deleted or hidden for it, its text is only not kept, so a long one is
+// looked at as well: in parts, cut where a line or a word ends, and each with the end of the one before.
+const OVERLAP = 400;
+function findSensitiveOnPicture(text) {
+  for (let start = 0; ;) {
+    const rest = text.slice(start, start + RULES.max_chars);
+    const isLast = start + rest.length >= text.length;
+    const cut = Math.max(rest.lastIndexOf('\n'), rest.lastIndexOf(' '));
+    const part = isLast || cut < 2 * OVERLAP ? rest : rest.slice(0, cut);
+    const kind = findSensitive(part);
+    if (kind || isLast) return kind;
+    const end = start + part.length;
+    const next = text.slice(end - OVERLAP, end).search(/\s/);
+    start = end - OVERLAP + Math.max(0, next);
+  }
+}
+
+module.exports = {findSensitive, findSensitiveOnPicture};

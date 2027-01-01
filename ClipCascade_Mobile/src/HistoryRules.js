@@ -137,6 +137,10 @@ const addFound = (entries, id, text, bytes) =>
   entries.map(entry => (entry.id === id
     ? {...entry, found: text.slice(0, INLINE_TEXT), foundMore: bytes > 0 || undefined, bytes: entry.bytes + bytes} : entry));
 
+// As if nobody had read it. `bytes` is the size of its text file.
+const removeFound = (entries, id, bytes) =>
+  entries.map(entry => (entry.id === id ? {...entry, found: undefined, foundMore: undefined, bytes: entry.bytes - bytes} : entry));
+
 const removeEntry = (entries, id) => entries.filter(entry => entry.id !== id);
 
 // Nothing the phone marked as sensitive is ever kept.
@@ -174,5 +178,5 @@ function timeAgo(at, now) {
 module.exports = {
   MAX_UNPINNED, MAX_AGE_MS, INLINE_TEXT, MAX_TEXT, MAX_IMAGE_BYTES, MAX_STORED_BYTES,
   normalizeSearch, sortEntries, sameContent, searchEntries, searchText, hasMoreText, longTextsToSearch, pruneEntries, addEntry, touchEntry,
-  togglePin, setPinned, addPinned, addFound, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
+  togglePin, setPinned, addPinned, addFound, removeFound, removeEntry, canRecord, parseEntries, serializeEntries, timeAgo,
 };
