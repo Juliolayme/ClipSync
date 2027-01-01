@@ -51,7 +51,10 @@ class HistoryPanel(WindowProcess):
     def open(self, by_shortcut=False, **view):
         """Open it, or bring it to the front. `view` is tab="snippets" or link={old, new, gone}."""
         if self.paster is not None:
-            self.paster.remember() if by_shortcut else self.paster.forget()
+            if not by_shortcut or not self.is_open:
+                self.paster.forget()  # Nor is the window from the last time one to paste into.
+            if by_shortcut:
+                self.paster.remember()
         self._view = view
         if not self.is_open:
             # The window takes a moment to start; have its list ready by then.
