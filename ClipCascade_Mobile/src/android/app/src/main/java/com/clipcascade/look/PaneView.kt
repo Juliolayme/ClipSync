@@ -175,8 +175,12 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         when (kind) {
             "tile" -> fill.color = shades.tile
             "raised" -> fill.color = shades.raised
-            // White on a white pane would not show.
-            "drop" -> fill.color = if (Look.blurs || isDark) shades.raised else Look.mix(shades.accent, 0.14f, 0)
+            // White on a white pane would not show. In the dark a little less light keeps the word on it at 4.5 to 1.
+            "drop" -> fill.color = when {
+                isDark -> Color.argb(26, 255, 255, 255)
+                Look.blurs -> shades.raised
+                else -> Look.mix(shades.accent, 0.14f, 0)
+            }
             "top", "bottom" -> {
                 fill.color = Color.BLACK
                 fill.shader = fading(h)
