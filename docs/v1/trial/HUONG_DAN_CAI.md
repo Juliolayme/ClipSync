@@ -186,6 +186,8 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 
 **App trên máy tính:** bấm chuột phải vào biểu tượng ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**. Chưa đăng nhập được thì nút này nằm cuối **Cài đặt nâng cao** ở cửa sổ đăng nhập. App cho bạn xem hết nội dung trước, rồi bạn bấm **Lưu…** và tự gửi tệp đi. Làm ngay sau khi gặp lỗi, vì mỗi lần mở app là nhật ký bắt đầu lại.
 
+**App trên điện thoại:** vào **Cài đặt**, bấm **Tạo tệp báo lỗi** ở gần cuối trang. Chưa đăng nhập được thì nút này nằm cuối màn hình đăng nhập. Xem nội dung, rồi bấm **Chia sẻ tệp** hoặc **Lưu tệp**.
+
 Đừng gửi thẳng tệp `clipcascade_log.log` hay tệp `DATA` trong thư mục của app. Hai tệp đó chưa được lọc.
 
 **Máy chủ:** nhật ký nằm trong tệp `May chu\logs\clipcascade.log`. Mở bằng Notepad và chỉ chép những dòng sau:

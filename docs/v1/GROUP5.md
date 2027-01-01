@@ -40,7 +40,7 @@ What happens:
 - **Không phải nội dung nhạy cảm** in the menu: this item is then like any other, and stays so when copied again.
 - The words say "có thể là" / "may be". The screen does not promise to find everything, and says what it cannot do: remove what was pasted elsewhere or already arrived on another device.
 - Not run: text from pictures on its own, and nothing of it goes to a log beyond the kind.
-- Text read from a picture is shown to who asked and not kept when it may be sensitive (D266). On the phone a text of more than 4,000 characters is looked at for this too, in parts, because nothing is hidden or deleted for it. A text that was kept under **Như nội dung khác** is forgotten when it is read again under another choice. While such a text is on the screen, Android keeps no picture of it for the recent apps (D275).
+- Text read from a picture is shown to who asked and not kept when it may be sensitive (D266). On the phone this holds for a text of more than 4,000 characters too, which is looked at in parts, because nothing is hidden or deleted for it; and a text kept under **Như nội dung khác** is forgotten there when it is read again under another choice. While such a text is on the screen, Android keeps no picture of it for the recent apps (D275).
 - On Android, when our app writes such a text to the clipboard it sets the system's own "sensitive" hint.
 - The marks that exist (Windows markers, D30, Android's hint, "only on this device", programs that are not synced, pause) come first and stay as they are.
 
