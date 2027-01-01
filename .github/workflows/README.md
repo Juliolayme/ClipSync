@@ -117,8 +117,8 @@ The apps, the server and `docs/v1/update_vectors.json` also know an optional
 
 People run trial builds of this fork whose numbers `version.json` does not know.
 `bump_version.py` therefore starts from the highest of `release`, the number in
-[`v1-trial.yml`](v1-trial.yml) and `TRIAL_FLOOR`: after trial `3.14.0` a `feat`
-gives `3.15.0` and a `fix` gives `3.14.1`.
+[`v1-trial.yml`](v1-trial.yml) and `TRIAL_FLOOR`: after trial `3.15.0` a `feat`
+gives `3.16.0` and a `fix` gives `3.15.1`.
 
 The `release` counter must never be below a platform version.
 When migrating an existing published release history, set it to the latest

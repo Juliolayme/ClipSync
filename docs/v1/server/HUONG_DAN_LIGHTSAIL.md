@@ -4,7 +4,7 @@ Làm xong, máy tính và điện thoại của bạn dùng được ở bất c
 
 **Chưa kiểm tra:** những gì viết về trang web, nút bấm, giá và lượng truyền của Amazon là theo mình nhớ. Tên nút có thể khác. Bộ cài đã chạy thử trên máy Ubuntu của GitHub, chưa chạy trên Lightsail thật.
 
-**Chỉ cài từ bản 3.14.0 trở lên.** Máy chủ đến hết bản 3.13.0 có lỗi: người lạ gửi dữ liệu thật chậm, không cần tài khoản, cũng làm máy chủ ngừng trả lời mọi người. Ở nhà thì ít khi gặp, còn trên Internet thì phải chặn. Bản 3.14.0 đã chặn lỗi này. Xem số bản ở trang web: đăng nhập bằng `admin` rồi vào **Máy chủ**.
+**Hãy dùng gói máy chủ của bản 3.15.0.** Máy chủ đến hết bản 3.13.0 có lỗi: người lạ gửi dữ liệu thật chậm, không cần tài khoản, cũng làm máy chủ ngừng trả lời mọi người. Ở nhà thì ít khi gặp, còn trên Internet thì phải chặn. Lỗi này đã được chặn từ bản 3.14.0. Bản 3.15.0 còn sửa việc sao lưu mỗi đêm: Docker từ chối bật lại máy chủ thì bộ sao lưu tự thử lại, trước đây máy chủ có thể tắt tới sáng. Xem số bản ở trang web: đăng nhập bằng `admin` rồi vào **Máy chủ**.
 
 **Chưa cần cài ngay.** Bước 1 đến bước 4 chỉ chuẩn bị và xem máy, không cài gì. Làm tới đó rồi dán kết quả vào chat. Khi bạn đồng ý cài thì mới làm tiếp bước 5.
 
@@ -113,6 +113,8 @@ Tên và mật khẩu ở nhà giờ dùng được trên máy thuê, thay cho m
 
 Máy chủ dừng khoảng nửa phút trong lúc sao lưu rồi tự chạy lại. Máy giữ 7 bản mới nhất.
 
+Docker có lúc từ chối bật lại máy chủ. Khi đó bộ sao lưu tự thử tới 6 lần, mỗi lần cách nhau 5 giây. Xem kết quả của đêm gần nhất bằng `sudo cat /opt/clipcascade/sao-luu/lan-cuoi.txt`. Nếu ở đó ghi "Máy chủ đang TẮT" thì chạy `sudo /opt/clipcascade/cai-dat.sh`.
+
 Sau khi khôi phục, mọi thiết bị phải đăng nhập lại, bằng mật khẩu của lúc sao lưu. Mật khẩu đặt sau lúc đó không còn đúng. Nếu có máy bị mất hoặc đã bỏ sau lúc sao lưu, hãy đổi mật khẩu thêm một lần.
 
 Bản sao lưu không có tệp đang chờ máy tắt, vì sau khi khôi phục không máy nào nhận được nữa.
@@ -201,7 +203,7 @@ Lỗi xảy ra lâu hơn thì đổi `1h` thành `6h` hoặc `24h`. Lệnh chưa
 - tên miền của bạn,
 - địa chỉ email, nếu có.
 
-Đừng gửi: kết quả của lệnh `docker inspect`, tệp `cau-hinh.env`, tệp `.pem`, bản sao lưu và mọi thứ trong `/opt/clipcascade/du-lieu`. Mật khẩu đầu tiên hiện trên màn hình lúc cài cũng không được dán vào đâu. Lỗi ở app thì app tự tạo được tệp báo lỗi đã lọc: ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**.
+Đừng gửi: kết quả của lệnh `docker inspect`, tệp `cau-hinh.env`, tệp `.pem`, bản sao lưu và mọi thứ trong `/opt/clipcascade/du-lieu`. Mật khẩu đầu tiên hiện trên màn hình lúc cài cũng không được dán vào đâu. Lỗi ở app thì app tự tạo được tệp báo lỗi đã lọc: trên máy tính ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**; trên điện thoại ở cuối **Cài đặt**, bấm **Tạo tệp báo lỗi**.
 
 ## Gỡ bỏ
 

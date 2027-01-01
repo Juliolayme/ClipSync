@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERSIONS_JSON: '{"release":"3.14.0","android":"3.14.0","windows":"3.14.0","linux_gui":"3.14.0","linux_non_gui":"3.14.0","macos":"3.14.0","server":"3.14.0"}'
+  VERSIONS_JSON: '{"release":"3.15.0","android":"3.15.0","windows":"3.15.0","linux_gui":"3.15.0","linux_non_gui":"3.15.0","macos":"3.15.0","server":"3.15.0"}'
 
 jobs:
   jar:
@@ -113,7 +113,7 @@ jobs:
           python -m PyInstaller ClipCascade_win.spec --noconfirm
       - name: Put the kit together
         run: |
-          kit="kit/ClipCascade-dung-thu-3.14.0"
+          kit="kit/ClipCascade-dung-thu-3.15.0"
           mkdir -p "$kit/May chu"
           cp ClipCascade_Desktop/src/dist/ClipCascade.exe "$kit/"
           cp parts/trial-apk/ClipCascade.apk "$kit/"
@@ -125,6 +125,15 @@ jobs:
           mkdir -p "$phone"
           cp ClipCascade_Mobile/src/android/reading/licences/* "$phone/"
           cp ClipCascade_Desktop/src/tessdata/LICENSE "$phone/apache-2.0.txt"
+          # The same texts have to be inside the phone's app. Git on Windows changes the ends of lines.
+          python - "$kit/ClipCascade.apk" "$phone" <<'END'
+          import pathlib, sys, zipfile
+          app, folder = zipfile.ZipFile(sys.argv[1]), pathlib.Path(sys.argv[2])
+          for name in ("README.txt", "leptonica.txt", "apache-2.0.txt"):
+              inside = app.read(f"assets/reading/licences/{name}")
+              assert inside and inside.splitlines() == (folder / name).read_bytes().splitlines(), name
+          print("The phone's app has the same licences inside.")
+          END
           jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
             --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$kit/May chu/runtime"
           du -sh "$kit"/* "$kit/May chu"/*
@@ -134,7 +143,7 @@ jobs:
           CLIPCASCADE_NO_PAUSE: "1"
         run: |
           # A copy, so that the database made here is not shipped.
-          Copy-Item -Recurse "kit/ClipCascade-dung-thu-3.14.0" "$env:RUNNER_TEMP/thu app"
+          Copy-Item -Recurse "kit/ClipCascade-dung-thu-3.15.0" "$env:RUNNER_TEMP/thu app"
           $home1 = "$env:RUNNER_TEMP/thu app/May chu"
           $server = Start-Process -FilePath "$home1/start-server.bat" -PassThru -RedirectStandardOutput server.log -RedirectStandardError server.err
           try {
@@ -168,12 +177,12 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           mkdir -p "$RUNNER_TEMP/app"
-          cp kit/ClipCascade-dung-thu-3.14.0/ClipCascade.exe "$RUNNER_TEMP/app/"
+          cp kit/ClipCascade-dung-thu-3.15.0/ClipCascade.exe "$RUNNER_TEMP/app/"
           python ClipCascade_Desktop/src/packaging/win_smoke_test.py "$RUNNER_TEMP/app/ClipCascade.exe" "$RUNNER_TEMP/screens"
-          sha256sum kit/ClipCascade-dung-thu-3.14.0/ClipCascade.exe kit/ClipCascade-dung-thu-3.14.0/ClipCascade.apk
+          sha256sum kit/ClipCascade-dung-thu-3.15.0/ClipCascade.exe kit/ClipCascade-dung-thu-3.15.0/ClipCascade.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: ClipCascade-dung-thu-3.14.0
+          name: ClipCascade-dung-thu-3.15.0
           path: kit
           retention-days: 30
           if-no-files-found: error
