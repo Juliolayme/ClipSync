@@ -2,7 +2,7 @@ name: V1 Desktop
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/hold, feat/links-last, feat/more-desktop]
+    branches: [feat/v1-app, feat/next3, feat/hold, feat/links-last]
     paths:
       - "ClipCascade_Desktop/**"
       - "docs/v1/find_vectors.json"
@@ -93,7 +93,7 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  macos:
+  history-macos:
     name: History on macOS
     runs-on: macos-latest
     timeout-minutes: 20
