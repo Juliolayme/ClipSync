@@ -30,18 +30,15 @@ class QuickSendTileService : TileService() {
     override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
 
     override fun onStartListening() {
-        android.util.Log.i("ClipTile", "listening, tile ${qsTile != null}")
         shown = this
         show()
     }
 
     override fun onStopListening() {
-        android.util.Log.i("ClipTile", "no longer listening")
         if (shown === this) shown = null
     }
 
     override fun onDestroy() {
-        android.util.Log.i("ClipTile", "gone")
         if (shown === this) shown = null
         super.onDestroy()
     }
@@ -58,7 +55,6 @@ class QuickSendTileService : TileService() {
             tile.contentDescription = "${tile.label}. $status"
         }
         tile.updateTile()
-        android.util.Log.i("ClipTile", "told Android: ${tile.contentDescription}, state ${tile.state}")
     }
 
     override fun onClick() {
