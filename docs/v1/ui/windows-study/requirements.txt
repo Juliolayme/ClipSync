@@ -1,0 +1,3 @@
+# Only for these prototypes. The app does not use them.
+pywebview==6.2.1
+PySide6

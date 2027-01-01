@@ -1,0 +1,116 @@
+name: UI Windows study
+
+# Prototypes of the new look for Windows, packed and measured (docs/v1/ui/WINDOWS.md). Nothing here is shipped.
+on:
+  push:
+    branches: [feat/ui-glass-windows]
+    paths:
+      - "docs/v1/ui/windows-study/**"
+      - ".github/workflows/ui-windows-study.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-windows-study
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  measure:
+    name: study-windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install what the prototypes need
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q pyinstaller Pillow==13.0.0 -r docs/v1/ui/windows-study/requirements.txt
+          pip list | grep -i -E "pywebview|pythonnet|clr|bottle|pyside|shiboken|pyinstaller|pillow"
+      - name: The machine
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption + " " + [Environment]::OSVersion.Version
+          Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution, CurrentRefreshRate
+          "{0} x {1}" -f (Get-CimInstance Win32_Processor).Name, $env:NUMBER_OF_PROCESSORS
+          Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | Format-List name, pv
+          exit 0
+      - name: Pack the prototypes like the app
+        working-directory: docs/v1/ui/windows-study
+        run: |
+          mkdir -p web/look && cp -r ../mockup/look.css ../mockup/screens.css ../mockup/fonts.css ../mockup/fonts web/look/
+          pack() { python -m PyInstaller --onefile --console --noconfirm --log-level WARN --distpath "$RUNNER_TEMP/exe" --workpath "$RUNNER_TEMP/work" --specpath "$RUNNER_TEMP/work" "$@"; }
+          here=$(cygpath -w "$PWD")
+          pack --name study-now --paths ../../../../ClipCascade_Desktop/src now.py &
+          pack --name study-tk --add-data "$here\\icons;icons" tk_glass.py &
+          pack --name study-web --add-data "$here\\web;web" web_glass.py &
+          pack --name study-qt --add-data "$here\\icons;icons" qt_glass.py &
+          wait
+          ls -l "$RUNNER_TEMP/exe"
+          for name in web qt; do echo "--- largest in $name"; pyi-archive_viewer -l "$RUNNER_TEMP/exe/study-$name.exe" | sort -t, -k2 -n -r | head -14; done
+      - name: Measure them
+        run: python docs/v1/ui/windows-study/measure.py "$(cygpath -w "$RUNNER_TEMP/exe")" "$(cygpath -w "$RUNNER_TEMP/out")"
+      - name: Pictures, readable from the log
+        if: always()
+        run: |
+          python scripts/v1/ui/pictures_to_log.py "$(cygpath -w "$RUNNER_TEMP/out")" '.*' 1100
+          head -40 "$RUNNER_TEMP"/out/*spoken.txt
+      - name: What Windows Defender says of them
+        if: always()
+        shell: pwsh
+        run: |
+          $defender = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          foreach ($file in Get-ChildItem "$env:RUNNER_TEMP\exe\*.exe") {
+            if (Test-Path $defender) { & $defender -Scan -ScanType 3 -File $file.FullName -DisableRemediation | Select-Object -Last 1 }
+            "$($file.Name): code $LASTEXITCODE"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-windows-study
+          path: |
+            ${{ runner.temp }}/exe
+            ${{ runner.temp }}/out
+          retention-days: 14
+
+  size:
+    name: app-size-${{ matrix.with }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {with: nothing, modules: ""}
+          - {with: web, modules: "'webview', 'webview.platforms.winforms', 'webview.platforms.edgechromium',"}
+          - {with: qt-widgets, modules: "'PySide6.QtWidgets',"}
+          - {with: qt-quick, modules: "'PySide6.QtWidgets', 'PySide6.QtQuick', 'PySide6.QtQuickEffects',"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+          cache-dependency-path: ClipCascade_Desktop/src/requirements_win.txt
+      - name: The whole app, with the library packed in
+        working-directory: ClipCascade_Desktop/src
+        env:
+          MODULES: ${{ matrix.modules }}
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q pyinstaller -r requirements_win.txt
+          if [ -n "$MODULES" ]; then pip install -q -r ../../docs/v1/ui/windows-study/requirements.txt; fi
+          sed -i "s/hiddenimports=\[/hiddenimports=[$MODULES/" ClipCascade_win.spec
+          grep hiddenimports ClipCascade_win.spec
+          python -m PyInstaller ClipCascade_win.spec --noconfirm --log-level ERROR
+          echo "SIZE ${{ matrix.with }} $(stat -c %s dist/ClipCascade.exe)"
