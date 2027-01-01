@@ -39,6 +39,8 @@ SERVER_ERROR = "server_error"
 SYNC_FAILED = "sync_failed"
 UNKNOWN = "unknown"
 
+KINDS = frozenset(value for name, value in list(globals().items()) if name.isupper() and isinstance(value, str))
+
 # Tries in a row after which the message mentions a possible lock.
 REPEATED_FAILURES_LIMIT = 5
 

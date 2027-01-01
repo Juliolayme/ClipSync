@@ -2,6 +2,8 @@
 import logging
 import threading
 
+from utils.log_safe import kind_of
+
 
 class ClipboardSuperseded(Exception):
     """The clipboard snapshot is no longer current."""
@@ -70,8 +72,8 @@ class ClipboardUpdateWorker:
                 self._prepare(deliver, content, kind)
             except ClipboardSuperseded:
                 pass
-            except Exception:
-                logging.exception("Error preparing clipboard update")
+            except Exception as error:
+                logging.error("Error preparing clipboard update: %s", kind_of(error))
             finally:
                 # Do not retain the previous snapshot while waiting for another.
                 content = None

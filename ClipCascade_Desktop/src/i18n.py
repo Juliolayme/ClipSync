@@ -192,7 +192,6 @@ STRINGS = {
         "browse": "Choose…",
         "clear": "Clear",
         "history_enabled": "Keep a history of what I copy on this computer",
-        "history_hotkey": "Open the history with {hotkey}",
         "notify_connection": "When the connection is lost or restored",
         "notify_update": "Tell me when a new version is out",
         "notify_received": "When something is received from another device",
@@ -290,7 +289,6 @@ STRINGS = {
             "A password is left out only if your password manager marks it as private. "
             "Any other password you copy is kept like normal text."
         ),
-        "help_hotkey": "Opens the history from any app.",
         "help_notify_received": "Shows a preview, which can also appear on your lock screen.",
         "help_notify_update": (
             "When it starts and once a day, the app looks on GitHub for a newer version. "
@@ -962,10 +960,6 @@ STRINGS = {
         "plain_not.private": "A program marked the last copy as private, so ClipCascade does not touch it.",
         "plain_not.busy": "Another program is using the clipboard. Try again in a moment.",
         "plain_not.empty": "There is nothing to work with. Copy some text first.",
-        "plain_hotkey": "Remove formatting with {hotkey}",
-        "help_plain_hotkey": (
-            "Leaves only the text of what you just copied: no font, color or style. Works from any app."
-        ),
 
         # Cleaning a link
         "link_title_clean": "Clean link",
@@ -976,6 +970,45 @@ STRINGS = {
         "link_nothing_title": "Nothing to clean",
         "link_nothing": "No tracking part that ClipCascade knows is in this link, so it stays as it is.",
         "link_none": "The last copy is not a single web address. Copy just the link, then try again.",
+
+        # Filter, undo, and what may be sensitive (gui/history_parts.py)
+        "filter.all": "All",
+        "filter.text": "Text",
+        "filter.link": "Links",
+        "filter.image": "Images",
+        "filter.pinned": "Pinned",
+        "filter_keys": "Alt+← and Alt+→ change it from the keyboard",
+        "filter_none_title": "Nothing here",
+        "filter_none_text": "Only “{filter}” is shown now.",
+        "filter_off": "Show all",
+        "deleted": "Deleted.",
+        "undo": "Undo",
+        "undo_late": "It is too late to bring this item back.",
+        "sensitive_name.otp": "May be a one-time code",
+        "sensitive_name.card": "May be a card number",
+        "sensitive_name.key": "May be a secret key",
+        "sensitive_left.one": "Deleted in {count} minute",
+        "sensitive_left.other": "Deleted in {count} minutes",
+        "sensitive_left_short": "Deleted in less than a minute",
+        "item_show": "Show",
+        "item_hide": "Hide again",
+        "item_not_sensitive": "Not sensitive",
+        "item_is_ordinary": "This item is now like any other.",
+        "sensitive_setting": "Content that may be sensitive",
+        "sensitive_choice.hide": "Send, and keep for only 10 minutes",
+        "sensitive_choice.skip": "Do not send, do not keep",
+        "sensitive_choice.normal": "Like any other content",
+        "sensitive_limits": (
+            "One-time codes, card numbers and secret keys are recognized by how they are written, so some can be missed "
+            "and some marked by mistake. What you have pasted elsewhere, or what is already on another device, is not "
+            "removed."
+        ),
+        "tray_send_withheld": "Send the last copy all the same",
+        "notify_withheld": "Not sent, not kept",
+        "notify_withheld_message": "{kind}. To send it all the same, open the ClipCascade menu and choose “{entry}”.",
+        "withheld_sent_title": "Sent",
+        "withheld_gone_title": "Nothing was sent",
+        "withheld_gone": "The clipboard holds something else now. Copy it again, then try once more.",
 
         # Text from an image
         "read_title": "Text in the image",
@@ -1157,6 +1190,89 @@ STRINGS = {
         ),
         "notify_account_moved": "Your account uses the new key",
         "notify_account_moved_message": "Please sign in again on your other devices.",
+
+        # Shortcuts, and pasting from the history (gui/hotkey_settings.py)
+        "tray_hotkeys": "Shortcuts…",
+        "hotkeys_title": "Shortcuts",
+        "hotkeys_text": "These work in every program. To change one, choose its field and press the new keys.",
+        "hotkey_history": "Open the clipboard history",
+        "hotkey_plain": "Remove formatting from the last copy",
+        "hotkey_off": "Off",
+        "hotkey_turn_off": "Turn off",
+        "hotkey_use": "Use {hotkey}",
+        "hotkey_press": "Press the new keys. Backspace turns it off, Esc keeps it as it was.",
+        "hotkey_saved": "Saved: {hotkey}.",
+        "hotkey_saved_off": "Turned off.",
+        "hotkey_types": (
+            "Saved: {hotkey}. But your keyboard types {character} with these keys, and from now on it cannot. "
+            "If you need that character, choose other keys."
+        ),
+        "hotkey_not_working": "Another program uses {hotkey}, so it does nothing here. Choose other keys.",
+        "hotkey_problem.key": "This key cannot be used. Choose a letter, a digit or F1 to F24.",
+        "hotkey_problem.modifier": "Press it together with Ctrl, Alt or Win, for example Ctrl+Alt+{letter}.",
+        "hotkey_problem.common": (
+            "Many programs use {hotkey} themselves. Add one more key, for example Ctrl+Alt+{letter}. Nothing was changed."
+        ),
+        "hotkey_problem.same": "Your other shortcut is {hotkey} already. Nothing was changed.",
+        "hotkey_problem.taken": "Another program uses {hotkey}. Nothing was changed.",
+        "hotkey_problem.not_saved": "{hotkey} could not be saved. Nothing was changed. Please try again.",
+        "paste_on_enter": "Enter pastes what I choose in the history",
+        "help_paste_on_enter": (
+            "When you open the history with its shortcut, Enter pastes into the program you were using. "
+            "Ctrl+Enter only copies."
+        ),
+        "history_hint_paste": "Enter to paste, Ctrl+Enter to only copy, Esc to close",
+        "snippets_hint_paste": "Only on this computer. Enter to paste, Ctrl+Enter to only copy",
+        "item_paste": "Paste",
+        "paste_not.by_hand": "Copied. Press Ctrl+V to paste.",
+        "paste_not.lines": (
+            "Copied. This has several lines, and a command window can run each of them at once. "
+            "Press Ctrl+V if you want that."
+        ),
+        "paste_not.changed": "The clipboard has just changed, so nothing was pasted. Choose the item again.",
+
+        # The file for reporting a fault (utils/fault_report.py)
+        "tray_report": "Make a file about a problem…",
+        "report_make": "Make a file about a problem…",
+        "report_title": "File about a problem",
+        "report_text": (
+            "If ClipCascade does not work as it should, save this file and give it to whoever helps you. "
+            "Everything in it is shown here. The app does not send it anywhere.\n\n"
+            "Not in it: what you copied, names of files, snippets, your account, passwords, and the address of your server."
+        ),
+        "report_save": "Save…",
+        "report_waiting": "Putting it together…",
+        "report_saved": "Saved. You can send the file yourself now.",
+        "report_not_saved": "The file could not be saved there. Choose another folder.",
+        "report_failed": "The file could not be made. Close this window and try again.",
+        "report_file_name": "ClipCascade-problem",
+        "text_files": "Text files",
+        "report_part.version": "Version",
+        "report_part.system": "System",
+        "report_part.language": "Language",
+        "report_part.settings": "Settings",
+        "report_part.connection": "Connection",
+        "report_part.errors": "Last errors",
+        "report_part.permissions": "Permissions",
+        "report_part.room": "Free disk space",
+        "report_part.log": "Log of the app, filtered",
+        "report_on": "on",
+        "report_off": "off",
+        "report_none": "none",
+        "report_server": "server: {scheme}, {place}, {port}",
+        "report_place.home": "home network",
+        "report_place.internet": "Internet",
+        "report_place.this_computer": "this computer",
+        "report_port.usual": "usual port",
+        "report_port.another": "another port",
+        "report_store.yes": "password store: can be used",
+        "report_store.no": "password store: cannot be used",
+        "report_hotkey.yes": "{name}: works",
+        "report_hotkey.no": "{name}: used by another program",
+        "report_hotkey.off": "{name}: off",
+        "report_room.less": "less than {size}",
+        "report_room.more": "more than {size}",
+        "report_room.unknown": "not known",
     },
     "vi": {
         # Dùng chung
@@ -1336,7 +1452,6 @@ STRINGS = {
         "browse": "Chọn…",
         "clear": "Xóa trống",
         "history_enabled": "Lưu lịch sử sao chép trên máy này",
-        "history_hotkey": "Mở lịch sử bằng {hotkey}",
         "notify_connection": "Khi mất kết nối hoặc kết nối lại được",
         "notify_update": "Báo khi có bản mới",
         "notify_received": "Khi nhận nội dung từ thiết bị khác",
@@ -1433,7 +1548,6 @@ STRINGS = {
             "App chỉ bỏ qua mật khẩu khi trình quản lý mật khẩu đánh dấu đó là nội dung riêng tư. "
             "Mật khẩu chép từ nơi khác vẫn được lưu như chữ thường."
         ),
-        "help_hotkey": "Mở lịch sử từ bất kỳ ứng dụng nào.",
         "help_notify_received": "Thông báo có đoạn xem trước, có thể hiện cả trên màn hình khóa.",
         "help_notify_update": (
             "Khi mở và mỗi ngày một lần, app xem trên GitHub đã có bản mới chưa. "
@@ -2084,10 +2198,6 @@ STRINGS = {
         "plain_not.private": "Một chương trình đánh dấu nội dung vừa chép là riêng tư, nên app không đụng tới.",
         "plain_not.busy": "Chương trình khác đang dùng bảng nhớ tạm. Bạn đợi một chút rồi thử lại.",
         "plain_not.empty": "Chưa có gì để xử lý. Bạn chép một đoạn chữ trước nhé.",
-        "plain_hotkey": "Bỏ định dạng bằng {hotkey}",
-        "help_plain_hotkey": (
-            "Chỉ giữ lại chữ của nội dung vừa chép, bỏ phông, màu và kiểu. Dùng được từ bất kỳ ứng dụng nào."
-        ),
 
         # Làm sạch link
         "link_title_clean": "Làm sạch link",
@@ -2098,6 +2208,44 @@ STRINGS = {
         "link_nothing_title": "Không có gì để làm sạch",
         "link_nothing": "Link này không có phần theo dõi nào mà app biết, nên app giữ nguyên.",
         "link_none": "Nội dung vừa chép không phải là một link. Bạn chép riêng link rồi thử lại.",
+
+        # Lọc, hoàn tác, và nội dung có thể nhạy cảm
+        "filter.all": "Tất cả",
+        "filter.text": "Chữ",
+        "filter.link": "Link",
+        "filter.image": "Ảnh",
+        "filter.pinned": "Đã ghim",
+        "filter_keys": "Alt+← và Alt+→ để đổi bằng bàn phím",
+        "filter_none_title": "Không có mục nào",
+        "filter_none_text": "Bạn đang chỉ xem “{filter}”.",
+        "filter_off": "Xem tất cả",
+        "deleted": "Đã xóa.",
+        "undo": "Hoàn tác",
+        "undo_late": "Đã quá lúc hoàn tác, mục này không lấy lại được.",
+        "sensitive_name.otp": "Có thể là mã OTP",
+        "sensitive_name.card": "Có thể là số thẻ",
+        "sensitive_name.key": "Có thể là khóa bí mật",
+        "sensitive_left.one": "Tự xóa sau {count} phút",
+        "sensitive_left.other": "Tự xóa sau {count} phút",
+        "sensitive_left_short": "Tự xóa trong chưa đầy 1 phút",
+        "item_show": "Hiện",
+        "item_hide": "Ẩn lại",
+        "item_not_sensitive": "Không phải nội dung nhạy cảm",
+        "item_is_ordinary": "Từ giờ mục này như mọi mục khác.",
+        "sensitive_setting": "Nội dung có thể nhạy cảm",
+        "sensitive_choice.hide": "Gửi, và xóa khỏi lịch sử sau 10 phút",
+        "sensitive_choice.skip": "Không gửi, không lưu",
+        "sensitive_choice.normal": "Như nội dung khác",
+        "sensitive_limits": (
+            "App nhận ra mã OTP, số thẻ và khóa bí mật qua cách viết, nên có lúc bỏ sót hoặc nhầm. Những gì bạn đã dán "
+            "ở nơi khác hoặc đã sang máy khác thì app không xóa được."
+        ),
+        "tray_send_withheld": "Vẫn gửi nội dung vừa chép",
+        "notify_withheld": "Không gửi, không lưu",
+        "notify_withheld_message": "{kind}. Nếu vẫn muốn gửi, bạn mở menu của ClipCascade rồi chọn “{entry}”.",
+        "withheld_sent_title": "Đã gửi",
+        "withheld_gone_title": "Chưa gửi gì",
+        "withheld_gone": "Bảng nhớ tạm đã có nội dung khác. Bạn chép lại rồi thử lần nữa.",
 
         # Lấy chữ từ ảnh
         "read_title": "Chữ trong ảnh",
@@ -2271,6 +2419,89 @@ STRINGS = {
         ),
         "notify_account_moved": "Tài khoản đã dùng khóa mới",
         "notify_account_moved_message": "Bạn đăng nhập lại trên các máy khác nhé.",
+
+        # Phím tắt, và dán từ lịch sử (gui/hotkey_settings.py)
+        "tray_hotkeys": "Phím tắt…",
+        "hotkeys_title": "Phím tắt",
+        "hotkeys_text": "Dùng được trong mọi chương trình. Muốn đổi thì chọn ô rồi nhấn tổ hợp phím mới.",
+        "hotkey_history": "Mở lịch sử sao chép",
+        "hotkey_plain": "Bỏ định dạng nội dung vừa chép",
+        "hotkey_off": "Đang tắt",
+        "hotkey_turn_off": "Tắt",
+        "hotkey_use": "Dùng {hotkey}",
+        "hotkey_press": "Nhấn tổ hợp phím mới. Backspace để tắt, Esc để giữ như cũ.",
+        "hotkey_saved": "Đã lưu: {hotkey}.",
+        "hotkey_saved_off": "Đã tắt phím này.",
+        "hotkey_types": (
+            "Đã lưu: {hotkey}. Nhưng bàn phím của bạn dùng tổ hợp này để gõ {character}, và từ giờ không gõ được nữa. "
+            "Nếu cần ký tự đó thì bạn chọn tổ hợp khác."
+        ),
+        "hotkey_not_working": "Chương trình khác đang dùng {hotkey} nên phím này chưa chạy. Bạn chọn tổ hợp khác nhé.",
+        "hotkey_problem.key": "Không dùng được phím này. Bạn chọn một chữ cái, chữ số hoặc F1 đến F24.",
+        "hotkey_problem.modifier": "Nhấn cùng với Ctrl, Alt hoặc Win, ví dụ Ctrl+Alt+{letter}.",
+        "hotkey_problem.common": (
+            "Nhiều chương trình đã dùng {hotkey}. Bạn thêm một phím nữa, ví dụ Ctrl+Alt+{letter}. Phím cũ vẫn giữ nguyên."
+        ),
+        "hotkey_problem.same": "Phím tắt kia đã là {hotkey}. Phím cũ vẫn giữ nguyên.",
+        "hotkey_problem.taken": "Chương trình khác đang dùng {hotkey}. Phím cũ vẫn giữ nguyên.",
+        "hotkey_problem.not_saved": "Chưa lưu được {hotkey}. Phím cũ vẫn giữ nguyên, bạn thử lại nhé.",
+        "paste_on_enter": "Nhấn Enter trong lịch sử là dán luôn",
+        "help_paste_on_enter": (
+            "Khi bạn mở lịch sử bằng phím tắt, Enter sẽ dán vào chương trình bạn đang dùng. "
+            "Ctrl+Enter thì chỉ chép."
+        ),
+        "history_hint_paste": "Enter để dán, Ctrl+Enter để chỉ chép, Esc để đóng",
+        "snippets_hint_paste": "Chỉ trên máy này. Enter để dán, Ctrl+Enter để chỉ chép",
+        "item_paste": "Dán",
+        "paste_not.by_hand": "Đã chép. Bấm Ctrl+V để dán.",
+        "paste_not.lines": (
+            "Đã chép. Nội dung này có nhiều dòng, và cửa sổ lệnh có thể chạy ngay từng dòng. "
+            "Nếu đúng ý bạn thì bấm Ctrl+V."
+        ),
+        "paste_not.changed": "Bảng nhớ tạm vừa đổi nên app chưa dán. Bạn chọn lại mục đó nhé.",
+
+        # Tệp báo lỗi (utils/fault_report.py)
+        "tray_report": "Tạo tệp báo lỗi…",
+        "report_make": "Tạo tệp báo lỗi…",
+        "report_title": "Tệp báo lỗi",
+        "report_text": (
+            "Khi ClipCascade chạy không đúng, bạn lưu tệp này rồi đưa cho người giúp bạn. "
+            "Mọi thứ trong tệp đều hiện ở đây. App không tự gửi đi đâu.\n\n"
+            "Trong tệp không có: nội dung bạn chép, tên tệp, mẫu câu, tài khoản, mật khẩu và địa chỉ máy chủ."
+        ),
+        "report_save": "Lưu…",
+        "report_waiting": "Đang chuẩn bị…",
+        "report_saved": "Đã lưu. Giờ bạn tự gửi tệp này được rồi.",
+        "report_not_saved": "Không lưu được vào đó. Bạn chọn thư mục khác nhé.",
+        "report_failed": "Chưa tạo được tệp. Bạn đóng cửa sổ này rồi thử lại.",
+        "report_file_name": "ClipCascade-bao-loi",
+        "text_files": "Tệp văn bản",
+        "report_part.version": "Phiên bản",
+        "report_part.system": "Hệ thống",
+        "report_part.language": "Ngôn ngữ",
+        "report_part.settings": "Cài đặt",
+        "report_part.connection": "Kết nối",
+        "report_part.errors": "Lỗi gần đây",
+        "report_part.permissions": "Quyền",
+        "report_part.room": "Ổ đĩa còn trống",
+        "report_part.log": "Nhật ký của app, đã lọc",
+        "report_on": "bật",
+        "report_off": "tắt",
+        "report_none": "không có",
+        "report_server": "máy chủ: {scheme}, {place}, {port}",
+        "report_place.home": "mạng trong nhà",
+        "report_place.internet": "Internet",
+        "report_place.this_computer": "chính máy này",
+        "report_port.usual": "cổng thường dùng",
+        "report_port.another": "cổng khác",
+        "report_store.yes": "kho mật khẩu của máy: dùng được",
+        "report_store.no": "kho mật khẩu của máy: không dùng được",
+        "report_hotkey.yes": "{name}: chạy được",
+        "report_hotkey.no": "{name}: chương trình khác đang dùng",
+        "report_hotkey.off": "{name}: đang tắt",
+        "report_room.less": "ít hơn {size}",
+        "report_room.more": "hơn {size}",
+        "report_room.unknown": "không rõ",
     },
 }
 

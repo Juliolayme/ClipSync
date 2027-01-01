@@ -52,6 +52,7 @@
               <div class="notice" id="offer-notice" role="alert" hidden></div>
               <button type="button" class="btn btn-primary btn-block" id="offer-download"><svg class="icon" aria-hidden="true"><use href="/assets/images/icons.svg#download" /></svg><span data-i18n="get.download">Download</span></button>
               <p class="hint" id="offer-as"></p>
+              <p class="hint on-inside" data-i18n="apple.inside">This page is open inside another app, which may not be able to save files. Open it in Safari instead, from that app's menu.</p>
               <p class="hint" data-i18n="get.stranger">These files come from whoever gave you the link, not from ClipCascade. Open them only when you know who that is.</p>
             </div>
           </section>
@@ -62,7 +63,7 @@
             <progress class="held-progress" id="moving-bar" data-i18n-attr="aria-label:held.progress" aria-label="Progress"></progress>
             <p class="muted" id="moving-amount"></p>
             <div class="notice" id="moving-notice" role="alert" hidden></div>
-            <p class="hint" id="moving-hint" data-i18n="get.keepOpen">Keep this page open until everything is here.</p>
+            <p class="hint" id="moving-hint"><span data-i18n="get.keepOpen">Keep this page open until everything is here.</span> <span class="on-apple" data-i18n="apple.stay">Do not lock the screen or switch to another app.</span></p>
             <div class="actions">
               <button type="button" class="btn" id="moving-stop" data-i18n="share.stop">Stop</button>
               <button type="button" class="btn btn-primary" id="moving-go-on" data-i18n="get.goOn" hidden>Go on</button>

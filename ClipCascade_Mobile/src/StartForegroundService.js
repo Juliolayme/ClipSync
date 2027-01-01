@@ -18,7 +18,8 @@ import {
 import {discoverServer} from './ServerDiscovery';
 import {ServerFinder} from './ServerFinder';
 import {checkForUpdates} from './UpdateChecker';
-import {recordHistory} from './ClipboardHistory';
+import {copyText, recordHistory, refreshHistory} from './ClipboardHistory';
+import {forgetHeldBack, holdBack, mustAsk, readHeldBack} from './HeldBack';
 import {countArrival, isPaused, onPauseChanged, readPause, RESUME_ACTION} from './Pause';
 import {t} from './I18n';
 import {downloadDirectoryLabel} from './DownloadDirectory';
@@ -27,6 +28,7 @@ import {webSocketErrorMessage, webSocketCloseMessage} from './WebSocketStatus';
 import {isClipboardSyncEnabled, isTypeSharingEnabled} from './DevicePreferences';
 import {readClipboardStream, readClipboardBytes, fileUris, encodeFiles, deliverPendingShare} from './FileTransfer';
 import {fileErrorKey} from './FileErrors';
+import {noteStatus} from './FaultReport';
 import {acquireServiceRun, serviceRun} from './ServiceLifecycle';
 import {deactivateStompClient} from './StompShutdown';
 import {StompSocket} from './StompSocket';
@@ -75,7 +77,7 @@ const syncNotification = (channelId, hasOwnKey) => {
   const came = kept + lost;
   // A warning in place of the state, because then nothing is synced.
   const warning = accountWarning(hasOwnKey);
-  const text = [warning || state, came && t('notify.cameWhilePaused', {count: came}), !warning && isReadable(hasOwnKey) && t('account.notEncrypted')]
+  const text = [warning || state, readHeldBack() && t('sensitive.notSent'), came && t('notify.cameWhilePaused', {count: came}), !warning && isReadable(hasOwnKey) && t('account.notEncrypted')]
     .filter(Boolean).join('. ').replace(/\.\. /g, '. ');
   return {
     id: SYNC_NOTIFICATION,
@@ -104,7 +106,10 @@ module.exports = async (inputData = null) => {
     return [false, error];
   }
   const run = serviceRun(bridge, runId);
-  const setDataInAsyncStorage = run.setData;
+  const setDataInAsyncStorage = (key, value) => {
+    noteStatus(key, value);
+    return run.setData(key, value);
+  };
   // Signing in, out and moving stop this service first, so this cannot change while it runs.
   let keyId;
   try {
@@ -333,6 +338,7 @@ module.exports = async (inputData = null) => {
               if (run.isCurrent()) {
                 startFileSharing();
                 startPinSync();
+                refreshHistory(); // What should have left the history meanwhile.
               }
               serverFinder.connected().catch(() => {}); // Nothing waits for it.
               return next;
@@ -709,6 +715,9 @@ module.exports = async (inputData = null) => {
                 // Marked by the app it was copied from, for example a password
                 // manager. Only an explicit tap on Send may share it.
                 if (params.sensitive === true) return;
+                // The same for what only looks like a code or a key, if the person wants that.
+                forgetHeldBack();
+                if (params.type === 'text' && await holdBack(params.content)) return;
                 const outcome = {...newSendOutcome(), automatic: true};
                 await sendClipBoard(params.content, params.type, outcome);
                 recordSentItem(params.type, outcome);
@@ -903,7 +912,8 @@ module.exports = async (inputData = null) => {
                         if (type_ !== 'files' && isPaused()) {
                           await keepForLater(type_, cb);
                         } else if (type_ === 'text') {
-                          await NativeBridgeModule.copyTextToClipboard(cb);
+                          await copyText(cb);
+                          forgetHeldBack();
                           recordHistory({type: type_, content: cb, source: 'remote'});
                         } else if (type_ === 'image') {
                           block_image_once = true;
@@ -1989,7 +1999,8 @@ module.exports = async (inputData = null) => {
                   if (type_ !== 'files' && isPaused()) {
                     await keepForLater(type_, cb);
                   } else if (type_ === 'text') {
-                    await NativeBridgeModule.copyTextToClipboard(cb);
+                    await copyText(cb);
+                    forgetHeldBack();
                     recordHistory({type: type_, content: cb, source: 'remote'});
                   } else if (type_ === 'image') {
                     block_image_once = true;
@@ -2465,6 +2476,11 @@ module.exports = async (inputData = null) => {
           // 'share' comes from another app. 'clipboard' and 'history' are
           // taps on Send, which means "send it now", also a second time.
           const tapped = share.origin !== 'share';
+          if (tapped && type === 'text' && share.confirmed !== true && await mustAsk(content)) {
+            AppTools.finishSend(share.requestId, 'maybeSensitive');
+            return true;
+          }
+          if (share.origin === 'clipboard') forgetHeldBack();
           if (tapped) previous_clipboard_content_hash = '';
           const expectedGeneration = clipboardJobs.generation + 1;
           const outcome = newSendOutcome();
@@ -2475,7 +2491,7 @@ module.exports = async (inputData = null) => {
           if (tapped) AppTools.finishSend(share.requestId, status);
           if (!tapped && run.isCurrent() && type === 'text' && clipboardJobs.generation === expectedGeneration) {
             try {
-              await NativeBridgeModule.copyTextToClipboard(content);
+              await copyText(content);
             } catch (error) {
               await setDataInAsyncStorage('wsStatusMessage', '❌ Clipboard error: ' + error);
             }

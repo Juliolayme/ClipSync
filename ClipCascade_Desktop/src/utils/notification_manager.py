@@ -4,6 +4,8 @@ import threading
 from core.constants import *
 from core.config import Config
 from i18n import t, tn
+from utils import sensitive
+from utils.log_safe import kind_of
 
 if PLATFORM == WINDOWS or (
     PLATFORM.startswith(LINUX) and not LINUX_USE_CLI_UI
@@ -28,6 +30,8 @@ class NotificationManager:
             if content_type == "text":
                 title = t("notify_text_received")
                 message = content
+                if sensitive.choice(self.config) != sensitive.NORMAL and (kind := sensitive.kind_of(content)):
+                    message = t(f"sensitive_name.{kind}")  # Others can see the screen too.
             elif content_type == "image":
                 title = t("notify_image_received")
                 message = t("notify_image_message", width=content.width, height=content.height)
@@ -57,8 +61,8 @@ class NotificationManager:
                 },
                 daemon=True,
             ).start()
-        except Exception:
-            logging.exception("Failed to prepare clipboard notification")
+        except Exception as error:
+            logging.error("Failed to prepare clipboard notification: %s", kind_of(error))
 
     def notify(self, title: str, message: str, app_name: str = APP_NAME, timeout=10,
                preference="notification"):
@@ -89,4 +93,4 @@ class NotificationManager:
                         timeout=10,
                     )
             except Exception as e:
-                logging.error(f"Failed to handle notification: {e}")
+                logging.error("Failed to handle notification: %s", kind_of(e))

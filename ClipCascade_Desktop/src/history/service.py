@@ -6,8 +6,12 @@ import threading
 
 from history.key import delete_files, open_history, saved_files
 from history.store import LOCAL, REMOTE, MAX_TEXT_BYTES
+from i18n import t
+from utils import sensitive
 
 _QUEUE_SIZE = 32  # Copies waiting to be saved. More than this means a burst nobody will look up.
+_WAKE = "wake"  # A job that only makes the worker look again when the next item ends.
+_LONGEST_WAIT_SEC = 30  # While one ends soon: the clock can be changed, and a computer can sleep.
 
 
 class HistoryService:
@@ -66,7 +70,7 @@ class HistoryService:
         """
         if kind not in ("text", "image") or not content or not self.enabled:
             return False
-        if kind == "text" and len(content) > MAX_TEXT_BYTES:
+        if kind == "text" and (len(content) > MAX_TEXT_BYTES or self.is_withheld(content)):
             return False
         try:
             if hasattr(content, "load"):
@@ -88,11 +92,16 @@ class HistoryService:
         except Exception:
             logging.exception("Clipboard history could not be opened")
         while True:
-            job = self._jobs.get()
+            try:
+                job = self._jobs.get(timeout=self._tidy())
+            except queue.Empty:
+                continue
             kept, on_lost = False, None
             try:
                 if job is None:
                     return
+                if job == _WAKE:
+                    continue
                 kind, content, source, marks, on_lost = job
                 if not self.config.data.get("history_enabled", True):
                     continue
@@ -115,6 +124,61 @@ class HistoryService:
                 job = content = None  # Do not retain the last copy while waiting.
                 self._jobs.task_done()
 
+    def _tidy(self):
+        """Remove what has reached its end. Returns how long to wait before the next look, or None for ever."""
+        store = self._store
+        if store is None:
+            return None
+        try:
+            if store.tidy():
+                self._changed()
+            left = store.next_end()
+        except Exception as error:
+            logging.error("Clipboard history: could not remove what is due (%s)", type(error).__name__)
+            return _LONGEST_WAIT_SEC
+        return None if left is None else min(max(left, 0.05), _LONGEST_WAIT_SEC)
+
+    def _wake(self):
+        try:
+            self._jobs.put_nowait(_WAKE)
+        except queue.Full:
+            pass  # It looks after each job anyway.
+
+    # What may be sensitive ----------------------------------------------------
+
+    @property
+    def sensitive_choice(self):
+        return sensitive.choice(self.config)
+
+    def set_sensitive_choice(self, choice):
+        """Save what the user wants done with it. Returns False if it could not be saved."""
+        if not self.config.save_preferences({sensitive.FIELD: choice}):
+            return False
+        if self._store is not None:
+            self._store.sends_secrets = choice != sensitive.SKIP
+            self._store.use_judge(self._judge())
+            self._wake()
+            self._changed()
+        return True
+
+    def _judge(self):
+        return None if self.sensitive_choice == sensitive.NORMAL else sensitive.kind_of
+
+    def is_withheld(self, text):
+        """The kind of a text that the user wants neither sent nor kept, or None."""
+        if self.sensitive_choice != sensitive.SKIP or (kind := sensitive.kind_of(text)) is None:
+            return None
+        store = self._store  # Never wait for the computer's password store here.
+        return None if store is not None and store.is_ordinary(text) else kind
+
+    def not_sensitive(self, item_id):
+        """The user says so, and this item is like any other from now on."""
+        store = self.store()
+        if store is None or not store.not_sensitive(item_id):
+            return False
+        self._changed()
+        return True
+
     # Reading and changing ---------------------------------------------------
 
     def store(self):
@@ -123,7 +187,10 @@ class HistoryService:
             if self._store is None and not self._closing:
                 if self.config.data.get("history_enabled", True) or self.has_saved_files:
                     options = {"old_path": self.old_path} if self.old_path else {}
-                    self._store, self._persistent = self._open_store(self.path, **options)
+                    store, self._persistent = self._open_store(self.path, **options)
+                    store.sends_secrets = self.sensitive_choice != sensitive.SKIP
+                    store.use_judge(self._judge())
+                    self._store = store
             return self._store
 
     def _saved_files(self):
@@ -137,15 +204,17 @@ class HistoryService:
 
     def list(self, query=""):
         store = self.store()
-        return [] if store is None else store.list(query)
+        names = {kind: t(f"sensitive_name.{kind}") for kind in (sensitive.OTP, sensitive.CARD, sensitive.KEY)}
+        return [] if store is None else store.list(query, names)
 
     def thumbnail(self, item_id):
         store = self.store()
         return None if store is None else store.thumbnail(item_id)
 
     def get(self, item_id):
+        """(kind, content), or None if it is gone, also when that can still be undone."""
         store = self.store()
-        return None if store is None else store.get(item_id)
+        return None if store is None or store.is_leaving(item_id) else store.get(item_id)
 
     def found_text(self, item_id):
         """What was read from this image before, or None if it was never read."""
@@ -181,6 +250,7 @@ class HistoryService:
         store = self.store()
         if store is not None:
             store.set_pinned(item_id, pinned)
+            self._wake()
             self._changed()
             if pinned and self.config.data.get("sync_pins", True):
                 return store.stays_here(item_id)
@@ -188,12 +258,41 @@ class HistoryService:
 
     def pins_changed(self):
         """Another device has pinned or unpinned something (pins/service.py)."""
+        self._wake()
         self._changed()
 
     def delete(self, item_id):
         store = self.store()
         if store is not None:
             store.delete(item_id)
+            self._changed()
+
+    def delete_later(self, item_id):
+        """Take it out of the list now, and delete it in a few seconds unless undo() is called. False if it is gone."""
+        store = self.store()
+        if store is None or not store.delete_later(item_id):
+            return False
+        self._wake()
+        self._changed()
+        return True
+
+    def last_deleted(self):
+        """{id, left} of what undo() would bring back, or None."""
+        store = self._store
+        return None if store is None else store.last_deleted()
+
+    def undo(self):
+        """Returns the id of the item that is back, or None if it was too late."""
+        store = self._store
+        item_id = None if store is None else store.undo()
+        if item_id is not None:
+            self._changed()
+        return item_id
+
+    def finish_deleting(self):
+        """Nobody can undo it any more, because the window is closed."""
+        store = self._store
+        if store is not None and store.finish_deleting():
             self._changed()
 
     def clear(self):
@@ -212,6 +311,7 @@ class HistoryService:
             return False
         if not enabled:
             self._drop_pending()
+            self._wake()
         if self.on_switched is not None:
             self.on_switched()
         self._changed()

@@ -11,21 +11,23 @@ const windows = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Ch
 const tablet = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36';
 
 /** The page as link.js leaves it at this address. */
-function page(href, {userAgent = android, finger = false} = {}) {
-  const parts = ['phone', 'computer', 'incomplete'].map(linkState => ({dataset: {linkState}, hidden: true}));
+function page(href, {userAgent = android, finger = false, apple} = {}) {
+  const parts = ['phone', 'apple', 'computer', 'incomplete'].map(linkState => ({dataset: {linkState}, hidden: true}));
+  const shares = ['ready', 'insecure'].map(linkShare => ({dataset: {linkShare}, hidden: true}));
   const button = {href: '/'};
   const listeners = {};
   const window = {
-    location: new URL(href),
+    location: new URL(href), isSecureContext: href.startsWith('https:'), ClipCascadeApple: apple,
     matchMedia: query => ({matches: query === '(pointer: coarse)' && finger}),
     addEventListener(name, run) { listeners[name] = run; },
   };
   loadScripts(['link.js'], {window, navigator: {userAgent}, document: {
     getElementById: id => (assert.equal(id, 'open-app'), button),
-    querySelectorAll: selector => (assert.equal(selector, '[data-link-state]'), parts),
+    querySelectorAll: selector => ({'[data-link-state]': parts, '[data-link-share]': shares})[selector],
   }});
   return {
     button, listeners, window,
+    get share() { return shares.filter(part => !part.hidden).map(part => part.dataset.linkShare).join(); },
     get shown() { return parts.filter(part => !part.hidden).map(part => part.dataset.linkState).join(); },
   };
 }
@@ -44,6 +46,15 @@ test('a computer says to use the phone, and a tablet that calls itself a compute
   assert.equal(page(code, {userAgent: windows}).shown, 'computer');
   assert.equal(page(code, {userAgent: tablet}).shown, 'computer');
   assert.equal(page(code, {userAgent: tablet, finger: true}).shown, 'phone');
+});
+
+test('an iPhone is told what it can do instead, whatever stands in the address, and Share only where it works', () => {
+  const own = `https://clip.example.com/link${hash}`;
+  for (const [href, share] of [[own, 'ready'], [code, 'insecure'], [address, 'insecure']]) {
+    const opened = page(href, {userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Safari/604.1', finger: true, apple: 'safari'});
+    assert.deepEqual([opened.shown, opened.share], ['apple', share], href);
+  }
+  assert.equal(page(own).shown, 'phone');
 });
 
 test('with none, one or three more addresses the code is complete', () => {

@@ -13,6 +13,7 @@ from account.packets import VERSION, Dropped, new_line, read_name
 from core.config import Config
 from interfaces.ws_interface import WSInterface
 from utils import binary_protocol as binary
+from utils.log_safe import kind_of
 from utils.reconnect import ReconnectMixin
 from utils.transfer_flow import send_shared_fragments, TransferSuperseded
 from utils.transfer_limits import (SIZE_FIELD, valid_size, receive_limit, capability_message,
@@ -250,7 +251,7 @@ class P2PManager(ReconnectMixin, WSInterface):
             return True, "Websocket connected"
         except Exception as e:
             self.is_connected = False
-            msg = f"Failed to connect websocket: {e}"
+            msg = f"Failed to connect websocket: {kind_of(e)}"
             logging.error(msg)
             try:
                 self.ws_close()
@@ -340,7 +341,7 @@ class P2PManager(ReconnectMixin, WSInterface):
                     message=t("notify_connection_restored_message"),
                 )
         except Exception as e:
-            logging.error(f"Failed to open P2P signaling session: {e}")
+            logging.error("Failed to open P2P signaling session: %s", kind_of(e))
 
     def _on_ws_error(self, ws, error, *args):
         logging.debug(error)
@@ -354,7 +355,7 @@ class P2PManager(ReconnectMixin, WSInterface):
             logging.debug("P2P signaling send: type=%s size=%d", data.get("type") if isinstance(data, dict) else type(data).__name__, len(message))
             self.ws_client.send(message)
         except Exception as e:
-            logging.error(f"Failed to send websocket message: {e}")
+            logging.error("Failed to send websocket message: %s", kind_of(e))
 
     def ws_close(self):
         if self.ws_client is not None:
@@ -426,7 +427,7 @@ class P2PManager(ReconnectMixin, WSInterface):
             self.clipboard_manager.stop()
             self.is_clipboard_monitoring_on = False
         except Exception as e:
-            logging.error(f"Failed to disconnect websocket: {e}")
+            logging.error("Failed to disconnect websocket: %s", kind_of(e))
 
     async def _cleanup_peer_connections(self, clear_bootstrap_state: bool = True):
         self._p2p_shutting_down = True
@@ -901,7 +902,7 @@ class P2PManager(ReconnectMixin, WSInterface):
 
         @channel.on("error")
         def on_error(e):
-            logging.error(f"[data] Data channel error with {remote_peer_id}: {e}")
+            logging.error("Data channel error with %s: %s", remote_peer_id, kind_of(e))
             self._sync_live_connections_count()
 
     def _on_local_change(self):
@@ -1058,7 +1059,7 @@ class P2PManager(ReconnectMixin, WSInterface):
         except TransferSuperseded:
             logging.info("P2P %s %s: transfer canceled by newer clipboard content or connection state", payload_type, transfer_id)
         except Exception as e:
-            logging.error(f"Failed to send data: {e}")
+            logging.error("Failed to send data: %s", kind_of(e))
         finally:
             if self.sending_fragment_id == transfer_id:
                 self.sending_fragment_id = ""
@@ -1300,7 +1301,7 @@ class P2PManager(ReconnectMixin, WSInterface):
         except Exception as e:
             self.reset_receiving_fragments()
             if not self._unreadable.tell(e):
-                logging.error(f"Failed to receive data: {e}")
+                logging.error("Failed to receive data: %s", kind_of(e))
 
     @staticmethod
     def _decode(frame, line):
@@ -1328,7 +1329,7 @@ class P2PManager(ReconnectMixin, WSInterface):
                 notifier.notify(
                     t("notify_skipped_title"), tn(f"notify_skipped_{action}", count), preference=None)
             except Exception as err:
-                logging.error("Failed to display skipped-files notification: %s", err)
+                logging.error("Failed to display skipped-files notification: %s", kind_of(err))
 
         try:
             asyncio.get_running_loop()

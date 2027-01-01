@@ -709,3 +709,59 @@ test('changing the language changes everything that is on the page', async () =>
   lan.window.ClipCascadeI18n.setLanguage('vi');
   assert.match(lan.text('end-heading'), /Máy kia đã rời đi/);
 });
+
+/* ---- iPhone and iPad ---- */
+const iPad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15';
+
+test('an iPad gets several files with one press, and the screen stays on only while they move', async () => {
+  const place = world();
+  const handed = [];
+  const locks = [];
+  let refusal = null;
+  const navigator = {userAgent: iPad, maxTouchPoints: 5, canShare: ({files}) => files.length > 0,
+    async share({files}) { handed.push(files.map(({name}) => name).join()); if (refusal) throw Object.assign(new Error('no'), {name: refusal}); },
+    wakeLock: {request: async type => { const lock = {type, released: false, async release() { this.released = true; }}; locks.push(lock); return lock; }}};
+  const {lan, minh} = await pair(place, {}, {more: {navigator}});
+  assert.equal(lan.text('other-name'), 'Safari, iPad');
+  assert.deepEqual([minh.byId('tab-scan').hidden, minh.byId('apple-scan').hidden], [true, false]);
+  assert.equal(locks.length, 0);
+  const files = ['một.jpg', 'hai.jpg'].map(name => new File([new Uint8Array(3 * MiB)], name));
+  lan.choose(...files);
+  await minh.status('offered');
+  assert.equal(locks.length, 0, 'not while the person thinks');
+  minh.press('accept');
+  await minh.status('done');
+  await until(() => locks.length === 1 && locks[0].released, 'the screen to be let go');
+  assert.deepEqual([minh.downloads.length, minh.newest.querySelector('[data-tone]').dataset.tone], [0, 'warn']);
+  assert.match(minh.newest.textContent, /chưa lưu vào máy/);
+  const buttons = () => minh.newest.querySelectorAll('.share-buttons button');
+  assert.deepEqual(buttons().map(button => button.textContent), ['Chọn chỗ lưu…', 'Lưu một.jpg', 'Lưu hai.jpg']);
+  buttons()[0].click();
+  assert.deepEqual(handed, ['một.jpg,hai.jpg']);
+  for (refusal of ['AbortError', 'InvalidStateError']) buttons()[0].click();
+  await settle();
+  assert.deepEqual([minh.errors, minh.document.querySelector('.toast')], [[], null], 'closed again, or pressed twice');
+  refusal = 'NotAllowedError';
+  buttons()[0].click();
+  await until(() => minh.document.querySelector('.toast')?.textContent.includes('Hãy lưu từng tệp một'), 'the sentence');
+  buttons()[2].click();
+  assert.equal(minh.downloads.length, 1, 'one file as a download');
+
+  lan.choose(files[0]);
+  await minh.status('offered');
+  minh.press('accept');
+  await minh.status('done');
+  assert.equal(minh.downloads.length, 2, 'a single file by itself');
+  assert.match(minh.newest.textContent, /mục Tải về/);
+});
+
+test('pressing "Send a link" twice on an iPhone does not say that something failed', async () => {
+  const place = world();
+  let copied = 0;
+  const lan = open(place, {more: {navigator: {userAgent: iPad, maxTouchPoints: 5, clipboard: {async writeText() { copied++; }},
+    async share() { throw Object.assign(new Error('open already'), {name: 'InvalidStateError'}); }}}});
+  await withCode(lan);
+  lan.click('share-link');
+  await settle();
+  assert.deepEqual([copied, lan.document.querySelector('.toast')], [0, null]);
+});

@@ -47,7 +47,7 @@ test('every key used in the code exists', () => {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
     // Keys passed around before they are translated.
-    for (const match of source.matchAll(/'((?:common|tab|start|login|scan|link|pair|devices|signOut|sync|send|share|links|files|notify|history|clean|snippets|pause|settings|guide|update)\.[A-Za-z.]+)'/g)) {
+    for (const match of source.matchAll(/'((?:common|tab|start|login|scan|link|pair|devices|signOut|sync|send|share|links|files|notify|history|filter|sensitive|clean|snippets|pause|settings|guide|update|report)\.[A-Za-z.]+)'/g)) {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
   }
@@ -62,6 +62,13 @@ test('keys built from a value exist for every value', () => {
     'sync.': ['connected', 'connecting', 'reconnecting', 'signedOut', 'stopped', 'starting', 'stopping'],
     'send.result.': ['sent', 'noDevice', 'empty', 'tooLarge', 'typeOff', 'sendOff', 'notConnected', 'notRunning',
       'superseded', 'timeout', 'failed'],
+    'filter.': ['all', 'text', 'link', 'image', 'pinned'],
+    'sensitive.kind.': ['otp', 'card', 'key'],
+    'sensitive.mode.': ['hide', 'skip', 'normal'],
+    'report.part.': ['version', 'system', 'language', 'settings', 'connection', 'errors', 'permissions', 'room', 'log'],
+    'report.place.': ['home', 'internet'],
+    'report.port.': ['usual', 'another'],
+    'report.permission.': ['notifications', 'battery', 'overlay', 'readLogs', 'camera', 'storage'],
     'share.phase.': ['waiting', 'asking', 'connecting'],
     'share.end.': ['signedOut', 'signedOutThere'],
     'login.error.': ['signedOut'],

@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const { t, tn } = window.ClipCascadeI18n;
-  const { el, icon, showNotice, hideNotice, downloadBlob } = window.ClipCascadeUI;
+  const { showNotice, hideNotice, saveAtOnce, savedText, saveButtons } = window.ClipCascadeUI;
   const { formatSize } = window.ClipCascadeShareLog;
   const held = window.ClipCascadeHeld;
   const save = window.ClipCascadeShareSave;
@@ -91,13 +91,13 @@
     renderMoving();
     show("moving");
     try {
-      await download.run(sink);
+      await page.awake(download.run(sink));
     } catch (problem) {
       await ended(problem);
       return;
     }
     sink = null;
-    for (const { blob, name } of saved ?? []) downloadBlob(blob, name);
+    saveAtOnce(saved ?? []);
     renderDone();
     show("done");
   }
@@ -134,9 +134,8 @@
   }
 
   function renderDone() {
-    text("done-body", t(saved ? "share.doneMemory" : "share.doneDisk"));
-    byId("done-files").replaceChildren(...(saved ?? []).map(({ blob, name }) => el("button", { type: "button", class: "btn", onclick: () => downloadBlob(blob, name) },
-      icon("download"), el("span", {}, t("share.save", { name })))));
+    text("done-body", t(saved ? savedText(saved) : "share.doneDisk"));
+    byId("done-files").replaceChildren(...saveButtons(saved ?? []));
   }
 
   byId("offer-download").addEventListener("click", begin);

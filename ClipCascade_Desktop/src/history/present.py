@@ -61,6 +61,8 @@ def _day_number(moment):
 
 
 def item_title(item):
+    if item.get("secret"):
+        return t(f"sensitive_name.{item['secret']}")
     if item["kind"] == "image":
         size = t("history_image", width=item["width"], height=item["height"])
         return f"{size} · {item['found']}" if item.get("found") else size
@@ -69,6 +71,9 @@ def item_title(item):
 
 def item_details(item, now=None):
     parts = [t("history_pinned")] if item["pinned"] else []
+    if item.get("ends_at") is not None:
+        left = math.ceil((item["ends_at"] - (time.time() if now is None else now)) / 60)
+        parts.append(tn("sensitive_left", left) if left > 1 else t("sensitive_left_short"))
     if item.get("here"):
         parts.append(t("history_here"))
     elif item.get("paused"):

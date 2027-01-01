@@ -4,6 +4,7 @@ import threading
 
 from account.packets import OtherKey
 from i18n import t
+from utils.log_safe import kind_of
 
 
 class WrongEncryptionKey(ValueError):
@@ -56,7 +57,7 @@ class UnreadableNotice:
         if self._told:
             return True
         self._told = True
-        logging.error("Cannot read what another device sent: %s", error)
+        logging.error("Cannot read what another device sent: %s", kind_of(error))
         # Some systems take a while to show a notification; the connection must not wait.
         threading.Thread(
             target=self._notification_manager.notify,

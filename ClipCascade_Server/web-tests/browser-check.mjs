@@ -113,6 +113,29 @@ class Page {
     }
     await this.waitFor(`location.href !== 'about:blank' && document.readyState === 'complete'`);
   }
+  /** Chrome that says it is Safari on an iPhone, without what Safari does not have. Call it before the first page. inside: in the browser of another app. */
+  async beIPhone({inside = false} = {}) {
+    const webKit = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+    await this.call('Emulation.setUserAgentOverride', {userAgent: inside ? `${webKit} Mobile/15E148` : `${webKit} Version/17.5 Mobile/15E148 Safari/604.1`, platform: 'iPhone'});
+    await this.call('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
+    await this.call('Page.addScriptToEvaluateOnNewDocument', {source: `delete window.showSaveFilePicker; delete window.showDirectoryPicker; delete window.BarcodeDetector;
+      window.handedOver = []; window.locks = [];
+      Object.defineProperties(navigator, {
+        canShare: {value: ({files}) => files.length > 0},
+        share: {value: async ({files}) => { window.handedOver.push(...files.map(({name, size}) => name + ' ' + size)); }},
+        wakeLock: {value: {request: async () => { const lock = {released: false, async release() { this.released = true; }}; window.locks.push(lock); return lock; }}},
+      });`});
+  }
+  /** Held sideways and as a tablet: nothing sticks out, and no field is so small that iOS would zoom in. */
+  async checkIPhoneSizes(name) {
+    for (const [width, height] of [[844, 390], [1024, 768], [390, 844]]) {
+      await this.call('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: true});
+      await sleep(100);
+      await this.checkLayout(`${name}-${width}`);
+      const small = await this.evaluate(`[...document.querySelectorAll('.input')].filter(node => parseFloat(getComputedStyle(node).fontSize) < 16).map(node => node.id).join()`);
+      if (small) problems.push(`${name}-${width}: fields with small letters: ${small}`);
+    }
+  }
   async look({language, theme, width}) {
     await this.call('Emulation.setDeviceMetricsOverride', {width, height: width < 700 ? 844 : 860, deviceScaleFactor: 1, mobile: width < 700});
     await this.evaluate(`localStorage.setItem('clipcascade-language', '${language}'); localStorage.setItem('clipcascade-theme', '${theme}')`);
@@ -250,6 +273,15 @@ async function main() {
     await shoot(mobile, 'link-phone', `/link${code}`, {ready: `${shown} === 'phone'`});
     same(await mobile.evaluate(`document.getElementById('open-app').href`), `clipcascade://link?u=${encodeURIComponent(base)}${code}`, 'link to the app');
     same(await mobile.evaluate(`document.cookie + performance.getEntriesByType('resource').filter(({name}) => !name.startsWith(location.origin + '/assets/')).length`), '0', 'cookies and files from elsewhere');
+  });
+  await step('the same page on an iPhone offers no app', async () => {
+    const iPhone = await Page.open('iphone');
+    await iPhone.beIPhone();
+    const shown = `[...document.querySelectorAll('[data-link-state]')].filter(part => part.offsetParent).map(part => part.dataset.linkState).join()`;
+    for (const address of [`/link#1,${'i'.repeat(22)},${'S'.repeat(43)}`, '/link']) await shoot(iPhone, 'link-iphone', address, {ready: `${shown} === 'apple'`});
+    same(await iPhone.evaluate(`[...document.querySelectorAll('main a')].filter(link => link.offsetParent).map(link => link.pathname).join()`), '/', 'ways on, when Share is switched off');
+    await iPhone.goto('/login');
+    await iPhone.checkIPhoneSizes('login-iphone');
   });
   await step('language and theme switches work and are remembered', async () => {
     await guest.look({language: 'en', theme: 'light', width: 1280});

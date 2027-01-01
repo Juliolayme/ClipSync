@@ -85,6 +85,9 @@ test('pins and unpins go both ways, and deleting only unpins', async () => {
   await two_.add('khác');
   await until(() => one.pinned.includes('khác'), 'the way back');
   await one.history.deleteFromHistory(one.row('khác'));
+  await settled();
+  expect(two_.pinned).toEqual(['khác']); // Only when it cannot be taken back any more.
+  await one.history.finishDeleted();
   await until(() => !two_.pinned.length, 'deleting unpins');
   expect(two_.all).toContain('khác');
   expect(one.all).not.toContain('khác');
@@ -254,6 +257,7 @@ test('what is deleted before the first connection is unpinned elsewhere', async 
   const again = new Device('one', {}); // The app was closed and opened, without a network.
   again.phone.history.index = one.phone.history.index;
   await again.history.deleteFromHistory(again.row('một'));
+  await again.history.finishDeleted();
   again.connect();
   await until(() => !other.pinned.length, 'the unpin');
   expect(other.all).toEqual(['một']);

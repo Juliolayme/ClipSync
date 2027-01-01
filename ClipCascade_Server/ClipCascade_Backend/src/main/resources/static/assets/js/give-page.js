@@ -148,7 +148,7 @@
     renderMoving();
     show("moving");
     try {
-      await upload.run();
+      await page.awake(upload.run());
     } catch (problem) {
       await ended(problem);
       return;

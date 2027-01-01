@@ -195,7 +195,7 @@ describe.each(['P2S', 'P2P'])('%s', mode => {
     // The clipboard holds something else, so the same text is news again.
     await receive('second');
     await until(() => phone.clipboard.at(-1) === 'second', 'the clipboard after the pause');
-    expect(history().find(entry => entry.text === 'second').whilePaused).toBeUndefined();
+    await until(() => !history().find(entry => entry.text === 'second').whilePaused, 'the mark to go');
     expect(phone.pause.lost).toBe(0);
   });
 

@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 import requests
 
+from utils.log_safe import kind_of
 from utils.ssl_helper import requests_verify_arg
 from utils.window_process import WindowProcess
 
@@ -108,6 +109,6 @@ class SharePanel(WindowProcess):
             try:
                 return "" if webbrowser.open(self.page.address) else self.page.address
             except Exception as error:
-                logging.error("Failed to open the browser: %s", error)
+                logging.error("Failed to open the browser: %s", kind_of(error))
                 return self.page.address
         raise ValueError("Unknown request")

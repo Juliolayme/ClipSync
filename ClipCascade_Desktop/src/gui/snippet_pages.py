@@ -94,19 +94,19 @@ class SnippetPages:
 
     # Filling in ----------------------------------------------------------------
 
-    def _use_snippet(self, item):
+    def _use_snippet(self, item, paste_it=False):
         def loaded(snippet):
             if snippet is None:
                 self._flash(t("snippet_error.gone"), self.theme.danger)
                 self.refresh()
             elif fill.has_placeholders(snippet["text"]):
-                self._fill_in(snippet)
+                self._fill_in(snippet, paste_it and self.pastes)
             else:
-                self._copy_text(fill.fill(snippet["text"]))
+                self._copy_text(fill.fill(snippet["text"]), paste_it=paste_it)
 
         self._request("snippet", loaded, id=item["id"])
 
-    def _fill_in(self, snippet):
+    def _fill_in(self, snippet, paste_it=False):
         px = self.theme.px
         body, buttons = self._open_page(t("snippet_fill_title"))
         names = fill.questions(snippet["text"])
@@ -124,19 +124,24 @@ class SnippetPages:
         def show(*_):
             self._put_text(self.preview, finished())
 
-        def copy():
+        def copy(then_paste=False):
             shown = finished()
             self._close_prompt()
-            self._copy_text(shown)
+            self._copy_text(shown, paste_it=then_paste)
 
         for variable in self.fields.values():
             variable.trace_add("write", show)
         show()
-        copy_button = ttk.Button(buttons, text=t("item_copy"), style="Accent.TButton", command=copy)
+        copy_button = main_button = ttk.Button(
+            buttons, text=t("item_copy"), style="TButton" if paste_it else "Accent.TButton", command=copy)
+        if paste_it:
+            self._page_enter = lambda: copy(then_paste=True)
+            main_button = ttk.Button(buttons, text=t("item_paste"), style="Accent.TButton", command=self._page_enter)
+            main_button.pack(side="right", padx=(px(8), 0))
         copy_button.pack(side="right")
         ttk.Button(buttons, text=t("cancel"), command=self._close_prompt).pack(side="right", padx=(0, px(8)))
         self._page_action = copy
-        self._show_page(self.field_entries[0] if names else copy_button)
+        self._show_page(self.field_entries[0] if names else main_button)
 
     def _field_rows(self, body, names):
         """One entry for each word, in a part that scrolls when there are many."""

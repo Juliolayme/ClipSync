@@ -17,7 +17,8 @@ from core.constants import *
 from core.config import Config
 from history.store import HERE, PAUSED
 from i18n import t
-from utils import programs
+from utils import programs, sensitive
+from utils.log_safe import kind_of
 from utils.notification_manager import NotificationManager
 from utils.transfer_limits import content_size
 from utils.upright import upright
@@ -84,6 +85,7 @@ class ClipboardManager:
         self.pause = None  # type= utils.pause.Pause
         self.hold = None  # type= utils.hold_next.HoldNext
         self.program_rules = None  # type= utils.programs.ProgramRules
+        self.withheld = None  # type= utils.withheld.Withheld
         self._stays_here = None  # (kind, text, until when): written here and not to be sent, however often reported.
         self._latest_text = None  # The last one the monitor reported.
         self._callback = None  # What the monitor calls, also while a pause keeps it from running.
@@ -272,8 +274,27 @@ class ClipboardManager:
             if kind == "files":  # These have no place in the history where it could say so.
                 threading.Thread(target=self.notification_manager.notify, args=(
                     t("hold_files_title"), t("hold_files_text")), kwargs={"preference": None}, daemon=True).start()
+        if self._withhold(kind, content):
+            return False
+        if self.withheld is not None:
+            self.withheld.clear()
         self._record_history(kind, content, marks=(HERE,) if here else ())
         return not here
+
+    def _withhold(self, kind, content):
+        """Neither send nor keep a text that may be sensitive, if that is what the user wants, and say so once."""
+        if kind != "text" or sensitive.choice(self.config) != sensitive.SKIP:
+            return False
+        found = self.history.is_withheld(content) if self.history is not None else sensitive.kind_of(content)
+        if found is None:
+            return False
+        if self.withheld is not None and not self.withheld.note(found, content):
+            return True
+        logging.info("A copy that may be sensitive was not sent (%s)", found)
+        threading.Thread(target=self.notification_manager.notify, args=(
+            t("notify_withheld"), t("notify_withheld_message", kind=t(f"sensitive_name.{found}"),
+                                    entry=t("tray_send_withheld"))), kwargs={"preference": None}, daemon=True).start()
+        return True
 
     def on_copy(self, copy_callback, on_change=None, can_send_content=None):
         self._can_send_content = can_send_content
@@ -412,7 +433,7 @@ class ClipboardManager:
         except ClipboardSuperseded:
             pass
         except Exception as e:
-            logging.error(f"Failed to prepare clipboard data: {e}")
+            logging.error("Failed to prepare clipboard data: %s", kind_of(e))
 
     def cancel_preparation(self):
         if self._update_worker is not None:
@@ -444,7 +465,7 @@ class ClipboardManager:
                     if is_current() and self.paste(file_objects, type_):
                         self.notification_manager.notify_clipboard_received(file_objects, type_)
         except Exception as e:
-            logging.error(f"Failed to apply clipboard content: {e}")
+            logging.error("Failed to apply clipboard content: %s", kind_of(e))
 
     def _kept_for_later(self, kind, content):
         """While sync is paused, what arrives goes to the history and leaves the clipboard alone."""
@@ -474,7 +495,7 @@ class ClipboardManager:
                     check=True,
                 )
             except Exception as e:
-                logging.error(f"Failed to execute command: {e}")
+                logging.error("Failed to execute command: %s", kind_of(e))
                 raise
 
     def _write_text(self, text):
@@ -491,7 +512,10 @@ class ClipboardManager:
                 ClipboardManager.execute_command("wl-copy", input_data=text.encode("utf-8"))
 
     def _write_image(self, image, received):
-        """Put an image on the clipboard; only a received one must not be sent back."""
+        """Put an image on the clipboard; only a received one must not be sent back.
+
+        On Windows, returns the bytes that are there now.
+        """
         if PLATFORM == WINDOWS:
             # Save the image to a binary buffer in BMP format
             with io.BytesIO() as output:
@@ -507,6 +531,7 @@ class ClipboardManager:
                 win32clipboard.SetClipboardData(win32clipboard.CF_DIB, bmp_data)
             finally:
                 win32clipboard.CloseClipboard()
+            return bmp_data
         elif PLATFORM == MACOS:
             # A re-copied image goes out to other devices again, so keep it as
             # small PNG. Received ones stay TIFF as before.
@@ -544,7 +569,10 @@ class ClipboardManager:
 
         The monitor then reports it like any local copy, which also sends it on. While sync is paused
         nobody looks, so it is sent from here. What stays `here` is never sent.
+
+        Returns what was written, for find_copied of the monitor on Windows.
         """
+        written = content
         self.forget_received()
         paused = self.is_paused
         if here:
@@ -557,11 +585,12 @@ class ClipboardManager:
         else:
             image = Image.open(io.BytesIO(content))
             image.load()
-            self._write_image(upright(image), received=here and not paused)
+            written = self._write_image(upright(image), received=here and not paused)
         if here or paused:
             self._record_history(kind, content, marks=(HERE,) if here else ())
-        if paused and not here:
+        if paused and not here and not self._withhold(kind, content):
             self.send_by_hand(kind, content)
+        return kind, written
 
     def _keep_here(self, kind, content):
         # Two changes in quick succession are reported twice, both times with the later content. The
@@ -641,7 +670,7 @@ class ClipboardManager:
             return True
 
         except Exception as e:
-            logging.error(f"Failed to copy data to clipboard: {e}")
+            logging.error("Failed to copy data to clipboard: %s", kind_of(e))
             raise
 
     def stop(self):
