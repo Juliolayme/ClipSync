@@ -4186,6 +4186,21 @@ class Walk:
             values[key] = round(int(found.group(1)) / 1024) if found else "-"
         print(f"MEASURED {name}:", ", ".join(f"{key} {value}" for key, value in values.items()), flush=True)
 
+    def still_at_the_history(self, name):
+        """A window of another app in front takes the taps, and then the figures say nothing. The app itself not answering is a fault."""
+        nodes = read_nodes()
+        if any(n.text.startswith("Mục số") and n.package == APP for n in nodes):
+            return True
+        front = " ".join(re.findall(r"mCurrentFocus=.*", shell("dumpsys", "window")))
+        print(f"note: not at the history after {name}; in front: {front}")
+        print_nodes(nodes)
+        print_screen()
+        log = adb("logcat", "-d", "-t", "4000").decode(errors="replace").splitlines()
+        print("\n".join(line[:220] for line in log if re.search(r"ActivityTaskManager|WindowManager|ANR|clipcascade|ReactNative|AndroidRuntime|OpenGLRenderer|InputDispatcher", line))[-12000:])
+        if f"{APP}/" in front:
+            problem(f"The app does not answer: {name}")
+        return False
+
     def measure_this_app(self, name):
         for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
             shell("settings", "put", "global", setting, "1")
@@ -4213,8 +4228,13 @@ class Walk:
         self.measured(f"{name}, warming up", along)
         for again in (1, 2):
             self.measured(f"{name}, scrolling 500 rows, {again}", along)
-        for again in (1, 2):
-            self.measured(f"{name}, changing tabs, {again}", lambda: [go(tab) for tab in ("home", "history", "settings", "history") * 3])
+        for again in (1, 2, 3, 4):
+            for _ in range(3):
+                self.measured(f"{name}, changing tabs, {again}", lambda: [go(tab) for tab in ("home", "history", "settings", "history") * 3])
+                if self.still_at_the_history(f"{name}, changing tabs, {again}"):
+                    break
+                launch()
+                time.sleep(5)
         go("home")
         time.sleep(4)
         self.measured(f"{name}, ten seconds of rest", lambda: time.sleep(10))
