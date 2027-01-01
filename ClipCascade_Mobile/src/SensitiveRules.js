@@ -16,8 +16,10 @@ const prepare = ({fold, key, card, otp}) => {
     keys: key.map(one),
     numbers: card.numbers.map(all),
     kinds: card.kinds.map(({digits, alone}) => [one(`^(?:${digits})$`), alone]),
-    cardWords: one(card.words), noCard: one(card.not), otherNumber: one(card.other), near: card.near,
-    never: one(otp.never), blank: otp.blank.map(source => all(filled(source))), found: otp.found.map(source => one(filled(source))),
+    cardWords: one(card.words), noCard: one(card.not), otherNumber: one(card.other),
+    otherLabel: one(card.label), near: card.near,
+    never: one(otp.never), blank: otp.blank.map(source => all(filled(source))), codes: all(otp.codes),
+    direct: otp.direct.map(source => one(filled(source))), found: otp.found.map(source => one(filled(source))),
   };
 };
 
@@ -27,32 +29,49 @@ const hasRightSum = digits => [...digits].reverse().reduce((sum, digit, place) =
   return sum + (value > 9 ? value - 9 : value);
 }, 0) % 10 === 0;
 
+const digitsOf = number => number.replace(/[^0-9]/g, '');
+
+const isCard = (text, start, end, alone) => {
+  const {cardWords, noCard, otherNumber, otherLabel, near} = patterns;
+  const before = text.slice(Math.max(0, start - near), start);
+  const after = text.slice(end, end + near);
+  if (noCard.test(before) || noCard.test(after) || otherLabel.test(before)) return false;
+  if (cardWords.test(before) || cardWords.test(after)) return true;
+  if (!alone || otherNumber.test(before) || otherNumber.test(after)) return false;
+  const lineEnd = text.indexOf('\n', end);
+  const line = text.slice(start ? text.lastIndexOf('\n', start - 1) + 1 : 0, lineEnd < 0 ? text.length : lineEnd).trim();
+  return 2 * (end - start) >= line.length;
+};
+
 const hasCard = text => {
-  const {numbers, kinds, cardWords, noCard, otherNumber, near} = patterns;
-  for (const pattern of numbers) {
+  const right = new Map(); // start: [end, whether it is a card even without a word for it]
+  const wrong = new Set();
+  const others = new Set();
+  for (const pattern of patterns.numbers) {
     for (const match of text.matchAll(pattern)) {
-      const number = match[1];
       const end = match.index + match[0].length; // The number is the end of what was found.
-      const start = end - number.length;
-      const digits = number.replace(/[^0-9]/g, '');
-      const kind = kinds.find(([form]) => form.test(digits));
-      if (!kind || !hasRightSum(digits)) continue;
-      const around = [text.slice(Math.max(0, start - near), start), text.slice(end, end + near)];
-      if (around.some(part => noCard.test(part))) continue;
-      if (around.some(part => cardWords.test(part))) return true;
-      const lineEnd = text.indexOf('\n', end);
-      const line = text.slice(text.lastIndexOf('\n', start - 1) + 1, lineEnd < 0 ? text.length : lineEnd).trim();
-      if (kind[1] && !around.some(part => otherNumber.test(part)) && 2 * number.length >= line.length) return true;
+      const start = end - match[1].length;
+      const digits = digitsOf(match[1]);
+      const kind = patterns.kinds.find(([form]) => form.test(digits));
+      if (!kind) others.add(start);
+      else if (!hasRightSum(digits)) wrong.add(start);
+      else if (!right.has(start)) right.set(start, [end, kind[1]]);
     }
   }
-  return false;
+  const isRight = start => right.has(start);
+  // A list of other numbers, where one in ten has a right sum by chance.
+  if (![...wrong].every(isRight)) return false;
+  const onlyCards = [...others].every(isRight);
+  return [...right].some(([start, [end, alone]]) => isCard(text, start, end, alone && onlyCards));
 };
 
 const hasCode = folded => {
   const text = folded.replace(patterns.spaces, ' ');
   if (patterns.never.test(text)) return false;
   const rest = patterns.blank.reduce((left, pattern) => left.replace(pattern, '; '), text);
-  return patterns.found.some(pattern => pattern.test(rest));
+  if (patterns.direct.some(pattern => pattern.test(rest))) return true;
+  const numbers = new Set([...rest.matchAll(patterns.codes)].map(match => digitsOf(match[1])));
+  return numbers.size < 2 && patterns.found.some(pattern => pattern.test(rest));
 };
 
 // 'key' | 'card' | 'otp', or null for a text that looks like any other.

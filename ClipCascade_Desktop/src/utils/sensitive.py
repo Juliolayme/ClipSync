@@ -36,9 +36,11 @@ _MARKS, _SPACES, _NOT_DIGITS = re.compile(_fold["marks"]), re.compile(_fold["spa
 _KEYS = [re.compile(pattern) for pattern in RULES["key"]]
 _NUMBERS = [re.compile(pattern) for pattern in _card["numbers"]]
 _KINDS = [(re.compile(kind["digits"]), kind["alone"]) for kind in _card["kinds"]]
-_CARD_WORDS, _NO_CARD, _OTHER_NUMBER = (re.compile(_card[name]) for name in ("words", "not", "other"))
+_CARD_WORDS, _NO_CARD, _OTHER_NUMBER, _OTHER_LABEL = (
+    re.compile(_card[name]) for name in ("words", "not", "other", "label"))
 _NEVER_OTP = re.compile(_otp["never"])
-_BLANK, _FOUND = list(_filled(_otp["blank"], _otp)), list(_filled(_otp["found"], _otp))
+_BLANK, _DIRECT, _FOUND = (list(_filled(_otp[name], _otp)) for name in ("blank", "direct", "found"))
+_CODES = re.compile(_otp["codes"])
 
 
 def kind_of(text):
@@ -52,23 +54,34 @@ def kind_of(text):
 
 
 def _has_card(text):
+    right, wrong, others = {}, set(), set()  # {start: (end, whether it is a card even without a word for it)}
     for pattern in _NUMBERS:
         for match in pattern.finditer(text):
-            start, end = match.span(1)
-            digits = _NOT_DIGITS.sub("", match[1])
+            start, digits = match.start(1), _NOT_DIGITS.sub("", match[1])
             alone = next((alone for kind, alone in _KINDS if kind.fullmatch(digits)), None)
-            if alone is None or not _has_right_sum(digits):
-                continue
-            around = text[max(0, start - _card["near"]):start], text[end:end + _card["near"]]
-            if any(map(_NO_CARD.search, around)):
-                continue
-            if any(map(_CARD_WORDS.search, around)):
-                return True
-            line_end = text.find("\n", end)
-            line = text[text.rfind("\n", 0, start) + 1:len(text) if line_end < 0 else line_end].strip()
-            if alone and not any(map(_OTHER_NUMBER.search, around)) and 2 * len(match[1]) >= len(line):
-                return True
-    return False
+            if alone is None:
+                others.add(start)
+            elif _has_right_sum(digits):
+                right.setdefault(start, (match.end(1), alone))
+            else:
+                wrong.add(start)
+    if wrong - right.keys():
+        return False  # A list of other numbers, where one in ten has a right sum by chance.
+    return any(_is_card(text, start, end, alone and not others - right.keys())
+               for start, (end, alone) in right.items())
+
+
+def _is_card(text, start, end, alone):
+    before, after = text[max(0, start - _card["near"]):start], text[end:end + _card["near"]]
+    if _NO_CARD.search(before) or _NO_CARD.search(after) or _OTHER_LABEL.search(before):
+        return False
+    if _CARD_WORDS.search(before) or _CARD_WORDS.search(after):
+        return True
+    if not alone or _OTHER_NUMBER.search(before) or _OTHER_NUMBER.search(after):
+        return False
+    line_end = text.find("\n", end)
+    line = text[text.rfind("\n", 0, start) + 1:len(text) if line_end < 0 else line_end].strip()
+    return 2 * (end - start) >= len(line)
 
 
 def _has_right_sum(digits):
@@ -83,4 +96,7 @@ def _has_code(text):
         return False
     for pattern in _BLANK:
         text = pattern.sub("; ", text)
-    return any(pattern.search(text) for pattern in _FOUND)
+    if any(pattern.search(text) for pattern in _DIRECT):
+        return True
+    numbers = {_NOT_DIGITS.sub("", match[1]) for match in _CODES.finditer(text)}
+    return len(numbers) < 2 and any(pattern.search(text) for pattern in _FOUND)
