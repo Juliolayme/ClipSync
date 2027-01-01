@@ -58,6 +58,11 @@ internal object Look {
         rim = intArrayOf(white(0.50), white(0.06), white(0.24)),
     )
 
+    // Only for measuring: what this start of the app tries out.
+    val flags: String = try {
+        Runtime.getRuntime().exec(arrayOf("getprop", "debug.clip.look")).inputStream.bufferedReader().readText().trim()
+    } catch (_: Exception) { "" }
+
     fun shades(isDark: Boolean) = if (isDark) dark else light
 
     /** Whether glass blurs what is behind it now. Otherwise it is a plain pane. */

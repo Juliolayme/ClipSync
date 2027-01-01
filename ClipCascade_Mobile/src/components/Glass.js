@@ -2,7 +2,7 @@
 // page is a see-through tile, and only what floats over it is glass with a blur.
 import {useEffect, useRef, useState} from 'react';
 import {Animated, Easing, Pressable, requireNativeComponent, StyleSheet, View} from 'react-native';
-import {useStill} from '../Look';
+import {has, useStill} from '../Look';
 import {SHAPE, TOUCH, useTheme} from '../theme';
 
 const NativePane = requireNativeComponent('ClipPane');
@@ -71,13 +71,15 @@ export function Drop({at, count, gap = 0, corner = SHAPE.round, kind = 'raised'}
 }
 
 // A page comes in from a little below. Mount it anew for each page.
-export function Enter({children, style}) {
+export function Enter({children, style, isOn = true}) {
   const still = useStill();
   const shown = useRef(new Animated.Value(still ? 1 : 0)).current;
   useEffect(() => {
-    if (still) shown.setValue(1);
+    if (!isOn) return;
+    if (!still) shown.setValue(0);
+    if (still || has('noenter')) shown.setValue(1);
     else Animated.timing(shown, {toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true}).start();
-  }, [shown, still]);
+  }, [isOn, shown, still]);
   return (
     <Animated.View
       style={[style, {opacity: shown, transform: [{translateY: shown.interpolate({inputRange: [0, 1], outputRange: [12, 0]})}]}]}
