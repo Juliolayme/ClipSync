@@ -90,6 +90,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { version: 3.14.0, commit: ca02cbb }
           - { version: 3.13.0, commit: 267cef0 }
           - { version: 3.12.0, commit: 2fd60f4 }
           - { version: 3.11.0, commit: 90a2c39 }

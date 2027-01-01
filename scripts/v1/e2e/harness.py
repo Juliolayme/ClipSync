@@ -599,12 +599,12 @@ class Device(App):
 class KeyDevice(Device):
     """One more computer without a window that knows about keys: keys_device.py. It stays signed in when it ends."""
 
-    def __init__(self, name, title, encrypted=True):
-        super().__init__(name, "", "", "", title, encrypted)
+    def __init__(self, name, title, encrypted=True, tree=REPO):
+        super().__init__(name, "", "", "", title, encrypted, tree=tree)
         self.said = None
 
     def start(self):
-        self._run(str(REPO / "scripts" / "v1" / "e2e" / "keys_device.py"), json.dumps(self.options))
+        self._run(str(self.tree / "scripts" / "v1" / "e2e" / "keys_device.py"), json.dumps(self.options))
         return self
 
 

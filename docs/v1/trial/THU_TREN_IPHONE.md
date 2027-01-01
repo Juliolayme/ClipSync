@@ -1,8 +1,10 @@
 # Thử trang web trên iPhone
 
+Không bắt buộc, và chỉ làm được sau khi máy chủ có địa chỉ `https://`. Chưa có thì bỏ qua danh sách này.
+
 Mất khoảng 20 phút. Cần một iPhone, một máy tính có Chrome, và hai máy chung Wi-Fi. Ghi Đạt hoặc điều bạn thấy.
 
-**Trước hết máy chủ phải ở trên Internet và có địa chỉ `https://`.** iPhone chỉ cho trang Chia sẻ mã hóa và nối hai máy trên địa chỉ đó. Mở bằng `http://192.168…` của máy chủ ở nhà thì trang chỉ hiện "Hãy mở trang này bằng https". Cách cài: [HUONG_DAN_LIGHTSAIL.md](../server/HUONG_DAN_LIGHTSAIL.md). Máy chủ phải là bản mới hơn 3.13.0.
+**Vì sao cần `https://`:** iPhone chỉ cho trang Chia sẻ mã hóa và nối hai máy trên địa chỉ đó. Mở bằng `http://192.168…` của máy chủ ở nhà thì trang chỉ hiện "Hãy mở trang này bằng https". Cách cài nằm trong `HUONG_DAN_LIGHTSAIL.md`, đi cùng gói máy chủ cho máy thuê. Máy chủ phải là bản 3.15.0 trở lên.
 
 | # | Việc thử | Mong đợi | Kết quả |
 |---|---|---|---|

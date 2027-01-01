@@ -1,10 +1,10 @@
-# Cài ClipCascade bản dùng thử 3.14.0
+# Cài ClipCascade bản dùng thử 3.15.0
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử nên Windows và Android sẽ cảnh báo khi cài. Các bước dưới đây nói rõ bấm gì lúc đó.
 
-Đang dùng bản 3.10.0 đến 3.13.0 thì đọc phần "Cập nhật" ngay dưới đây. Cài lần đầu thì đi thẳng tới bước 1.
+Đang dùng bản 3.10.0 đến 3.14.0 thì đọc phần "Cập nhật" ngay dưới đây. Cài lần đầu thì đi thẳng tới bước 1.
 
-## Cập nhật từ bản 3.10.0 đến 3.13.0
+## Cập nhật từ bản 3.10.0 đến 3.14.0
 
 Cần thay cả ba: máy chủ trước, rồi app Windows, rồi app Android. Lịch sử, mẫu câu, cài đặt và lần đăng nhập vẫn còn, không máy nào phải đăng nhập lại.
 
@@ -14,15 +14,15 @@ Cần thay cả ba: máy chủ trước, rồi app Windows, rồi app Android. L
 4. Ở máy tính, bấm chuột phải vào biểu tượng ClipCascade cạnh đồng hồ, chọn **Thoát**. Đổi tên `ClipCascade.exe` cũ thành `ClipCascade cu.exe`, chép tệp mới vào đúng thư mục đó rồi mở lên.
 5. Mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật.
 
-Chưa kịp thay hết cũng không sao: bản cũ và bản mới vẫn chép dán và gửi tệp cho nhau được. Phần mới chỉ chạy khi máy chủ và các máy liên quan đều có bản 3.14.0.
+Chưa kịp thay hết cũng không sao: bản cũ và bản mới vẫn chép dán và gửi tệp cho nhau được. Gửi cho máy đang tắt và link cần máy chủ và các máy liên quan có bản 3.14.0 trở lên. Phần mới của bản 3.15.0 chạy riêng trên từng máy đã cập nhật.
 
 Từ bản 3.12.0 trở xuống: mục bạn đã ghim trên từng máy sẽ có trên mọi máy sau khi cập nhật. Mục nào không muốn vậy thì bỏ ghim trước.
 
 **Muốn quay lại bản cũ:**
 
-1. Hủy những tệp đang chờ máy tắt và xóa các link, vì máy chủ cũ không biết giữ chúng.
+1. Quay về bản 3.13.0 trở xuống thì hủy những tệp đang chờ máy tắt và xóa các link trước, vì máy chủ cũ không biết giữ chúng.
 2. Đóng cửa sổ máy chủ mới, rồi chạy **start-server.bat** trong `May chu cu`. Mật khẩu là mật khẩu lúc bạn cập nhật.
-3. Trên máy tính, thoát app, xóa `ClipCascade.exe` mới và đổi tên tệp cũ về như trước. Lịch sử vẫn còn.
+3. Trên máy tính, thoát app, xóa `ClipCascade.exe` mới và đổi tên tệp cũ về như trước. Lịch sử vẫn còn. Bản cũ không biết che mã OTP, số thẻ và khóa, nên những mục đó hiện rõ cho tới khi tự xóa.
 4. Trên điện thoại cứ để bản mới, nó vẫn dùng được với máy chủ cũ. Muốn về bản cũ thì phải gỡ app, và lịch sử, mẫu câu trên điện thoại sẽ mất.
 
 Đã chuyển sang khóa mới thì đọc thêm phần "Khóa mới" trước khi quay lại.
@@ -34,7 +34,9 @@ Từ bản 3.12.0 trở xuống: mục bạn đã ghim trên từng máy sẽ c�
 | `May chu` | Phần trung chuyển, chạy trên máy Windows |
 | `ClipCascade.exe` | App trên máy Windows |
 | `ClipCascade.apk` | App trên điện thoại Android |
-| `Giay phep` | Giấy phép của phần đọc chữ trên ảnh |
+| `Giay phep` | Giấy phép của phần đọc chữ trên ảnh, cho app máy tính và app điện thoại |
+| `THU_TREN_MAY_THAT.md` | Danh sách để thử |
+| `THU_TREN_IPHONE.md` | Thử trang web trên iPhone, chỉ khi máy chủ đã có địa chỉ `https://` |
 
 ## 1. Chạy máy chủ
 
@@ -81,7 +83,26 @@ App có thể hỏi **Đăng nhập theo cách cũ?** khi bạn dùng tên này 
 - **Dán ngay:** đang gõ ở đâu đó, nhấn **Ctrl+Alt+H**, chọn một mục bằng phím mũi tên rồi nhấn Enter. Mục đó được chép và dán luôn vào chỗ bạn đang gõ. Muốn chỉ chép thì nhấn Ctrl+Enter.
 - Mở lịch sử từ biểu tượng ở khay, hoặc bấm chuột vào một mục, thì app chỉ chép. Dòng dưới cùng của cửa sổ luôn nói Enter sẽ làm gì.
 - App không dán được vào chương trình chạy bằng quyền quản trị. Khi đó app báo "Đã chép", và bạn bấm Ctrl+V.
-- **Đổi phím tắt:** ở khay, chọn **Phím tắt…**, chọn ô rồi nhấn tổ hợp mới. Ở đó cũng có chỗ tắt việc dán ngay.
+- Cửa sổ lệnh có thể chạy luôn từng dòng được dán vào. Vì vậy nội dung nhiều dòng thì app chỉ chép và nhắc bạn.
+- **Tắt việc dán ngay:** ở khay, chọn **Phím tắt…** rồi bỏ chọn **Nhấn Enter trong lịch sử là dán luôn**. Khi đó Enter chỉ chép.
+- **Đổi phím tắt:** cũng ở **Phím tắt…**, chọn ô rồi nhấn tổ hợp mới, ví dụ Ctrl+Alt+J. Phím mới chạy ngay. Nhấn Backspace để tắt, Esc để giữ như cũ. Chương trình khác đang dùng tổ hợp đó thì app báo và giữ phím cũ.
+
+## Lọc và hoàn tác trong lịch sử
+
+- **Lọc:** trên danh sách có **Tất cả**, **Chữ**, **Link**, **Ảnh** và **Đã ghim**. Bộ lọc dùng được cùng ô tìm kiếm. Trên máy tính, Alt+← và Alt+→ đổi bộ lọc.
+- **Hoàn tác:** xóa một mục thì có 8 giây để bấm **Hoàn tác** ở dưới danh sách. Trên máy tính, nhấn Ctrl+Z cũng được. Đóng lịch sử trên máy tính hoặc rời app trên điện thoại là xóa hẳn. **Xóa tất cả** thì không hoàn tác được.
+
+## Mã OTP, số thẻ và khóa bí mật
+
+App nhận ra ba loại này qua cách viết. Ví dụ, mã OTP phải có chữ như "mã xác nhận" ở gần. Trong lịch sử, mục đó chỉ hiện **Có thể là mã OTP**, **Có thể là số thẻ** hoặc **Có thể là khóa bí mật** và các dấu chấm. Mục tự xóa khỏi lịch sử 10 phút sau lần dùng cuối. Ghim thì không tự xóa, nhưng vẫn bị che. Bạn vẫn chép, dán và gửi sang máy khác như thường.
+
+- **Xem lại:** trên máy tính, bấm chuột phải vào mục đó và chọn **Hiện**. Trên điện thoại, bấm hình con mắt.
+- **App nhầm:** trên máy tính, bấm chuột phải và chọn **Không phải nội dung nhạy cảm**. Trên điện thoại, bấm dấu ba chấm rồi chọn câu đó. Từ đó mục này như mọi mục khác, cả khi bạn chép lại. Lựa chọn này chỉ có trên máy đang dùng.
+- **Không muốn gửi những thứ này:** trên máy tính, ở khay vào **Nội dung tôi chép**, **Nội dung có thể nhạy cảm**, rồi chọn **Không gửi, không lưu**. Trên điện thoại, mục **Nội dung có thể nhạy cảm** nằm trong **Cài đặt**. Mỗi máy chọn riêng.
+- Đã chọn vậy mà một lần vẫn muốn gửi: trên máy tính, mở menu ở khay và chọn **Vẫn gửi nội dung vừa chép**. Trên điện thoại, bấm **Gửi đi** ở màn hình chính.
+- Muốn tắt hẳn việc này thì chọn **Như nội dung khác**.
+
+App có lúc bỏ sót hoặc nhầm. Mật khẩu, mã PIN và số tài khoản đứng riêng thì app không nhận ra. Mục có từ trước khi cập nhật không bị xét. Thứ đã sang máy khác hoặc đã dán ở nơi khác thì app không xóa được.
 
 ## Mục đã ghim có trên mọi máy
 
@@ -95,14 +116,14 @@ App có thể hỏi **Đăng nhập theo cách cũ?** khi bạn dùng tên này 
 
 ## Lấy chữ từ ảnh, trên máy tính Windows và điện thoại
 
-1. Trên máy tính: mở lịch sử, bấm chuột phải vào một ảnh rồi chọn **Lấy chữ từ ảnh…**. Trên điện thoại: mở tab **Lịch sử**, bấm dấu ba chấm cạnh ảnh rồi chọn **Lấy chữ từ ảnh**.
+1. Trên máy tính: mở lịch sử, bấm chuột phải vào một ảnh rồi chọn **Lấy chữ từ ảnh…**. Trên điện thoại: mở tab **Lịch sử**, bấm dấu ba chấm cạnh ảnh rồi chọn **Lấy chữ từ ảnh**. Trong lúc đọc, bấm **Dừng** để thôi.
 2. Xem lại chữ, sửa chỗ sai rồi bấm **Sao chép** (trên điện thoại là **Sao chép chữ**). Chữ đó cũng sang các máy khác như mọi lần chép.
 
 - **Đọc tốt:** ảnh chụp màn hình, tin nhắn, trang quét thẳng, chữ in tiếng Việt và tiếng Anh.
 - **Hay sai:** ảnh mờ, chụp nghiêng, hóa đơn in mờ, số 0 có gạch bên trong.
 - **Không đọc được:** chữ viết tay, ảnh lật ngược.
 
-Luôn kiểm tra lại số tiền, số điện thoại và tên. Ảnh được đọc ngay trên máy, không gửi đi đâu, và chỉ khi bạn bấm. Sau đó bạn tìm được ảnh bằng chữ có trong ảnh.
+Luôn kiểm tra lại số tiền, số điện thoại và tên. Ảnh được đọc ngay trên máy, không gửi đi đâu, và chỉ khi bạn bấm. Sau đó bạn tìm được ảnh bằng chữ có trong ảnh. Chữ có thể là mã OTP, số thẻ hoặc khóa thì không được lưu lại để tìm.
 
 ## Gửi tệp
 
@@ -122,7 +143,7 @@ Mở **Gửi tệp…** như bình thường. Dưới các máy đang bật có 
 - Máy kia bật lên và có mạng thì tệp tự về. Sau 24 giờ mà chưa bật thì máy chủ xóa tệp và báo cho bạn.
 - Đổi ý thì bấm **Hủy gửi** ở dòng đang chờ.
 - Máy vừa mất mạng có thể mất tới 3 phút mới hiện là đang tắt.
-- Máy nhận phải có bản 3.14.0, đang bật mã hóa, và đã mở app ít nhất một lần sau khi cập nhật.
+- Máy nhận phải có bản 3.14.0 trở lên, đang bật mã hóa, và đã mở app ít nhất một lần sau khi cập nhật.
 - Máy chủ cũng phải đang chạy. Máy chủ nằm trên máy tính ở nhà mà máy tính đó tắt hẳn thì không có gì giữ tệp giúp bạn.
 - Mỗi tài khoản gửi chờ được tối đa 2 GB. Tệp nằm trong `May chu\held-files`.
 
@@ -169,13 +190,15 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 | App báo **Máy chủ này đang tắt Chia sẻ** | Đóng cửa sổ máy chủ, bấm đúp **start-server.bat** trong thư mục `May chu`, rồi bấm **Kiểm tra lại**. Máy chủ mở bằng cách khác thì cần đặt `CC_SHARE_ENABLED=true` |
 | App báo máy chủ chưa bật link | Cũng làm như dòng trên. Máy chủ mở bằng cách khác thì cần đặt `CC_LINKS_ENABLED=true` |
 | App báo link cần máy chủ có HTTPS | Máy chủ ở nhà chưa có địa chỉ `https://`. Xem phần "Link cho người không cài app" |
-| Máy đang tắt có trong danh sách nhưng không chọn được | Mở máy đó, cập nhật app lên 3.14.0, bật mã hóa rồi để app kết nối một lần |
+| Máy đang tắt có trong danh sách nhưng không chọn được | Mở máy đó, cập nhật app lên 3.15.0, bật mã hóa rồi để app kết nối một lần |
 | Gửi cho máy đang tắt mà tệp không tới | Máy kia đã đăng xuất hoặc đổi mật khẩu thì máy chủ xóa tệp, app của bạn có báo. Gửi lại |
 | Bấm **Nhận** trên trình duyệt mà chưa thấy tệp | Trình duyệt đang hỏi chỗ lưu. Chọn chỗ lưu trong cửa sổ đó. Nếu lỡ đóng cửa sổ, bấm **Nhận** lần nữa hoặc bấm **Lưu vào mục tải xuống** |
-| App báo sai mật khẩu dù gõ đúng | Tài khoản có thể đã chuyển sang khóa mới mà máy này còn bản cũ. Cập nhật app lên 3.14.0, đừng gõ lại nhiều lần |
+| App báo sai mật khẩu dù gõ đúng | Tài khoản có thể đã chuyển sang khóa mới mà máy này còn bản cũ. Cập nhật app lên 3.15.0, đừng gõ lại nhiều lần |
 | Điện thoại báo **Đã bị đăng xuất** | Bấm **Đăng nhập lại**, đăng nhập rồi bấm **Bật đồng bộ**. Đăng nhập bằng cách quét mã thì đồng bộ tự chạy |
 | App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt việc tự tìm máy chủ, thì đăng xuất rồi đăng nhập lại |
 | Đăng nhập được nhưng không nhận gì | Đăng xuất rồi đăng nhập lại trên máy đó. Tài khoản chưa chuyển sang khóa mới thì mục Mã hóa cũng phải giống nhau trên mọi máy |
+| Một mục trong lịch sử chỉ có dấu chấm, hoặc tự mất | App cho rằng đó có thể là mã OTP, số thẻ hoặc khóa. Xem phần "Mã OTP, số thẻ và khóa bí mật" |
+| Nhấn Ctrl+Alt+H không mở lịch sử | Chương trình khác có thể đang dùng phím này. Ở khay, chọn **Phím tắt…** rồi chọn tổ hợp khác |
 | Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
 | Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0 trở lên, đang mở app và đăng nhập cùng tài khoản |
 | Quên mật khẩu của `admin` | Đóng cửa sổ máy chủ, bấm đúp **dat-lai-mat-khau.bat** trong thư mục `May chu`, gõ `CO` rồi Enter. Ghi lại mật khẩu mới, bật lại máy chủ. Mọi thiết bị phải đăng nhập lại |
@@ -185,6 +208,10 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 ## Cần người khác giúp: gửi gì, bỏ gì
 
 **App trên máy tính:** bấm chuột phải vào biểu tượng ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**. Chưa đăng nhập được thì nút này nằm cuối **Cài đặt nâng cao** ở cửa sổ đăng nhập. App cho bạn xem hết nội dung trước, rồi bạn bấm **Lưu…** và tự gửi tệp đi. Làm ngay sau khi gặp lỗi, vì mỗi lần mở app là nhật ký bắt đầu lại.
+
+**App trên điện thoại:** vào **Cài đặt**, kéo xuống cuối và bấm **Tạo tệp báo lỗi**. Xem nội dung tệp, rồi bấm **Lưu tệp** hoặc **Chia sẻ tệp**.
+
+Hai tệp đó không có nội dung bạn chép, tên tệp, tên tài khoản, mật khẩu hay địa chỉ máy chủ.
 
 Đừng gửi thẳng tệp `clipcascade_log.log` hay tệp `DATA` trong thư mục của app. Hai tệp đó chưa được lọc.
 

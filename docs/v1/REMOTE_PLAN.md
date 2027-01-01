@@ -38,7 +38,7 @@ Máy chủ thuê hơn Tailscale ở hai điểm: luôn bật nên hai máy khôn
 | Lạm dụng | Chỉ người có tài khoản mới tạo được link. Có giới hạn dung lượng mỗi tệp, mỗi tài khoản và cả ổ đĩa. Có nút xóa mọi link |
 | Cập nhật | Hệ điều hành tự cài bản vá. App cập nhật bằng một lệnh, sao lưu cơ sở dữ liệu trước |
 
-Mật khẩu phải dài và riêng: khóa mã hóa đang được tạo từ mật khẩu (PRE-03 còn mở).
+Mật khẩu phải dài và riêng: tài khoản chưa chuyển sang khóa mới thì khóa mã hóa vẫn tính từ mật khẩu (PRE-03).
 
 ## Chức năng nên thêm, theo thứ tự
 
