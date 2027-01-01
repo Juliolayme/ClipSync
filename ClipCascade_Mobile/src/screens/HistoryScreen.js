@@ -18,6 +18,7 @@ import {MAX_TEXT, lengthOf} from '../SnippetRules';
 import {useT} from '../I18n';
 import {useTheme} from '../theme';
 
+const TYPING_MS = 800; // after the last letter
 const PREVIEW_LENGTH = 400;
 
 function Preview({entry}) {
@@ -160,10 +161,18 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
     measured('open the history', since.current.open, entries.length);
     since.current.open = 0;
   };
+  // Every letter brings other rows. While somebody types, only those on the screen are made.
+  const [typing, setTyping] = useState(false);
   const look = value => {
     since.current.search = performance.now();
+    setTyping(true);
     setQuery(value);
   };
+  useEffect(() => {
+    if (!typing) return undefined;
+    const timer = setTimeout(() => setTyping(false), TYPING_MS);
+    return () => clearTimeout(timer);
+  }, [query, typing]);
   useEffect(() => {
     if (!since.current.search) return;
     const start = since.current.search;
@@ -233,7 +242,7 @@ function HistoryList({top, enabled, syncPins, onEnable, notify, resend, onClean,
       keyboardShouldPersistTaps="handled"
       initialNumToRender={8} // A tall phone shows seven.
       maxToRenderPerBatch={10}
-      windowSize={query ? 3 : 5} // Every letter brings other rows, and nobody scrolls far meanwhile.
+      windowSize={typing ? 1 : 5}
       ListHeaderComponent={
         <View>
           {top}

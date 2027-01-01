@@ -79,14 +79,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 28, part: tile, n: -1}
-          - {api: 28, part: tile, n: -2}
-          - {api: 28, part: tile, n: -3}
-          - {api: 28, part: tile, n: -4}
-          - {api: 28, part: tile, n: -5}
-          - {api: 28, part: tile, n: -6}
-          - {api: 28, part: tile, n: -7}
-          - {api: 28, part: tile, n: -8}
+          - {api: 34, part: full-history, n: -1}
+          - {api: 34, part: full-history, n: -2}
+          - {api: 34, part: full-history, n: -3}
+          - {api: 34, part: full-history, n: -4}
+          - {api: 34, part: full-history, n: -5}
+          - {api: 34, part: full-history, n: -6}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
