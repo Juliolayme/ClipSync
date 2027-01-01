@@ -183,7 +183,7 @@ class History(QWidget):
             button.setGeometry(10, 70 + 46 * number, 170, 46)
             button.setFont(half)
             button.setIconSize(QSize(22, 22))
-            # Everything for both states is there from the start: changing a style sheet later costs 60 ms and the drop stumbles.
+            # Both states are there from the start, so that a press changes no style sheet.
             pictures = QIcon()
             for on, state in ((True, QIcon.State.On), (False, QIcon.State.Off)):
                 pictures.addPixmap(pixmap(draw.icon(name, 22, win.rgb(colors["tint" if on else "muted"]))), QIcon.Mode.Normal, state)

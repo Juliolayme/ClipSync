@@ -423,6 +423,14 @@ def measure(name, executable, out):
                     signal("hide")
                     time.sleep(6)
                 result[f"memory hidden {arguments}"] = memory(program.process.pid)
+        quiet = "--disable-background-networking --disable-component-update --no-pings"
+        for arguments in ("", quiet):
+            with part(f"network {arguments}"), Program(executable, log, "--hidden", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=arguments) as program:
+                seen = set()
+                for _ in range(9):
+                    time.sleep(4)
+                    seen.update(line.split(" ", 1)[1] for line in memory(program.process.pid)["network"] if "Bound" not in line)
+                result[f"network in a minute {arguments}"] = sorted(seen)
         with part("attack"), Program(executable, log, "--probe"):
             time.sleep(9)
         with part("without WebView2"), Program(executable, log, WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="C:\\none"):

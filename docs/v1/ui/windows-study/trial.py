@@ -5,6 +5,7 @@ import pathlib
 import sys
 import threading
 import time
+import traceback
 import winreg
 
 import win
@@ -48,7 +49,7 @@ def main():
 
     def report():
         screen = win.user32.GetDC(None)
-        rate, dots = (win.ctypes.windll.gdi32.GetDeviceCaps(screen, number) for number in (116, 88))
+        rate, dots = (win.ctypes.windll.gdi32.GetDeviceCaps(win.wintypes.HDC(screen), number) for number in (116, 88))
         version = sys.getwindowsversion()
         text = "\n".join((
             f"Windows {version.major}.{version.minor}.{version.build}", f"Screen {rate} Hz, {dots} dpi",
@@ -62,7 +63,14 @@ def main():
             words = text
         win.user32.MessageBoxW(None, words, "ClipCascade - xem thử", 0x40)
         os._exit(0)
-    web_glass.main(report)
+
+    def closed():
+        try:
+            report()
+        except Exception:
+            win.user32.MessageBoxW(None, traceback.format_exc()[-900:] + notes.lines, "ClipCascade - xem thử", 0x30)
+            os._exit(1)
+    web_glass.main(closed)
 
 
 if __name__ == "__main__":

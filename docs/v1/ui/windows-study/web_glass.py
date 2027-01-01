@@ -72,6 +72,8 @@ def main(on_closed=None):
     def answer(browser, request):
         operation = request.get("op")
         if operation == "start":
+            if options.both and browser.pywebview_window is tray:
+                threading.Timer(1, show_tray).start()  # Only now does the page listen.
             return {"dark": options.dark, "probe": options.probe, "rail": RAIL, "actions": ACTIONS, "clips": find("")[2:5]}
         if operation == "list":
             return find(str(request.get("query", "")))
@@ -175,9 +177,6 @@ def main(on_closed=None):
         if not options.hidden:
             main_window.events.shown.wait(20)
             show()
-            if options.both:
-                time.sleep(3)
-                show_tray()
         elif options.rest:
             time.sleep(3)
             rest(main_window)

@@ -96,12 +96,17 @@ class Frames:
         while time.perf_counter() - self.times[-1] < .3:
             time.sleep(.05)
         times, self.times = self.times, []
-        tell_frames(self.name, len(times), times[-1] - times[0], max((b - a for a, b in zip(times, times[1:])), default=0))
+        tell_frames(self.name, len(times), times[-1] - times[0], *self._longest(times))
+
+    @staticmethod
+    def _longest(times):
+        gaps = [b - a for a, b in zip(times, times[1:])] or [0]
+        return max(gaps), f" after frame {gaps.index(max(gaps)) + 1}"
 
 
-def tell_frames(name, count, seconds, longest):
+def tell_frames(name, count, seconds, longest, where=""):
     if count > 4:
-        print(f"FRAMES {name} {count} in {seconds:.2f} s: {(count - 1) / seconds:.0f} a second, longest gap {1000 * longest:.0f} ms", flush=True)
+        print(f"FRAMES {name} {count} in {seconds:.2f} s: {(count - 1) / seconds:.0f} a second, longest gap {1000 * longest:.0f} ms{where}", flush=True)
 
 
 def tray_place():
