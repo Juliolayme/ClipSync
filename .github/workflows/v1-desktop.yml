@@ -92,6 +92,30 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  # Temporary, for feat/more-keys: the log lines of the macOS monitor and the new windows, on a Mac.
+  macos:
+    name: The new parts on macOS
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python packages
+        run: |
+          brew install pkg-config || true
+          python -m pip install --upgrade pip
+          python -m pip install -r ClipCascade_Desktop/src/requirements_mac.txt pytest
+      - name: The app loads, and the tests of the new parts
+        run: |
+          (cd ClipCascade_Desktop/src && python -c "from core.application import Application; from clipboard import clipboard_monitor_mac; print('loaded')")
+          python -m pytest -v -s -o faulthandler_timeout=90 ClipCascade_Desktop/src/tests/test_v1_report.py \
+            ClipCascade_Desktop/src/tests/test_v1_keys_and_paste.py ClipCascade_Desktop/src/tests/test_v1_i18n.py \
+            ClipCascade_Desktop/src/tests/test_v1_ui_keys.py
+
   windows-build:
     name: Trial build for Windows
     runs-on: windows-latest

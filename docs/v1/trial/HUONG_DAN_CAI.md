@@ -73,6 +73,13 @@ App có thể hỏi **Đăng nhập theo cách cũ?** khi bạn dùng tên này 
 - **Từ máy tính sang điện thoại:** chép như bình thường, điện thoại tự nhận.
 - **Từ điện thoại sang máy tính:** chép xong thì mở app và bấm **Gửi nội dung vừa chép**, hoặc vuốt từ mép trên màn hình xuống rồi bấm nút ClipCascade. Muốn có nút này thì vào **Cài đặt** trong app và bấm **Thêm nút** (điện thoại cũ hơn thì có lời chỉ dẫn ở đó). Bạn cũng có thể bấm **Chia sẻ** trong app bất kỳ rồi chọn ClipCascade. Android không cho app tự đọc nội dung chép khi chạy nền.
 
+## Dán ngay từ lịch sử, và đổi phím tắt (máy tính Windows)
+
+- **Dán ngay:** đang gõ ở đâu đó, nhấn **Ctrl+Alt+H**, chọn một mục bằng phím mũi tên rồi nhấn Enter. Mục đó được chép và dán luôn vào chỗ bạn đang gõ. Muốn chỉ chép thì nhấn Ctrl+Enter.
+- Mở lịch sử từ biểu tượng ở khay, hoặc bấm chuột vào một mục, thì app chỉ chép. Dòng dưới cùng của cửa sổ luôn nói Enter sẽ làm gì.
+- App không dán được vào chương trình chạy bằng quyền quản trị. Khi đó app báo "Đã chép", và bạn bấm Ctrl+V.
+- **Đổi phím tắt:** ở khay, chọn **Phím tắt…**, chọn ô rồi nhấn tổ hợp mới. Ở đó cũng có chỗ tắt việc dán ngay.
+
 ## Mục đã ghim có trên mọi máy
 
 - Ghim một câu hoặc một ảnh trong lịch sử thì các máy khác của bạn cũng có mục đó. Thứ bạn đang chép trên các máy đó không bị thay.
@@ -135,6 +142,20 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 | Quên mật khẩu của `admin` | Đóng cửa sổ máy chủ, bấm đúp **dat-lai-mat-khau.bat** trong thư mục `May chu`, gõ `CO` rồi Enter. Ghi lại mật khẩu mới, bật lại máy chủ. Mọi thiết bị phải đăng nhập lại |
 | Người khác quên mật khẩu | Đăng nhập trang web bằng `admin`, mở mục **Người dùng**, bấm **Sửa** và đặt mật khẩu mới cho họ |
 | Muốn làm lại từ đầu | Đóng máy chủ rồi xóa thư mục `May chu\database`. Mọi tài khoản trên máy chủ sẽ mất |
+
+## Cần người khác giúp: gửi gì, bỏ gì
+
+**App trên máy tính:** bấm chuột phải vào biểu tượng ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**. Chưa đăng nhập được thì nút này nằm cuối **Cài đặt nâng cao** ở cửa sổ đăng nhập. App cho bạn xem hết nội dung trước, rồi bạn bấm **Lưu…** và tự gửi tệp đi. Làm ngay sau khi gặp lỗi, vì mỗi lần mở app là nhật ký bắt đầu lại.
+
+Đừng gửi thẳng tệp `clipcascade_log.log` hay tệp `DATA` trong thư mục của app. Hai tệp đó chưa được lọc.
+
+**Máy chủ:** nhật ký nằm trong tệp `May chu\logs\clipcascade.log`. Mở bằng Notepad và chỉ chép những dòng sau:
+
+- Dòng có chữ `WARN` hoặc `ERROR` quanh lúc xảy ra lỗi.
+- Các dòng bắt đầu bằng khoảng trắng hoặc `Caused by` ngay bên dưới dòng `ERROR`.
+- Dòng có chữ `Started`, để biết lần khởi động gần nhất.
+
+Trước khi gửi, hãy xóa tên đăng nhập, địa chỉ IP, tên miền, tên máy và đường dẫn có tên của bạn. Thay bằng dấu `…` là được. Không gửi tệp nào trong thư mục `database`, và đừng chụp cả màn hình có mật khẩu đầu tiên.
 
 ## Khóa mới: không bắt buộc, làm sau cùng
 
