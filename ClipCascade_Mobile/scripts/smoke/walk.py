@@ -679,15 +679,22 @@ def sign_in(server, password, *expected, name="admin", timeout=45, with_button=F
     """Fills the form with the keyboard only: Enter moves on and signs in. A question about the older way to
     sign in, which http:// addresses get the first time (docs/v1/KEYS.md, T12), is answered with yes."""
     question, wrong = t("login.olderWayTitle"), t("login.error.credentials")
-    shown = send_sign_in(server, password, question, *expected, wrong, name=name, timeout=timeout, with_button=with_button)
-    if question in (shown.text, shown.label) and question not in expected:
-        print("ok: asked about the older way to sign in")
-        tap_dialog(t("login.anyway"))
-        shown = wait_for(*expected, wrong, timeout=timeout)
+
+    def attempt(*ends):
+        shown = send_sign_in(server, password, question, *ends, name=name, timeout=timeout, with_button=with_button)
+        if question in (shown.text, shown.label) and question not in expected:
+            print("ok: asked about the older way to sign in")
+            tap_dialog(t("login.anyway"))
+            shown = wait_for(*ends, timeout=timeout)
+        return shown
+
+    shown = attempt(*expected, wrong)
     if wrong in (shown.text, shown.label) and wrong not in expected:
-        # A busy emulator can lose a letter, and dots do not show it. A right password that is refused is refused again.
-        print("note: the server refused what was typed, typing it once more")
-        shown = send_sign_in(server, password, *expected, name=name, timeout=timeout, with_button=with_button)
+        # A busy emulator can change a letter, and dots only show how many there are. This time the letters are
+        # shown, so that type_over() compares them, and a right password that is refused is refused again.
+        print("note: the server refused what was typed, typing it once more with the letters shown")
+        tap_node(reveal(t("login.show"), "Button"))
+        shown = attempt(*expected)
     return shown
 
 
@@ -697,7 +704,7 @@ def send_sign_in(server, password, *expected, name, timeout=60, with_button=Fals
         check_keyboard()
         hide_keyboard()
         nodes = read_nodes()
-        if not any(n.kind == "EditText" and n.text == "\u2022" * len(password) for n in nodes):
+        if not any(n.kind == "EditText" and n.text in (password, "\u2022" * len(password)) for n in nodes):
             # A slow emulator gets round to the change from dark to light only now, and that draws the form anew.
             print("note: the form was drawn anew meanwhile, filling it again")
             fill_sign_in(server, name, password)
@@ -2499,8 +2506,13 @@ class Walk:
 
     def pin_button(self, beside, label):
         """The one in the row of this text."""
-        row = wait_for(beside)
-        return min((n for n in read_nodes() if n.label == t(label)), key=lambda n: abs(n.center[1] - row.center[1]))
+        for again in (True, False):
+            row = wait_for(beside)
+            button = min((n for n in read_nodes() if n.label == t(label)), key=lambda n: abs(n.center[1] - row.center[1]))
+            if again and is_covered(button):
+                scroll()  # A row at the end of the screen lies behind the tabs.
+            else:
+                return button
 
     def pinned_items_are_the_same_on_both(self):
         """The whole app here, the desktop app's own code there, the real server in between (docs/v1/PINS.md)."""
