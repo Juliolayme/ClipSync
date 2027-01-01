@@ -115,7 +115,7 @@ html[data-glass="plain"][data-theme] {
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { background: var(--bg); scroll-padding-top: 92px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   display: flex;
   flex-direction: column;
@@ -125,6 +125,7 @@ body {
   color: var(--text);
   font: 15px/1.5 "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
 }
+html { background: var(--bg); scroll-padding-top: 92px; } /* What is scrolled to stops below the top bar. */
 /* The wall. As tall as the screen without the browser's own bars, so that it does not move with them. */
 body::before {
   content: ""; position: fixed; z-index: -1; top: 0; left: 0; right: 0; height: 100vh; pointer-events: none;
