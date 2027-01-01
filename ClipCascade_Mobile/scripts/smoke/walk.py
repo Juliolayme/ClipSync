@@ -4567,6 +4567,8 @@ class Walk:
             return
         self.peer.send("4242 4242 4242 4242")
         self.peer.send("https://example.com/english")
+        time.sleep(3)
+        swipe_preview_away()
         set_language("en-US")
         time.sleep(3)
         try:
@@ -4574,12 +4576,18 @@ class Walk:
                 if not find(read_nodes(), text("en", f"tab.{name}")):
                     launch()
                 # While Android opens the screens anew in the other language, a tap can go to the ones before.
-                for attempt in range(3):
+                # And Android's preview of what has just arrived lies over the tabs for a while.
+                for attempt in range(4):
+                    swipe_preview_away()
                     tap(text("en", f"tab.{name}"), timeout=60)
                     time.sleep(2)
-                    if find(read_nodes(), text("en", f"{name}.title")):
+                    nodes = read_nodes()
+                    if find(nodes, text("en", f"{name}.title")):
                         break
                     print("note: the tab did not open, tapping once more")
+                    if not any(n.package == APP for n in nodes):
+                        shell("input", "keyevent", "4")
+                        launch()
                 reveal(text("en", wanted))
                 screen(f"{place}-en", "light")
                 print_screen()
