@@ -366,6 +366,19 @@ class TestPasting(HistoryWindowCase):
         pump_until(window, lambda: self.closed)
         self.assertEqual((self.texts(), self.pasted), ([HISTORY[3][0]], []))
 
+    def test_after_using_another_program_enter_copies(self):
+        window = self.open(HISTORY)
+        with mock.patch.object(paste, "another_is_in_front", return_value=False):
+            window._look_where_one_is()  # Only between parts of this window.
+            self.assertTrue(window.pastes)
+        with mock.patch.object(paste, "another_is_in_front", return_value=True):
+            window.root.event_generate("<FocusOut>")
+            pump(window.root, lambda: self.paster.target is None)
+            pump(window.root, lambda: "Enter to copy" in window.status_label.cget("text"))
+        self.key(window, "<Return>")
+        pump_until(window, lambda: self.closed)
+        self.assertEqual((self.texts(), self.pasted), ([HISTORY[3][0]], []))
+
     def test_turned_off_enter_copies(self):
         window = self.open(HISTORY)
         self.config.data["paste_on_enter"] = False

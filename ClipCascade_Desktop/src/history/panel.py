@@ -121,6 +121,8 @@ class HistoryPanel(WindowProcess):
             here = request.get("here") or item_id and service.is_here(item_id)
             copied = self._copy("text", request["text"], **({"here": True} if here else {}))
             return self._after_copy(request, "text", copied)
+        if operation == "paste_forget":
+            return self.paster.forget()
         if operation == "paste_ended":
             return self.paster.ended(request["result"])
         if operation == "read":

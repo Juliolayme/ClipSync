@@ -18,6 +18,7 @@ WIDTH, HEIGHT = 480, 600
 MIN_WIDTH, MIN_HEIGHT = 400, 360
 SEARCH_DELAY_MS = 40  # Letters typed quickly are one search.
 TABS = ("history", "snippets")
+FOCUS_DELAY_MS = 100  # Between two parts of this window nobody has the keyboard for a moment.
 CLOSE_DELAY_MS = 550  # Long enough to read "Copied".
 READ_DELAY_MS = 2200  # Long enough to read why it was not pasted.
 
@@ -46,6 +47,7 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         self._build()
         self._bind_keys()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close_button)
+        self.root.bind("<FocusOut>", self._on_focus_out, add="+")
         self.refresh()
         self._place(WIDTH, HEIGHT, MIN_WIDTH, MIN_HEIGHT)
         self._poll()
@@ -561,6 +563,16 @@ class HistoryWindow(SnippetPages, ImageTextPage, child_window.ChildWindow):
         if paste_it and self.pastes:
             self._pasting = values["paste"] = True
         self._request(operation, self._copied, **values)
+
+    def _on_focus_out(self, _event):
+        if self.pastes and not self._closing:
+            self._after(FOCUS_DELAY_MS, self._look_where_one_is)
+
+    def _look_where_one_is(self):
+        """After using another program meanwhile, nobody would expect it in the one from before."""
+        if self.pastes and not self._pasting and paste.another_is_in_front():
+            self.pastes = False
+            self._request("paste_forget", lambda _: self.refresh())
 
     def _paste(self, order):
         """It is on the clipboard. Go on once Enter and the keys of the shortcut are up."""

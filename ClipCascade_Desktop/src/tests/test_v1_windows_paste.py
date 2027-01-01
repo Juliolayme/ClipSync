@@ -292,6 +292,28 @@ def test_the_other_window_has_closed(app):
     wait(lambda: not app.panel.is_open)
 
 
+def test_another_program_was_used_meanwhile(app, box):
+    """Back in the history, Enter pastes neither there nor in the one from before."""
+    app.open()
+    history = paste.window_in_front()["window"]
+    second = Box()
+    try:
+        wait(lambda: app.paster.target is None)
+        second.window, kept = history, second.window
+        second.to_front()
+        press(ENTER)
+        wait(lambda: not app.panel.is_open)
+        assert app.ended == [] and on_clipboard() == TEXTS[0]
+        second.window = kept
+        second.to_front()
+        app.open()  # And with the shortcut pressed there, it is that one.
+        press(ENTER)
+        wait(lambda: second.listen().text == TEXTS[0])
+        assert box.listen().text == ""
+    finally:
+        second.close()
+
+
 def test_our_own_window_is_in_front(app, box, tmp_path):
     """The window for the shortcuts, for example. It is no place to paste into."""
     settings = HotkeysPanel(app.hotkeys)

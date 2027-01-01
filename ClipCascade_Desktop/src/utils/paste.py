@@ -130,6 +130,12 @@ class Paster:
 
 # Seen from the history window -------------------------------------------------------
 
+def another_is_in_front():
+    """Whether a window of another program has the keyboard now."""
+    front = window_in_front()
+    return front is not None and front["process"] != os.getpid()
+
+
 def keys_held():
     """Whether a key is down that would turn Ctrl+V into something else, or go on typing in the other window."""
     return any(_user32.GetAsyncKeyState(key) & 0x8000 for key in _KEYS_IN_THE_WAY)
