@@ -1,0 +1,111 @@
+name: UI Android (temporary)
+
+# Only for work on the look of the Android app: builds it, walks through the screens and shows the pictures in the log.
+on:
+  push:
+    branches: [feat/ui-glass-android]
+    paths:
+      - "ClipCascade_Mobile/**"
+      - "scripts/v1/android_smoke.sh"
+      - ".github/workflows/ui-android.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ui-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "20", cache: npm, cache-dependency-path: ClipCascade_Mobile/src/package-lock.json}
+      - run: npm ci
+        working-directory: ClipCascade_Mobile/src
+      - run: npx jest --ci
+        working-directory: ClipCascade_Mobile/src
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "20", cache: npm, cache-dependency-path: ClipCascade_Mobile/src/package-lock.json}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17", cache: gradle}
+      - run: npm ci
+        working-directory: ClipCascade_Mobile/src
+      - name: Build trial APK
+        working-directory: ClipCascade_Mobile/src/android
+        run: |
+          sed -e 's|^MYAPP_UPLOAD_STORE_FILE=.*|MYAPP_UPLOAD_STORE_FILE=debug.keystore|' \
+              -e 's|^MYAPP_UPLOAD_KEY_ALIAS=.*|MYAPP_UPLOAD_KEY_ALIAS=androiddebugkey|' \
+              -e 's|^MYAPP_UPLOAD_STORE_PASSWORD=.*|MYAPP_UPLOAD_STORE_PASSWORD=android|' \
+              -e 's|^MYAPP_UPLOAD_KEY_PASSWORD=.*|MYAPP_UPLOAD_KEY_PASSWORD=android|' \
+              gradle.properties.ci > gradle.properties
+          ./gradlew --no-daemon -PreactNativeArchitectures=x86_64 :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ClipCascade-look.apk"
+          ls -l "$RUNNER_TEMP/ClipCascade-look.apk"
+      - uses: actions/upload-artifact@v4
+        with: {name: look-apk, path: "${{ runner.temp }}/ClipCascade-look.apk", retention-days: 3, if-no-files-found: error}
+
+  server:
+    name: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "21", cache: maven}
+      - run: ./mvnw -B -q -DskipTests package
+        working-directory: ClipCascade_Server/ClipCascade_Backend
+      - uses: actions/upload-artifact@v4
+        with: {name: look-server, path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar, retention-days: 1, if-no-files-found: error}
+
+  walk:
+    name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}
+    needs: [build, server]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 34, part: look}
+          - {api: 28, part: look}
+          - {api: 34, part: smooth}
+          - {api: 34, part: snippets}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: look-apk, path: apks}
+      - uses: actions/download-artifact@v4
+        with: {name: look-server, path: server}
+      # The app as it was before this look.
+      - uses: actions/download-artifact@v4
+        if: matrix.part == 'smooth'
+        with: {name: clipcascade-android-trial, path: before, run-id: 53004062150, github-token: "${{ github.token }}"}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "21"}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pillow -r ClipCascade_Desktop/src/requirements_linux_cli.txt
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Walk
+        continue-on-error: true
+        env:
+          APK_BEFORE: ${{ matrix.part == 'smooth' && 'before/ClipCascade-trial.apk' || '' }}
+        run: scripts/v1/android_smoke.sh ${{ matrix.api }} apks/*.apk screens server/ClipCascade-Server-JRE_21.jar ${{ matrix.part }}
+      - if: always()
+        run: python scripts/v1/ui/pictures_to_log.py screens '.' 1200
