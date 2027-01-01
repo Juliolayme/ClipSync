@@ -31,8 +31,10 @@ afterEach(async () => {
   await history.finishDeleted();
 });
 
+// Each a little older than the one before, as they stand in the list, also on a slow computer.
+let age = 0;
 const entry = (id, text, extra = {}) => ({
-  id, type: 'text', source: 'remote', at: Date.now(), pinned: false, text, length: text.length, bytes: 0, hash: '', ...extra,
+  id, type: 'text', source: 'remote', at: Date.now() - (age += 10), pinned: false, text, length: text.length, bytes: 0, hash: '', ...extra,
 });
 const have = entries => { phone.history.index = serializeEntries(entries); };
 const saved = () => JSON.parse(phone.history.index).entries;

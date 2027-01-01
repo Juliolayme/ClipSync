@@ -1,7 +1,7 @@
 // Sending files as a person sees it: the real app on the stand-in phone, with
 // the native half replaced by the states it would report.
 import React from 'react';
-import {AccessibilityInfo, Alert, AppState, DeviceEventEmitter, NativeModules, TextInput} from 'react-native';
+import {Alert, AppState, DeviceEventEmitter, NativeModules, TextInput} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import notifee, {EventType} from '@notifee/react-native';
 import {pick, pickDirectory} from '@react-native-documents/picker';
@@ -148,8 +148,6 @@ test('pick a folder, watch it being counted, send it', async () => {
 });
 
 test('counting can be stopped, and what is wrong with a folder is said', async () => {
-  // The stand-in for this would take every notice away at once.
-  const patient = jest.spyOn(AccessibilityInfo, 'getRecommendedTimeoutMillis').mockResolvedValue(5000);
   await report(READY);
   await press(en['share.title']);
   let stopped;
@@ -181,7 +179,6 @@ test('counting can be stopped, and what is wrong with a folder is said', async (
   await press(en['share.pick']);
   await shows('a.pdf');
   expect(native.forget).toHaveBeenLastCalledWith([PHOTOS]);
-  patient.mockImplementation(() => Promise.resolve(false));
 });
 
 test('a folder for a device or a server that is too old is explained', async () => {
