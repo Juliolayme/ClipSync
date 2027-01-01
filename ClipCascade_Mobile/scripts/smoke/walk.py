@@ -4568,7 +4568,13 @@ class Walk:
             for name, place, wanted in (("history", "history", "sensitive.kind.card"), ("settings", "sensitive", "sensitive.limits"), ("settings", "report", "report.open")):
                 if not find(read_nodes(), text("en", f"tab.{name}")):
                     launch()
-                tap(text("en", f"tab.{name}"), timeout=60)
+                # While Android opens the screens anew in the other language, a tap can go to the ones before.
+                for attempt in range(3):
+                    tap(text("en", f"tab.{name}"), timeout=60)
+                    time.sleep(2)
+                    if find(read_nodes(), text("en", f"{name}.title")):
+                        break
+                    print("note: the tab did not open, tapping once more")
                 reveal(text("en", wanted))
                 screen(f"{place}-en", "light")
                 print_screen()
