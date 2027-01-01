@@ -218,6 +218,7 @@ class TestSignInWindow(HotkeyCase):
             self.inspect(form, f"login-report-{name}", form.theme)
             form.close()
 
+    @unittest.skipIf(sys.platform == "darwin", "Only Windows has this, and a Mac has other keys")
     def test_changing_one_before_signing_in(self):
         """Nothing is registered yet, but one that is taken is still found out."""
         FakeHotkey.taken = {"Ctrl+Shift+F8"}
@@ -284,6 +285,7 @@ class TestReportWindow(HotkeyCase):
         self.assertIsNot(window.root.focus_get(), window.field)
 
 
+@unittest.skipIf(sys.platform == "darwin", "Only Windows has this, and a Mac has other keys")
 class TestPasting(HistoryWindowCase):
     """The window's side. What Windows does with it is in test_v1_windows_paste.py."""
     TARGET = {"window": 1, "thread": 2, "process": 3, "class": "Edit"}

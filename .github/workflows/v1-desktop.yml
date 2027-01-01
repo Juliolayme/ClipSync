@@ -115,6 +115,9 @@ jobs:
           python -m pytest -v -s -o faulthandler_timeout=90 ClipCascade_Desktop/src/tests/test_v1_report.py \
             ClipCascade_Desktop/src/tests/test_v1_keys_and_paste.py ClipCascade_Desktop/src/tests/test_v1_i18n.py \
             ClipCascade_Desktop/src/tests/test_v1_ui_keys.py
+      - name: To compare, windows that were there before
+        continue-on-error: true
+        run: python -m pytest -v -o faulthandler_timeout=90 ClipCascade_Desktop/src/tests/test_v1_ui_group1.py
 
   windows-build:
     name: Trial build for Windows
