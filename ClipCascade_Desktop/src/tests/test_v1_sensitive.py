@@ -49,7 +49,9 @@ class TestRules(unittest.TestCase):
     def test_no_text_takes_long(self):
         """Made to send the patterns back and forth. Every copy waits for this."""
         for piece in ("1", "1 ", "123 ", "4242 ", "ma xac nhan ", "otp 12345a ", "otp ", "1.", "1,234,", "sk-", "sk-a-", "eyJ",
-                      "a@", "-----BEGIN ", "-----BEGIN A ", "https://", " ", "\n", "don hang so ", "xoxb-1", "ma ", "ệ"):
+                      "a@", "-----BEGIN ", "-----BEGIN A ", "https://", " ", "\n", "don hang so ", "xoxb-1", "ma ", "ệ",
+                      "la 482913 ", "otp cua ban ", "otp : ", "482913 to a ", "nhap ma 482913 ", "select a from ", "id ", "gui 4829 ",
+                      "4242424242424242\n"):
             text = (piece * 4000)[:4000]
             began = time.perf_counter()
             sensitive.kind_of(text)

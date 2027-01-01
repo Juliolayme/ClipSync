@@ -146,6 +146,8 @@
   {"kind": "otp", "what": "a mail", "text": "Verify your email address\nHi Lan, enter this code to finish signing in. Verification code:\n482913\n© 2027 Example Inc, 1600 Amphitheatre Parkway"},
   {"kind": "otp", "text": "Mã xác thực đăng nhập Zalo là 4821"},
   {"kind": "otp", "text": "WhatsApp code: 482-913"},
+  {"kind": "otp", "what": "without its marks the next word is an English one", "text": "482913\n\nĐây là mã xác thực của bạn. Mã có hiệu lực 10 phút."},
+  {"kind": "otp", "what": "words that programs use too", "text": "Select Verify from the menu and insert into the field your verification code: 482913"},
   {"kind": "card", "what": "and its code on the back", "text": "4242 4242 4242 4242 123"},
   {"kind": "card", "what": "two of them", "text": "4242 4242 4242 4242\n5555 5555 5555 4444"},
   {"kind": "card", "what": "and an account", "text": "Số thẻ: 4242 4242 4242 4242\nSTK: 19034567890123\nChủ thẻ NGUYEN VAN A"},
