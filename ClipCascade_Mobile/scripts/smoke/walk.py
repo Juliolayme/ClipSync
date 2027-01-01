@@ -895,6 +895,13 @@ def airplane_mode(on):
         shell("svc", network, "disable" if on else "enable")
 
 
+def find_tab(name, timeout=40):
+    """The tab itself. The title of a page can be the same word, and a tap there would reach what has scrolled below it."""
+    found = wait_for(t(f"tab.{name}"), timeout=timeout)
+    same = [n for n in read_nodes() if t(f"tab.{name}") in (n.text, n.label)] or [found]
+    return next((n for n in same if n.part == "tabs"), same[-1])
+
+
 def open_tab(name):
     if not find(read_nodes(), t(f"tab.{name}")):
         hide_keyboard()  # The tabs make room for it.
@@ -904,12 +911,12 @@ def open_tab(name):
         if not find(read_nodes(), t(f"tab.{name}")):
             hide_keyboard()  # Android opens it again for a box that somebody was typing in.
     if SDK < 33:
-        tap(t(f"tab.{name}"), timeout=40)
+        tap_node(find_tab(name))
         return
     # The preview of what was copied can take the tap and open Android's own editor for it.
     for _ in range(3):
         swipe_preview_away()
-        tap(t(f"tab.{name}"), timeout=40)
+        tap_node(find_tab(name))
         time.sleep(1)
         if any(n.package == APP for n in read_nodes()):
             return
@@ -1095,7 +1102,7 @@ class Walk:
         open_tab("home")
         tap(t("send.action"))
         wait_for(t("send.result.noDevice"))
-        tap(t("tab.history"))
+        tap_node(find_tab("history"))
         nodes = wait_for("Nobody is listening") and read_nodes()
         if any(self.secret in n.text for n in nodes):
             problem("Private content is in the history")
@@ -1237,7 +1244,7 @@ class Walk:
         tap(t("quick_send_open_app"))
         wait_for(t("sync.connected"), timeout=90)
         print("ok: sync goes on after the app was ended")
-        tap(t("tab.history"))
+        tap_node(find_tab("history"))
         reveal(self.first)
         print("ok: items are readable again after the process restarted")
         left = shell("ls", history)
@@ -1901,7 +1908,7 @@ class Walk:
             computer.direct, computer.slow_after = True, 9_000_000
             sending = self.in_background(lambda: computer.send("dở dang.bin", os.urandom(60_000_000)))
             open_tab("home")
-            tap(t("tab.home"))  # Away from the screen for sending, which an earlier step left open.
+            tap_node(find_tab("home"))  # Away from the screen for sending, which an earlier step left open.
             wait_for(f"{t('common.cancel')}: {t('share.titleFrom', device=computer.name)}")
             time.sleep(2)
             started = time.time()
@@ -2703,7 +2710,7 @@ class Walk:
         wait_for(t("pair.sendLink"))
         # Another tab gives the code up.
         before = self.code_on_screen()
-        tap(t("tab.home"))
+        tap_node(find_tab("home"))
         open_tab("share")
         wait_for(t("pair.sendLink"))
         if self.code_on_screen() == before:
@@ -3934,8 +3941,8 @@ class Walk:
         shell("input", "keyevent", "4")
         wait_for(t("snippets.leaveTitle"))
         tap_dialog(t("snippets.stay"))
-        tap(t("tab.home"))
-        tap(t("tab.history"))
+        tap_node(find_tab("home"))
+        tap_node(find_tab("history"))
         wait_for("Dia chi moi")
         tap_node(reveal(t("snippets.save")))
         wait_for(t("snippets.saved"))
@@ -4231,7 +4238,7 @@ class Walk:
         wait_for(t("tab.history"), timeout=90)
         wait_for(t("sync.connected"), timeout=90)
         time.sleep(5)
-        places = {tab: wait_for(t(f"tab.{tab}")).center for tab in ("home", "history", "settings")}
+        places = {tab: find_tab(tab).center for tab in ("home", "history", "settings")}
         known = len(self.times("open the history"))
 
         def go(tab):
@@ -4260,14 +4267,6 @@ class Walk:
                 launch()
                 time.sleep(5)
                 self.says_who_copied(f"{name}, back in the app")
-                for tab in ("home", "history", "settings", "history"):
-                    print(f"before the tap on {tab}:")
-                    print_screen()
-                    go(tab)
-                print("after the last tap:")
-                print_screen()
-                launch()
-                time.sleep(8)
         print(f"MEASURED {name}, opening the history, ms:", sorted(self.times("open the history")[known:]))
         go("home")
         time.sleep(4)
@@ -4301,34 +4300,17 @@ class Walk:
             self.measure_this_app("before")
 
     def every_tap_on_a_tab_arrives(self):
-        """Taps as fast as a person who knows the way, without reading the screen in between."""
-        shell("setprop", "log.tag.ClipCascadeTime", "DEBUG")
-        for number in range(40):
-            self.peer.send(f"Mục số {number}. " + "Đường Nguyễn Huệ gặp ở quán cà phê bên sông lúc chiều tà. " * (1 + number % 4))
-        time.sleep(20)
-        for scale in ("1", "0"):
-            for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
-                shell("settings", "put", "global", setting, scale)
-            shell("am", "force-stop", APP)
-            launch()
-            wait_for(t("sync.connected"), timeout=90)
-            swipe_preview_away()
-            places = {tab: wait_for(t(f"tab.{tab}")).center for tab in ("home", "history", "settings")}
-            for number in range(3):
-                for tab in ("home", "history", "settings", "history"):
-                    known = len(self.times("open the history"))
-                    shell("input", "tap", *map(str, places[tab]))
-                    time.sleep(1.2)
-                    image = small_picture()
-                    time.sleep(1)
-                    opened = self.times("open the history")[known:]
-                    page = [n for n in read_nodes() if n.part == "page"]
-                    shown = next((name for name, title in (("history", "history.title"), ("settings", "settings.title"), ("home", "sync.connected")) if find(page, t(title))), "?")
-                    print(f"animations {scale}, round {number}: tapped {tab}, there is {shown}, opened the history: {opened}", flush=True)
-                    if number == 0:
-                        print(image)
-                    if shown != tab:
-                        problem(f"A tap on {tab} leads to {shown}")
+        """One after the other, also over a list that goes on behind the tabs."""
+        places = {tab: find_tab(tab).center for tab in ("home", "history", "settings")}
+        titles = {t("tab.home"): "home", t("history.title"): "history", t("settings.title"): "settings"}
+        for tab in ("home", "history", "settings", "history", "home", "settings") * 2:
+            shell("input", "tap", *map(str, places[tab]))
+            time.sleep(1.2)
+            first = next((n.text or n.label for n in read_nodes() if n.package == APP and n.part == "page" and (n.text or n.label)), None)
+            if titles.get(first) != tab:
+                problem(f"After a tap on the tab {tab} the page begins with {first!r}")
+        if "ClipboardOverlay" in shell("dumpsys", "window", "windows"):
+            problem("Something was copied while only tabs were tapped")
 
     def times(self, what):
         return [int(n) for n in re.findall(re.escape(what) + r": (\d+) ms", adb("logcat", "-d", "-s", "ClipCascadeTime").decode(errors="replace"))]
@@ -5355,6 +5337,7 @@ class Walk:
         sign_in_and_start_sync,
         texts_and_an_image_arrive_from_another_device,
         the_first_tab_in_the_new_look,
+        every_tap_on_a_tab_arrives,
         sheets_close_in_every_way,
         the_history_in_the_new_look,
         every_tab_at_twice_the_size,
@@ -5362,7 +5345,6 @@ class Walk:
         the_sign_in_in_the_new_look,
     ]
     PARTS["smooth"] = [sign_in_and_start_sync, scrolling_is_compared_with_the_app_before]
-    PARTS["taps"] = [sign_in_and_start_sync, every_tap_on_a_tab_arrives]
     PARTS["full-history"] = [sign_in_and_start_sync, a_full_history_is_quick]
     # Only what has to do with codes, for work on them.
     PARTS["scan"] = PARTS["short"][:1] + [a_code_from_the_computer_is_asked_about_first,
