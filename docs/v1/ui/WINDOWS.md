@@ -47,7 +47,7 @@ Also: `windows/now.jpg` (today), `windows/web-text-150.jpg` (text size 150%), `w
 **tkinter** comes surprisingly near in a still picture, and breaks in use:
 - No widget can be see-through. The search field is one flat colour cut into the glass.
 - With the glass of Windows behind it, every word loses its solidity (fourth panel above). Only the blurred still picture works.
-- The list reaches 20 pictures a second, because Pillow's see-through pictures are drawn again at each step.
+- The list reaches 20 pictures a second. Today's list does no better; why was not looked into.
 - Every button, switch, sheet and focus ring would have to be drawn and made to work by hand, and a screen reader is told nothing of it. That is so today as well.
 - The title bar in the colour of the wall works, also in today's windows.
 
