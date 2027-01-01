@@ -4363,7 +4363,6 @@ class Walk:
         undo = wait_for(t("history.undo"))
         if SDK >= 29:
             nodes = screen("history-undo", "light")
-            print_screen()
             if find(nodes, pinned):
                 problem("A deleted item is still in the list")
         tap_node(undo)
@@ -4378,6 +4377,7 @@ class Walk:
         wait_for(t("history.undo"))
         if {name for name in self.history_files() if name.endswith(".txt")} != kept:
             problem("The file of a deleted item went before the time was over")
+        print_screen()  # Here it does not matter that this can take longer than the line stays.
         wait_gone(t("history.undo"), timeout=45)
         gone = kept - set(self.history_files())
         if len(gone) != 1 or find(read_nodes(), start):
