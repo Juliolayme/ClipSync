@@ -44,9 +44,14 @@ const camera = `window.tracks = [];
 /** Overflow, the weakest contrast of any text, and the smallest thing to press in the middle part of the page. */
 const layoutFacts = `(() => {
   const parse = color => { const [r, g, b, a = 1] = color.match(/[\\d.]+/g).map(Number); return {r, g, b, a}; };
+  const over = (top, below) => Object.fromEntries(['r', 'g', 'b'].map(part => [part, top[part] * top.a + below[part] * (1 - top.a)]));
   const light = ({r, g, b}) => [r, g, b].map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
     .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
-  const behind = node => { for (let one = node; one; one = one.parentElement) { const color = parse(getComputedStyle(one).backgroundColor); if (color.a === 1) return color; } return {r: 255, g: 255, b: 255}; };
+  // Tiles are see-through, so everything down to the first full colour counts. The last one is the wall without its spots.
+  const behind = node => {
+    const color = parse(getComputedStyle(node).backgroundColor);
+    return color.a === 1 ? color : over(color, node.parentElement ? behind(node.parentElement) : {r: 255, g: 255, b: 255});
+  };
   let contrast = {value: 99}, target = {value: 9999};
   for (const node of document.querySelectorAll('body *')) {
     if (!node.offsetParent || node.disabled || node.classList.contains('visually-hidden')) continue;
@@ -208,6 +213,7 @@ export function createShareCheck({Page, call, step, same, shoot, sleep, signIn, 
       await page.call('Emulation.setDeviceMetricsOverride', {width: 360, height: 740, deviceScaleFactor: 1, mobile: true});
       await page.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
       await sleep(250);
+      await page.still();
       const {overflow, contrast, target} = await page.evaluate(layoutFacts);
       facts.push(`${label}, ${theme}: overflow ${overflow}px, weakest contrast ${contrast.value} (${contrast.what}), smallest target ${target.value}px (${target.what})`);
       if (overflow > 0 || contrast.value < 4.5 || target.value < 44) problems.push(`Share page at 360 px, ${facts.at(-1)}`);
