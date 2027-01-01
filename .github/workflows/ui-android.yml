@@ -19,7 +19,6 @@ concurrency:
 
 jobs:
   tests:
-    if: false
     name: tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -33,7 +32,6 @@ jobs:
         working-directory: ClipCascade_Mobile/src
 
   build:
-    if: false
     name: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -74,29 +72,25 @@ jobs:
 
   walk:
     name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}${{ matrix.n }}
-    needs: [server]
+    needs: [build, server]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {api: 28, part: pause, n: -walkA-appB-1, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
-          - {api: 28, part: pause, n: -walkA-appB-2, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
-          - {api: 28, part: pause, n: -walkA-appB-3, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
-          - {api: 28, part: pause, n: -walkA-appB-4, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
-          - {api: 28, part: pause, n: -walkA-appB-5, ref: fb90cf6e8a3635593ef08c7e8c4f166ccf0b9a38, run: 53154996676}
-          - {api: 28, part: pause, n: -walkB-appA-1, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
-          - {api: 28, part: pause, n: -walkB-appA-2, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
-          - {api: 28, part: pause, n: -walkB-appA-3, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
-          - {api: 28, part: pause, n: -walkB-appA-4, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
-          - {api: 28, part: pause, n: -walkB-appA-5, ref: 19171d7663f9ad27b70eb4795e7e1af41600f85d, run: 53131102760}
+          - {api: 28, part: tile, n: -1}
+          - {api: 28, part: tile, n: -2}
+          - {api: 28, part: tile, n: -3}
+          - {api: 28, part: tile, n: -4}
+          - {api: 28, part: tile, n: -5}
+          - {api: 28, part: tile, n: -6}
+          - {api: 28, part: tile, n: -7}
+          - {api: 28, part: tile, n: -8}
     steps:
-      # The app and the walk from before this look, to compare.
       - uses: actions/checkout@v4
-        with: {ref: "${{ matrix.ref }}"}
       - uses: actions/download-artifact@v4
-        with: {name: look-apk, path: apks, run-id: "${{ matrix.run }}", github-token: "${{ github.token }}"}
+        with: {name: look-apk, path: apks}
       - uses: actions/download-artifact@v4
         with: {name: look-server, path: server}
       # The app as it was before this look.
@@ -117,3 +111,5 @@ jobs:
         env:
           APK_BEFORE: ${{ matrix.part == 'smooth' && 'before/ClipCascade-trial.apk' || '' }}
         run: scripts/v1/android_smoke.sh ${{ matrix.api }} apks/*.apk screens server/ClipCascade-Server-JRE_21.jar ${{ matrix.part }}
+      - if: always()
+        run: python scripts/v1/ui/pictures_to_log.py screens '.' 1200

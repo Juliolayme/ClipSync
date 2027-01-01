@@ -816,19 +816,8 @@ def tile(status):
     """Opens Quick Settings and taps the tile there. Android ignores a tap that
     a tile gets while the panel is closed and its process is gone."""
     shell("cmd", "statusbar", "expand-settings")
-    end, added_again = time.time() + 30, 0
-    while time.time() < end or added_again < 2 and SDK < 29:
-        if time.time() > end:
-            # While a tile is being added, Android 9 now and then connects to its service without giving it a tile to write on
-            # (TileService.getQsTile() is null there), and keeps it that way until the tile is taken out and added anew.
-            added_again += 1
-            end = time.time() + 30
-            print("note: Android has given the service no tile, adding it once more")
-            shell("cmd", "statusbar", "collapse")
-            shell("settings", "put", "secure", "sysui_qs_tiles", "wifi,flashlight")
-            time.sleep(5)
-            add_tile()
-            shell("cmd", "statusbar", "expand-settings")
+    end = time.time() + 30
+    while time.time() < end:
         shown = [n for n in read_nodes() if n.package == "com.android.systemui"]
         name = next((n for n in shown if t("tile_label") in (n.text or n.label)), None)
         if name and any(t(status) in n.text or t(status) in n.label for n in shown):
@@ -3685,24 +3674,16 @@ class Walk:
         looks("home-paused", lambda: open_tab("home"))
 
     def a_tap_still_sends(self):
-        for value in ("Sent with a tap while paused", "Sent with a second tap while paused"):
-            copy_elsewhere(value)
-            open_tab("home")
-            tap_node(reveal(t("send.action")))
-            # The note stays for five seconds, and reading the screen can take longer than that on a busy machine.
-            end = time.time() + 15
-            while not (said := find(read_nodes(), t("send.result.sent"))) and time.time() < end:
-                pass
-            expect_peer(self.peer, value, "Send button while paused")
-            if said:
-                break
-            print("note: it arrived, but nobody saw the app say so")
-        else:
-            fail("The app did not say that it has sent something")
+        copy_elsewhere("Sent with a tap while paused")
+        open_tab("home")
+        tap_node(reveal(t("send.action")))
+        wait_for(t("send.result.sent"))
+        expect_peer(self.peer, "Sent with a tap while paused", "Send button while paused")
         add_tile()
         copy_elsewhere("Sent with the tile while paused")
         tile("tile_ready")
         expect_peer(self.peer, "Sent with the tile while paused", "tile while paused")
+        print("the tile and Android:", re.findall(r"ClipTile: (.*)", adb("logcat", "-d", "-s", "ClipTile").decode(errors="replace")) or "nothing unusual")
         wait_gone(t("quick_send_sent"))
         open_tab("history")
         self.peer.forget()
