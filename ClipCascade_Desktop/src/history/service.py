@@ -210,8 +210,9 @@ class HistoryService:
         return None if store is None else store.thumbnail(item_id)
 
     def get(self, item_id):
+        """(kind, content), or None if it is gone, also when that can still be undone."""
         store = self.store()
-        return None if store is None else store.get(item_id)
+        return None if store is None or store.is_leaving(item_id) else store.get(item_id)
 
     def found_text(self, item_id):
         """What was read from this image before, or None if it was never read."""

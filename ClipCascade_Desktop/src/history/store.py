@@ -602,7 +602,9 @@ class HistoryStore(SealedFile):
             kind, shown = self._preview_of(row_id)
             if kind != "image" or row_id in self._leaving:
                 return False
-            if self._judged("text", text.encode("utf-8", errors="replace")) is None:
+            # Pages of text on one picture are longer than what is looked at, so in parts that overlap.
+            parts = (text[start:start + 4000] for start in range(0, max(1, len(text)), 3600))
+            if not any(self._judged("text", part.encode("utf-8", errors="replace")) for part in parts):
                 self._set_sealed(row_id, kind, "preview", json.dumps({**shown, FOUND: text}, ensure_ascii=False))
                 self._set_sealed(row_id, kind, "search", normalize_search(text[:SEARCH_CHARS]))
             return True
@@ -683,6 +685,11 @@ class HistoryStore(SealedFile):
             else:
                 self._db.execute("DELETE FROM meta WHERE name = 'leaving'")
         self._leaving = leaving
+
+    def is_leaving(self, row_id):
+        """Whether it was deleted by hand, and only undo() can bring it back."""
+        with self._lock:
+            return row_id in self._leaving
 
     def last_deleted(self):
         """{id, left} of what undo() would bring back, with the seconds left for it, or None."""

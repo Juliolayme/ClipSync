@@ -211,6 +211,26 @@ class TestUndo(Group5Case):
         self.key(window, UNDO)
         self.assertEqual(self.service.list(), before, "nothing is left to undo")
 
+    def test_the_next_key_is_for_the_list_without_it(self):
+        """Delete and then Enter, or Delete twice, faster than the list comes back."""
+        window = self.open([("một", "local", ()), ("hai", "local", ()), ("ba", "local", ()), ("bốn", "local", ())])
+        for sequence in ("<Delete>", "<Delete>", "<Return>"):
+            window.search_entry.focus_force()
+            window.search_entry.event_generate(sequence)
+        self.wait(window, lambda: self.copied)
+        self.assertEqual(self.copied, [("hai", False)])
+        self.assertEqual([item["text"] for item in self.service.list()], ["hai", "một"])
+
+    def test_one_that_is_deleted_is_not_copied_any_more(self):
+        window = self.open([("một", "local", ()), ("hai", "local", ())])
+        deleted = window.list.items[0]
+        self.assertTrue(self.service.delete_later(deleted["id"]))
+        for operation in ("copy", "send", "text", "link"):
+            self.assertFalse(self.panel._answer({"op": operation, "id": deleted["id"]}), operation)
+        self.assertEqual((self.copied, self.sent), ([], []))
+        self.service.undo()
+        self.assertEqual(self.service.get(deleted["id"]), ("text", "hai"))
+
     def test_after_its_time_and_after_the_window(self):
         window = self.open([("một", "local", ()), ("hai", "local", ())])
         store = self.service.store()

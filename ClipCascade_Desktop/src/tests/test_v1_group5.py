@@ -234,6 +234,15 @@ class TestSensitiveItems(StoreCase):
         self.clock.now += DAY
         self.assertEqual(len(store.list()), 1, "the picture itself stays")
 
+    def test_a_long_text_on_an_image(self):
+        store = self.open()
+        picture = store.add_image(test_v1_history.picture())
+        for before in (3970, 5000, 9000):
+            self.assertTrue(store.keep_found_text(picture, "chữ " * (before // 4) + CODE + " chữ" * 500))
+            self.assertIsNone(store.found_text(picture), before)
+        self.assertTrue(store.keep_found_text(picture, "chữ " * 3000))
+        self.assertEqual(len(store.found_text(picture)), 12000)
+
     def test_nothing_on_the_disk_or_in_the_log_says_more(self):
         with self.assertLogs(level="DEBUG") as logs:
             logging.info("so that there is one")
