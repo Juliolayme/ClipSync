@@ -93,7 +93,7 @@ test('the app was ended meanwhile: it is deleted on the next start and never sho
   have([entry('a', 'one', {pinned: true}), entry('b', 'two')]);
   await history.refreshHistory();
   await history.readPins(); // Now the table knows the pin.
-  await history.deleteFromHistory('a', 60000);
+  await history.deleteFromHistory('a', 300); // The first app ends here; its timer runs on with nobody to hear it.
   start();
   const list = shown();
   await list.open();

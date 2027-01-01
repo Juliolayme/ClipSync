@@ -25,7 +25,11 @@ jest.mock('../StompSocket', () => ({
   StompSocket: class { readyState = 1; async flush() {} },
 }));
 
+jest.mock('../SensitiveRules', () => ({findSensitive: text => (/OTP/.test(text) ? 'otp' : null)}));
+
 const startService = require('../StartForegroundService');
+const {forgetHeldBack, readHeldBack} = require('../HeldBack');
+const {STRINGS} = require('../Strings');
 
 const IMAGE = 'content://photos/1';
 let running;
@@ -94,6 +98,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  forgetHeldBack();
+  await require('../ClipboardHistory').clearHistory();
   phone.write('wsIsRunning', 'false');
   await running;
 });
@@ -116,6 +122,61 @@ test('private content goes out after a yes and stays out of the history', async 
   expect(await tapSend('my password', 'text', {sensitive: true})).toBe('sent');
   await settle();
   expect(phone.history.index).toBeNull();
+});
+
+const items = () => JSON.parse(phone.history.index ?? '{"entries":[]}').entries;
+const notification = () => notifee.displayNotification.mock.calls.at(-1)[0].body;
+
+test('what may be sensitive is sent as always, and hidden in the history', async () => {
+  copied('OTP 482913');
+  await until(() => mockClient.published.length, 'the code to be sent');
+  await until(() => items().length, 'the code in the history');
+  expect(items()[0].sensitive).toBe('otp');
+  expect(readHeldBack()).toBeNull();
+});
+
+test('not sent when the person wants that, said once, and sent after a yes', async () => {
+  phone.write('sensitive_content', 'block');
+  copied('OTP 482913');
+  await until(() => readHeldBack(), 'the note about it');
+  await until(() => notification().includes(STRINGS.en['sensitive.notSent']), 'the notification');
+  expect(notification()).not.toContain('482913');
+  expect(mockClient.published).toEqual([]);
+  expect(items()).toEqual([]);
+
+  expect(await tapSend('OTP 482913')).toBe('maybeSensitive');
+  expect(await tapSend('OTP 482913', 'text', {origin: 'history'})).toBe('maybeSensitive');
+  expect(mockClient.published).toEqual([]);
+  expect(readHeldBack()).toBe('otp');
+  expect(await tapSend('OTP 482913', 'text', {confirmed: true})).toBe('sent');
+  expect(sent().join()).toContain('482913');
+  expect(readHeldBack()).toBeNull();
+  await settle();
+  expect(items()).toEqual([]);
+
+  // Something else that is copied takes its place.
+  copied('OTP 1111');
+  await until(() => readHeldBack(), 'the note about it');
+  copied('a note');
+  await until(() => items().length, 'the note');
+  expect(readHeldBack()).toBeNull();
+  // Sharing it from another app is the person's own choice.
+  phone.pendingShare = {content: 'OTP 2222', type: 'text', sensitive: false, origin: 'share', requestId: null, clipboardBaselineRevision: String(++revision), expired: false};
+  DeviceEventEmitter.emit('SHARE_AVAILABLE');
+  await until(() => sent().join().includes('OTP 2222'), 'the share');
+});
+
+test('what the person said is not sensitive goes out, also with that setting', async () => {
+  copied('OTP is a word');
+  await until(() => items().length, 'the text in the history');
+  await require('../ClipboardHistory').setNotSensitive(items()[0].id);
+  phone.write('sensitive_content', 'block');
+  const before = mockClient.published.length;
+  copied('another');
+  await until(() => mockClient.published.length > before, 'the other text');
+  copied('OTP is a word');
+  await until(() => mockClient.published.length > before + 1, 'the released text');
+  expect(readHeldBack()).toBeNull();
 });
 
 test.each([

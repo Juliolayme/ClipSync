@@ -101,6 +101,7 @@ export function UndoLine({onUndo}) {
       <Body style={styles.undoText}>{t('history.deleted')}</Body>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={t('history.undo')}
         onPress={onUndo}
         android_ripple={{color: theme.hover}}
         style={styles.undoButton}
