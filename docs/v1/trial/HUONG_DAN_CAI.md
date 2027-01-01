@@ -34,7 +34,7 @@ Từ bản 3.12.0 trở xuống: mục bạn đã ghim trên từng máy sẽ c�
 | `May chu` | Phần trung chuyển, chạy trên máy Windows |
 | `ClipCascade.exe` | App trên máy Windows |
 | `ClipCascade.apk` | App trên điện thoại Android |
-| `Giay phep` | Giấy phép của phần đọc chữ trên ảnh, cho app máy tính và app điện thoại |
+| `Giay phep` | Mỗi phần có gì bên trong và giấy phép của chúng. Trong hai app cũng đọc được, ở mục **Giấy phép** |
 | `THU_TREN_MAY_THAT.md` | Danh sách để thử |
 | `THU_TREN_IPHONE.md` | Thử trang web trên iPhone, chỉ khi máy chủ đã có địa chỉ `https://` |
 

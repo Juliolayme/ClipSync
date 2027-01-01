@@ -10,8 +10,9 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import org.json.JSONObject
+import kotlin.concurrent.thread
 
-/** Language, sending on tap, and the quick settings tile. */
+/** Language, sending on tap, the quick settings tile and the licences. */
 class AppToolsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     override fun getName() = "AppTools"
 
@@ -55,6 +56,18 @@ class AppToolsModule(private val context: ReactApplicationContext) : ReactContex
                 activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             } else {
                 activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
+
+    /** What is inside the app and its licences. The build writes it, see app/licences.gradle. */
+    @ReactMethod
+    fun readLicences(promise: Promise) {
+        thread {
+            try {
+                promise.resolve(context.assets.open("licences.txt").bufferedReader().use { it.readText() })
+            } catch (error: Exception) {
+                promise.reject("LICENCES_ERROR", "The app has no file with licences")
             }
         }
     }

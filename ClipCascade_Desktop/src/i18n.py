@@ -1246,6 +1246,18 @@ STRINGS = {
         "report_not_saved": "The file could not be saved there. Choose another folder.",
         "report_failed": "The file could not be made. Close this window and try again.",
         "report_file_name": "ClipCascade-problem",
+
+        # What is inside the app and its licences (utils/licences.py)
+        "tray_licences": "Licences…",
+        "licences_title": "Licences",
+        "licences_text": (
+            "ClipCascade is free software under the GPL-3.0. This version is based on ClipCascade by Sathvik Rao Poladi "
+            "and was changed. Below is everything inside the app, with each licence in its own words."
+        ),
+        "licences_source": "Source of this version",
+        "licences_original": "The original project",
+        "licences_missing": "The file with the licences is missing. You can read them at the source of this version.",
+
         "text_files": "Text files",
         "report_part.version": "Version",
         "report_part.system": "System",
@@ -2475,6 +2487,18 @@ STRINGS = {
         "report_not_saved": "Không lưu được vào đó. Bạn chọn thư mục khác nhé.",
         "report_failed": "Chưa tạo được tệp. Bạn đóng cửa sổ này rồi thử lại.",
         "report_file_name": "ClipCascade-bao-loi",
+
+        # Trong app có gì và giấy phép của chúng (utils/licences.py)
+        "tray_licences": "Giấy phép…",
+        "licences_title": "Giấy phép",
+        "licences_text": (
+            "ClipCascade là phần mềm tự do theo giấy phép GPL-3.0. Bản này dựa trên ClipCascade của Sathvik Rao Poladi "
+            "và đã được sửa đổi. Bên dưới là mọi phần có trong app, kèm nguyên văn giấy phép của từng phần."
+        ),
+        "licences_source": "Mã nguồn của bản này",
+        "licences_original": "Dự án gốc",
+        "licences_missing": "Thiếu tệp giấy phép. Bạn có thể đọc ở trang mã nguồn của bản này.",
+
         "text_files": "Tệp văn bản",
         "report_part.version": "Phiên bản",
         "report_part.system": "Hệ thống",

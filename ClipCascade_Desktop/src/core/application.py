@@ -47,6 +47,7 @@ from utils.pause import Pause
 from utils.programs import ProgramRules, supported as programs_supported
 from utils.programs_panel import ProgramsPanel
 from utils.report_panel import ReportPanel
+from utils.licences_panel import LicencesPanel
 from utils.request_manager import RequestManager
 from utils.share_page import SharePage, SharePanel
 from utils.signed_in import SignedInPanel
@@ -100,7 +101,7 @@ class Application:
         self.history_panel = None
         self.hotkeys = self.hotkeys_panel = None
         self.recent_problems = RecentProblems()
-        self.report_panel = None
+        self.report_panel = self.licences_panel = None
         self.snippets = None
         self.programs_panel = None
         self.file_service = None
@@ -375,6 +376,7 @@ class Application:
         if not USE_CLI:
             self.report_panel = ReportPanel(FaultReport(
                 self.config, self.log_file_path, self.recent_problems, self.transport_manager, self.hotkeys, self.pause))
+            self.licences_panel = LicencesPanel()
 
     def prepare_account(self):
         """Moving to a key of the account's own (docs/v1/KEYS.md, section 8)."""
@@ -907,6 +909,7 @@ class Application:
                     "hold": self.hold, "programs_panel": self.programs_panel, "pins": self.pins,
                     "withheld": self.withheld, "on_send_withheld": self.send_withheld,
                     "hotkeys_panel": self.hotkeys_panel, "report_panel": self.report_panel,
+                    "licences_panel": self.licences_panel,
                     "on_plain_text": self.remove_formatting, "on_clean_link": self.clean_last_link,
                 }),
             )
@@ -942,6 +945,8 @@ class Application:
                 self.share_panel.close()
             if self.report_panel is not None:
                 self.report_panel.close()
+            if self.licences_panel is not None:
+                self.licences_panel.close()
             self.stop_link()
             self.stop_files()
             self.stop_history()

@@ -539,6 +539,8 @@ jobs:
           # The same kit that v1-server-kit.yml tries on fresh machines. PHIEN_BAN.txt in it names the commit.
           GITHUB_SHA="$(git rev-parse HEAD)" scripts/v1/server/dong-goi.sh server-files/ClipCascade-Server-JRE_21.jar kit
           cp kit/clipcascade-may-chu.tar.gz server-files/
+          tar -xzOf kit/clipcascade-may-chu.tar.gz clipcascade-may-chu/GIAY_PHEP_THU_VIEN.txt \
+            | tee ClipCascade_Server/ClipCascade_Backend/target/licences.txt > server-files/ClipCascade-Server-licences.txt
           # Without an image of this project, docker-compose.yml would start the original project's server.
           if [ "$DOCKER" = true ]; then
             cp ClipCascade_Server/docker-compose/docker-compose.yml server-files/
@@ -612,6 +614,7 @@ jobs:
           cp built-server/ClipCascade-Server-JRE_21.jar scripts/v1/trial/start-server.bat "$home/"
           cp docs/v1/trial/HUONG_DAN_CAI.md server-kit/
           cp LICENSE server-kit/LICENSE.txt
+          cp built-server/ClipCascade-Server-licences.txt "server-kit/GIAY_PHEP_THU_VIEN.txt"
           jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
             --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$home/runtime"
           "$home/runtime/bin/java" -version

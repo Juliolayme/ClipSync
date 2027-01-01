@@ -81,6 +81,7 @@ import ShareScreen from './screens/ShareScreen';
 import BackgroundGuideScreen from './screens/BackgroundGuideScreen';
 import DevicesScreen from './screens/DevicesScreen';
 import FaultReportScreen from './screens/FaultReportScreen';
+import LicencesScreen from './screens/LicencesScreen';
 
 const isCancel = error =>
   isErrorWithCode(error) && error.code === errorCodes.OPERATION_CANCELED;
@@ -376,6 +377,7 @@ export default function App() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [licencesOpen, setLicencesOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -473,6 +475,10 @@ export default function App() {
         setReportOpen(false);
         return true;
       }
+      if (tab === 'settings' && licencesOpen) {
+        setLicencesOpen(false);
+        return true;
+      }
       if (tab !== 'home') {
         setTab('home');
         return true;
@@ -484,7 +490,7 @@ export default function App() {
       return false; // Android closes the screen; sync keeps running.
     });
     return () => subscription.remove();
-  }, [phase, tab, guideOpen, devicesOpen, reportOpen, sendOpen, closeLink]);
+  }, [phase, tab, guideOpen, devicesOpen, reportOpen, licencesOpen, sendOpen, closeLink]);
 
   /* Newer versions */
   const openDownloads = () => openDownloadPage().catch(() => notify(t('update.openFailed')));
@@ -1798,6 +1804,8 @@ export default function App() {
       <DevicesScreen server={data.server_url} fetchRequest={fetchTimeout} onSignIn={() => signOut({again: true})} onBack={() => setDevicesOpen(false)} />
     ) : reportOpen ? (
       <FaultReportScreen onBack={() => setReportOpen(false)} notify={notify} />
+    ) : licencesOpen ? (
+      <LicencesScreen onBack={() => setLicencesOpen(false)} notify={notify} />
     ) : (
       <SettingsScreen
         settings={settings}
@@ -1815,6 +1823,7 @@ export default function App() {
         onOpenDevices={() => setDevicesOpen(true)}
         onOpenGuide={() => setGuideOpen(true)}
         onOpenReport={() => setReportOpen(true)}
+        onOpenLicences={() => setLicencesOpen(true)}
         advancedOpen={advancedOpen}
         onAdvanced={setAdvancedOpen}
       />

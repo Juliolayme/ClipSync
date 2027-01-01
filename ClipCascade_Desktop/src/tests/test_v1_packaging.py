@@ -1,17 +1,11 @@
-"""What has to go along when the app is packed: its own packages, its data and the licences of others."""
-import importlib.metadata
+"""What has to go along when the app is packed: its own packages and its data. For licences see test_v1_licences.py."""
 import os
 import re
-import sys
-import tempfile
 import unittest
 
 import v1_support
 
 SRC = v1_support.SRC_DIR
-sys.path.insert(0, os.path.join(SRC, "packaging"))
-import reading_licences  # noqa: E402
-
 NOT_THE_APP = {"tests", "packaging", "build", "dist"}
 
 
@@ -44,14 +38,6 @@ class TestPackaging(unittest.TestCase):
             needed = names(source.read().splitlines())
         listed = names(re.findall(r'^\s+"([^"]+)"', section(self.project, "dependencies"), re.M))
         self.assertEqual(needed - listed, set())
-
-    @unittest.skipUnless(sys.platform == "win32", "only the Windows app reads images")
-    def test_licences_of_the_reading_program(self):
-        distribution = importlib.metadata.distribution("tesserocr")
-        with tempfile.TemporaryDirectory() as folder:
-            self.assertGreater(reading_licences.collect(folder, distribution), 20)
-            with open(os.path.join(folder, "language-data", "LICENSE"), encoding="utf-8") as source:
-                self.assertIn("Apache License", source.read())
 
 
 if __name__ == "__main__":

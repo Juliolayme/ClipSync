@@ -34,16 +34,10 @@ android {
     }
 }
 
-/** What Tesseract knows about Vietnamese letters, the same file as in the desktop app, and the licences. */
+/** What Tesseract knows about Vietnamese letters, the same file as in the desktop app. */
 abstract class CollectAssets extends DefaultTask {
     @InputFile
     abstract RegularFileProperty getLanguage()
-
-    @InputFile
-    abstract RegularFileProperty getApache()
-
-    @InputDirectory
-    abstract DirectoryProperty getLicences()
 
     @OutputDirectory
     abstract DirectoryProperty getFolder()
@@ -56,11 +50,6 @@ abstract class CollectAssets extends DefaultTask {
         files.sync {
             into folder
             from(language) { into "reading" }
-            from(licences) { into "reading/licences" }
-            from(apache) {
-                into "reading/licences"
-                rename { "apache-2.0.txt" }
-            }
         }
     }
 }
@@ -68,8 +57,6 @@ abstract class CollectAssets extends DefaultTask {
 def desktop = file("$rootDir/../../../ClipCascade_Desktop/src/tessdata")
 def assets = tasks.register("collectAssets", CollectAssets) {
     language = new File(desktop, "vie.traineddata")
-    apache = new File(desktop, "LICENSE")
-    licences = file("licences")
 }
 androidComponents {
     onVariants(selector().all()) { variant ->
