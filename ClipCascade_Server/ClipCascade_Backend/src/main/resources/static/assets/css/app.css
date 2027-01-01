@@ -634,7 +634,8 @@ dialog form > .notice { margin-top: 16px; }
 
 /* ---- Motion: only what the graphics chip moves by itself ---- */
 @media (prefers-reduced-motion: no-preference) {
-  .btn, .segmented button, .tabs a, .menu-panel button, .menu-panel a { transition: background-color 120ms ease, color 120ms ease, transform 180ms ease; }
+  /* Not their colours: in a closed menu those would wait and change only once it is open. */
+  .btn { transition: transform 180ms ease; }
   .btn:active:not(:disabled), .tabs a:active .icon { transform: scale(.96); }
   .icon { transition: transform 250ms ease; }
   .segmented::before, .share-tabs::before, .tabs::before { transition: transform 450ms var(--spring); }
