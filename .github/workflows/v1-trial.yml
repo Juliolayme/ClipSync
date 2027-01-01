@@ -127,7 +127,7 @@ jobs:
           cp ClipCascade_Desktop/src/tessdata/LICENSE "$phone/apache-2.0.txt"
           # The same texts have to be inside the phone's app.
           for text in README.txt leptonica.txt apache-2.0.txt; do
-            unzip -p "$kit/ClipCascade.apk" "assets/reading/licences/$text" | cmp - "$phone/$text"
+            unzip -p "$kit/ClipCascade.apk" "assets/reading/licences/$text" | cmp - <(tr -d '\r' < "$phone/$text")  # Git on Windows adds \r.
           done
           jlink --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.zipfs,jdk.management,jdk.localedata,jdk.charsets,jdk.net \
             --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$kit/May chu/runtime"
