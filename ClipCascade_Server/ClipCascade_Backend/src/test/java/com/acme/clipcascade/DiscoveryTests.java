@@ -163,7 +163,7 @@ class DiscoveryTests {
         assertEquals(ids[0], ids[1]);
     }
 
-    /** Trial 3.12.0: somebody started the jar without start-server.bat and looked for both in the apps. */
+    /** Trial 3.12.0: somebody started the jar without start-server.bat and looked for them in the apps. */
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     void saysAtTheStartWhatIsOffAndHowToSwitchItOn(CapturedOutput output) throws Exception {
@@ -171,18 +171,20 @@ class DiscoveryTests {
             assertEquals(DiscoveryService.State.OFF, server.getBean(DiscoveryService.class).state());
         }
         List<String> said = output.toString().lines().filter(line -> line.contains("start-server.bat")).toList();
-        assertEquals(2, said.size(), String.join("\n", said));
+        assertEquals(3, said.size(), String.join("\n", said));
         assertTrue(said.get(0).contains("Share is off") && said.get(0).contains("CC_SHARE_ENABLED=true"), said.get(0));
-        assertTrue(said.get(1).contains("cannot find this server") && said.get(1).contains("CC_DISCOVERY_ENABLED=true"), said.get(1));
-        try (ConfigurableApplicationContext server = start("--CC_SHARE_ENABLED=true", "--CC_DISCOVERY_ENABLED=true",
+        assertTrue(said.get(1).contains("Links") && said.get(1).contains("CC_LINKS_ENABLED=true"), said.get(1));
+        assertTrue(said.get(2).contains("cannot find this server") && said.get(2).contains("CC_DISCOVERY_ENABLED=true"), said.get(2));
+        try (ConfigurableApplicationContext server = start("--CC_SHARE_ENABLED=true", "--CC_LINKS_ENABLED=true", "--CC_DISCOVERY_ENABLED=true",
                 "--CC_DISCOVERY_PORT=" + freeUdpPort())) {
             assertEquals(DiscoveryService.State.ON, server.getBean(DiscoveryService.class).state());
         }
         // Nothing to do behind a proxy, where it has to be off.
-        try (ConfigurableApplicationContext server = start("--CC_SHARE_ENABLED=true", "--CC_TRUSTED_PROXIES=172.18.0.2")) {
+        try (ConfigurableApplicationContext server = start("--CC_SHARE_ENABLED=true", "--CC_HELD_FILES_ACCOUNT_MiB=0", "--CC_TRUSTED_PROXIES=172.18.0.2")) {
             assertEquals(DiscoveryService.State.BEHIND_PROXY, server.getBean(DiscoveryService.class).state());
         }
-        assertEquals(2, output.toString().lines().filter(line -> line.contains("start-server.bat")).count());
+        assertEquals(3, output.toString().lines().filter(line -> line.contains("start-server.bat")).count());
+        assertEquals(1, output.toString().lines().filter(line -> line.contains("keeps no files for devices that are off")).count());
     }
 
     /** Off as always, or with settings that say that visitors can come from elsewhere or not at all. */

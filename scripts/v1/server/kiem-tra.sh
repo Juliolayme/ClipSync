@@ -57,6 +57,9 @@ elif [ "$trong" -lt 1300 ]; then
 fi
 if [ "${dia:-0}" -lt 4000 ]; then
   chan+=("Ổ đĩa còn ${dia:-0} MB. Cần ít nhất 4.000 MB.")
+elif [ "$dia" -lt 16000 ] && [ ! -f /opt/clipcascade/cau-hinh.env ]; then
+  # Mức đặt sẵn là 10 GB, xem CC_HELD_FILES_TOTAL_GiB trong cau-hinh.mau.
+  luu_y+=("Ổ đĩa còn $dia MB. Máy chủ có thể giữ tới 10 GB tệp chờ máy tắt và tệp của link, và luôn chừa lại ít nhất 1 GB. Sau khi cài, nên giảm CC_HELD_FILES_TOTAL_GiB trong cấu hình.")
 fi
 
 # --- Các cổng ---------------------------------------------------------------

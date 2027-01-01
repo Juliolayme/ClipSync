@@ -42,6 +42,8 @@ import com.acme.clipcascade.service.CaptchaService;
 import com.acme.clipcascade.service.DiscoveryService;
 import com.acme.clipcascade.service.DonationService;
 import com.acme.clipcascade.service.FacadeUserService;
+import com.acme.clipcascade.service.HeldFiles;
+import com.acme.clipcascade.service.HeldLinks;
 import com.acme.clipcascade.service.SessionService;
 import com.acme.clipcascade.service.UpdateCheckService;
 import com.acme.clipcascade.service.UserInfoService;
@@ -95,6 +97,8 @@ public class ClipCascadeController {
     private final AccountKeys accountKeys;
     private final AccountKeyService accountKeyService;
     private final DiscoveryService discoveryService;
+    private final HeldFiles heldFiles;
+    private final HeldLinks heldLinks;
     private final boolean newAccountsHaveKeys;
 
     public ClipCascadeController(
@@ -114,6 +118,8 @@ public class ClipCascadeController {
             AccountKeys accountKeys,
             AccountKeyService accountKeyService,
             DiscoveryService discoveryService,
+            HeldFiles heldFiles,
+            HeldLinks heldLinks,
             @Value("${app.keys.new-accounts:false}") boolean newAccountsHaveKeys) {
 
         this.clipCascadeProperties = clipCascadeProperties;
@@ -132,6 +138,8 @@ public class ClipCascadeController {
         this.accountKeys = accountKeys;
         this.accountKeyService = accountKeyService;
         this.discoveryService = discoveryService;
+        this.heldFiles = heldFiles;
+        this.heldLinks = heldLinks;
         this.newAccountsHaveKeys = newAccountsHaveKeys;
     }
 
@@ -223,6 +231,8 @@ public class ClipCascadeController {
         }
         model.addAttribute("envVariables", clipCascadeProperties);
         model.addAttribute("shareEnabled", clipCascadeProperties.isShareEnabled());
+        model.addAttribute("heldEnabled", heldFiles.accountBytes() > 0);
+        model.addAttribute("linksEnabled", heldLinks.isOn());
         model.addAttribute("discovery", discoveryService.state().name());
         return "advance :: tools";
     }

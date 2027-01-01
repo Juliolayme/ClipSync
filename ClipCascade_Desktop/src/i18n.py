@@ -784,7 +784,8 @@ STRINGS = {
         "files_end.link_made": "The link is ready.",
         "files_end.link_old_server": "Update the server to make links.",
         "files_end.link_off": (
-            "Links are switched off on this server. Whoever runs it can switch them on with CC_LINKS_ENABLED=true."
+            "Links are switched off on this server. If it is your computer at home, start it again with start-server.bat. "
+            "Otherwise, whoever runs it can set CC_LINKS_ENABLED=true."
         ),
         "files_end.link_too_large": "Too large. A link on this server takes up to {limit}.",
         "files_end.link_http": (
@@ -1908,7 +1909,8 @@ STRINGS = {
         "files_end.link_made": "Link đã sẵn sàng.",
         "files_end.link_old_server": "Hãy cập nhật máy chủ để tạo được link.",
         "files_end.link_off": (
-            "Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng CC_LINKS_ENABLED=true."
+            "Máy chủ này chưa bật link. Nếu đó là máy tính ở nhà bạn, hãy mở lại máy chủ bằng start-server.bat. "
+            "Nếu không, người quản lý máy chủ đặt CC_LINKS_ENABLED=true."
         ),
         "files_end.link_too_large": "Tệp quá lớn. Mỗi link trên máy chủ này chứa tối đa {limit}.",
         "files_end.link_http": (

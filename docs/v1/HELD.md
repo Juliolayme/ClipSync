@@ -75,7 +75,7 @@ The sender of a `device` parcel can open its note too, and so can show what is w
 | `CC_HELD_FILES_ACCOUNT_MiB` | 2048 | How much may lie there for one account, all kinds together. 0 switches everything here off |
 | `CC_HELD_FILES_TOTAL_GiB` | 20 | For the whole server |
 | `CC_HELD_FILES_DIR` | `./held-files` | Beside the database, never in it, and never in a backup |
-| `CC_LINKS_ENABLED` | false | Links of both kinds, because they are open to people without an account. `start-server.bat` and the kit for Lightsail set it |
+| `CC_LINKS_ENABLED` | false | Links of both kinds, because they are open to people without an account. `start-server.bat` and the kit for Lightsail set it. While it is off the server says so in its log at the start, and on the page of the administrator |
 
 The server never lets the disk get fuller than to 1 GiB or 5 % of it free, whichever is more. Traffic counts in `TrafficBudget`: what comes in and what goes out, once each, for the account (for an `inbox` the account of the link). Only what really came or went counts, when its request is over; until then nothing else may use what it could still need. `HEAD` for records is refused with 405. `CC_FILE_RELAY_DAILY_MiB` = 0 switches off this too, since nothing may pass.
 
@@ -272,7 +272,7 @@ Both go on by themselves for 10 minutes when the network breaks, then with a but
 | H28 the traffic is used up while receiving, once | Hôm nay đã hết mức truyền qua máy chủ. Máy chủ vẫn giữ tệp, tệp sẽ tự về sau. (Month: Tháng này …) | Today's traffic through the server is used up. The server still has the files. They come later. (This month's …) |
 | L1 | Ai có link này đều tải được. Chỉ gửi cho người bạn muốn. | Anybody with this link can download. Send it only to people you mean to have it. |
 | L2 | Người khác chưa mở được link từ máy chủ này, vì địa chỉ của nó là `http://`. Link cần máy chủ có HTTPS. | Others cannot open links from this server yet, because its address is `http://`. Links need a server with HTTPS. |
-| L3 | Máy chủ này chưa bật link. Người quản lý máy chủ bật bằng `CC_LINKS_ENABLED=true`. | Links are switched off on this server. Whoever runs it can switch them on with `CC_LINKS_ENABLED=true`. |
+| L3 | Máy chủ này chưa bật link. Nếu đó là máy tính ở nhà bạn, hãy mở lại máy chủ bằng `start-server.bat`. Nếu không, người quản lý máy chủ đặt `CC_LINKS_ENABLED=true`. | Links are switched off on this server. If it is your computer at home, start it again with `start-server.bat`. Otherwise, whoever runs it can set `CC_LINKS_ENABLED=true`. |
 | L4 page | Link này không còn dùng được. Có thể đã hết hạn, hết lượt tải, hoặc người gửi đã xóa. | This link no longer works. It may have expired, have no downloads left, or have been deleted by the sender. |
 | L5 page | Link thiếu phần sau dấu `#`, nên không mở được tệp. Hãy chép lại cả link. | The part of the link after `#` is missing, so the files cannot be opened. Copy the whole link again. |
 | L6 page | Hãy mở link này bằng https. Trình duyệt chỉ mở được tệp mã hóa trên trang HTTPS. Địa chỉ này là `http://`. Hãy hỏi người đưa link địa chỉ bắt đầu bằng https. | Open this link with https. Browsers open encrypted files only on HTTPS pages. This address is `http://`. Ask whoever gave you the link for an address that begins with https. |

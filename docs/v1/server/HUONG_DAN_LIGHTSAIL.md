@@ -4,6 +4,10 @@ Làm xong, máy tính và điện thoại của bạn dùng được ở bất c
 
 **Chưa kiểm tra:** những gì viết về trang web, nút bấm, giá và lượng truyền của Amazon là theo mình nhớ. Tên nút có thể khác. Bộ cài đã chạy thử trên máy Ubuntu của GitHub, chưa chạy trên Lightsail thật.
 
+**Chỉ cài từ bản 3.14.0 trở lên.** Máy chủ đến hết bản 3.13.0 có lỗi: người lạ gửi dữ liệu thật chậm, không cần tài khoản, cũng làm máy chủ ngừng trả lời mọi người. Ở nhà thì ít khi gặp, còn trên Internet thì phải chặn. Bản 3.14.0 đã chặn lỗi này. Xem số bản ở trang web: đăng nhập bằng `admin` rồi vào **Máy chủ**.
+
+**Chưa cần cài ngay.** Bước 1 đến bước 4 chỉ chuẩn bị và xem máy, không cài gì. Làm tới đó rồi dán kết quả vào chat. Khi bạn đồng ý cài thì mới làm tiếp bước 5.
+
 ## 1. Chuẩn bị
 
 - Máy Lightsail chạy **Ubuntu 22.04 hoặc 24.04**, 4 GB bộ nhớ.
@@ -50,7 +54,7 @@ Lệnh này chỉ xem, không đổi gì. Kết quả không có mật khẩu n�
 
 | Kết luận | Làm gì tiếp |
 |---|---|
-| Cài được ngay | Sang bước 5 |
+| Cài được ngay | Dán kết quả vào chat. Khi đã quyết định cài thì sang bước 5 |
 | Phải đi chung với máy chủ web đang có | Xem mục "Máy đã có website" ở dưới |
 | Chưa cài được | Xem lý do ngay bên dưới câu đó |
 

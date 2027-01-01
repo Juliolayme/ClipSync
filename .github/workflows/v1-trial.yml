@@ -5,7 +5,7 @@ name: V1 trial kit
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3]
+    branches: [feat/v1-app, feat/next3, feat/kit-3140]
     paths:
       - "docs/v1/trial/**"
       - "scripts/v1/trial/**"
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERSIONS_JSON: '{"release":"3.13.0","android":"3.13.0","windows":"3.13.0","linux_gui":"3.13.0","linux_non_gui":"3.13.0","macos":"3.13.0","server":"3.13.0"}'
+  VERSIONS_JSON: '{"release":"3.14.0","android":"3.14.0","windows":"3.14.0","linux_gui":"3.14.0","linux_non_gui":"3.14.0","macos":"3.14.0","server":"3.14.0"}'
 
 jobs:
   jar:
@@ -113,7 +113,7 @@ jobs:
           python -m PyInstaller ClipCascade_win.spec --noconfirm
       - name: Put the kit together
         run: |
-          kit="kit/ClipCascade-dung-thu-3.13.0"
+          kit="kit/ClipCascade-dung-thu-3.14.0"
           mkdir -p "$kit/May chu"
           cp ClipCascade_Desktop/src/dist/ClipCascade.exe "$kit/"
           cp parts/trial-apk/ClipCascade.apk "$kit/"
@@ -130,7 +130,7 @@ jobs:
           CLIPCASCADE_NO_PAUSE: "1"
         run: |
           # A copy, so that the database made here is not shipped.
-          Copy-Item -Recurse "kit/ClipCascade-dung-thu-3.13.0" "$env:RUNNER_TEMP/thu app"
+          Copy-Item -Recurse "kit/ClipCascade-dung-thu-3.14.0" "$env:RUNNER_TEMP/thu app"
           $home1 = "$env:RUNNER_TEMP/thu app/May chu"
           $server = Start-Process -FilePath "$home1/start-server.bat" -PassThru -RedirectStandardOutput server.log -RedirectStandardError server.err
           try {
@@ -158,12 +158,12 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           mkdir -p "$RUNNER_TEMP/app"
-          cp kit/ClipCascade-dung-thu-3.13.0/ClipCascade.exe "$RUNNER_TEMP/app/"
+          cp kit/ClipCascade-dung-thu-3.14.0/ClipCascade.exe "$RUNNER_TEMP/app/"
           python ClipCascade_Desktop/src/packaging/win_smoke_test.py "$RUNNER_TEMP/app/ClipCascade.exe" "$RUNNER_TEMP/screens"
-          sha256sum kit/ClipCascade-dung-thu-3.13.0/ClipCascade.exe kit/ClipCascade-dung-thu-3.13.0/ClipCascade.apk
+          sha256sum kit/ClipCascade-dung-thu-3.14.0/ClipCascade.exe kit/ClipCascade-dung-thu-3.14.0/ClipCascade.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: ClipCascade-dung-thu-3.13.0
+          name: ClipCascade-dung-thu-3.14.0
           path: kit
           retention-days: 30
           if-no-files-found: error

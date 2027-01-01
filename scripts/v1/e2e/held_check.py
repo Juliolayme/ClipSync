@@ -1,5 +1,5 @@
 """Files that the server keeps while a device is off (docs/v1/HELD.md): the real server, real desktop apps, the phone's own
-code without a phone, version 3.12.0 beside them, and what can go wrong on the way there and back.
+code without a phone, versions 3.12.0 and 3.13.0 beside them, and what can go wrong on the way there and back.
 
 "An" is always a real app with its windows. On Linux "Bình" is a second one, and the phone's code (phone/Phone.kt) is there
 too. On Windows, where two apps would share the screen, Bình is the app's own code without a window (keys_device.py).
@@ -24,7 +24,7 @@ import keys_reference
 
 PASSWORD, NEXT = "Mat-khau-2026-moi", "Con-meo-den-2027"
 AN, BINH, CU, PLAIN = "Máy của An", "Máy của Bình", "Máy bản cũ", "Máy không mã hóa"
-BEFORE = "75ba8e3"  # Version 3.12.0.
+BEFORE = {"3.12.0": "75ba8e3", "3.13.0": "267cef0"}  # Apps that know nothing of this.
 SLOW = 12 * MIB  # Bytes per second, so that something can happen in the middle.
 
 report = Report(f"Files that the server keeps, {'Windows' if WINDOWS else 'Linux'}")
@@ -458,16 +458,18 @@ def large(sender, receiver):
             f"down {seconds_down:.0f} s, {1500 / seconds_down:.0f} MiB/s, {down}")
 
 
-def older_app():
-    old = Device("held-old", server.url, account, password, CU, clipboard=False, tree=code_of(BEFORE, "3.12.0"))
-    others.append(old)
-    NAMES[old] = CU
-    old.start()
-    straight(an, old)
-    old.quit()
-    found = wait(lambda: next((found for found in that_are_off(an) if found["name"] == CU), None), "it to be off", 30)
-    assert found["held"] is False, found
-    ended(an, hold(an, old, small()), "held_cannot_take", 15)
+def older_apps():
+    for version, commit in BEFORE.items():
+        name = f"{CU} {version}"
+        old = Device(f"held-old-{version}", server.url, account, password, name, clipboard=False, tree=code_of(commit, version))
+        others.append(old)
+        NAMES[old] = name
+        old.start()
+        straight(an, old)
+        old.quit()
+        found = wait(lambda: next((found for found in that_are_off(an) if found["name"] == name), None), "it to be off", 30)
+        assert found["held"] is False, found
+        ended(an, hold(an, old, small()), "held_cannot_take", 15)
     return "files go directly; when it is off it cannot be chosen, and the server says so too"
 
 
@@ -736,7 +738,7 @@ def main():
             check("Cancelled", cancelled, some)
             check("Receiving is switched off", receiving_is_off, some[:2])
             check("1.5 GB, and no room for more", large, some)
-            check("With version 3.12.0 beside", older_app)
+            check("With versions 3.12.0 and 3.13.0 beside", older_apps)
             check("Without encryption", without_encryption)
             check("Switched off on the server", switched_off)
             check("What waited when it was switched off", nothing_waits_for_ever)

@@ -193,12 +193,13 @@ class WebPagesTests {
                 "relay-usage-output", "server-time-output", "websocket-stats-output")) {
             assertTrue(fragment.body().contains("id=\"" + id + "\""), id);
         }
-        // As after a plain java -jar: both are off, and the page says how to switch them on.
-        for (String needed : List.of("data-i18n=\"server.offShare\"", "CC_SHARE_ENABLED=true", "data-i18n=\"server.offFinding\"",
+        // As after a plain java -jar: all of them are off, and the page says how to switch them on.
+        for (String needed : List.of("data-i18n=\"server.offShare\"", "CC_SHARE_ENABLED=true",
+                "data-i18n=\"server.offLinks\"", "CC_LINKS_ENABLED=true", "data-i18n=\"server.offFinding\"",
                 "CC_DISCOVERY_ENABLED=true", "start-server.bat")) {
             assertTrue(fragment.body().contains(needed), needed);
         }
-        for (String other : List.of("offFindingProxy", "offFindingHere", "offFindingFailed")) {
+        for (String other : List.of("offHeld", "offFindingProxy", "offFindingHere", "offFindingFailed")) {
             assertFalse(fragment.body().contains(other), other);
         }
         assertTrue(fragment.body().contains("signupEnabled="), "server settings must be shown");

@@ -2,7 +2,7 @@ name: V1 server and web
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/hold, feat/links-last]
+    branches: [feat/v1-app, feat/next3, feat/kit-3140]
     paths:
       - "ClipCascade_Server/**"
       - "ClipCascade_Mobile/src/BinaryProtocol.js"
@@ -90,8 +90,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { version: 3.13.0, commit: 267cef0 }
           - { version: 3.12.0, commit: 2fd60f4 }
           - { version: 3.11.0, commit: 90a2c39 }
+          - { version: 3.10.0, commit: 4924ee4 }
     steps:
       - uses: actions/checkout@v4
         with:

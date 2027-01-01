@@ -183,7 +183,8 @@ class Server:
             time.sleep(3)
 
     def log(self):
-        return (self.folder / "server.log").read_text(encoding="utf-8", errors="replace")
+        log = self.folder / "server.log"
+        return log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(not started)\n"
 
     def settings_of(self, username):
         """Salt and rounds of an account with a key of its own; None for others."""

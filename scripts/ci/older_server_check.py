@@ -115,7 +115,10 @@ def main():
             need(binh.signed_in() and phone.signed_in() and binh.sign_in(keys.fast_form(BINH)),
                  "back on the older server binh notices nothing")
             need(not lan.sign_in(keys.fast_form(LAN)) and not lan.sign_in(keys.fast_form(NEW)),
-                 "an app of that time cannot sign lan in")
+                 "an app from before the keys cannot sign lan in")
+            knows_keys = "json" in requests.get(URL + "/sign-in-parameters", params={"username": "lan"}).headers.get("Content-Type", "")
+            need(lan.sign_in(keys.proof(stretched)) == knows_keys,
+                 "one that knows them can" if knows_keys else "and neither can a newer one, because this server does not know them")
             need(admin.send("PUT", "/admin/update-user-password",
                             {"username": "lan", "newPassword": keys.fast_form(LATER)}).ok
                  and lan.sign_in(keys.fast_form(LATER)), "until the administrator sets a new password")
