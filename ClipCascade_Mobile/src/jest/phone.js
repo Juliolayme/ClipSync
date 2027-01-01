@@ -19,6 +19,7 @@ const phone = {
   pendingShare: null,
   finishedSends: {},
   files: {}, // uri → bytes
+  links: {}, // see FileSharing below
   folders: {}, // uri → {name, size, files, leftOut}, or why it cannot be read
   history: {index: null, texts: {}, images: {}, kept: null, cleared: 0},
   snippets: null, // the encrypted list
@@ -140,6 +141,19 @@ NativeModules.FileSharing = {
   }),
   stopCounting: jest.fn(),
   sendFolder: jest.fn(async () => {}),
+  hold: jest.fn(async () => {}),
+  holdFolder: jest.fn(async () => {}),
+  lookAtHeld: jest.fn(),
+  // Links. phone.links: id → what others get
+  linkFiles: jest.fn(async () => 'link-id'),
+  linkFolder: jest.fn(async () => 'link-id'),
+  makeReceiveLink: jest.fn(async () => 'inbox-id'),
+  linkAddress: jest.fn(async id => phone.links[id] ?? null),
+  removeLink: jest.fn(),
+  removeAllLinks: jest.fn(),
+  linksSeen: jest.fn(),
+  answerRequest: jest.fn(),
+  forgetReceiveLinks: jest.fn(async () => {}),
   openFolder: jest.fn(async () => {}),
   forget: jest.fn(),
   cancel: jest.fn(),

@@ -40,7 +40,19 @@ internal class AndroidFiles(context: Context) {
         }
         if (size <= 0) size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: throw IOException("No file")
         if (size < 0) size = count(uri)
-        return OfferedFile(FileNames.outgoing(name ?: uri.lastPathSegment.orEmpty()), size)
+        return OfferedFile(FileNames.outgoing(name ?: nameInPath(uri) ?: uri.lastPathSegment.orEmpty()), size)
+    }
+
+    /** Before Android 10 the phone's own list of files names only pictures, music and films, but it tells where all of them are. */
+    private fun nameInPath(uri: Uri): String? {
+        if (uri.authority != MediaStore.AUTHORITY) return null
+        return try {
+            resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { row ->
+                if (row.moveToFirst()) row.getString(0)?.substringAfterLast('/') else null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun count(uri: Uri): Long = open(uri).use { input ->

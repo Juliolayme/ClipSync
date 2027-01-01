@@ -68,6 +68,7 @@ main() {
   dc pull -q 2>/dev/null || bao "Không tải được Java hoặc Caddy mới, dùng tiếp bản đang có."
   if [ $goi_day_du -eq 1 ]; then chep_chuong_trinh "$NGUON" "$GOC" || dung "Không chép được. Chạy: sudo $GOC/cai-dat.sh"; fi
   install -m 644 "$jar" "$GOC/.server.jar.moi" && mv -f "$GOC/.server.jar.moi" "$GOC/server.jar" || dung "Không chép được. Chạy: sudo $GOC/cai-dat.sh"
+  tao_thu_muc || dung "Không tạo được thư mục trong $GOC. Chạy: sudo $GOC/cai-dat.sh"
   dc up -d --force-recreate --remove-orphans
   if cho_khoe && cho_https 60; then
     # Ảnh Java và Caddy cũ không còn ai dùng thì bỏ, để không đầy ổ đĩa.

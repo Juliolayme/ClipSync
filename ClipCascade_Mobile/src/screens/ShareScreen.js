@@ -115,7 +115,7 @@ function WaitingContent({content}) {
   if (!content) return null;
   return (
     <Banner title={t('pair.waitingTitle')} action={<TextButton label={t('pair.waitingDrop')} onPress={dropWaiting} />}>
-      <Body numberOfLines={3} ellipsizeMode="middle">{content.files ? describeFiles(content.files, t) : content.text}</Body>
+      <Body numberOfLines={3}>{content.files ? describeFiles(content.files, t) : content.text}</Body>
     </Banner>
   );
 }
@@ -135,7 +135,7 @@ function OtherServer({server}) {
   );
 }
 
-function Start({share, tab, onTab, canScan, plain, notify}) {
+function Start({share, tab, onTab, canScan, plain, links, notify}) {
   const t = useT();
   const {notice, waiting} = share;
   const tabs = [['mine', t('pair.tabMine')], ...(canScan ? [['scan', t('pair.tabScan')]] : []), ['enter', t('pair.tabEnter')]];
@@ -150,6 +150,7 @@ function Start({share, tab, onTab, canScan, plain, notify}) {
         {tab === 'enter' ? <EnterCode /> : <MyCode share={share} notify={notify} />}
       </Card>
       {plain && <Small style={styles.gap}>{t('pair.plainServer')}</Small>}
+      {links}
     </Screen>
   );
 }
@@ -266,7 +267,7 @@ function FilesItem({item}) {
     .catch(() => Alert.alert(t('files.openFailedTitle'), `${place}\n\n${t('files.openFailedText')}`));
   return (
     <View style={[styles.item, {borderTopColor: theme.border}]}>
-      <Body numberOfLines={2} ellipsizeMode="middle" style={styles.strong}>{what}</Body>
+      <Body style={styles.strong}>{what}</Body>
       {!list && files.length > 1 && files.slice(0, SHOWN_NAMES).map((file, index) => (
         <Small key={index} numberOfLines={1} ellipsizeMode="middle">{`${file.name} · ${formatBytes(file.size, language)}`}</Small>
       ))}
@@ -408,8 +409,9 @@ function Ended({share, notify}) {
 }
 
 // plain: the server's address is http://, which browsers do not let encrypt.
+// links: the way to the links of the account.
 // back: gets a function while the button Back belongs to this screen.
-export default function ShareScreen({canScan, plain, notify, back}) {
+export default function ShareScreen({canScan, plain, links, notify, back}) {
   const t = useT();
   const share = useShare();
   const [tab, setTab] = useState('mine');
@@ -481,6 +483,7 @@ export default function ShareScreen({canScan, plain, notify, back}) {
       onTab={name => { if (name === 'scan') setScanning(true); else setTab(name); }}
       canScan={canScan}
       plain={plain}
+      links={links}
       notify={notify}
     />
   );

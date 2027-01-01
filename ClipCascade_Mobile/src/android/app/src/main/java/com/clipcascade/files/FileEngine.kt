@@ -61,6 +61,9 @@ internal class FileEngine(
         /** What another device says about pinned items (PinSync.js). Called in order and while the engine is locked. */
         fun pins(from: String, body: JsonObject) = Unit
 
+        /** The server may have files for this phone, or other devices are there now (held/HeldFiles.kt). Called while the engine is locked. */
+        fun lookAtHeld() = Unit
+
         /** The connection to the server has seen too many devices and has to be made anew. */
         fun renew() = Unit
     }
@@ -110,7 +113,7 @@ internal class FileEngine(
             put("version", 1)
             put("name", name)
             put("kind", "android")
-            put("features", if (seals) "${Feature.ALL} ${Feature.PINS}" else Feature.ALL)
+            put("features", if (seals) Feature.SEALED else Feature.ALL)
             line?.let { put("session", it.name) }
         }.toString())
     }
@@ -151,7 +154,9 @@ internal class FileEngine(
                     tellEnds()
                     startNext()
                     changed()
+                    host.lookAtHeld()
                 }
+                "HELD" -> host.lookAtHeld()
                 "MESSAGE" -> message(frame.text("from") ?: return, frame["body"] as? JsonObject ?: return)
                 "GONE" -> running.filter { it.peer.id == frame.text("id") && it.needsServer }
                     .forEach { if (it.relayed) cut(it) else it.end(Outcome.GONE) }
@@ -621,6 +626,7 @@ internal class FileEngine(
 
     private fun describe(transfer: Transfer) = buildJsonObject {
         put("id", transfer.id.toString())
+        put("since", transfer.since)
         put("outgoing", transfer.outgoing)
         put("device", transfer.peer.name)
         put("name", transfer.name)

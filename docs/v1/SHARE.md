@@ -125,7 +125,7 @@ With `CC_FILE_RELAY_DAILY_MiB` = 0 the relay is off, and nobody is told to wait 
 
 Tomcat answers pings by itself, so `ShareUpgradeHandler` takes the place of its own handler, knows all bytes and frames, and `settleAll()` looks at them every second.
 
-Pages, scripts and pictures (`PublicPagesFilter`): without a sign-in 64 MiB for each address, as much again every 2 hours, then 429. Scripts and styles carry a hash in their name and stay in the browser.
+Pages, scripts and pictures (`PublicPagesFilter`): without a sign-in 72 MiB for each address, as much again every 2 hours, then 429. Scripts and styles carry a hash in their name and stay in the browser.
 
 This is no wall: somebody with many addresses, or who only sends and never asks, still costs traffic. The guide for Lightsail says so.
 
@@ -141,9 +141,32 @@ does not take one of them in 15 s is closed. Each piece that gets out is a sign 
 
 ### Pings that nobody reads the answers to
 
-Tomcat writes the answer to a ping on the thread that read it, one of 200 for the whole server, and waits when the visitor does not read. 240 such sockets from six addresses once stopped everything for 30 s
+Tomcat writes the answer to a ping on the thread that read it, one of 400 for the whole server (200 then), and waits when the visitor does not read. 240 such sockets from six addresses once stopped everything for 30 s
 (`ShareAttackTests`). Now at most 96 of these threads read here at one moment, 8 for one address; whoever finds none is read 100 ms later without keeping a thread. Virtual threads would not help with
 Java 21: Tomcat 10.1 waits in `Object.wait()`, which keeps the thread underneath, and there are 256 of those at most.
+
+### Slow visitors
+
+Tomcat also keeps a thread while a body is on its way, and while somebody does not read an answer. 200 sockets that sent one byte a second, without a login, once stopped the whole server
+for as long as they liked (`SlowVisitorsTests`): with `POST /login`, with uploads that were refused, because Tomcat reads the rest of those too, even with `GET /health`. A time limit alone only
+makes them come back.
+
+`SlowVisitors` stands between Tomcat's connections and everything else, so no body is read past it. Of the 400 threads
+
+- 200 are **places** for those who can make the server wait: everybody whose body is read, and everybody without a sign-in who asks for a page, a script or a picture. A place is kept until
+  the answer is out. An address gets as many places as are free for all others: 100 when nobody else is there, never all.
+  With IPv6 a whole /48 is one address here, because a line at home often has 256 networks of /64, and a rented server more. Usually a place is needed for some milliseconds, so
+  thousands of people behind the address of a mobile network do not notice. Without a place: 503 with `Retry-After`, and the connection is closed before anything is read or a session made;
+- 96 are for the Share page, see above, and 64 for the records of files that the server keeps (HELD.md);
+- 40 are always free, for those who are signed in and only ask, and for everything that goes over a WebSocket. Those need no place.
+  Any cookie passes for a sign-in at this point, so what a stranger can get without a place has to fit on its way unread: at most 20 short answers for a connection, and a host with a name of more than 253 letters is refused.
+
+A body has 60 s, and beyond that as long as it needs at 4 KiB a second. Then the connection is cut. Extensions and trailers of a chunked body are refused, because time is only looked at between two pieces. What nobody wants is still read for 10 s and up to 9 MiB, so that an app which is sending hears why it was refused.
+
+Behind Caddy, nginx and Traefik as the templates set them up most of this never reaches the server: nginx passes on only whole bodies, Caddy waits for the first 64 KiB. Addresses are found as everywhere else (`IpAddressResolver`).
+
+Checked, and nothing is done about it: a head that never ends and a connection that is only open keep no thread, but one of 8,192 connections, for a minute after the last byte. About ten addresses that
+have nothing else to do can still take all places together.
 
 ## Handshake (the server must not be able to read or swap anything)
 

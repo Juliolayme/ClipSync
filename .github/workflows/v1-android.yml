@@ -21,8 +21,10 @@ on:
       - "docs/v1/find_vectors.json"
       - "docs/v1/keys_vectors.json"
       - "docs/v1/pins_vectors.json"
+      - "docs/v1/held_vectors.json"
       - "docs/v1/common_passwords.txt"
       - "ClipCascade_Desktop/src/tests/keys_reference.py"
+      - "ClipCascade_Desktop/src/tests/held_reference.py"
       - "ClipCascade_Desktop/src/tests/fake_key_server.py"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/share-core.js"
       - "ClipCascade_Server/ClipCascade_Backend/src/main/resources/static/assets/js/qr.js"
@@ -151,6 +153,7 @@ jobs:
           {"android": "Android 16, breaks and folders", "api": 36, "part": "files"},
           {"android": "Android 9, breaks and folders", "api": 28, "part": "files"},
           {"android": "Android 14, the real computer", "api": 34, "part": "computer"},
+          {"android": "Android 9, links", "api": 28, "part": "links"},
           {"android": "Android 14, the whole computer", "api": 34, "part": "pair"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
           {"android": "Android 11", "api": 30, "part": "short"}

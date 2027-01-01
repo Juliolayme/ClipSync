@@ -64,8 +64,8 @@ def _check(report):
     time.sleep(1)
     report["window_still_open"] = panel.is_open
     # What an account with a key of its own needs besides: the curve, and the list of common passwords.
-    public, box = crypto.seal_box_v2(bytes(32), crypto.b64u(crypto._raw_public_key(
-        crypto._curve().generate(curve="P-256"))), crypto.box_content_v2({
+    public, box = crypto.seal_box_v2(bytes(32), crypto.b64u(crypto.raw_public_key(
+        crypto.curve().generate(curve="P-256"))), crypto.box_content_v2({
             "username": "lan", "accountKey": keys.b64u(bytes(32)), "accountKeyId": keys.key_id(bytes(32))}))
     report["own_key"] = len(public) == 87 and bool(box) and keys.refuse_new_password("Matkhau123456") == "common"
     service.stop()

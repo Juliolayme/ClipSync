@@ -55,6 +55,8 @@ if [ "\$1" = stop ]; then
 fi
 # The Share tab needs a server that offers it, and room for large files in between.
 if [[ "$PART" = share* ]]; then export CC_SHARE_ENABLED=true CC_FILE_RELAY_LIMIT_MiB=2000; fi
+# The same for links. Share stays off there, because the app has to show them without it.
+if [[ "$PART" = computer || "$PART" = links ]]; then export CC_LINKS_ENABLED=true; fi
 # Blocked names stay blocked for as long as the walk needs to look at them.
 CC_ADMIN_INITIAL_PASSWORD="$PASSWORD" CC_LOCK_TIMEOUT_SECONDS=600 nohup java -jar "$(realpath "$SERVER_JAR")" >>"$(realpath "$OUT")/server.log" 2>&1 &
 echo \$! >pid

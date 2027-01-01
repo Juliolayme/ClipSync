@@ -1,7 +1,8 @@
-"""One more computer of the user, without a window: the present app's own code for signing in, both transports, files and
-moving an account. Unlike device.py it knows accounts with a key of their own (docs/v1/KEYS.md).
+"""One more computer of the user, without a window: the present app's own code for signing in, both transports, files, those
+that the server keeps, and moving an account. Unlike device.py it knows accounts with a key of their own (docs/v1/KEYS.md),
+and stays signed in from one start to the next.
 
-Started by keys_check.py, which talks to it like to the probe inside a real app.
+Started by harness.KeyDevice, which talks to it like to the probe inside a real app.
 """
 import json
 import logging
@@ -21,6 +22,7 @@ from account.sign_in import CANCELLED, OLDER_WAY, Question, SignIn  # noqa: E402
 from clipboard.clipboard_manager import ClipboardManager  # noqa: E402
 from core.config import Config  # noqa: E402
 from files.service import FileService  # noqa: E402
+from held.service import HeldService  # noqa: E402
 from p2p.p2p_manager import P2PManager  # noqa: E402
 from stomp_ws.stomp_manager import STOMPManager  # noqa: E402
 from utils.cipher_manager import CipherManager  # noqa: E402
@@ -55,7 +57,8 @@ class Computer:
     def __init__(self):
         self.config = Config(str(Path(options["folder"]).parent / "DATA"))
         self.config.data.update(
-            device_name=options["name"], receive_files=True, default_file_download_location=options["folder"])
+            device_name=options["name"], receive_files=True, default_file_download_location=options["folder"],
+            cipher_enabled=options["encrypted"], use_keyring=False)
         self.requests = RequestManager(self.config)
         self.transport = self.service = self.flow = self.password = None
         self.files_started = False
@@ -63,9 +66,7 @@ class Computer:
 
     def _renew(self):
         """As after a fresh start of the app: everything that runs belongs to one login."""
-        if self.files_started:
-            self.service.stop()
-            self.files_started = False
+        self._stop_files()
         if self.transport is not None:
             self.transport.disconnect()
             self.transport.wait_until_closed()
@@ -76,6 +77,18 @@ class Computer:
         self.transport.on_stopped = self._stopped
         self.mover = Mover(self.config, self.requests, self._take_over)
         self.service = FileService(self.config, on_other_key=UnreadableNotice(NotificationManager(self.config)).tell)
+        self.held = HeldService(self.config, self.service)
+
+    def _stop_files(self):
+        if self.files_started:
+            self.held.stop()
+            self.service.stop()
+            self.files_started = False
+
+    def stop(self):
+        self._stop_files()
+        self.transport.disconnect()
+        self.transport.wait_until_closed()
 
     def _stopped(self):
         self.service.end_all("signed_out")
@@ -101,6 +114,13 @@ class Computer:
         self.flow = SignIn(self.config, self.requests, self.password)
         return self._go_on(self.flow.start())
 
+    def come_back(self, request):
+        """What the app does at its start with a login that is saved."""
+        if not self.config.load():
+            raise RuntimeError("no login is saved")
+        self._renew()
+        return self._connect()
+
     def answer(self, request):
         return self._go_on(self.flow.answer(request["value"]))
 
@@ -119,12 +139,17 @@ class Computer:
                 self.config.data["hashed_password"] = CipherManager(self.config).hash_password(self.password)
         if result is not None:
             return {"failure": result.kind}
+        self.config.save(commit_storage=True)
+        return self._connect()
+
+    def _connect(self):
         self.config.data["csrf_token"] = self.requests.get_csrf_token()
         connected, message = self.transport.connect()
         if not connected:
             return {"failure": f"not connected: {message}"}
         self.transport.is_login_phase = False
         self.service.start()
+        self.held.start()
         self.files_started = True
         return {"signed_in": True}
 
@@ -142,15 +167,13 @@ computer = Computer()
 
 
 def quit_(_, request):
-    if computer.files_started:
-        computer.service.stop()
-    computer.transport.disconnect()
-    computer.transport.wait_until_closed()
+    computer.stop()
     done.set()
 
 
 probe.start({
     "sign_in": lambda _, request: computer.sign_in(request),
+    "come_back": lambda _, request: computer.come_back(request),
     "answer": lambda _, request: computer.answer(request),
     "move": lambda _, request: computer.mover.move(request["current"], request["new"]),
     "ask_again": lambda _, request: computer.mover.ask_again(),

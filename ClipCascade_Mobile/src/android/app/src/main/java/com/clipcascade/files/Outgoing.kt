@@ -450,23 +450,6 @@ internal class Outgoing(
         }
     }
 
-    private fun <T> reading(action: () -> T): T = try {
-        action()
-    } catch (error: Exception) {
-        throw Failure(Outcome.UNREADABLE, error)
-    }
-
-    /** Some files come in small pieces; full records are faster. */
-    private fun InputStream.fill(target: ByteArray, offset: Int, length: Int): Int {
-        var count = 0
-        while (count < length) {
-            val read = read(target, offset + count, length - count)
-            if (read < 0) break
-            count += read
-        }
-        return count
-    }
-
     private companion object {
         /** What a file in a list costs on the way through the server beside its content. */
         const val LISTED_FILE_COST = 128L

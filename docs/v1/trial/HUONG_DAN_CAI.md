@@ -1,12 +1,12 @@
-# Cài ClipCascade bản dùng thử 3.13.0
+# Cài ClipCascade bản dùng thử 3.14.0
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử nên Windows và Android sẽ cảnh báo khi cài. Các bước dưới đây nói rõ bấm gì lúc đó.
 
-Đang dùng bản 3.12.0 thì đọc phần "Cập nhật" ngay dưới đây. Cài lần đầu thì đi thẳng tới bước 1.
+Đang dùng bản 3.10.0 đến 3.13.0 thì đọc phần "Cập nhật" ngay dưới đây. Cài lần đầu thì đi thẳng tới bước 1.
 
-## Cập nhật từ bản 3.12.0
+## Cập nhật từ bản 3.10.0 đến 3.13.0
 
-Bản này thay cả máy chủ, app Windows và app Android. Lịch sử, mẫu câu, cài đặt và lần đăng nhập vẫn còn. Các bản cũ hơn cũng làm như vậy.
+Cần thay cả ba: máy chủ trước, rồi app Windows, rồi app Android. Lịch sử, mẫu câu, cài đặt và lần đăng nhập vẫn còn, không máy nào phải đăng nhập lại.
 
 1. Đóng cửa sổ máy chủ. Đổi tên thư mục `May chu` cũ thành `May chu cu` và giữ lại. Đây là bản sao lưu của bạn.
 2. Giải nén gói mới. Chép thư mục `database` từ `May chu cu` vào thư mục `May chu` mới. Nếu bạn từng chạy thẳng tệp `.jar`, `database` có thể nằm ở thư mục khác. Hãy lấy thư mục có ngày sửa mới nhất.
@@ -14,13 +14,16 @@ Bản này thay cả máy chủ, app Windows và app Android. Lịch sử, mẫu
 4. Ở máy tính, bấm chuột phải vào biểu tượng ClipCascade cạnh đồng hồ, chọn **Thoát**. Đổi tên `ClipCascade.exe` cũ thành `ClipCascade cu.exe`, chép tệp mới vào đúng thư mục đó rồi mở lên.
 5. Mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật.
 
-Mục bạn đã ghim trên từng máy sẽ có trên mọi máy sau khi cập nhật. Mục nào không muốn vậy thì bỏ ghim trước.
+Chưa kịp thay hết cũng không sao: bản cũ và bản mới vẫn chép dán và gửi tệp cho nhau được. Phần mới chỉ chạy khi máy chủ và các máy liên quan đều có bản 3.14.0.
 
-**Muốn quay lại bản 3.12.0:**
+Từ bản 3.12.0 trở xuống: mục bạn đã ghim trên từng máy sẽ có trên mọi máy sau khi cập nhật. Mục nào không muốn vậy thì bỏ ghim trước.
 
-1. Đóng cửa sổ máy chủ mới, rồi chạy **start-server.bat** trong `May chu cu`. Mật khẩu là mật khẩu lúc bạn cập nhật.
-2. Trên máy tính, thoát app, xóa `ClipCascade.exe` mới và đổi tên tệp cũ về như trước. Lịch sử vẫn còn.
-3. Trên điện thoại cứ để bản mới, nó vẫn dùng được với máy chủ cũ. Muốn về bản cũ thì phải gỡ app, và lịch sử, mẫu câu trên điện thoại sẽ mất.
+**Muốn quay lại bản cũ:**
+
+1. Hủy những tệp đang chờ máy tắt và xóa các link, vì máy chủ cũ không biết giữ chúng.
+2. Đóng cửa sổ máy chủ mới, rồi chạy **start-server.bat** trong `May chu cu`. Mật khẩu là mật khẩu lúc bạn cập nhật.
+3. Trên máy tính, thoát app, xóa `ClipCascade.exe` mới và đổi tên tệp cũ về như trước. Lịch sử vẫn còn.
+4. Trên điện thoại cứ để bản mới, nó vẫn dùng được với máy chủ cũ. Muốn về bản cũ thì phải gỡ app, và lịch sử, mẫu câu trên điện thoại sẽ mất.
 
 Đã chuyển sang khóa mới thì đọc thêm phần "Khóa mới" trước khi quay lại.
 
@@ -40,7 +43,7 @@ Mục bạn đã ghim trên từng máy sẽ có trên mọi máy sau khi cập 
 3. Khi tường lửa hỏi, chọn mạng **Private** rồi **Allow access**. Một lần này là đủ, kể cả cho việc app tự tìm máy chủ.
 4. Giữ cửa sổ màu đen mở. Cửa sổ này ghi các địa chỉ để dùng ở bước sau.
 
-Luôn mở máy chủ bằng **start-server.bat**, đừng chạy thẳng tệp `.jar`. Tệp `.bat` bật thêm tab **Chia sẻ**, việc app tự tìm máy chủ và cho chép ảnh tới 20 MB. Chạy thẳng tệp `.jar` thì thiếu các phần đó, và bạn có thể không thấy tài khoản cũ.
+Luôn mở máy chủ bằng **start-server.bat**, đừng chạy thẳng tệp `.jar`. Tệp `.bat` bật thêm tab **Chia sẻ**, link tải và link nhận tệp, việc app tự tìm máy chủ, và cho chép ảnh tới 20 MB. Chạy thẳng tệp `.jar` thì thiếu các phần đó, và bạn có thể không thấy tài khoản cũ.
 
 ## 2. Đổi mật khẩu lần đầu
 
@@ -81,7 +84,7 @@ App có thể hỏi **Đăng nhập theo cách cũ?** khi bạn dùng tên này 
 - Máy đang tắt sẽ nhận sau, khi nó và một máy có mục đó cùng có mạng.
 - Mục ghi **Chỉ trên máy này** không bao giờ được gửi đi. Chữ dài hơn khoảng 1 MB và ảnh lớn hơn 10 MB cũng chỉ ghim được trên máy đó.
 - Muốn tắt: trên máy tính, bỏ chọn **Đồng bộ mục đã ghim** ở khay. Trên điện thoại, mục này nằm ở phần lịch sử trong **Cài đặt**.
-- Mọi máy cần bản 3.13.0. Tài khoản đang tắt mã hóa thì không đồng bộ mục ghim.
+- Mọi máy cần bản 3.13.0 trở lên. Tài khoản đang tắt mã hóa thì không đồng bộ mục ghim.
 
 ## Lấy chữ từ ảnh, chỉ có trên máy tính Windows
 
@@ -104,6 +107,38 @@ Luôn kiểm tra lại số tiền, số điện thoại và tên. Ảnh đượ
 - Cùng Wi-Fi thì tệp đi thẳng, không giới hạn dung lượng. Khác mạng thì tệp đi qua máy chủ, tối đa 100 MB mỗi lần gửi.
 - Gửi giữa hai máy Windows, tường lửa có thể hỏi một lần. Chọn mạng **Private** rồi **Allow access**.
 
+## Gửi khi máy kia đang tắt
+
+Mở **Gửi tệp…** như bình thường. Dưới các máy đang bật có thêm phần **Đang tắt, máy chủ giữ giúp tối đa 24 giờ**. Chọn một máy ở đó, chọn tệp rồi bấm **Gửi**.
+
+- Tệp được mã hóa trên máy bạn rồi mới gửi lên. Máy chủ không đọc được, và xóa ngay khi máy kia nhận xong.
+- Máy kia bật lên và có mạng thì tệp tự về. Sau 24 giờ mà chưa bật thì máy chủ xóa tệp và báo cho bạn.
+- Đổi ý thì bấm **Hủy gửi** ở dòng đang chờ.
+- Máy vừa mất mạng có thể mất tới 3 phút mới hiện là đang tắt.
+- Máy nhận phải có bản 3.14.0, đang bật mã hóa, và đã mở app ít nhất một lần sau khi cập nhật.
+- Máy chủ cũng phải đang chạy. Máy chủ nằm trên máy tính ở nhà mà máy tính đó tắt hẳn thì không có gì giữ tệp giúp bạn.
+- Mỗi tài khoản gửi chờ được tối đa 2 GB. Tệp nằm trong `May chu\held-files`.
+
+## Link cho người không cài app
+
+**Chú ý:** người khác chỉ mở được link khi máy chủ có địa chỉ `https://`, ví dụ trên Lightsail. Với máy chủ ở nhà, bạn chỉ thử được ngay trên máy tính đang chạy máy chủ, khi app trên đó đăng nhập vào `http://localhost:8080`. Trên điện thoại, app sẽ nói rõ lý do chưa tạo được link.
+
+**Link tải, để đưa tệp cho người khác:**
+
+1. Mở **Gửi tệp…**, chọn **Tạo link tải…**, chọn tệp hoặc thư mục rồi bấm **Tiếp**.
+2. Chọn link dùng được bao lâu và tải được mấy lần, rồi bấm **Tạo link**.
+3. Khi link sẵn sàng, bấm **Xem link**, rồi **Sao chép link** và gửi cho người kia. Họ mở bằng trình duyệt và bấm **Tải về**.
+
+**Link nhận, để người khác gửi tệp cho bạn:**
+
+1. Ở khay chọn **Link của tôi…**, rồi bấm **Tạo link nhận tệp…**.
+2. Chọn thời hạn và dung lượng, bấm **Tạo link** rồi gửi link đó đi.
+3. Khi có người gửi, app báo **Có người gửi tệp cho bạn**. Mở **Gửi tệp…**, xem tên và dung lượng, rồi bấm **Nhận** hoặc **Không nhận**. Chưa bấm thì chưa có gì về máy.
+
+- Ai có link đều dùng được, nên chỉ gửi cho đúng người. Muốn dừng sớm thì mở **Link của tôi…** và bấm **Xóa**.
+- Trên điện thoại, **Link của tôi** nằm ở màn hình **Gửi tệp** và ở tab **Chia sẻ**.
+- Đừng mở tệp lạ từ người bạn không biết.
+
 ## Tạm dừng, mẫu câu và làm sạch link
 
 - **Tạm dừng:** trên máy tính, bấm chuột phải vào biểu tượng ở khay rồi chọn **Tạm dừng**. Trên điện thoại, khi đồng bộ đang chạy, bấm **Tạm dừng đồng bộ** ở màn hình chính. Chọn 5, 15, 30 phút hoặc đến khi bật lại. Trong lúc đó app không tự đọc và không tự gửi gì. Thứ bạn tự bấm gửi và tệp đang gửi vẫn đi. Nội dung từ máy khác tới nằm trong lịch sử. Bấm **Tiếp tục đồng bộ** để bật lại sớm.
@@ -125,8 +160,12 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 | Điện thoại báo không tìm thấy máy chủ | Kiểm tra hai máy cùng Wi-Fi, cửa sổ máy chủ còn mở và tường lửa đã cho phép mạng Private |
 | App không tự thấy máy chủ | Máy chủ phải được mở bằng **start-server.bat**, vì tệp này mới bật việc tự tìm. Vài bộ phát Wi-Fi và Wi-Fi dành cho khách không cho các máy tìm nhau. Gõ tay địa chỉ là được |
 | App báo **Máy chủ này đang tắt Chia sẻ** | Đóng cửa sổ máy chủ, bấm đúp **start-server.bat** trong thư mục `May chu`, rồi bấm **Kiểm tra lại**. Máy chủ mở bằng cách khác thì cần đặt `CC_SHARE_ENABLED=true` |
+| App báo máy chủ chưa bật link | Cũng làm như dòng trên. Máy chủ mở bằng cách khác thì cần đặt `CC_LINKS_ENABLED=true` |
+| App báo link cần máy chủ có HTTPS | Máy chủ ở nhà chưa có địa chỉ `https://`. Xem phần "Link cho người không cài app" |
+| Máy đang tắt có trong danh sách nhưng không chọn được | Mở máy đó, cập nhật app lên 3.14.0, bật mã hóa rồi để app kết nối một lần |
+| Gửi cho máy đang tắt mà tệp không tới | Máy kia đã đăng xuất hoặc đổi mật khẩu thì máy chủ xóa tệp, app của bạn có báo. Gửi lại |
 | Bấm **Nhận** trên trình duyệt mà chưa thấy tệp | Trình duyệt đang hỏi chỗ lưu. Chọn chỗ lưu trong cửa sổ đó. Nếu lỡ đóng cửa sổ, bấm **Nhận** lần nữa hoặc bấm **Lưu vào mục tải xuống** |
-| App báo sai mật khẩu dù gõ đúng | Tài khoản có thể đã chuyển sang khóa mới mà máy này còn bản cũ. Cập nhật app lên 3.13.0, đừng gõ lại nhiều lần |
+| App báo sai mật khẩu dù gõ đúng | Tài khoản có thể đã chuyển sang khóa mới mà máy này còn bản cũ. Cập nhật app lên 3.14.0, đừng gõ lại nhiều lần |
 | Điện thoại báo **Đã bị đăng xuất** | Bấm **Đăng nhập lại**, đăng nhập rồi bấm **Bật đồng bộ**. Đăng nhập bằng cách quét mã thì đồng bộ tự chạy |
 | App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt việc tự tìm máy chủ, thì đăng xuất rồi đăng nhập lại |
 | Đăng nhập được nhưng không nhận gì | Đăng xuất rồi đăng nhập lại trên máy đó. Tài khoản chưa chuyển sang khóa mới thì mục Mã hóa cũng phải giống nhau trên mọi máy |
@@ -150,7 +189,7 @@ App không bao giờ tự chuyển. Bạn chưa bấm thì mọi thứ như cũ.
 
 **Cách làm:**
 
-1. Kiểm tra mọi máy đã có bản 3.13.0. Trên máy tính, số bản nằm ở khay, trong **Trợ giúp**. Trên điện thoại, nó nằm ở cuối **Cài đặt**.
+1. Kiểm tra mọi máy đã có bản 3.13.0 trở lên. Trên máy tính, số bản nằm ở khay, trong **Trợ giúp**. Trên điện thoại, nó nằm ở cuối **Cài đặt**.
 2. Sao lưu: đóng cửa sổ máy chủ, chép thư mục `May chu\database` sang chỗ khác, ví dụ `D:\ClipCascade\database truoc khoa moi`. Ghi lại mật khẩu đang dùng. Rồi chạy lại **start-server.bat**.
 3. Trên máy tính, chọn **Chuyển sang khóa mới…** ở khay. Gõ mật khẩu hiện tại và mật khẩu mới, hoặc bấm **Tạo mật khẩu giúp mình**. Ghi mật khẩu mới ra giấy rồi bấm **Chuyển ngay**.
 4. Trên điện thoại, bấm **Đăng nhập lại**. Dễ nhất là quét mã: trên máy tính chọn **Thêm điện thoại…**, trên điện thoại bấm **Quét mã**.
@@ -164,7 +203,7 @@ Lỡ gõ mật khẩu mới vào một app bản cũ thì cập nhật app đó,
 2. Chạy **start-server.bat**. Mật khẩu là mật khẩu cũ.
 3. Đăng nhập lại trên từng máy bằng mật khẩu cũ. App sẽ hỏi có đăng nhập theo cách cũ không, bạn bấm **Vẫn đăng nhập**.
 
-Muốn quay hẳn về bản 3.12.0 thì làm theo phần "Muốn quay lại bản 3.12.0" ở đầu trang. Thư mục `May chu cu` còn tài khoản với mật khẩu cũ, và mọi máy phải đăng nhập lại bằng mật khẩu đó.
+Muốn quay hẳn về bản cũ thì làm theo phần "Muốn quay lại bản cũ" ở đầu trang. Thư mục `May chu cu` còn tài khoản với mật khẩu cũ, và mọi máy phải đăng nhập lại bằng mật khẩu đó.
 
 Đã chuyển rồi mà mất một máy thì hãy đổi mật khẩu trên trang web. Mọi máy phải đăng nhập lại và tài khoản có khóa mới, nên máy bị mất không đọc được gì thêm.
 
@@ -172,10 +211,10 @@ Muốn quay hẳn về bản 3.12.0 thì làm theo phần "Muốn quay lại b�
 
 - Địa chỉ `http://` chỉ nên dùng trong mạng nhà bạn. Muốn dùng ngoài Internet thì cần một máy chủ có địa chỉ `https://`, ví dụ máy thuê trên Lightsail.
 - Địa chỉ của máy chủ trong Wi-Fi đôi khi đổi, hay gặp sau khi khởi động lại bộ phát. App đã đăng nhập sẽ tự tìm lại đúng máy chủ đó, thường trong vòng một phút, không phải làm gì.
-- Nếu có người giúp bạn mở máy chủ này ra Internet, nhắc họ tắt việc tự tìm máy chủ: đặt `CC_DISCOVERY_ENABLED=false` trước khi chạy **start-server.bat**.
+- Đừng mở máy chủ bản 3.13.0 trở xuống ra Internet, vì người lạ làm treo được. Từ bản 3.14.0 lỗi này đã được chặn. Khi có người giúp bạn mở máy chủ ra Internet, nhắc họ tắt việc tự tìm máy chủ: đặt `CC_DISCOVERY_ENABLED=false` trước khi chạy **start-server.bat**.
 - Tệp `May chu\database\server_key.pem` là chìa khóa để các app nhận ra máy chủ của bạn. Giữ nó cùng thư mục `database`, đừng gửi cho ai.
 - Mỗi lần bật lại máy tính, bấm đúp **start-server.bat** trước. App nào đang mở sẽ tự nối lại, không phải nhập lại mật khẩu.
-- Muốn giữ một bản sao lưu thì đóng cửa sổ máy chủ rồi chép thư mục `May chu\database`. Khi dùng lại bản đó, mật khẩu cũng quay về lúc sao lưu. Máy bị mất sau lúc đó lại vào được, nên hãy đổi mật khẩu thêm một lần.
+- Muốn giữ một bản sao lưu thì đóng cửa sổ máy chủ rồi chép thư mục `May chu\database`. Thư mục `May chu\held-files` chỉ chứa tệp đang chờ máy tắt, không cần chép. Khi dùng lại bản đó, mật khẩu cũng quay về lúc sao lưu. Máy bị mất sau lúc đó lại vào được, nên hãy đổi mật khẩu thêm một lần.
 - Sau khi cập nhật app trên điện thoại, đồng bộ tự chạy lại. Với Android 11 trở xuống, bạn bấm vào thông báo **Đồng bộ đã dừng** để bật lại.
 - App báo khi có bản mới, nhưng không tự tải hay tự cài. Muốn tắt thì bỏ chọn **Báo khi có bản mới**: trên điện thoại ở **Cài đặt**, trên máy tính ở khay, vào **Trợ giúp** rồi chọn **Kiểm tra bản mới…**.
 - ClipCascade dựa trên dự án mã mở của Sathvik Rao, giấy phép GPL-3.0. Bản sao giấy phép nằm trong gói.

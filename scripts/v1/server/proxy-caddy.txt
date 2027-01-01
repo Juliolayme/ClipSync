@@ -3,6 +3,8 @@
 #   sudo docker network connect clipcascade TÊN-CONTAINER-CADDY
 __TEN_MIEN__ {
 	reverse_proxy 127.0.0.1:__CONG__ {
+		# Người gửi thật chậm giữ kết nối ở Caddy, không giữ luồng của máy chủ.
+		request_buffers 64KiB
 		header_up X-Forwarded-For {remote_host}
 		header_up -Forwarded
 		header_up -X-Forwarded-Prefix

@@ -36,7 +36,7 @@ jobs:
         run: |
           jar=ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar
           build() { (cd ClipCascade_Server/ClipCascade_Backend && ./mvnw -B -q -DskipTests package); }
-          export VERSIONS_JSON='{"server":"3.13.0"}'
+          export VERSIONS_JSON='{"server":"3.14.0"}'
           python3 .github/scripts/apply_app_version.py server
           build
           mkdir -p parts

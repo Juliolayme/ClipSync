@@ -7,6 +7,8 @@
 		protocols h1 h2
 		timeouts {
 			read_header 15s
+			# Một lần gửi lên hay tải về dài nhất là 120 giây, máy chủ tự dừng.
+			read_body 150s
 		}
 	}
 }
@@ -14,6 +16,8 @@
 {$CLIPCASCADE_TEN_MIEN} {
 	{$CLIPCASCADE_TLS}
 	reverse_proxy clipcascade:8080 {
+		# Người gửi thật chậm giữ kết nối ở Caddy, không giữ luồng của máy chủ.
+		request_buffers 64KiB
 		# Địa chỉ người gọi do Caddy ghi. Mọi thứ người gọi tự khai đều bỏ.
 		header_up X-Forwarded-For {remote_host}
 		header_up -Forwarded

@@ -1,6 +1,13 @@
 {
     email {$ACME_EMAIL}
     auto_https disable_redirects
+    servers {
+        timeouts {
+            read_header 15s
+            # The longest upload or download is 120 seconds. ClipCascade ends it by itself.
+            read_body 150s
+        }
+    }
 }
 
 http://{$DOMAIN} {
@@ -9,6 +16,8 @@ http://{$DOMAIN} {
 
 https://{$DOMAIN} {
     reverse_proxy clipcascade:8080 {
+        # Somebody who sends slowly keeps a connection here, and no thread of the server.
+        request_buffers 64KiB
         # ForwardedHeaderFilter must not trust spoofed RFC 7239 headers.
         header_up -Forwarded
         header_up -X-Forwarded-Prefix

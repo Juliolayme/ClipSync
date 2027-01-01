@@ -75,11 +75,16 @@ public final class KeyForms {
         return isSalt(text);
     }
 
+    /** So have the id of a device and that of a parcel. */
+    public static boolean isId(String text) {
+        return isSalt(text);
+    }
+
     public static String b64u(byte[] bytes) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private static byte[] bytes(String text) {
+    public static byte[] bytes(String text) {
         return Base64.getUrlDecoder().decode(text);
     }
 

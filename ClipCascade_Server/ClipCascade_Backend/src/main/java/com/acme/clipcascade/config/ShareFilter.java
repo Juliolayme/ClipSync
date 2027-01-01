@@ -13,7 +13,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpServletResponseWrapper;
 import jakarta.servlet.http.HttpUpgradeHandler;
 
 /**
@@ -30,17 +29,7 @@ class ShareFilter extends OncePerRequestFilter {
             response.setStatus(HttpServletResponse.SC_METHOD_NOT_ALLOWED);
             return;
         }
-        chain.doFilter(new WithOwnUpgrade(request), new HttpServletResponseWrapper(response) {
-            @Override
-            public void sendError(int status) {
-                setStatus(status);
-            }
-
-            @Override
-            public void sendError(int status, String message) {
-                setStatus(status);
-            }
-        });
+        chain.doFilter(new WithOwnUpgrade(request), new StatusOnly(response));
     }
 
     /** Puts {@link ShareUpgradeHandler} in the place of the one that Tomcat asks for. */

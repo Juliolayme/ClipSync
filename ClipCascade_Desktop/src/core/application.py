@@ -23,6 +23,8 @@ from files import present
 from files.panel import FilesPanel
 from files.service import FileService
 from finding import home_server, identity
+from held.link_book import LinkBook
+from held.service import HeldService
 from history.panel import HistoryPanel
 from history.present import pause_arrived
 from history.service import HistoryService
@@ -96,6 +98,7 @@ class Application:
         self.file_service = None
         self.files_panel = None
         self.pins = None
+        self.held = self.link_book = None
         self.link_service = None
         self.link_panel = None
         self.update_checker = None
@@ -246,12 +249,6 @@ class Application:
         for clipboard in clipboards:
             clipboard.history = self.history_service
 
-        def copy(kind, content, here=False):
-            # Only the transport in use knows about texts it just received.
-            for clipboard in clipboards:
-                clipboard.forget_received()
-            self._clipboard().copy_from_history(kind, content, here)
-
         def send(kind, content):
             return self.transport_manager.is_connected and self._clipboard().send_by_hand(kind, content)
 
@@ -260,8 +257,14 @@ class Application:
                 clipboard.update_history_monitor()
 
         self.history_panel = HistoryPanel(
-            self.history_service, copy, snippets=self.snippets, send=send, pause=self.pause)
+            self.history_service, self._copy, snippets=self.snippets, send=send, pause=self.pause)
         self.history_service.on_switched = switched
+
+    def _copy(self, kind, content, here=False):
+        # Only the transport in use knows about texts it just received.
+        for clipboard in self._clipboards():
+            clipboard.forget_received()
+        self._clipboard().copy_from_history(kind, content, here)
 
     def stop_history(self):
         for hotkey in (self.history_hotkey, self.plain_text_hotkey):
@@ -280,10 +283,18 @@ class Application:
         self.file_service = FileService(
             self.config, on_end=self._tell_file_transfer_ended,
             on_other_key=UnreadableNotice(NotificationManager(self.config)).tell)
-        self.files_panel = FilesPanel(self.file_service, open_location)
+        self.files_panel = FilesPanel(self.file_service, open_location, copy=self._copy_link)
         self.pins = PinSync(self.config, self.history_service, self.file_service, self.pause)
+        self.link_book = LinkBook(os.path.join(get_user_data_directory(), LINKS_FILE_NAME))
+        self.held = HeldService(
+            self.config, self.file_service, self.pause, self.link_book, on_request=self._tell_files_wait)
         self.file_service.start()
         self.pins.start()
+        self.held.start()
+
+    def _copy_link(self, link):
+        """It goes to the other devices of the person, but not past a server that could read what opens the files."""
+        self._copy("text", link, here=not self.file_service.encrypts)
 
     def _tell_file_transfer_ended(self, transfer):
         receiving = transfer["direction"] == "receive"
@@ -293,6 +304,10 @@ class Application:
         if notice is not None:
             NotificationManager(self.config).notify(
                 *notice, preference="download_notifications" if receiving and transfer["reason"] == "done" else None)
+
+    def _tell_files_wait(self, request):
+        """Somebody has sent them with a link from here."""
+        NotificationManager(self.config).notify(*present.request_notification(request), preference=None)
 
     def _end_file_transfers(self, reason="signed_out"):
         """With the login they belong to."""
@@ -307,6 +322,7 @@ class Application:
     def stop_files(self):
         if self.file_service is not None:
             self.pins.stop()
+            self.held.stop()
             self.file_service.stop()
             self.files_panel.close()
 
@@ -653,6 +669,8 @@ class Application:
             if self.config.data["accountKey"]:
                 self._get_ws_manager().wait_until_closed()  # No direct connection outlives the key.
             self.request_manager.logout()
+            if self.held is not None:
+                self.held.links.forget_inboxes()
             home_server.forget(self.config)
             self.config.data["hashed_password"] = None
             self.config.data["accountKey"] = self.config.data["accountKeyId"] = None
@@ -888,5 +906,7 @@ class Application:
             if self.history_service is not None:
                 self.history_service.close()
                 self.snippets.close()
+            if self.link_book is not None:
+                self.link_book.close()
             if self._starts_again:
                 self._start_again()
