@@ -527,7 +527,8 @@ class HeldLinksServerTests {
 
     private static Set<String> names(HttpResponse<?> answer) {
         Set<String> names = new TreeSet<>(answer.headers().map().keySet());
-        names.removeAll(Set.of("connection", "keep-alive"));
+        // They only say whether the connection goes on, and that depends on how soon the body came.
+        names.removeAll(Set.of("connection", "keep-alive", "transfer-encoding"));
         return names;
     }
 
