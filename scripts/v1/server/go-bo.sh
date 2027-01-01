@@ -34,7 +34,7 @@ main() {
   for t in "${TEP[@]}" server.jar; do rm -f "${GOC:?}/$t"; done
   rm -rf "${GOC:?}/caddy" "${BAN_TRUOC:?}" "${GOC:?}/.du-lieu-cu"
   if [ $xoa -eq 1 ]; then
-    rm -rf "${DU_LIEU:?}" "${SAO_LUU:?}"
+    rm -rf "${DU_LIEU:?}" "${TEP_GIU:?}" "${SAO_LUU:?}"
     rm -f "$CAU_HINH" "$GOC/.docker-do-bo-cai" "$GOC/.anh-do-bo-cai"
     rmdir "$GOC" 2>/dev/null || bao "Còn tệp không phải của bộ cài trong $GOC nên thư mục được giữ lại."
     bao "Đã gỡ và xóa hết dữ liệu."

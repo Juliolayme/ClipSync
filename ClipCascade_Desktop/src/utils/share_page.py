@@ -15,6 +15,12 @@ RETRY_SEC = 20
 TRIES = 3
 
 
+def server_address(url):
+    """Without a name and password that someone wrote in front of the host, or anything after the path."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')}"
+
+
 class SharePage:
     """`state`: "on", "off" (switched off on the server), "older" (this server does not know it),
     "newer" (this app is too old for it) or "unknown" (no answer that says so)."""
@@ -27,9 +33,7 @@ class SharePage:
 
     @property
     def address(self):
-        """Without a name and password that someone wrote in front of the host, or anything after the path."""
-        parts = urlsplit(self._config.data["server_url"])
-        return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')}{PAGE_URL}"
+        return server_address(self._config.data["server_url"]) + PAGE_URL
 
     def ask(self):
         """Find out again, in the background. Until then the last answer stays."""

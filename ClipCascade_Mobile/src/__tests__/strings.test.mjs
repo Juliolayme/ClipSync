@@ -47,7 +47,7 @@ test('every key used in the code exists', () => {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
     // Keys passed around before they are translated.
-    for (const match of source.matchAll(/'((?:common|tab|start|login|scan|link|pair|devices|signOut|sync|send|share|files|notify|history|clean|snippets|pause|settings|guide|update)\.[A-Za-z.]+)'/g)) {
+    for (const match of source.matchAll(/'((?:common|tab|start|login|scan|link|pair|devices|signOut|sync|send|share|links|files|notify|history|clean|snippets|pause|settings|guide|update)\.[A-Za-z.]+)'/g)) {
       if (!has(match[1])) missing.push(`${name}: ${match[1]}`);
     }
   }
@@ -65,6 +65,9 @@ test('keys built from a value exist for every value', () => {
     'share.phase.': ['waiting', 'asking', 'connecting'],
     'share.end.': ['signedOut', 'signedOutThere'],
     'login.error.': ['signedOut'],
+    'links.problem.': ['sync', 'server', 'off', 'links', 'plain'],
+    'links.receiveProblem.': ['tooMany', 'off', 'offline'],
+    'links.ended.': ['usedUp', 'expired', 'gone'],
     'devices.kind.': ['windows', 'mac', 'linux', 'android', 'computer'],
     'devices.unnamed.': ['windows', 'mac', 'linux', 'android', 'computer', 'unknown'],
     'devices.error.': ['connection', 'server', 'needsUpdate', 'signIn'],

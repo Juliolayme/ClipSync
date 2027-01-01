@@ -202,6 +202,7 @@ export default function HomeScreen({sync, onToggle, pause, onSignIn, protection,
         <Card title={t('share.homeTitle')}>
           {sharing.available && <Body muted>{t('share.homeText')}</Body>}
           {sharing.available && <Button label={t('share.title')} onPress={sharing.onOpen} />}
+          {sharing.waiting}
           <TransferList transfers={earlier} />
         </Card>
       )}

@@ -1,7 +1,7 @@
 package com.clipcascade.share
 
 import com.clipcascade.files.Failure
-import com.clipcascade.files.FileNames
+import com.clipcascade.files.FilePaths
 import com.clipcascade.files.Outcome
 import com.clipcascade.files.Part
 import com.clipcascade.files.Source
@@ -82,7 +82,11 @@ internal class ShareSaver(private val open: () -> Storage, private val total: Lo
     fun start(path: String) {
         if (isOver || part != null) throw Failure(Outcome.NOT_SAVED)
         // share-core.js has looked at them already. This is the last place where a bad one could do harm.
-        val parts = path.split('/').map { FileNames.received(it) ?: throw Failure(Outcome.NOT_SAVED) }
+        val parts = try {
+            path.split('/').map { FilePaths.Names().received(it) }
+        } catch (_: IllegalArgumentException) {
+            throw Failure(Outcome.NOT_SAVED)
+        }
         if (parts.size > MAX_PARTS) throw Failure(Outcome.NOT_SAVED)
         val place = storage ?: open().also {
             val free = it.freeBytes()

@@ -82,7 +82,7 @@ public class ShareWebSocketHandler extends AbstractWebSocketHandler implements S
     private static final long RELAY_ON_ITS_WAY = MAX_RELAY_FRAME_BYTES + (32 << 10);
 
     /**
-     * How many of the 200 threads that answer every request of this server may be busy here at one moment,
+     * How many of the 400 threads that answer every request of this server may be busy here at one moment,
      * and for one address. See ShareUpgradeHandler.
      */
     static final int READERS = 96;

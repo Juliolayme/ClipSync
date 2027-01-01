@@ -9,6 +9,8 @@ services:
       - --entrypoints.web.http.redirections.entrypoint.to=:${HTTPS_PORT:-443}
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
+      # The default of 60 seconds is too short for 1 MiB from a slow phone. ClipCascade ends uploads after 120.
+      - --entrypoints.websecure.transport.respondingtimeouts.readtimeout=150s
       - --providers.file.directory=/etc/traefik/dynamic
       - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Set ACME_EMAIL in .env}
       - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json

@@ -12,6 +12,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECFieldFp
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECPoint
+import java.security.spec.ECPrivateKeySpec
 import java.security.spec.ECPublicKeySpec
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
@@ -38,6 +39,9 @@ internal object ShareCrypto {
         /** 4, x, y */
         val publicKey: ByteArray = byteArrayOf(4) + coordinate(point.affineX) + coordinate(point.affineY)
 
+        /** For whoever has to keep it, see [keyPair]. */
+        val secretKey: ByteArray get() = coordinate(secret.s)
+
         /** The x-coordinate that both devices arrive at. */
         fun agree(theirs: ByteArray): ByteArray = KeyAgreement.getInstance("ECDH").run {
             init(secret)
@@ -47,21 +51,34 @@ internal object ShareCrypto {
 
         /** Throws for anything that is not on the curve, which could give away parts of the secret key. */
         private fun point(bytes: ByteArray): ECPoint {
-            if (bytes.size != PUBLIC_KEY_LENGTH || bytes[0].toInt() != 4) throw GeneralSecurityException("Not a public key")
-            val x = BigInteger(1, bytes.copyOfRange(1, 1 + COORDINATE))
-            val y = BigInteger(1, bytes.copyOfRange(1 + COORDINATE, PUBLIC_KEY_LENGTH))
+            val point = pointOf(bytes)
+            val (x, y) = point.affineX to point.affineY
             val curve = secret.params.curve
             val p = (curve.field as ECFieldFp).p
             val fits = x < p && y < p && (y * y - (x * x * x + curve.a * x + curve.b)).mod(p).signum() == 0
             if (!fits) throw GeneralSecurityException("Not on the curve")
-            return ECPoint(x, y)
+            return point
         }
     }
 
-    fun newKeyPair(): KeyPair = KeyPairGenerator.getInstance("EC").run {
+    private fun pointOf(bytes: ByteArray): ECPoint {
+        if (bytes.size != PUBLIC_KEY_LENGTH || bytes[0].toInt() != 4) throw GeneralSecurityException("Not a public key")
+        return ECPoint(BigInteger(1, bytes.copyOfRange(1, 1 + COORDINATE)), BigInteger(1, bytes.copyOfRange(1 + COORDINATE, PUBLIC_KEY_LENGTH)))
+    }
+
+    private fun newPair() = KeyPairGenerator.getInstance("EC").run {
         initialize(ECGenParameterSpec("secp256r1"))
         generateKeyPair()
-    }.let { KeyPair(it.private as ECPrivateKey, (it.public as ECPublicKey).w) }
+    }
+
+    fun newKeyPair(): KeyPair = newPair().let { KeyPair(it.private as ECPrivateKey, (it.public as ECPublicKey).w) }
+
+    /** One that was kept. */
+    fun keyPair(secretKey: ByteArray, publicKey: ByteArray): KeyPair {
+        val curve = (newPair().public as ECPublicKey).params
+        val secret = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, secretKey), curve)) as ECPrivateKey
+        return KeyPair(secret, pointOf(publicKey))
+    }
 
     private fun coordinate(value: BigInteger): ByteArray {
         val bytes = value.toByteArray() // Shorter with zeros in front, longer with a sign.

@@ -1,5 +1,6 @@
 package com.acme.clipcascade.controller;
 
+import java.util.HashMap;
 import java.util.Map;
 
 import org.springframework.http.CacheControl;
@@ -23,10 +24,11 @@ public class RefusedAnswers {
     static ResponseEntity<Map<String, Object>> answer(Refused refused) {
         ResponseEntity.BodyBuilder answer = ResponseEntity.status(refused.status()).cacheControl(CacheControl.noStore())
                 .contentType(MediaType.APPLICATION_JSON);
-        if (refused.minutes() == 0) {
-            return answer.body(Map.of("reason", refused.reason()));
+        if (refused.retryAfterSeconds() > 0) {
+            answer.header(HttpHeaders.RETRY_AFTER, String.valueOf(refused.retryAfterSeconds()));
         }
-        return answer.header(HttpHeaders.RETRY_AFTER, String.valueOf(60 * refused.minutes()))
-                .body(Map.of("reason", refused.reason(), "minutes", refused.minutes()));
+        Map<String, Object> body = new HashMap<>(refused.details());
+        body.put("reason", refused.reason());
+        return answer.body(body);
     }
 }

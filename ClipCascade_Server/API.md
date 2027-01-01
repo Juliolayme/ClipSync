@@ -26,6 +26,7 @@ a version number. Legacy JSON transfers remain supported.
 - [Signed-in devices](#signed-in-devices)
 - [Clipboard WebSocket protocols](#clipboard-websocket-protocols)
 - [Sending files between two devices](#sending-files-between-two-devices)
+- [Files for a device that is off](#files-for-a-device-that-is-off)
 - [Sharing with someone without an account](#sharing-with-someone-without-an-account)
 - [Finding a server at home](#finding-a-server-at-home)
 - [Clipboard payload encoding and encryption](#clipboard-payload-encoding-and-encryption)
@@ -321,6 +322,8 @@ except `claim` and `finish`, which require a header that web pages cannot send.
 | POST | `/device-links/{id}/claim`, `/device-links/{id}/finish`, `/device-links/{id}/leave` | For a phone without a session. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code). |
 | GET | `/share` | HTML page on which two devices pair with a code. The part of its address after `#` holds a secret that the server never receives. Without `CC_SHARE_ENABLED` it says that Share is switched off and how to switch it on. |
 | GET | `/share-info` | `{"version":1,"enabled":true,"stunUrl":"stun:…"}`; `{"version":1,"enabled":false,"stunUrl":""}` when it is switched off. With `refuses` and `minutes` when this address cannot connect. Older servers redirect to `/login`. See [Sharing with someone without an account](#sharing-with-someone-without-an-account). |
+| GET | `/get`, `/give` | HTML pages on which somebody without an account downloads files with a link, or sends some. The part of their address after `#` holds keys that the server never receives. Without `CC_LINKS_ENABLED` they say that this server does not offer it. |
+| GET, POST, PUT, DELETE | `/open/links/**`, `/open/inboxes/**` | What these two pages ask. See [Links for people without an account](#links-for-people-without-an-account). |
 | GET | `/server-identity?n={nonce}` | Proof of which server this is, for apps in the same home network: `{"id":"…","publicKey":"…","signature":"…"}`. Needs the header `X-ClipCascade-Find: 1`. `404` unless `CC_DISCOVERY_ENABLED=true` and the request comes straight from a home address to the address in its `Host`. See [Finding a server at home](#finding-a-server-at-home). |
 | GET | `/help` | Redirects to the configured project help URL. |
 | GET | `/donate` | Redirects to the donation URL when enabled, otherwise `/`. |
@@ -344,7 +347,13 @@ All routes here require a logged-in user, including the configuration endpoints.
 | GET | `/max-message-size` | `{"maxmessagesize":1.0}`; configured message size in MiB (example value). |
 | GET | `/donation-status` | `{"enabled":true}` or `{"enabled":false}`. |
 | GET | `/server-version` | `{"version":"..."}` for the running server. |
-| GET | `/file-sharing` | `{"version":1,"relayLimitBytes":104857600}` in both modes. `relayLimitBytes` is `0` when the server passes on no files and `-1` when there is no limit. Older servers answer `404`. See [Sending files between two devices](#sending-files-between-two-devices). |
+| GET | `/file-sharing` | `{"version":1,"relayLimitBytes":104857600,"held":{"accountBytes":2147483648,"linkBytes":1610612736,"inboxBytes":1610612736,"hours":24,"links":false}}` in both modes. `relayLimitBytes` is `0` when the server passes on no files and `-1` when there is no limit. Older servers answer `404`. See [Sending files between two devices](#sending-files-between-two-devices). `held` is about [files for a device that is off](#files-for-a-device-that-is-off): `accountBytes` is `0` when this server keeps none, and older servers leave `held` out. `links` is `true` when [links](#links-for-people-without-an-account) can be made. `linkBytes` is the largest `heldBytes` of a link to download, `inboxBytes` the largest `mostBytes` of a link to send with. |
+| GET, POST | `/held` | What waits for the calling device and what it has sent; announces a parcel. See [Files for a device that is off](#files-for-a-device-that-is-off) for this and the routes below it. |
+| PUT, GET | `/held/{id}/records/{n}` | Adds records to a parcel; reads them. |
+| POST | `/held/{id}/ready`, `/held/{id}/taken` | All records are there; what the receiver made of them. |
+| DELETE | `/held/{id}` | Takes back what the calling device has sent, or a link of the account. |
+| POST | `/inboxes` | JSON `{"id":"…","seconds":86400,"mostBytes":104857600}`; `201`. Makes a link with which others can send files to the calling device. See [Links for people without an account](#links-for-people-without-an-account). |
+| DELETE | `/inboxes/{id}` | Ends it, with everything that waits in it. |
 | GET | `/device-links` | `{"version":1,"contents":[1,2]}`: the kinds of box this server knows, only `1` when `contents` is missing. Older servers answer `404`. See [Signing in a phone with a code](#signing-in-a-phone-with-a-code) for this and the routes below it. |
 | POST | `/device-links` | JSON `{"verifier":"…","box":"…"}`; `201` with the id of a new link. |
 | GET, DELETE | `/device-links/{id}` | State of a link of the calling session; ends it. |
@@ -592,8 +601,9 @@ their own. The home page shows the list, and so do the official apps.
 | `name` | What the device calls itself, at most 64 characters, or empty. For a browser its product, such as `Chrome`. **It is text from another device:** never use it as markup. |
 | `kind` | `windows`, `mac`, `linux`, `android`, `computer` (a desktop app that has not said more yet), `browser`, or empty. |
 | `system` | Only for a browser: `windows`, `mac`, `linux`, `android`, `iphone`, `ipad`, `chromeos`, or empty. |
-| `connected` | Whether it has an open socket of any kind right now. |
+| `connected` | Whether it has an open socket of any kind right now. For a device with `held` only the one on `/filesharing` counts: a computer that goes to sleep closes nothing, and only there the server notices, after two to three minutes, that nobody answers. |
 | `current` | The device that asks. It comes first, then those that are connected, then the last used. |
+| `held` | `true` for an app that has once said `held` in the `features` of its `HELLO`: it can take [files that the server kept for it](#files-for-a-device-that-is-off). Missing for the others. |
 
 `lastUsedAt` is the last request or the end of its last socket, whichever is later. The server
 keeps the second one in memory only, so after a restart it can be too early until the device
@@ -615,6 +625,8 @@ need the CSRF token (`403` without). For each device that is signed out:
   that it has left;
 - a code for a phone that it was showing ends, also one that somebody has just said yes to. A phone
   that it let in earlier stays: it is a device of its own;
+- files that the server kept for it are deleted, and so are [those that it has sent](#files-for-a-device-that-is-off) and
+  nobody has taken yet. The devices that they were for are not told;
 - the user's other devices on `/filesharing` get `SIGNED_OUT`, so that files which go straight
   between two devices stop as well.
 
@@ -980,7 +992,7 @@ name, cuts it at 64 characters, and uses the kind when nothing is left.
 
 `HELLO` may carry `"features":"resume folders"`: up to ten words of small letters and digits for what
 an app can do beyond version 1. The server passes them on in `DEVICES` as they are, and leaves out
-the field when there are none or they look different.
+the field when there are none or they look different. The word `held` it also keeps for `/my-devices`.
 
 `HELLO` may also carry `"session"`, 16 bytes in base64url that the app makes anew for each connection. `DEVICES` gives it
 out beside `id`. The same name for a clipboard connection is the STOMP header `x-clipcascade-session` of `CONNECT` and
@@ -994,6 +1006,7 @@ out beside `id`. The same name for a clipboard connection is the STOMP header `x
 | `{"type":"MESSAGE","from":"<id>","body":<JSON>}` | Server → client | `from` is set by the server; one the sender wrote is dropped |
 | `{"type":"GONE","id":"<id>"}` | Server → client | The device a message or binary frame named is not there |
 | `{"type":"SIGNED_OUT","id":"<id>"}` | Server → client | The user has [signed this device out](#signed-in-devices). It comes before the `DEVICES` without it. End every transfer with it, direct ones too, and do not wait for it to come back |
+| `{"type":"HELD"}` | Server → client | Something has changed about files that are kept for this device or that it has sent: ask `GET /held` |
 | `{"type":"RELAY_REFUSED","transfer":"<uuid>","limitBytes":N,"usedUp":"transfer"}` | Server → client | Sent once when a transfer passes the limit; its later frames are dropped. `usedUp` is `day` or `month` when a [budget](#how-much-the-server-passes-on) is used up instead |
 
 A binary frame is `target ID (16 bytes) | transfer ID (16 bytes) | record`, at most 300 KiB in all.
@@ -1012,6 +1025,46 @@ The server ignores frames it does not understand. It closes the socket with:
 
 These connections are not counted as devices or online users. `CC_MAX_WS_CONNECTIONS_PER_USER`
 and `CC_MAX_WS_GLOBAL_CONNECTIONS` apply to them in both modes, counted apart from clipboard ones.
+
+## Files for a device that is off
+
+The server can keep files for a device that is signed in but not connected. The sending device seals them, so the server
+sees who sends, when, and how much, and nothing else. [HELD.md](../docs/v1/HELD.md) has the format, all routes with their
+answers and refusals, and what the apps do. In short:
+
+1. `POST /held` with an id that the sender makes up, the `id` of the receiver from `/my-devices`, a sealed note and the size.
+   The room for all of it is taken from now on.
+2. `PUT /held/{id}/records/{n}` with 1 to 8 whole records. The server answers with how many it has. `409` says the same when
+   `n` is another number, so a sender can always go on where the server is.
+3. `POST /held/{id}/ready`. The receiver gets `HELD` on `/filesharing`, or finds the parcel in `GET /held` when it connects.
+4. `GET /held/{id}/records/{n}?count=8`, then `POST /held/{id}/taken`. The content is deleted at once.
+
+Only the login that sent a parcel can add to it or delete it, and only the login that it is for can read it. Everybody else
+gets the answer for a parcel that is not there. A parcel is deleted 24 hours after `ready`, one that is not finished an hour
+after its last record, or 10 minutes after `POST /held` when none has come, and all of them when the login of the receiver
+ends. When the login of the sender is ended by another one or by a new password, what waits goes too; when a device signs
+itself out, it stays. The rows are in the table `held_parcels`, the content in
+`CC_HELD_FILES_DIR`. The two belong together, and what has no partner is deleted when the server starts and every minute.
+
+## Links for people without an account
+
+With `CC_LINKS_ENABLED=true` the same kind of parcel can be downloaded by whoever has a link, or be sent by them.
+[HELD.md, section 6](../docs/v1/HELD.md#6-links) has all routes with their answers and refusals, and `held-core.js` is the
+implementation of the pages. In short:
+
+- **To download:** `POST /held` with `"kind":"link"`, `seconds` and `downloads` instead of `to`, then as above. The link is
+  `/get#1,{id},{secret}`. The page reads `GET /open/links/{id}`, takes one download with `POST /open/links/{id}/downloads`,
+  fetches `GET /open/links/{id}/records/{n}?count=8` with the ticket from there in `X-Ticket`, and says
+  `DELETE /open/links/{id}/downloads` when it has everything.
+- **To send:** `POST /inboxes`. The link is `/give#1,{id},{public key}`. The page reads `GET /open/inboxes/{id}` and says
+  `POST /open/inboxes/{id}/parcels`; with the ticket from there follow `PUT …/parcels/{parcel}/records/{n}` and
+  `POST …/parcels/{parcel}/ready`. The device that made the link finds the parcel in `forMe` of `GET /held` as `"kind":"inbox"`.
+
+None of the public routes makes or reads a session. `Origin`, when it is there, must be this server. An id that is unknown,
+wrong or over is always the same `404` `{"reason":"gone"}`. An address may begin 60 downloads and uploads in 10 minutes and
+have four requests with content at a time. What is fetched and sent counts as traffic of the account that made the link. An
+inbox ends with the login that made it; a link to download stays until its time or its downloads are over, or somebody
+deletes it, and goes with the account.
 
 ## Sharing with someone without an account
 
@@ -1071,7 +1124,7 @@ who is signed in, `CC_SHARE_GUEST_RELAY_MiB` for a guest. A frame counts as 256 
 | `SIGNAL` frames of one room | 128 KiB in all, counted as received and as sent, also when guests are sent away. With `"stays"` on both sides as much again within 5 minutes, while the address has something left |
 | What one connection uses for anything that is not passed on: its own frames, pings with their answers, frames for nobody | 64 KiB, and as much again every 10 minutes; 64 bytes are added for each frame |
 | All of that and the `SIGNAL` frames of one address | 4 MiB, and as much again every 10 minutes; after 128 MiB in a day every 40 minutes. Then nothing new begins for a few minutes, pairs go on |
-| Request threads that read here at one moment | 96 of 200, 8 for one address; the others are read a moment later |
+| Request threads that read here at one moment | 96 of 400, 8 for one address; the others are read a moment later |
 | One piece of 16 KiB to a client | 15 seconds |
 | Without a room | 30 seconds |
 | Waiting for a slow client | From 512 KiB on the server stops reading from the other side, with many slow ones from 64 KiB on. Last resort: 8 MiB, and an eighth of the heap for everybody together, then whoever takes up most is closed |
@@ -1091,12 +1144,13 @@ The log gets only counts, every 10 minutes.
 
 Two budgets count for `/filesharing` and `/sharing` together, on top of the limit for each transfer or pair:
 `CC_FILE_RELAY_DAILY_MiB` for each account and day, and `CC_RELAY_MONTHLY_GiB` for the whole server and month, from midnight in `CC_TIME_ZONE`.
-Every binary frame counts twice, as received and as sent. The sums are written to the table `relay_usage` once a minute and when
+Every binary frame counts twice, as received and as sent. Files for a device that is off count once when they come and once
+when they go; their receiver is refused only after it has fetched them twice. The sums are written to the table `relay_usage` once a minute and when
 the server stops. The month also has what goes over `/sharing` without being relayed. Direct transfers need none of this and go on when a budget is used up.
 
 ### Pages and files for everybody
 
-Without a sign-in one address loads 64 MiB of pages, scripts and pictures, and as much again every two hours. After that `429` with
+Without a sign-in one address loads 72 MiB of pages, scripts and pictures, and as much again every two hours. After that `429` with
 `Retry-After` answers. Scripts and styles that a page names with a hash are kept by browsers for good, pictures for a month,
 everything else is asked for again and answered with `304`.
 
@@ -1613,6 +1667,10 @@ Client-relevant server settings (defaults from this tree):
 | `CC_SHARE_GUEST_RELAY_MiB` | `0` | How much the server passes on for two guests of the Share page; `0` nothing, `-1` unlimited |
 | `CC_FILE_RELAY_DAILY_MiB` | `2048` | How much the server passes on for one account in a day, both modes; `0` nothing, `-1` unlimited |
 | `CC_RELAY_MONTHLY_GiB` | `0` | The same for the whole server in a month; `0` unlimited |
+| `CC_HELD_FILES_ACCOUNT_MiB` | `2048` | How much the server keeps for one account, [for devices that are off](#files-for-a-device-that-is-off); `0` off |
+| `CC_HELD_FILES_TOTAL_GiB` | `20` | The same for everybody together. 1 GiB or 5 % of the disk always stay free |
+| `CC_HELD_FILES_DIR` | `./held-files` | Where they lie. Not for backups, and not for two servers |
+| `CC_LINKS_ENABLED` | `false` | [Links](#links-for-people-without-an-account) to download files and to send some, for people without an account; browsers need HTTPS for them |
 | `CC_TIME_ZONE` | empty | Where these days and months begin, like `Asia/Ho_Chi_Minh`; empty is the time zone of the server |
 | `CC_P2P_SIGNALING_RATE_LIMIT_PER_SEC` | `-1` | P2P token bucket; nonpositive disables |
 | `CC_SESSION_TIMEOUT` | `525960m` | HTTP session inactivity timeout |
@@ -1728,6 +1786,8 @@ When changing the protocol, update this guide alongside these sources:
 - [Binary relay endpoint and validation](ClipCascade_Backend/src/main/java/com/acme/clipcascade/controller/BinaryClipboardController.java)
 - [P2S capabilities, recipient snapshots, and delivery](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/P2SDeliveryService.java)
 - [File sharing handler](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/FileShareWebSocketHandler.java)
+- [Files for a device that is off](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/HeldFiles.java)
+- [Links for people without an account](ClipCascade_Backend/src/main/java/com/acme/clipcascade/service/HeldLinks.java)
 - [P2P signaling handler](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/P2PWebSocketHandler.java)
 - [Configuration and size calculations](ClipCascade_Backend/src/main/java/com/acme/clipcascade/config/ClipCascadeProperties.java)
 - [Official desktop HTTP client](../ClipCascade_Desktop/src/utils/request_manager.py)

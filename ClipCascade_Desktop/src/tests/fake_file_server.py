@@ -93,8 +93,10 @@ class FakeFileServer:
             protocol_version = "HTTP/1.1"
             disable_nagle_algorithm = True
 
-            def do_GET(self):
+            def _serve(self):
                 fake._answer(self)
+
+            do_GET = do_POST = do_PUT = do_DELETE = _serve
 
             def log_message(self, *args):
                 pass
@@ -150,6 +152,9 @@ class FakeFileServer:
         except OSError:
             pass
 
+    def info(self):
+        return {"version": 1, "relayLimitBytes": self.relay_limit}
+
     # HTTP -------------------------------------------------------------------
 
     def _answer(self, handler):
@@ -170,7 +175,7 @@ class FakeFileServer:
         elif handler.path == "/account-protection" and self.protection:
             self._reply(handler, 200, json.dumps(self.protection).encode())
         elif handler.path == "/file-sharing":
-            self._reply(handler, 200, json.dumps({"version": 1, "relayLimitBytes": self.relay_limit}).encode())
+            self._reply(handler, 200, json.dumps(self.info()).encode())
         elif handler.path == "/filesharing" and handler.headers.get("Upgrade", "").lower() == "websocket":
             key = handler.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
             handler.send_response(101)

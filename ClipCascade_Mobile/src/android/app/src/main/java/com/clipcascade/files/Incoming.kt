@@ -245,12 +245,9 @@ internal class Incoming(engine: FileEngine, peer: Device, private val offer: Bod
             listed += FileList.parse(content)
             if (listed.size > count) throw Failure(Outcome.DAMAGED)
             if (listed.size < count) return
-            require(listed.sumOf { it.size.toDouble() } <= total && listed.sumOf { it.size } == total) { "Not what was offered" }
-            val paths = FilePaths.check(listed.map { it.name })
-            val tops = FilePaths.tops(paths)
-            storage.reserve(tops)
-            if (tops.size == 1 && paths.all(FilePaths::isInFolder)) folder = storage.folderOf(tops.single())
-            files = paths.mapIndexed { index, path -> OfferedFile(path, listed[index].size) }
+            val destination = storage.prepare(listed, total)
+            files = destination.files
+            folder = destination.folder
             listed.clear()
         } catch (_: IllegalArgumentException) {
             throw Failure(Outcome.DAMAGED)

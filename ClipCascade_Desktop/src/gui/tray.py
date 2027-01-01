@@ -339,6 +339,8 @@ class TaskbarPanel:
               if self.link_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("share", t("tray_share"), self._open_share)]
               if self.share_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
+            *([item("links", t("tray_links"), self._open_links)]
+              if self.files_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("devices", t("tray_devices"), self._open_devices)]
               if self.signed_in_panel is not None and not getattr(self.ws_interface, "sign_in_needed", False) else []),
             *([item("move_key", t("tray_move_key"), self._open_account)] if self._can_move() else []),
@@ -510,6 +512,9 @@ class TaskbarPanel:
     def _open_files(self, icon=None, item=None):
         self.files_panel.open()
 
+    def _open_links(self, icon=None, item=None):
+        self.files_panel.open(view="links")
+
     def _open_link(self, icon=None, item=None):
         self.link_panel.open()
 
@@ -576,7 +581,8 @@ class TaskbarPanel:
                 self.previous_stats_items = (current_stats, 0, None)
             files_status = ""
             if self.files_panel is not None:
-                files_status = present.tray_text(self.files_panel.service.transfers())
+                files = self.files_panel.service
+                files_status = present.tray_text(files.transfers(), len(files.requests()))
             if self.share_panel is not None:
                 # The server can be another one after each connection, or set up in another way.
                 connected = bool(self.ws_interface.is_connected)

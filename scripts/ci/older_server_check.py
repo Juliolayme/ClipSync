@@ -4,6 +4,7 @@ older_server_check.py <older jar> <this jar>. Only for the workflow: starts serv
 made-up people and passwords.
 """
 import contextlib
+import json
 import os
 import pathlib
 import re
@@ -13,6 +14,7 @@ import tempfile
 import time
 
 import requests
+import websocket
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "ClipCascade_Desktop" / "src" / "tests"))
 import keys_reference as keys  # noqa: E402
@@ -69,10 +71,20 @@ class Person:
     def get(self, path):
         return self.session.get(URL + path).json()
 
+    def connect_for_files(self):
+        cookie = "; ".join(f"{one.name}={one.value}" for one in self.session.cookies)
+        connection = websocket.create_connection(URL.replace("http", "ws") + "/filesharing", timeout=20, cookie=cookie)
+        connection.send(json.dumps({"type": "HELLO", "version": 1, "name": "a", "kind": "android", "features": "held"}))
+        while json.loads(connection.recv())["type"] != "WELCOME":
+            pass
+        time.sleep(1)  # What it can do is noted just after the answer.
+        connection.close()
+
 
 def main():
     older, this = (pathlib.Path(name).resolve() for name in sys.argv[1:])
     admin, lan, binh = Person("admin"), Person("lan"), Person("binh")
+    laptop, phone, parcel = Person("binh"), Person("binh"), "A" * 22
     salt, account_key = bytes(range(16)), bytes(range(32))
     stretched = keys.stretch(NEW, salt, keys.ROUNDS)
     with tempfile.TemporaryDirectory() as name:
@@ -93,9 +105,15 @@ def main():
                 "wrapped": keys.b64u(keys.wrap(stretched, account_key, os.urandom(12))),
             }).status_code == 204, "lan moves to a key of its own")
             need(not lan.sign_in(keys.fast_form(LAN)) and lan.sign_in(keys.proof(stretched)), "only the new password counts")
+            need(laptop.sign_in(keys.fast_form(BINH)) and phone.sign_in(keys.fast_form(BINH)), "binh has two more devices")
+            phone.connect_for_files()
+            to = next(device["id"] for device in phone.get("/my-devices")["devices"] if device["current"])
+            need(laptop.send("POST", "/held", {"id": parcel, "kind": "device", "to": to, "note": "A" * 80, "plainBytes": 100})
+                 .status_code == 201, "one of them sends the other a file that the server keeps")
 
         with server(older, folder):
-            need(binh.signed_in() and binh.sign_in(keys.fast_form(BINH)), "back on the older server binh notices nothing")
+            need(binh.signed_in() and phone.signed_in() and binh.sign_in(keys.fast_form(BINH)),
+                 "back on the older server binh notices nothing")
             need(not lan.sign_in(keys.fast_form(LAN)) and not lan.sign_in(keys.fast_form(NEW)),
                  "an app of that time cannot sign lan in")
             need(admin.send("PUT", "/admin/update-user-password",
@@ -107,6 +125,7 @@ def main():
             need(requests.get(URL + "/sign-in-parameters", params={"username": "lan"}).json() == {"v": 1}
                  and lan.sign_in(keys.fast_form(LATER)), "and its password counts")
             need(binh.signed_in(), "binh is still signed in")
+            need([one["id"] for one in laptop.get("/held")["mine"]] == [parcel], "and the file is still kept")
 
 
 main()

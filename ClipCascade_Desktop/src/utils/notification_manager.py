@@ -1,3 +1,4 @@
+import html
 import threading
 
 from core.constants import *
@@ -68,7 +69,8 @@ class NotificationManager:
                 ):
                     notification.notify(
                         title=title,
-                        message=message,
+                        # Linux takes the text for markup, and part of it can come from a stranger.
+                        message=message if PLATFORM == WINDOWS else html.escape(message, quote=False),
                         app_name=app_name,
                         timeout=timeout,  # seconds
                     )

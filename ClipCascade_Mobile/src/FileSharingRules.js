@@ -37,19 +37,45 @@ const recentTransfers = transfers => transfers.filter((transfer, index) => !isOv
 const percent = transfer =>
   transfer.total > 0 ? Math.min(100, Math.floor((transfer.moved / transfer.total) * 100)) : transfer.outcome === 'done' ? 100 : 0;
 
+// It lies on the server for a while, because the other device is, or was, off.
+const isHeld = transfer => transfer.way === 'held';
+
+// It goes to whoever has a link, or came through a receive link: LinkRules.js.
+const isLink = transfer => transfer.kind === 'link';
+const isFromLink = transfer => transfer.kind === 'inbox';
+
 const deviceName = (transfer, t) => transfer.device || t('share.unnamed');
 
-const transferTitle = (transfer, t) =>
-  t(transfer.outgoing ? 'share.titleTo' : 'share.titleFrom', {device: deviceName(transfer, t)});
+const transferTitle = (transfer, t) => {
+  if (isLink(transfer)) return t('links.rowTitle');
+  if (isFromLink(transfer)) return transfer.device ? t('links.fromVisitor', {name: transfer.device}) : t('links.fromNobody');
+  return t(transfer.outgoing ? 'share.titleTo' : 'share.titleFrom', {device: deviceName(transfer, t)});
+};
+
+// A long name loses its middle, because the end says what kind of file it is.
+// Android itself does that only for text in one line.
+const MOST_LETTERS = 60;
+const shortName = name => {
+  const letters = Array.from(name);
+  return letters.length <= MOST_LETTERS ? name : `${letters.slice(0, 35).join('')}…${letters.slice(-24).join('')}`;
+};
 
 // A folder goes by its name. How many files it has shows with the progress.
-const fileNames = (transfer, t) =>
-  transfer.files > 1 && !transfer.folders ? `${transfer.name} ${t('share.more', {count: transfer.files - 1})}` : transfer.name;
+const fileNames = (transfer, t) => {
+  if (!transfer.name) return t('share.heldUnnamed'); // sent before a restart, and the key is another one since
+  const name = shortName(transfer.name);
+  return transfer.files > 1 && !transfer.folders ? `${name} ${t('share.more', {count: transfer.files - 1})}` : name;
+};
+
+// Where there is no device, some ends need other words.
+const LINK_ENDS = {link: ['heldLost', 'heldOff', 'heldTooLarge'], inbox: ['heldGone', 'damaged', 'heldNoSpace', 'heldNotSaved']};
+const endKey = ({kind, outcome}) => (LINK_ENDS[kind]?.includes(outcome) ? `links.outcome.${kind}.${outcome}` : `share.end.${outcome}`);
 
 // One line: what is going on, or how it ended and what to do.
 const transferStatus = (transfer, t, language, folderLabel) => {
   if (!isOver(transfer)) {
-    if (!isMoving(transfer)) return t(`share.phase.${transfer.phase}`);
+    const phase = transfer.phase === 'held' && transfer.isThere ? 'heldThere' : transfer.phase;
+    if (!isMoving(transfer)) return t(`share.phase.${phase}`, {device: deviceName(transfer, t), hours: transfer.hoursLeft});
     const bytes = t('share.progress', {
       moved: formatBytes(transfer.moved, language), total: formatBytes(transfer.total, language),
     });
@@ -58,20 +84,31 @@ const transferStatus = (transfer, t, language, folderLabel) => {
     return transfer.speed > 0 ? `${progress} · ${formatBytes(transfer.speed, language)}/s` : progress;
   }
   if (transfer.outcome === 'done') {
+    if (isLink(transfer)) return t('links.ready');
+    if (transfer.outgoing && isHeld(transfer)) return t('share.heldTaken', {device: deviceName(transfer, t)});
     return transfer.outgoing
       ? t('share.sent', {count: transfer.files})
       : t('files.saved', {count: transfer.files, folder: folderLabel(transfer.folder)});
   }
-  const reason = t(`share.end.${transfer.outcome}`);
+  const reason = t(endKey(transfer), {
+    device: deviceName(transfer, t), used: formatBytes(transfer.used ?? 0, language), limit: formatBytes(transfer.limit ?? 0, language),
+  });
   // Finished files stay on the other device, or here.
   return transfer.finishedFiles > 0
     ? `${reason} ${t('share.partly', {count: transfer.finishedFiles, total: transfer.files})}` : reason;
 };
 
-// How long a transfer without a network still waits. Empty when it does not wait.
+// How it goes, or went, when that is not the usual way. Empty when there is nothing to say.
+const transferWay = (transfer, t) => {
+  if (isFromLink(transfer)) return '';
+  if (isHeld(transfer)) return !transfer.outgoing ? t('share.heldWhileOff') : isMoving(transfer) ? t('share.heldSending') : '';
+  return isMoving(transfer) && transfer.way === 'relay' ? t('share.viaServer') : '';
+};
+
+// How long a transfer without a network still waits. Empty when it does not wait, or as long as it takes.
 const waitingTime = (transfer, t) => {
-  if (!isWaiting(transfer)) return '';
-  const seconds = transfer.secondsLeft ?? 0;
+  if (!isWaiting(transfer) || transfer.secondsLeft === undefined) return '';
+  const seconds = transfer.secondsLeft;
   return seconds >= 60 ? t('share.waitMinutes', {count: Math.ceil(seconds / 60)}) : t('share.waitSeconds', {count: seconds});
 };
 
@@ -80,13 +117,23 @@ const transferTone = transfer =>
     : transfer.outcome === 'done' ? 'ok'
       : ['cancelled', 'cancelledThere', 'stopped'].includes(transfer.outcome) ? 'muted' : 'danger';
 
-// 'sync': there is no connection yet. 'alone': nobody else is there.
-const devicesState = state => (!state.connected ? 'sync' : state.devices.length ? 'ready' : 'alone');
+// The devices that are off, and why the server cannot keep anything for them.
+const devicesOff = state => state.held ?? {problem: null, devices: []};
+const canWait = (state, device) => !devicesOff(state).problem && device.held;
+
+// Without the logins from before the same machine signed in again. They never come back.
+const likelyOff = state => devicesOff(state).devices.filter(device => !device.old);
+
+// 'sync': there is no connection yet. 'alone': nobody can get anything.
+const devicesState = state => {
+  if (!state.connected) return 'sync';
+  return state.devices.length || likelyOff(state).some(device => canWait(state, device)) ? 'ready' : 'alone';
+};
 
 // Why a folder cannot go to this device: 'server', 'device' or null. The server
 // tells the phone about its own words too, unless it is too old to pass any on.
 const folderProblem = (state, device) => (!state.words ? 'server' : device.folders ? null : 'device');
 
 module.exports = {
-  folderProblem, waitingTime, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, fileNames, transferStatus, transferTone, devicesState,
+  isLink, isFromLink, folderProblem, waitingTime, transferWay, devicesOff, likelyOff, canWait, isWaiting, formatBytes, isOver, isMoving, splitTransfers, recentTransfers, percent, transferTitle, shortName, fileNames, transferStatus, transferTone, devicesState,
 };
