@@ -53,7 +53,8 @@ class HotkeyField(ttk.Frame):
         self.note = ttk.Label(self, style="Muted.TLabel", wraplength=px(width), justify="left")
         self.note.pack(anchor="w", fill="x", pady=(px(4), 0))
         for sequence, action in (("<KeyPress>", self._on_press), ("<KeyRelease>", self._on_release),
-                                 ("<FocusIn>", self._on_focus), ("<FocusOut>", self._on_leave)):
+                                 ("<FocusIn>", self._on_focus), ("<FocusOut>", self._on_leave),
+                                 ("<Destroy>", self._on_destroy)):
             self.entry.bind(sequence, action)
 
     def show(self, state):
@@ -89,6 +90,10 @@ class HotkeyField(ttk.Frame):
         self._show_value()
         if self.note.cget("text") == t("hotkey_press"):
             self._say("")
+
+    def _on_destroy(self, _event):
+        """The window can close with the keyboard in this field, and nobody says then that it has left."""
+        self._ask("wait_for_keys", waiting=False)
 
     def _on_press(self, event):
         modifiers, key = keys_of(event)

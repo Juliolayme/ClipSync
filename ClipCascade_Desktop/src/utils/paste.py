@@ -174,12 +174,18 @@ def press_paste():
     for event, (key, flags) in zip(keys, ((_VK_CONTROL, 0), (_VK_V, 0), (_VK_V, _KEY_UP), (_VK_CONTROL, _KEY_UP))):
         event.type = 1
         event.any.keyboard = _KeyboardInput(key, _user32.MapVirtualKeyW(key, 0), flags, 0, 0)
-    return _user32.SendInput(len(keys), keys, ctypes.sizeof(_Input)) == len(keys)
+    taken = _user32.SendInput(len(keys), keys, ctypes.sizeof(_Input))
+    if 0 < taken < len(keys):  # Nothing may stay down. To let a key go that is up changes nothing.
+        _user32.SendInput(2, ctypes.cast(ctypes.byref(keys, 2 * ctypes.sizeof(_Input)), ctypes.POINTER(_Input)),
+                          ctypes.sizeof(_Input))
+    return taken == len(keys)
 
 
 def _bring_to_front(target):
     """Only a window that has the keyboard may do this, and nobody else's is taken away."""
-    window = target["window"]
+    window, front = target["window"], window_in_front()
+    if front is not None and front["window"] != window and front["process"] != os.getpid():
+        return False  # The person has gone on to another program meanwhile.
     _user32.SetForegroundWindow(window)
     deadline = time.monotonic() + FRONT_SEC
     while _user32.GetForegroundWindow() != window:

@@ -28,7 +28,8 @@ class HistoryWindow(HistoryParts, SnippetPages, ImageTextPage, child_window.Chil
         super().__init__(connection, t("history_title"), root)
         self._latest_list = None
         self._shown_query = ""
-        self._waiting = []  # Keys pressed before the list for the typed search has arrived.
+        self._waiting = []  # Keys pressed before the list for the typed search, or without a deleted item, has arrived.
+        self._deletion = None  # The number of the latest request to delete one.
         self._loading = set()
         self._revealed = {}  # Item: the text of one that may be sensitive, after the user asked to see it.
         self._message = None  # What the list says when the search finds nothing.
@@ -251,7 +252,7 @@ class HistoryWindow(HistoryParts, SnippetPages, ImageTextPage, child_window.Chil
         if self._search_timer is not None:
             self._cancel(self._search_timer)
             self._search()
-        if self._latest_list in self._callbacks:
+        if self._latest_list in self._callbacks or self._deletion in self._callbacks:
             self._waiting.append(action)
         else:
             action()
@@ -436,7 +437,7 @@ class HistoryWindow(HistoryParts, SnippetPages, ImageTextPage, child_window.Chil
         if self._status_timer is None:
             self._show_status()
         for action in waiting:
-            action()
+            self._on_current_list(action)  # One of them may have deleted an item, and the next waits again.
         self._show_view(value.get("view"))
 
     def _load_snippets(self, again=False):
@@ -468,7 +469,7 @@ class HistoryWindow(HistoryParts, SnippetPages, ImageTextPage, child_window.Chil
         if self._status_timer is None:
             self._show_status()
         for action in waiting:
-            action()
+            self._on_current_list(action)  # One of them may have deleted an item, and the next waits again.
         self._show_view(value.get("view"))
 
     def _show_state_buttons(self, state):
@@ -498,6 +499,8 @@ class HistoryWindow(HistoryParts, SnippetPages, ImageTextPage, child_window.Chil
         """Keep "2 minutes ago" true while the window stays open."""
         self._ticks = getattr(self, "_ticks", -1) + 1
         self._after(5_000, self._tick)
+        if self._ticks:  # Not just while it opens. A window that never came to the front hears nothing of leaving it.
+            self._look_where_one_is()
         if self.pause and self.pause["active"]:
             self._write_pause()
         if self._ticks % 6 == 0 and self.tab == "history":
@@ -737,8 +740,10 @@ class HistoryWindow(HistoryParts, SnippetPages, ImageTextPage, child_window.Chil
         def deleted(done):
             if done is None:
                 self._flash(t("history_clear_failed"), self.theme.danger)
+            if not done:  # Otherwise the app has told of the change already.
+                self.refresh()
 
-        self._request("delete", deleted, id=item["id"])
+        self._deletion = self._request("delete", deleted, id=item["id"])
 
     def _toggle_enabled(self):
         enabled = self.enabled_var.get()

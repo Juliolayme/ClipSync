@@ -40,18 +40,23 @@ _MAIL = re.compile(r"[^\s@<>'\"(]+@[^\s@<>'\")]+")
 _PATH = re.compile(r"""(?:\b[a-z]:[\\/]|\\\\|(?<![\w/.])~?/(?=[^\s/]+/)).*?(?=['"]|$)""", re.I)
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9a-f]{0,4}:){2,}[0-9a-f.]{0,15}(?:%\w+)?(?![\w:])", re.I)
 _DOTTED = re.compile(r"(?<!\w)[a-z_][\w-]*(?:\.[\w-]+)+", re.I)  # Names of hosts and of files.
-_NUMBERS = re.compile(r"\+?\d+(?:[ .:\-()/]{1,2}\d+)+")  # Addresses, telephone numbers, codes in groups.
+_IPV4 = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)(?::\d+)?")
+_NUMBERS = re.compile(r"\+?\d+(?:[ .,:\-()/]{1,2}\d+)+")  # Addresses, telephone numbers, codes in groups.
 _QUOTED = re.compile(r"""(?<!\w)(['"]).*?\1(?!\w)""")
 _LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ - (DEBUG|INFO|WARNING|ERROR|CRITICAL) - (.*)")
 _CODE_LINE = re.compile(r'\s*File "(.*)", line (\d{1,5}), in ')
 _SYSTEM_NUMBER = re.compile(r"(?:errno|winerror|error|HTTP)\W{0,2}$", re.I)
 _PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+_AMOUNT = re.compile(r"\d{1,3}(?:s|ms|min|kb|mb|gb)", re.I)
 _KINDS = re.compile(r"[A-Z]\w*(?:Error|Exception|Timeout|Warning|Refused|Dropped|Closed\w*|Unavailable|Ended|Answer|Needed)\b")
 
 
 def _known(name):
-    """Whether a name in code, like ConnectionRefusedError or host_not_found, is made of known words."""
-    parts = [part for part in _PARTS.findall(name) if not (part.isdigit() and len(part) < 4)]
+    """Whether a name in code, like ConnectionRefusedError or host_not_found, is made of known words.
+
+    Not with a number in it: passwords are often made like that.
+    """
+    parts = [part for piece in name.split("_") for part in ([piece] if piece.lower() in WORDS else _PARTS.findall(piece))]
     return bool(parts) and all(part.lower() in WORDS for part in parts)
 
 
@@ -65,7 +70,8 @@ def _clean_words(text):
             keep = len(word) <= 3 or len(word) <= 5 and _SYSTEM_NUMBER.search(text[:match.start()])
             pieces.append(word if keep else f"[{len(word)} digits]")
         else:
-            pieces.append(word if word.isascii() and (word.lower() in WORDS or _known(word)) else GAP)
+            pieces.append(word if word.isascii() and (
+                word.lower() in WORDS or _known(word) or _AMOUNT.fullmatch(word)) else GAP)
     pieces.append("".join(char if char.isascii() and char.isprintable() else GAP for char in text[place:]))
     return re.sub(rf"{GAP}(?:[^\w\[\]]*{GAP})+", GAP, "".join(pieces))
 
@@ -79,7 +85,7 @@ def _few_digits(match):
 def _clean_message(text, private):
     if private is not None:
         text = private.sub(GAP, text)
-    for pattern, instead in ((_ADDRESS, "[address]"), (_MAIL, "[mail]"), (_PATH, "[path]"), (_IPV6, "[address]"), (_DOTTED, "[name]"),
+    for pattern, instead in ((_ADDRESS, "[address]"), (_MAIL, "[mail]"), (_PATH, "[path]"), (_IPV6, "[address]"), (_IPV4, "[address]"), (_DOTTED, "[name]"),
                              (_QUOTED, f"'{GAP}'"), (_NUMBERS, _few_digits)):
         text = pattern.sub(instead, text)
     return _clean_words(text)

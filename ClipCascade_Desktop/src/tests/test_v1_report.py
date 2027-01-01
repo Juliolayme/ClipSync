@@ -26,7 +26,7 @@ from utils.log_words import WORDS  # noqa: E402
 # Of every sort that could get into a log line by mistake.
 SECRETS = [
     "Xk29fQpL", "hunter2", "Thanh-Laptop", "Nguyễn", "hợp đồng thuê nhà", "482913", "0912 345 678", "4111 1111 1111 1111",
-    "192.168.1.23", "10.0.0.7:8080", "fe80::1c2d:3e4f:5a6b:7c8d", "2001:db8::42", "00:1A:2B:3C:4D:5E", "lan.pham@vidu.vn",
+    "192.168.1.23", "10.0.0.7:8080", "10.0.0.7", "1.1.1.1", "Secret123", "stop99", "482,913", "fe80::1c2d:3e4f:5a6b:7c8d", "2001:db8::42", "00:1A:2B:3C:4D:5E", "lan.pham@vidu.vn",
     "https://clip.nhalan.vn/login?x=1", "ws://192.168.1.23:8080/clipsocket", "clip.nhalan.vn",
     "JSESSIONID=9F86D081884C7D659A2FEAA0C55AD015", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
     "dGhpcyBpcyBhIHNlY3JldCB0b2tlbg==", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl", "sk-proj-abcDEF123456",

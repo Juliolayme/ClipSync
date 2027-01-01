@@ -173,6 +173,17 @@ class TestTheWindowToPasteInto(Case):
         self.paster.remember()
         self.assertEqual(self.paster.target["window"], 101)
 
+    def test_the_window_from_the_last_time_is_forgotten(self):
+        """The history was closed without a choice. Later the shortcut is pressed in a window of this app."""
+        panel = self.panel()
+        with self.assertLogs():
+            panel.open(by_shortcut=True)
+        self.assertTrue(self.paster.ready)
+        self.front = OURS
+        with self.assertLogs():
+            panel.open(by_shortcut=True)
+        self.assertFalse(self.paster.ready)
+
     def test_our_own_window_is_never_one(self):
         self.front = OURS
         self.paster.remember()

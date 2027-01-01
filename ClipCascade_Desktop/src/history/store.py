@@ -245,6 +245,7 @@ class HistoryStore(SealedFile):
     def __init__(self, path, key, clock=time.time, steady=time.monotonic):
         self._clock, self._steady = clock, steady
         self._judge = None  # See use_judge().
+        self.sends_secrets = True  # Whether what may be sensitive may go to other devices as a shared pin.
         self._leaving = {}  # Deleted by hand and still to be had back: {id: (until when, whose pins, used_at)}.
         self._ready = None  # While a window is open: {column: {id: what the sealed value holds}}.
         super().__init__(path, key)
@@ -602,7 +603,9 @@ class HistoryStore(SealedFile):
             kind, shown = self._preview_of(row_id)
             if kind != "image" or row_id in self._leaving:
                 return False
-            if self._judged("text", text.encode("utf-8", errors="replace")) is None:
+            # Pages of text on one picture are longer than what is looked at, so in parts that overlap.
+            parts = (text[start:start + 4000] for start in range(0, max(1, len(text)), 3600))
+            if not any(self._judged("text", part.encode("utf-8", errors="replace")) for part in parts):
                 self._set_sealed(row_id, kind, "preview", json.dumps({**shown, FOUND: text}, ensure_ascii=False))
                 self._set_sealed(row_id, kind, "search", normalize_search(text[:SEARCH_CHARS]))
             return True
@@ -610,6 +613,11 @@ class HistoryStore(SealedFile):
     def is_here(self, row_id):
         """Whether it was kept on this device only."""
         return bool(self._preview_of(row_id)[1].get(HERE))
+
+    def _is_kept_back(self, row_id):
+        """Whether the user does not want it on other devices, so a pin of it is not shared."""
+        shown = self._preview_of(row_id)[1]
+        return bool(shown.get(HERE) or shown.get(SECRET) and not self.sends_secrets)
 
     def was_sent(self, row_id):
         """It has gone to the other devices after all."""
@@ -683,6 +691,11 @@ class HistoryStore(SealedFile):
             else:
                 self._db.execute("DELETE FROM meta WHERE name = 'leaving'")
         self._leaving = leaving
+
+    def is_leaving(self, row_id):
+        """Whether it was deleted by hand, and only undo() can bring it back."""
+        with self._lock:
+            return row_id in self._leaving
 
     def last_deleted(self):
         """{id, left} of what undo() would bring back, with the seconds left for it, or None."""
@@ -823,7 +836,7 @@ class HistoryStore(SealedFile):
     def _take_in_pin(self, row_id):
         """Share an item that is pinned here, unless it was kept back or is too large."""
         row = self._db.execute("SELECT kind, length(content) FROM items WHERE id = ?", (row_id,)).fetchone()
-        if row is None or not rules.fits(row[0][0], row[1] - _Sealer.NONCE_BYTES - _Sealer.TAG_BYTES) or self.is_here(row_id):
+        if row is None or not rules.fits(row[0][0], row[1] - _Sealer.NONCE_BYTES - _Sealer.TAG_BYTES) or self._is_kept_back(row_id):
             return
         found = self._read(row_id, "content")
         if found is not None:
@@ -901,7 +914,7 @@ class HistoryStore(SealedFile):
     def stays_here(self, row_id):
         """Why an item is pinned on this device only although nobody chose that: "too_large", "too_many" or None."""
         with self._lock:
-            if self._pin_account is None or self._pin_of(row_id) is not None or self.is_here(row_id):
+            if self._pin_account is None or self._pin_of(row_id) is not None or self._is_kept_back(row_id):
                 return None
             found = self._read(row_id, "content")
             if found is None:

@@ -237,6 +237,17 @@ class TestSignInWindow(HotkeyCase):
         form.report_button.invoke()
         self.assertEqual(form.report_panel.open.call_count, 1)
 
+    def test_signing_in_while_a_field_waits_for_keys(self):
+        """A click on the button does not take the keyboard from the field, and then the window is gone."""
+        self.start()
+        form = self.form()
+        form.hotkey_settings.history.entry.focus_force()
+        pump(form, lambda: FakeHotkey.registered == [])
+        form.close()
+        self.assertEqual(FakeHotkey.registered, ["Ctrl+Alt+H"])
+        self.assertEqual(self.hotkeys.set("history", "Ctrl+Alt+J")["problem"], "")
+        self.assertEqual(FakeHotkey.registered, ["Ctrl+Alt+J"])
+
 
 class TestReportWindow(HotkeyCase):
     def open(self):
@@ -381,6 +392,17 @@ class TestPasting(HistoryWindowCase):
         pump_until(window, lambda: self.closed)
         self.assertEqual((self.texts(), self.pasted), ([HISTORY[3][0]], []))
 
+    def test_when_it_never_came_to_the_front_enter_copies(self):
+        """Windows can refuse that. Then nothing says when the person goes on to another program."""
+        window = self.open(HISTORY)
+        with mock.patch.object(paste, "another_is_in_front", return_value=True):
+            window._ticks = 0
+            window._tick()
+            pump(window.root, lambda: self.paster.target is None)
+        self.key(window, "<Return>")
+        pump_until(window, lambda: self.closed)
+        self.assertEqual((self.texts(), self.pasted), ([HISTORY[3][0]], []))
+
     def test_turned_off_enter_copies(self):
         window = self.open(HISTORY)
         self.config.data["paste_on_enter"] = False
@@ -413,6 +435,30 @@ class TestPasting(HistoryWindowCase):
         pump(window.root, lambda: "several lines" in window.status_label.cget("text"))
         self.assertEqual((self.texts(), self.pasted), (["rm a\nrm b"], []))
         self.assertEqual(paste.bring_back.call_args.args, ({**self.TARGET, "class": "ConsoleWindowClass"},))
+
+    def test_an_item_that_has_just_reached_its_end(self):
+        """What may be sensitive goes by itself, also in the moment before Enter."""
+        window = self.open(HISTORY)
+        self.service.store().delete(window.list.selected_item["id"])
+        self.key(window, "<Return>")
+        pump(window.root, lambda: window.status_label.cget("text") == i18n.t("history_copy_failed"))
+        self.assertEqual((self.copied, self.pasted), ([], []))
+        window.refresh()
+        pump(window.root, lambda: len(window.list.items) == len(HISTORY) - 1)
+        self.key(window, "<Return>")
+        pump_until(window, lambda: self.closed)
+        self.assertEqual((self.texts(), len(self.pasted)), ([HISTORY[2][0]], 1))
+
+    def test_with_a_filter_only_what_it_shows(self):
+        window = self.open(HISTORY)
+        window._set_filter("image")
+        self.key(window, "<Return>", window.search_entry)
+        pump(window.root)
+        self.assertEqual((self.copied, self.pasted), ([], []))
+        window._set_filter("link")
+        self.key(window, "<Return>", window.search_entry)
+        pump_until(window, lambda: self.closed)
+        self.assertEqual(self.texts(), [HISTORY[0][0]])
 
     def test_a_snippet(self):
         window = self.open(HISTORY, SNIPPETS, tab="snippets")

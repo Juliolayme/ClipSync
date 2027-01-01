@@ -39,6 +39,7 @@ from utils import paste  # noqa: E402
 from utils.global_hotkey import parse_hotkey  # noqa: E402
 from utils.hotkeys import Hotkeys, character_typed_by  # noqa: E402
 from utils.hotkeys_panel import HotkeysPanel  # noqa: E402
+from utils.withheld import Withheld  # noqa: E402
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 CTRL, ALT, SHIFT, ENTER, DOWN, TAB, ESCAPE = 0x11, 0x12, 0x10, 0x0D, 0x28, 0x09, 0x1B
@@ -237,6 +238,26 @@ def test_opened_from_the_tray_it_only_copies(app, box):
     assert box.listen().text == "" and app.ended == []
 
 
+def test_one_that_may_be_sensitive(app, box):
+    """Pasted like any other, and still hidden and sent, or not sent, as the person has chosen."""
+    code = "Mã OTP của bạn là 482913"
+    app.clipboard.withheld = Withheld()
+    app.clipboard.notification_manager.notify = mock.Mock()
+    app.history.store().add_text(code, "local", ())
+    for count, (choice, sent) in enumerate((("hide", [("text", code)]), ("skip", [])), 1):
+        assert app.history.set_sensitive_choice(choice)
+        app.sent.clear()
+        app.open()
+        press(ENTER)
+        wait(lambda: len(app.ended) == count, what="for the end of pasting")
+        wait(lambda: box.listen().text == code * count, what="for the code")
+        wait(lambda: not app.panel.is_open)
+        time.sleep(1.5)
+        assert app.sent == sent and app.clipboard.withheld.is_it(code) is (choice == "skip")
+        assert app.history.list()[0]["secret"] == "otp" and "482913" not in repr(app.history.list())
+    assert app.ended == ["pasted", "pasted"]
+
+
 def test_a_picture(app, box):
     picture = Image.new("RGB", (57, 31), (200, 30, 40))
     with io.BytesIO() as output:
@@ -342,6 +363,37 @@ def test_the_clipboard_changes_in_between(app, box):
     assert monitor.find_copied(copied) is None
     assert paste.paste_into(target, position) == "changed"
     assert box.listen().text == ""
+
+
+def test_a_third_window_is_in_front_by_now(app, box):
+    """Somebody has gone on to another program in the moment after Enter. It is not taken away, and nothing is pasted."""
+    position = monitor.find_copied(app.clipboard.copy_from_history("text", TEXTS[0]))
+    target = paste._about(box.window)
+    second = Box()
+    try:
+        with mock.patch.object(paste._user32, "SetForegroundWindow") as moved:
+            assert paste.paste_into(target, position) == "front"
+            assert not moved.called
+        assert paste._user32.GetForegroundWindow() == second.window
+        assert box.listen().text == "" and second.listen().text == ""
+    finally:
+        second.close()
+
+
+@pytest.mark.parametrize("taken", range(5))
+def test_windows_takes_only_some_of_the_keys(app, box, taken):
+    """No key stays down then: Ctrl would make a command of each letter typed next."""
+    real, asked = paste._user32.SendInput, []
+
+    def send(count, keys, size):
+        asked.append(count)
+        return real(min(count, taken), keys, size) if len(asked) == 1 else real(count, keys, size)
+
+    with mock.patch.object(paste._user32, "SendInput", send):
+        assert paste.press_paste() is (taken == 4)
+    time.sleep(0.1)
+    assert not paste.keys_held() and not paste._user32.GetAsyncKeyState(ord("V")) & 0x8000
+    assert len(asked) == (1 if taken in (0, 4) else 2)
 
 
 def test_what_is_on_the_clipboard_is_known_exactly(app):
