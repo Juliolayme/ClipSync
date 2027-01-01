@@ -289,7 +289,8 @@ print(json.dumps({one.filename: hashlib.sha256(archive.read(one)).hexdigest() fo
 
       const inbox = await owner.inbox(400 * MiB);
       await step('the page to send with in both languages and themes', async () => {
-        await shoot(hoa, 'give', inbox.address, {ready: shows('form', 'Chỉ gửi khi bạn biết ai đã đưa link này cho bạn.')});
+        await shoot(hoa, 'give', inbox.address, {ready: shows('form')});
+        await hoa.waitFor(shows('form', 'Chỉ gửi khi bạn biết ai đã đưa link này cho bạn.'), 'the warning'); // The last look is Vietnamese.
         same(await hoa.spokenName('#give-name'), 'Tên của bạn', 'name of the box for the name');
         await look(hoa, 'form');
         await shoot(hoa, 'give-gone', `/give${newInbox().hash}`, {ready: shows('message')});
