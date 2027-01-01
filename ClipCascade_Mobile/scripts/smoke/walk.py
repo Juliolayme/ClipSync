@@ -825,6 +825,10 @@ def tile(status):
             tap_node(name)
             return
         time.sleep(0.5)
+    log = adb("logcat", "-d", "-v", "threadtime").decode(errors="replace").splitlines()
+    print("\n".join([line[:240] for line in log if re.search(r"TileService|CustomTile|QSTile|QuickSend|TileLifecycle|ActivityManager.*clipcascade|Choreographer|ANR|Slow", line)][-60:]))
+    print(shell("dumpsys", "activity", "services", "QuickSendTileService")[:3000])
+    print("main thread of the app:", shell("top", "-b", "-n", "1", "-H", "-p", shell("pidof", APP).strip().split(" ")[0])[:1500])
     fail(f"The tile is not in Quick Settings with: {t(status)}")
 
 

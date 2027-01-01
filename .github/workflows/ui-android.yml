@@ -71,7 +71,7 @@ jobs:
         with: {name: look-server, path: ClipCascade_Server/ClipCascade_Backend/target/ClipCascade-Server-JRE_21.jar, retention-days: 1, if-no-files-found: error}
 
   walk:
-    name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}
+    name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}${{ matrix.n }}
     needs: [build, server]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -79,7 +79,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, part: smooth}
+          - {api: 28, part: pause, n: -1}
+          - {api: 28, part: pause, n: -2}
+          - {api: 28, part: pause, n: -3}
+          - {api: 28, part: pause, n: -4}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
