@@ -21,6 +21,8 @@ OWN = (  # What is among the server's own files and comes from others: (its file
     ("static/assets/js/stomp.umd.min.js", "StompJS", "", "Apache-2.0", None, "https://github.com/stomp-js/stompjs"),
     ("captcha/RobotoMono.ttf", "Roboto Mono", "", "OFL-1.1", f"@{PAGES}captcha/OFL.txt",
      "https://github.com/googlefonts/RobotoMono"),
+    ("static/assets/fonts/be-vietnam-pro-latin-400.woff2", "Be Vietnam Pro", "", "OFL-1.1",
+     f"@{PAGES}static/assets/fonts/OFL.txt", "https://github.com/bettergui/BeVietnamPro"),
 )
 
 
