@@ -112,6 +112,8 @@ class Computer:
         self.passes_words = True  # False for an older server
         self.phone_features, self.log, self.sessions = "", [], []
         self.hurry = threading.Event()
+        # The transfer from the phone that goes on here, and those that have ended well: (secret, number of files).
+        self.taking, self.taken, self.deciding = None, {}, threading.Lock()
         listener = socket.create_server(("0.0.0.0", port))
         threading.Thread(target=self._serve, args=(listener,), daemon=True).start()
 
@@ -140,7 +142,8 @@ class Computer:
                 head = b""
                 while b"\r\n\r\n" not in head:
                     head += read_exactly(connection, 1)
-            self._web_socket(connection, head)
+            if head.startswith(b"GET /filesharing "):  # Anything else the phone asks again on another connection.
+                self._web_socket(connection, head)
         except OSError:
             pass
         finally:
@@ -193,7 +196,35 @@ class Computer:
             sealed = base64.b64decode(message["body"]["sealed"])
             cipher = AES.new(self.key, AES.MODE_GCM, nonce=sealed[:12])
             cipher.update(f"{self.phone_id}|{self.id}".encode())
-            self.messages.put(json.loads(cipher.decrypt_and_verify(sealed[12:-16], sealed[-16:])))
+            self.take(json.loads(cipher.decrypt_and_verify(sealed[12:-16], sealed[-16:])))
+
+    def take(self, message):
+        """Something the phone says. Asked about a transfer that nobody waits for any more, the computer answers at once."""
+        with self.deciding:
+            if message["op"] != "resume" or message["transfer"] == self.taking:
+                self.messages.put(message)
+                return
+        transfer, session = uuid.UUID(message["transfer"]), uuid.UUID(message["as"])
+        if str(transfer) not in self.taken:
+            self.tell(op="cancel", transfer=str(transfer), reason="error")
+            return
+        # Everything was saved, and only the word of it got lost.
+        secret, count = self.taken[str(transfer)]
+        if message["proof"] == self._proof(secret, b"resume", transfer, session):
+            self.log.append(f"{time.strftime('%H:%M:%S')} asked again, all was saved")
+            self.tell(op="resumed", transfer=str(transfer), **{"as": str(session)}, index=count, offset=0, done=True,
+                      proof=self._proof(secret, b"resumed", transfer, session, count, 0), addresses=[], port=0)
+
+    def _has_taken(self, transfer, secret, count):
+        """All is saved. What the phone still asks about it is answered by take()."""
+        with self.deciding:
+            self.taking, self.taken[str(transfer)] = None, (secret, count)
+            others = []
+            while not self.messages.empty():
+                if (message := self.messages.get_nowait())["op"] != "resume":
+                    others.append(message)
+            for message in others:
+                self.messages.put(message)
 
     def announce(self):
         devices = [{"id": self.id, "name": "Máy tính thử", "kind": "windows", "features": self.features},
@@ -405,6 +436,13 @@ class Computer:
         self.hurry.clear()
         offer = self.hear("offer", timeout)
         transfer, secret = uuid.UUID(offer["transfer"]), base64.b64decode(offer["secret"])
+        self.taking = str(transfer)
+        try:
+            return self._receive(offer, transfer, secret, pace, slow_after)
+        finally:
+            self.taking = None
+
+    def _receive(self, offer, transfer, secret, pace, slow_after):
         listener = socket.create_server(("0.0.0.0", 0))
         self.tell(op="accept", transfer=str(transfer), addresses=[self.address], port=listener.getsockname()[1])
         carrier, session = self._meet(listener, secret, transfer, other_role=1), transfer
@@ -442,12 +480,14 @@ class Computer:
             self.sessions.append(str(session))
             index = -1 if state["list"] is None else len(state["files"])
             offset = len(state["open"]) if state["open"] is not None else 0
-            listener = socket.create_server(("0.0.0.0", 0))
-            self.tell(op="resumed", transfer=str(transfer), **{"as": str(session)}, index=index, offset=offset,
-                      proof=self._proof(secret, b"resumed", transfer, session, index, offset),
-                      addresses=[self.address], port=listener.getsockname()[1])
-            carrier = self._accept(listener, secret, session, 1, timeout=3)
-            listener.close()
+            with socket.create_server(("0.0.0.0", 0)) as listener:
+                try:
+                    self.tell(op="resumed", transfer=str(transfer), **{"as": str(session)}, index=index, offset=offset,
+                              proof=self._proof(secret, b"resumed", transfer, session, index, offset),
+                              addresses=[self.address], port=listener.getsockname()[1])
+                except (OSError, AttributeError):
+                    continue  # the phone has gone once more, and asks again
+                carrier = self._accept(listener, secret, session, 1, timeout=3)
             if carrier:
                 return carrier, session
         raise Ended("the phone did not come back")
@@ -511,9 +551,19 @@ class Computer:
             if kind in (DATA, END):
                 carrier.send(back.seal(PROGRESS, struct.pack(">Q", state["total"])))
             if kind == ALL_SENT:
-                carrier.send(back.seal(ALL_SAVED))
                 assert len(files) == len(state["list"])
+                self._has_taken(uuid.UUID(offer["transfer"]), secret, len(files))
+                self.last_word(carrier, back.seal(ALL_SAVED))
                 return
+
+
+    @staticmethod
+    def last_word(carrier, record):
+        """Whether or not the phone hears it: everything is here."""
+        try:
+            carrier.send(record)
+        except (OSError, Broken):
+            pass
 
 
 class Relay:

@@ -14,6 +14,7 @@ import time
 from file_steps import MIB, empty, files, find, names, random_file, saved, source, tree, vietnamese_folder
 from harness import Device, Network, Report, Server, Wire, print_logs, wait
 from phone_program import NAME as PHONE, Phone
+import stand_in
 
 ACCOUNT, PASSWORD, PC = "lan", "Mat-khau-2026", "Máy tính"
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else int(time.time())
@@ -23,11 +24,11 @@ server = Server(18300, JAVA_TOOL_OPTIONS="-Xmx256m", CC_FILE_RELAY_DAILY_MiB="-1
 networks = {PC: Network(server.port), PHONE: Network(server.port)}
 wire = Wire()
 pc = Device("phone-check-pc", networks[PC].url, ACCOUNT, PASSWORD, PC, clipboard=False)
-phone = None
+phone, addresses = None, []
 
 
 def start():
-    global phone
+    global phone, addresses
     server.start()
     server.add_user(ACCOUNT, PASSWORD)
     pc.start()
@@ -222,6 +223,7 @@ try:
     report.check("Cancelled on the phone while it is away", lambda: cancelled_while_apart(True))
     report.check("Cancelled on the computer while the phone is away", lambda: cancelled_while_apart(False))
     report.check("Anything breaks at any time", anything)
+    report.check("The computer that the walk uses, and quick changes of network", lambda: stand_in.check(addresses[0], SEED))
 finally:
     server.stop()
     pc.kill()

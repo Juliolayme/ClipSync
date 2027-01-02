@@ -53,7 +53,9 @@ Compared and settled in the review (30/12/2026). Both apps do this:
 - **One connection for each id.** What the server passes on once more for an id whose connection has ended, `relay` and records, is not heard: answering it would use a key and its counter a second time.
 - **The first record** is file start only when a file is to come: with `i` = number of files it is type 4, with -1 the list from its beginning.
 - `done` and a `cancel` with the reason why are answers for 15 minutes; the word that a transfer ended goes to every id that looks like the other device, once each, and for at least 10 minutes to each new one.
-- **30 s are not needed** when the receiver shows up under a new id and nothing has moved for 3 s: the sender then drops the line and asks. Without this, a phone's change of network costs half a minute.
+- **30 s are not needed** when the receiver, or the sender itself, is there under a new id and nothing has moved for 3 s: the sender then drops the line and asks. Without this, a change of network costs half a minute.
+- **An answer is good for the ids it was asked under** (02/01/2027, D298). When the sender or the receiver gets another id after the question, or the phone another network, the sender gives up that try at once and asks anew, without waiting for the
+  next 3 s or the 8 s for a direct way. The receiver hears `relay` only from the id that asked, so the sender used to send into nothing for 30 s. Only the sender needs this; every receiver since 3.12.0 goes with the newest question.
 - **Reading the start of a file again** comes before the connection, and a new question after it when it took longer than 3 s: nobody waits longer than 30 s for the first record. Where nobody can tell a file's time of change (some Android apps),
   the start is always read again: only then the hash shows that it changed.
 - The 10 minutes begin anew only once something has come over the new line, not already when it is made.

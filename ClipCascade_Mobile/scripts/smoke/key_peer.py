@@ -295,7 +295,7 @@ class KeyComputer(Computer):
         content, sender, number = keys.open_packet(self.account_key, packet, "signal", self.name, self.last)
         assert sender == self.phone_session
         self.last[sender] = number
-        self.messages.put(json.loads(content))
+        self.take(json.loads(content))
 
     def announce(self):
         devices = [{"id": self.id, "name": "Máy tính thử", "kind": "windows", "features": self.features, "session": keys.b64u(self.name)},
