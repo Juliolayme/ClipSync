@@ -81,7 +81,9 @@ internal object Look {
         blurs = false
     }
 
-    private fun reasonAgainstBlur(context: Context): String? {
+    private fun reasonAgainstBlur(view: Context): String? {
+        // Android 14 never lets go of whoever asks for its UiModeManager: a whole screen stayed in memory each time it was made anew.
+        val context = view.applicationContext
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "Android before 12"
         if (failed) return "the blur failed"
         if (context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true) return "little memory"

@@ -425,9 +425,9 @@ def check_layout(name, nodes):
             holder = holder.parent
         if holder and (node.box[1] <= holder.box[1] + 2 or node.box[3] >= holder.box[3] - 2):
             continue  # partly scrolled away
-        # Before Android 12, uiautomator cuts off everything below a line above
+        # Before Android 13, uiautomator cuts off everything below a line above
         # the real end of the screen. Newer versions measure the same buttons.
-        if SDK < 31 and node.box[3] == area[3]:
+        if SDK < 33 and node.box[3] == area[3]:
             continue
         if node.size[1] < smallest or node.size[0] < smallest:
             problem(f"{name}: touch target too small: {node.text or node.label or node.kind!r} {node.box}")
@@ -4543,7 +4543,8 @@ class Walk:
         screen("look-hidden-200", "light")
         tap_node(reveal(t("sensitive.show")))
         reveal(t("sensitive.release"))
-        screen("look-shown-200", "light")
+        if SDK >= 33:  # Before, Android gives no picture at all while a code is shown, see setScreenPrivate().
+            screen("look-shown-200", "light")
         open_tab("home")
         tap_node(reveal(t("share.title")))
         wait_for(t("share.filesTitle"))
@@ -4593,25 +4594,26 @@ class Walk:
 
     def words_on_glass_over_any_picture(self):
         """A white picture under dark glass and a black one under light glass, in a low window as in split screen."""
-        if SDK < 31:
+        if SDK < 33:  # Older versions do not say where the words are, see check_layout().
             return
         for name, value, is_dark in (("white", 255, True), ("black", 0, False)):
             width = 1700 + value % 2  # so that each has a name of its own
             self.peer.send(png(width, 1000, (b"\0" + bytes((value, value, value)) * width) * 1000), "image")
             self.ask_for_the_text(t("history.imageSize", width=width, height=1000))
-            dark(is_dark)
-            shell("wm", "size", "1080x900")
-            time.sleep(4)
-            with open(OUT / f"look-over-{name}.png", "wb") as image:
-                image.write(screen_bytes("-p"))
-            labels = [n for n in read_nodes() if n.part == "tabs" and n.text]
-            found = contrast_of(labels)
-            print(f"words of the tabs over a {name} picture:", found)
-            if len(found) < 4 or min(found.values()) < 4.5:
-                problem(f"The tabs cannot be read well over a {name} picture: {found}")
-            shell("wm", "size", "reset")
-            dark(False)
-            time.sleep(3)
+            try:
+                dark(is_dark)
+                shell("wm", "size", "1080x900")
+                time.sleep(4)
+                with open(OUT / f"look-over-{name}.png", "wb") as image:
+                    image.write(screen_bytes("-p"))
+                found = contrast_of([n for n in read_nodes() if n.part == "tabs" and n.text])
+                print(f"words of the tabs over a {name} picture:", found)
+                if len(found) < 4 or min(found.values()) < 4.5:
+                    problem(f"The tabs cannot be read well over a {name} picture: {found}")
+            finally:
+                shell("wm", "size", "reset")
+                dark(False)
+                time.sleep(3)
             self.leave_the_text()
 
     def the_glass_survives_all_that_android_does(self):
