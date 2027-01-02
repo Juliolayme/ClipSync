@@ -4,7 +4,7 @@ Không bắt buộc, và chỉ làm được sau khi máy chủ có địa chỉ
 
 Mất khoảng 20 phút. Cần một iPhone, một máy tính có Chrome, và hai máy chung Wi-Fi. Ghi Đạt hoặc điều bạn thấy.
 
-**Vì sao cần `https://`:** iPhone chỉ cho trang Chia sẻ mã hóa và nối hai máy trên địa chỉ đó. Mở bằng `http://192.168…` của máy chủ ở nhà thì trang chỉ hiện "Hãy mở trang này bằng https". Cách cài nằm trong `HUONG_DAN_LIGHTSAIL.md`, đi cùng gói máy chủ cho máy thuê. Máy chủ phải là bản 3.15.0 trở lên.
+**Vì sao cần `https://`:** iPhone chỉ cho trang Chia sẻ mã hóa và nối hai máy trên địa chỉ đó. Mở bằng `http://192.168…` của máy chủ ở nhà thì trang chỉ hiện "Hãy mở trang này bằng https". Cách cài nằm trong `HUONG_DAN_LIGHTSAIL.md`, đi cùng gói máy chủ cho máy thuê. Máy chủ phải là bản 3.16.0, vì trang web có giao diện mới từ bản này.
 
 | # | Việc thử | Mong đợi | Kết quả |
 |---|---|---|---|

@@ -4,7 +4,7 @@ Làm xong, máy tính và điện thoại của bạn dùng được ở bất c
 
 **Chưa kiểm tra:** những gì viết về trang web, nút bấm, giá và lượng truyền của Amazon là theo mình nhớ. Tên nút có thể khác. Bộ cài đã chạy thử trên máy Ubuntu của GitHub, chưa chạy trên Lightsail thật.
 
-**Hãy dùng gói máy chủ của bản 3.15.0.** Máy chủ đến hết bản 3.13.0 có lỗi: người lạ gửi dữ liệu thật chậm, không cần tài khoản, cũng làm máy chủ ngừng trả lời mọi người. Ở nhà thì ít khi gặp, còn trên Internet thì phải chặn. Lỗi này đã được chặn từ bản 3.14.0. Bản 3.15.0 còn sửa việc sao lưu mỗi đêm: Docker từ chối bật lại máy chủ thì bộ sao lưu tự thử lại, trước đây máy chủ có thể tắt tới sáng. Xem số bản ở trang web: đăng nhập bằng `admin` rồi vào **Máy chủ**.
+**Hãy dùng gói máy chủ của bản 3.16.0.** Máy chủ đến hết bản 3.13.0 có lỗi: người lạ gửi dữ liệu thật chậm, không cần tài khoản, cũng làm máy chủ ngừng trả lời mọi người. Ở nhà thì ít khi gặp, còn trên Internet thì phải chặn. Lỗi này đã được chặn từ bản 3.14.0. Từ bản 3.15.0, việc sao lưu mỗi đêm cũng đã được sửa: Docker từ chối bật lại máy chủ thì bộ sao lưu tự thử lại, trước đây máy chủ có thể tắt tới sáng. Xem số bản ở trang web: đăng nhập bằng `admin`, vào tab **Máy chủ**, xem phần **Bản mới**.
 
 **Chưa cần cài ngay.** Bước 1 đến bước 4 chỉ chuẩn bị và xem máy, không cài gì. Làm tới đó rồi dán kết quả vào chat. Khi bạn đồng ý cài thì mới làm tiếp bước 5.
 
@@ -73,8 +73,10 @@ Lỡ mất mật khẩu thì xem lại bằng `sudo cat /opt/clipcascade/du-lieu
 ## 6. Đăng nhập lần đầu
 
 1. Mở địa chỉ `https://…` vừa hiện, đăng nhập bằng `admin`.
-2. Bấm tên của bạn ở góc phải, chọn **Đổi mật khẩu**. Đặt mật khẩu dài và riêng: mật khẩu này cũng tạo ra khóa mã hóa.
-3. Muốn cho người khác dùng thì vào **Người dùng**, bấm **Thêm người dùng**. Người lạ không tự đăng ký được.
+2. Bấm tên của bạn ở góc trên bên phải (trên điện thoại chỉ có hình người), chọn **Đổi mật khẩu**. Đặt mật khẩu dài và riêng: mật khẩu này cũng tạo ra khóa mã hóa.
+3. Muốn cho người khác dùng thì vào tab **Người dùng**, bấm **Thêm người dùng**. Người lạ không tự đăng ký được.
+
+Mở trang web trên điện thoại thì các tab **Thiết bị**, **Người dùng** và **Máy chủ** nằm ở cuối màn hình.
 
 ## 7. Nối máy tính và điện thoại
 
@@ -159,7 +161,7 @@ Mở `sudo nano /opt/clipcascade/cau-hinh.env`. Mỗi mục có ghi chú tiếng
 | Ngày và tháng tính theo giờ | Việt Nam | Mức của ngày và tháng bắt đầu lại lúc 0 giờ ở đây |
 | Tự đăng ký | tắt | Chỉ bạn tạo tài khoản |
 
-**Xem đã dùng bao nhiêu:** đăng nhập bằng `admin`, vào **Máy chủ**, mục **Chuyển giúp giữa các máy**. Mức tháng là `CC_RELAY_MONTHLY_GiB` trong cấu hình. Hãy so mức đó với gói của bạn trên trang Lightsail rồi sửa cho hợp, vì vượt gói có thể bị tính thêm tiền. Mức này chỉ tính tệp và tin nhắn đi qua máy chủ, chưa tính chép và dán, nên thỉnh thoảng vẫn nên xem lượng truyền trên trang Lightsail.
+**Xem đã dùng bao nhiêu:** đăng nhập bằng `admin`, vào tab **Máy chủ**, kéo xuống phần **Chuyển giúp giữa các máy**. Mức tháng là `CC_RELAY_MONTHLY_GiB` trong cấu hình. Hãy so mức đó với gói của bạn trên trang Lightsail rồi sửa cho hợp, vì vượt gói có thể bị tính thêm tiền. Mức này chỉ tính tệp và tin nhắn đi qua máy chủ, chưa tính chép và dán, nên thỉnh thoảng vẫn nên xem lượng truyền trên trang Lightsail.
 
 Bộ cài giữ nguyên cấu hình cũ khi cập nhật. Nếu tệp cấu hình của bạn chưa có `CC_RELAY_MONTHLY_GiB` thì chưa có mức tháng, hãy tự thêm dòng `CC_RELAY_MONTHLY_GiB=1000`. Chưa có `CC_TIME_ZONE` thì thêm `CC_TIME_ZONE=Asia/Ho_Chi_Minh`, không thì ngày mới bắt đầu lúc 7 giờ sáng. Chưa có `CC_HELD_FILES_ACCOUNT_MiB` và `CC_HELD_FILES_TOTAL_GiB` thì máy chủ giữ giúp tới 2 GB mỗi tài khoản và 20 GB tất cả. Muốn ít hơn thì thêm hai dòng đó, ví dụ `CC_HELD_FILES_ACCOUNT_MiB=1024` và `CC_HELD_FILES_TOTAL_GiB=10`. Chưa có `CC_LINKS_ENABLED` thì link đang tắt, muốn dùng thì thêm dòng `CC_LINKS_ENABLED=true`.
 
@@ -203,7 +205,7 @@ Lỗi xảy ra lâu hơn thì đổi `1h` thành `6h` hoặc `24h`. Lệnh chưa
 - tên miền của bạn,
 - địa chỉ email, nếu có.
 
-Đừng gửi: kết quả của lệnh `docker inspect`, tệp `cau-hinh.env`, tệp `.pem`, bản sao lưu và mọi thứ trong `/opt/clipcascade/du-lieu`. Mật khẩu đầu tiên hiện trên màn hình lúc cài cũng không được dán vào đâu. Lỗi ở app thì app tự tạo được tệp báo lỗi đã lọc: trên máy tính ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**; trên điện thoại ở cuối **Cài đặt**, bấm **Tạo tệp báo lỗi**.
+Đừng gửi: kết quả của lệnh `docker inspect`, tệp `cau-hinh.env`, tệp `.pem`, bản sao lưu và mọi thứ trong `/opt/clipcascade/du-lieu`. Mật khẩu đầu tiên hiện trên màn hình lúc cài cũng không được dán vào đâu. Lỗi ở app thì app tự tạo được tệp báo lỗi đã lọc: trên máy tính ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**; trên điện thoại mở **Cài đặt**, ở phần **Giới thiệu** cuối trang bấm **Tạo tệp báo lỗi**.
 
 ## Gỡ bỏ
 

@@ -1,12 +1,12 @@
 # ClipCascade: tóm tắt sản phẩm
 
-Viết ngày 28/12/2026, cập nhật ngày 01/01/2027 cho bản dùng thử 3.15.0. Người quyết: Claude, theo vai trò PM được chủ dự án giao. Mọi lựa chọn đều đổi lại được, xem `DECISIONS.md`.
+Viết ngày 28/12/2026, cập nhật ngày 02/01/2027 cho bản dùng thử 3.16.0. Người quyết: Claude, theo vai trò PM được chủ dự án giao. Mọi lựa chọn đều đổi lại được, xem `DECISIONS.md`.
 
 ## Dành cho ai
 
 Người dùng cá nhân có một máy Windows và một điện thoại Android, muốn chép ở máy này và dán ở máy kia, và tìm lại được thứ đã chép lúc nãy. Họ không rành kỹ thuật. Một người trong nhà hoặc trong nhóm chạy sẵn máy chủ.
 
-## Đã có trong bản 3.15.0
+## Đã có trong bản 3.16.0
 
 "Tự động" nghĩa là test và máy ảo trên GitHub. "Máy thật" là chủ dự án đã thử.
 
@@ -23,6 +23,7 @@ Người dùng cá nhân có một máy Windows và một điện thoại Androi
 | Che mã OTP, số thẻ, khóa; lọc; hoàn tác | Từ bản 3.15.0, cả hai app | Tự động |
 | Dán ngay bằng Enter, đổi phím tắt | Từ bản 3.15.0, chỉ Windows | Tự động, có Windows thật của GitHub |
 | Tệp báo lỗi | Từ bản 3.15.0, cả hai app | Tự động |
+| Giao diện mới, kính mờ màu biển | Từ bản 3.16.0, app Android và trang web. App Windows vẫn giao diện cũ. Máy yếu hoặc đang tiết kiệm pin thì tự bỏ hiệu ứng mờ | Tự động. Chưa biết có mượt trên điện thoại thật không, vì trên máy ảo thì chậm hơn trước |
 | Khóa mới cho tài khoản | Từ bản 3.13.0, không bắt buộc | Tự động |
 | Trang web trên iPhone | Từ bản 3.15.0: Chia sẻ, link tải, link nhận | Chỉ trình duyệt giả làm iPhone |
 | Bộ cài máy chủ cho máy thuê | Cài, cập nhật, sao lưu mỗi đêm, khôi phục | Máy Ubuntu của GitHub, chưa chạy trên Lightsail thật |
@@ -46,11 +47,12 @@ Các điểm khác biệt với đặc tả V3.0 nằm trong `GROUP5.md`.
 
 ## Đang làm
 
-Giao diện mới kiểu Liquid Glass, trên nhánh riêng. Không nằm trong bản 3.15.0.
+Giao diện mới cho app Windows. Chưa bắt đầu viết, vì phải chọn cách vẽ trước: thêm một thư viện hay giữ cách hiện nay.
 
 ## Chờ chủ dự án
 
-- Thử bản 3.15.0 trên máy thật, theo `trial/THU_TREN_MAY_THAT.md`.
+- Thử bản 3.16.0 trên máy thật, theo `trial/THU_TREN_MAY_THAT.md`. Các bản 3.13.0 đến 3.15.0 chưa được thử trên máy thật.
+- Chọn cách làm giao diện mới cho app Windows.
 - Cho phép cài lên Lightsail, rồi thử link và iPhone ở xa.
 - Cho phép gộp vào `main`, phát hành, khóa ký.
 - Giữ hay bỏ phần tự gửi khi chạy nền trên Android.

@@ -2,9 +2,21 @@
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử nên Windows và Android sẽ cảnh báo khi cài. Các bước dưới đây nói rõ bấm gì lúc đó.
 
-Đang dùng bản 3.10.0 đến 3.14.0 thì đọc phần "Cập nhật" ngay dưới đây. Cài lần đầu thì đi thẳng tới bước 1.
+Đang dùng bản 3.10.0 đến 3.15.0 thì đọc phần "Cập nhật" ngay dưới đây. Cài lần đầu thì đi thẳng tới bước 1.
 
-## Cập nhật từ bản 3.10.0 đến 3.14.0
+## Giao diện mới, và chỗ chưa có
+
+App trên điện thoại và trang web có giao diện mới, kiểu kính mờ màu biển. App trên Windows vẫn giữ giao diện cũ, và sẽ đổi ở một bản sau. Vì vậy hai máy trông khác nhau là đúng, không phải cài sót.
+
+Không có chức năng nào bị bỏ. Trên điện thoại, vài thứ nằm ở chỗ mới:
+
+- Bốn tab **Đồng bộ**, **Lịch sử**, **Chia sẻ**, **Cài đặt** nổi ở cuối màn hình.
+- Bấm dấu ba chấm cạnh một mục, hoặc bấm **Tạm dừng đồng bộ**, thì các lựa chọn hiện trong một bảng trượt lên từ dưới. Bấm ra ngoài bảng hoặc bấm nút Quay lại của điện thoại để đóng.
+- Tab **Đồng bộ** có thêm các máy đang kết nối và hai thứ vừa chép gần nhất. Bấm vào một thứ là chép lại.
+
+**Điện thoại chạy chậm hoặc giật?** Mở **Cài đặt** và bật "Giảm hiệu ứng". Các tấm kính mờ thành nền trơn, còn mọi nút vẫn ở chỗ cũ. Khi điện thoại đang tiết kiệm pin, app tự bỏ hiệu ứng mờ.
+
+## Cập nhật từ bản 3.10.0 đến 3.15.0
 
 Cần thay cả ba: máy chủ trước, rồi app Windows, rồi app Android. Lịch sử, mẫu câu, cài đặt và lần đăng nhập vẫn còn, không máy nào phải đăng nhập lại.
 
@@ -14,7 +26,7 @@ Cần thay cả ba: máy chủ trước, rồi app Windows, rồi app Android. L
 4. Ở máy tính, bấm chuột phải vào biểu tượng ClipCascade cạnh đồng hồ, chọn **Thoát**. Đổi tên `ClipCascade.exe` cũ thành `ClipCascade cu.exe`, chép tệp mới vào đúng thư mục đó rồi mở lên.
 5. Mở `ClipCascade.apk` mới trên điện thoại và bấm cập nhật.
 
-Chưa kịp thay hết cũng không sao: bản cũ và bản mới vẫn chép dán và gửi tệp cho nhau được. Gửi cho máy đang tắt và link cần máy chủ và các máy liên quan có bản 3.14.0 trở lên. Phần mới của bản 3.15.0 chạy riêng trên từng máy đã cập nhật.
+Chưa kịp thay hết cũng không sao: bản cũ và bản mới vẫn chép dán và gửi tệp cho nhau được. Gửi cho máy đang tắt và link cần máy chủ và các máy liên quan có bản 3.14.0 trở lên. Việc che mã OTP, bộ lọc và nút hoàn tác của bản 3.15.0 chạy riêng trên từng máy đã cập nhật. Trang web đổi giao diện khi bạn thay máy chủ, app trên điện thoại đổi khi bạn cài tệp mới.
 
 Từ bản 3.12.0 trở xuống: mục bạn đã ghim trên từng máy sẽ có trên mọi máy sau khi cập nhật. Mục nào không muốn vậy thì bỏ ghim trước.
 
@@ -22,7 +34,7 @@ Từ bản 3.12.0 trở xuống: mục bạn đã ghim trên từng máy sẽ c�
 
 1. Quay về bản 3.13.0 trở xuống thì hủy những tệp đang chờ máy tắt và xóa các link trước, vì máy chủ cũ không biết giữ chúng.
 2. Đóng cửa sổ máy chủ mới, rồi chạy **start-server.bat** trong `May chu cu`. Mật khẩu là mật khẩu lúc bạn cập nhật.
-3. Trên máy tính, thoát app, xóa `ClipCascade.exe` mới và đổi tên tệp cũ về như trước. Lịch sử vẫn còn. Bản cũ không biết che mã OTP, số thẻ và khóa, nên những mục đó hiện rõ cho tới khi tự xóa.
+3. Trên máy tính, thoát app, xóa `ClipCascade.exe` mới và đổi tên tệp cũ về như trước. Lịch sử vẫn còn. Bản 3.14.0 trở xuống không biết che mã OTP, số thẻ và khóa, nên những mục đó hiện rõ cho tới khi tự xóa.
 4. Trên điện thoại cứ để bản mới, nó vẫn dùng được với máy chủ cũ. Muốn về bản cũ thì phải gỡ app, và lịch sử, mẫu câu trên điện thoại sẽ mất.
 
 Đã chuyển sang khóa mới thì đọc thêm phần "Khóa mới" trước khi quay lại.
@@ -51,7 +63,7 @@ Luôn mở máy chủ bằng **start-server.bat**, đừng chạy thẳng tệp 
 
 1. Mở tệp `May chu\database\initial_admin_password.txt` và chép mật khẩu trong đó.
 2. Trên máy tính, mở http://localhost:8080 rồi đăng nhập với tên `admin` và mật khẩu vừa chép.
-3. Bấm tên của bạn ở góc phải, chọn **Đổi mật khẩu** và đặt mật khẩu của riêng bạn.
+3. Bấm tên của bạn ở góc trên bên phải, chọn **Đổi mật khẩu** và đặt mật khẩu của riêng bạn. Cửa sổ hẹp thì chỗ đó chỉ có hình người.
 
 Mật khẩu cần ít nhất 10 ký tự. Nó cũng dùng để mã hóa nội dung, nên hãy nhớ kỹ.
 
@@ -76,7 +88,7 @@ App có thể hỏi **Đăng nhập theo cách cũ?** khi bạn dùng tên này 
 ## 5. Dùng hằng ngày
 
 - **Từ máy tính sang điện thoại:** chép như bình thường, điện thoại tự nhận.
-- **Từ điện thoại sang máy tính:** chép xong thì mở app và bấm **Gửi nội dung vừa chép**, hoặc vuốt từ mép trên màn hình xuống rồi bấm nút ClipCascade. Muốn có nút này thì vào **Cài đặt** trong app và bấm **Thêm nút** (điện thoại cũ hơn thì có lời chỉ dẫn ở đó). Bạn cũng có thể bấm **Chia sẻ** trong app bất kỳ rồi chọn ClipCascade. Android không cho app tự đọc nội dung chép khi chạy nền.
+- **Từ điện thoại sang máy tính:** chép xong thì mở app, ở tab **Đồng bộ** bấm **Gửi nội dung vừa chép**, hoặc vuốt từ mép trên màn hình xuống rồi bấm nút ClipCascade. Muốn có nút này thì vào **Cài đặt** trong app và bấm **Thêm nút** (điện thoại cũ hơn thì có lời chỉ dẫn ở đó). Bạn cũng có thể bấm **Chia sẻ** trong app bất kỳ rồi chọn ClipCascade. Android không cho app tự đọc nội dung chép khi chạy nền.
 
 ## Dán ngay từ lịch sử, và đổi phím tắt (máy tính Windows)
 
@@ -90,7 +102,7 @@ App có thể hỏi **Đăng nhập theo cách cũ?** khi bạn dùng tên này 
 ## Lọc và hoàn tác trong lịch sử
 
 - **Lọc:** trên danh sách có **Tất cả**, **Chữ**, **Link**, **Ảnh** và **Đã ghim**. Bộ lọc dùng được cùng ô tìm kiếm. Trên máy tính, Alt+← và Alt+→ đổi bộ lọc.
-- **Hoàn tác:** xóa một mục thì có 8 giây để bấm **Hoàn tác** ở dưới danh sách. Trên máy tính, nhấn Ctrl+Z cũng được. Đóng lịch sử trên máy tính hoặc rời app trên điện thoại là xóa hẳn. **Xóa tất cả** thì không hoàn tác được.
+- **Hoàn tác:** xóa một mục thì có 8 giây để bấm **Hoàn tác** ở cuối màn hình. Trên máy tính, nhấn Ctrl+Z cũng được. Đóng lịch sử trên máy tính hoặc rời app trên điện thoại là xóa hẳn. **Xóa tất cả** thì không hoàn tác được.
 
 ## Mã OTP, số thẻ và khóa bí mật
 
@@ -99,7 +111,7 @@ App nhận ra ba loại này qua cách viết. Ví dụ, mã OTP phải có ch�
 - **Xem lại:** trên máy tính, bấm chuột phải vào mục đó và chọn **Hiện**. Trên điện thoại, bấm hình con mắt.
 - **App nhầm:** trên máy tính, bấm chuột phải và chọn **Không phải nội dung nhạy cảm**. Trên điện thoại, bấm dấu ba chấm rồi chọn câu đó. Từ đó mục này như mọi mục khác, cả khi bạn chép lại. Lựa chọn này chỉ có trên máy đang dùng.
 - **Không muốn gửi những thứ này:** trên máy tính, ở khay vào **Nội dung tôi chép**, **Nội dung có thể nhạy cảm**, rồi chọn **Không gửi, không lưu**. Trên điện thoại, mục **Nội dung có thể nhạy cảm** nằm trong **Cài đặt**. Mỗi máy chọn riêng.
-- Đã chọn vậy mà một lần vẫn muốn gửi: trên máy tính, mở menu ở khay và chọn **Vẫn gửi nội dung vừa chép**. Trên điện thoại, bấm **Gửi đi** ở màn hình chính.
+- Đã chọn vậy mà một lần vẫn muốn gửi: trên máy tính, mở menu ở khay và chọn **Vẫn gửi nội dung vừa chép**. Trên điện thoại, bấm **Gửi đi** ở tab **Đồng bộ**.
 - Muốn tắt hẳn việc này thì chọn **Như nội dung khác**.
 
 App có lúc bỏ sót hoặc nhầm. Mật khẩu, mã PIN và số tài khoản đứng riêng thì app không nhận ra. Mục có từ trước khi cập nhật không bị xét. Thứ đã sang máy khác hoặc đã dán ở nơi khác thì app không xóa được.
@@ -111,7 +123,7 @@ App có lúc bỏ sót hoặc nhầm. Mật khẩu, mã PIN và số tài khoả
 - **Xóa** một mục đã ghim thì máy đang dùng xóa hẳn, máy khác chỉ bỏ ghim. **Xóa tất cả** chỉ xóa trên máy đang dùng.
 - Máy đang tắt sẽ nhận sau, khi nó và một máy có mục đó cùng có mạng.
 - Mục ghi **Chỉ trên máy này** không bao giờ được gửi đi. Chữ dài hơn khoảng 1 MB và ảnh lớn hơn 10 MB cũng chỉ ghim được trên máy đó.
-- Muốn tắt: trên máy tính, bỏ chọn **Đồng bộ mục đã ghim** ở khay. Trên điện thoại, mục này nằm ở phần lịch sử trong **Cài đặt**.
+- Muốn tắt: trên máy tính, bỏ chọn **Đồng bộ mục đã ghim** ở khay. Trên điện thoại, mục này nằm ở phần **Lịch sử sao chép** trong **Cài đặt**.
 - Mọi máy cần bản 3.13.0 trở lên. Tài khoản đang tắt mã hóa thì không đồng bộ mục ghim.
 
 ## Lấy chữ từ ảnh, trên máy tính Windows và điện thoại
@@ -128,7 +140,7 @@ Luôn kiểm tra lại số tiền, số điện thoại và tên. Ảnh đượ
 ## Gửi tệp
 
 - **Trên máy tính:** bấm chuột phải vào biểu tượng ở khay, chọn **Gửi tệp…**, chọn máy nhận, chọn tệp rồi bấm **Gửi**.
-- **Trên điện thoại:** ở màn hình chính, bấm **Gửi tệp**. Bạn cũng có thể bấm **Chia sẻ** trong app khác rồi chọn ClipCascade.
+- **Trên điện thoại:** ở tab **Đồng bộ**, bấm **Gửi tệp**, chọn tệp, rồi bấm **Gửi đến** kèm tên máy nhận. Bạn cũng có thể bấm **Chia sẻ** trong app khác rồi chọn ClipCascade.
 - Tệp tự lưu vào thư mục `ClipCascade` trong thư mục tải xuống của máy nhận.
 - **Cả thư mục:** bấm **Chọn thư mục**. Máy nhận có đúng thư mục đó, không cần nén. Hai máy đều phải dùng bản 3.12.0 trở lên.
 - **Mạng đứt giữa chừng:** hai máy chờ tối đa 10 phút rồi tự gửi tiếp từ chỗ dừng. Tắt app thì phải gửi lại.
@@ -137,7 +149,7 @@ Luôn kiểm tra lại số tiền, số điện thoại và tên. Ảnh đượ
 
 ## Gửi khi máy kia đang tắt
 
-Mở **Gửi tệp…** như bình thường. Dưới các máy đang bật có thêm phần **Đang tắt, máy chủ giữ giúp tối đa 24 giờ**. Chọn một máy ở đó, chọn tệp rồi bấm **Gửi**.
+Mở **Gửi tệp…** như bình thường. Dưới các máy đang bật có thêm phần **Đang tắt, máy chủ giữ giúp tối đa 24 giờ**. Trên máy tính, chọn một máy ở đó, chọn tệp rồi bấm **Gửi**. Trên điện thoại, chọn tệp trước, rồi bấm **Gửi đến** kèm tên máy ở phần đó.
 
 - Tệp được mã hóa trên máy bạn rồi mới gửi lên. Máy chủ không đọc được, và xóa ngay khi máy kia nhận xong.
 - Máy kia bật lên và có mạng thì tệp tự về. Sau 24 giờ mà chưa bật thì máy chủ xóa tệp và báo cho bạn.
@@ -153,23 +165,23 @@ Mở **Gửi tệp…** như bình thường. Dưới các máy đang bật có 
 
 **Link tải, để đưa tệp cho người khác:**
 
-1. Mở **Gửi tệp…**, chọn **Tạo link tải…**, chọn tệp hoặc thư mục rồi bấm **Tiếp**.
+1. Mở **Gửi tệp…**, chọn **Tạo link tải…**, chọn tệp hoặc thư mục rồi bấm **Tiếp**. Trên điện thoại thì chọn tệp trước, rồi bấm **Tạo link tải…**.
 2. Chọn link dùng được bao lâu và tải được mấy lần, rồi bấm **Tạo link**.
-3. Khi link sẵn sàng, bấm **Xem link**, rồi **Sao chép link** và gửi cho người kia. Họ mở bằng trình duyệt và bấm **Tải về**.
+3. Khi link sẵn sàng, bấm **Xem link**, rồi **Sao chép link** (trên điện thoại là **Sao chép**) và gửi cho người kia. Họ mở bằng trình duyệt và bấm **Tải về**.
 
 **Link nhận, để người khác gửi tệp cho bạn:**
 
-1. Ở khay chọn **Link của tôi…**, rồi bấm **Tạo link nhận tệp…**.
+1. Ở khay chọn **Link của tôi…** (trên điện thoại: **Gửi tệp**, rồi **Link của tôi**), rồi bấm **Tạo link nhận tệp…**.
 2. Chọn thời hạn và dung lượng, bấm **Tạo link** rồi gửi link đó đi.
 3. Khi có người gửi, app báo **Có người gửi tệp cho bạn**. Mở **Gửi tệp…**, xem tên và dung lượng, rồi bấm **Nhận** hoặc **Không nhận**. Chưa bấm thì chưa có gì về máy.
 
-- Ai có link đều dùng được, nên chỉ gửi cho đúng người. Muốn dừng sớm thì mở **Link của tôi…** và bấm **Xóa**.
+- Ai có link đều dùng được, nên chỉ gửi cho đúng người. Muốn dừng sớm thì mở **Link của tôi…** và bấm **Xóa**. Trên điện thoại, bấm dấu ba chấm cạnh link rồi chọn **Xóa**.
 - Trên điện thoại, **Link của tôi** nằm ở màn hình **Gửi tệp** và ở tab **Chia sẻ**.
 - Đừng mở tệp lạ từ người bạn không biết.
 
 ## Tạm dừng, mẫu câu và làm sạch link
 
-- **Tạm dừng:** trên máy tính, bấm chuột phải vào biểu tượng ở khay rồi chọn **Tạm dừng**. Trên điện thoại, khi đồng bộ đang chạy, bấm **Tạm dừng đồng bộ** ở màn hình chính. Chọn 5, 15, 30 phút hoặc đến khi bật lại. Trong lúc đó app không tự đọc và không tự gửi gì. Thứ bạn tự bấm gửi và tệp đang gửi vẫn đi. Nội dung từ máy khác tới nằm trong lịch sử. Bấm **Tiếp tục đồng bộ** để bật lại sớm.
+- **Tạm dừng:** trên máy tính, bấm chuột phải vào biểu tượng ở khay rồi chọn **Tạm dừng**. Trên điện thoại, khi đồng bộ đang chạy, bấm **Tạm dừng đồng bộ** ở tab **Đồng bộ**. Chọn 5, 15, 30 phút hoặc đến khi bật lại. Trong lúc đó app không tự đọc và không tự gửi gì. Thứ bạn tự bấm gửi và tệp đang gửi vẫn đi. Nội dung từ máy khác tới nằm trong lịch sử. Bấm **Tiếp tục đồng bộ** để bật lại sớm.
 - **Giữ riêng trên máy tính:** ở khay, vào **Nội dung tôi chép** rồi chọn **Không gửi lần chép tới**. Có chương trình không bao giờ muốn gửi thì cũng ở đó, chọn **Chương trình không đồng bộ…** rồi thêm vào.
 - **Bỏ phông và màu:** ở khay, vào **Nội dung tôi chép** rồi chọn **Bỏ định dạng nội dung vừa chép**.
 - **Link gọn hơn:** trong lịch sử, bấm **Khác** ở dòng có link (trên điện thoại là nút ba chấm), chọn **Làm sạch link**, xem link mới rồi bấm **Chép link sạch**.
@@ -177,9 +189,9 @@ Mở **Gửi tệp…** như bình thường. Dưới các máy đang bật có 
 
 ## Thiết bị đang đăng nhập
 
-Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên điện thoại, mục **Thiết bị đang đăng nhập** nằm trong **Cài đặt**. Trang web cũng có danh sách này. Bấm **Đăng xuất máy này** để cắt một máy ngay. Mất máy thì hãy đổi mật khẩu nữa, vì lịch sử, mẫu câu và khóa mã hóa cũ vẫn còn trên máy đó.
+Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên điện thoại, mở **Cài đặt** và bấm **Thiết bị đang đăng nhập**, hoặc bấm **Xem tất cả** cạnh **Thiết bị của bạn** ở tab **Đồng bộ**. Trên trang web, bấm tên của bạn ở góc trên bên phải rồi chọn **Thiết bị đang đăng nhập**. Bấm **Đăng xuất máy này** để cắt một máy ngay. Mất máy thì hãy đổi mật khẩu nữa, vì lịch sử, mẫu câu và khóa mã hóa cũ vẫn còn trên máy đó.
 
-Đăng xuất không xóa lịch sử và mẫu câu. Trước khi đưa máy cho người khác dùng, bạn hãy tự xóa hai phần đó. Trên máy tính, mở lịch sử rồi bấm **Xóa tất cả**, sau đó chọn **Mẫu câu** và bấm **Xóa tất cả** lần nữa. Trên điện thoại, vào tab **Lịch sử**, bấm **Xóa tất cả**, rồi chọn **Mẫu câu** và bấm **Xóa mọi mẫu câu**.
+Đăng xuất không xóa lịch sử và mẫu câu. Trước khi đưa máy cho người khác dùng, bạn hãy tự xóa hai phần đó. Trên máy tính, mở lịch sử rồi bấm **Xóa tất cả**, sau đó chọn **Mẫu câu** và bấm **Xóa tất cả** lần nữa. Trên điện thoại, vào tab **Lịch sử**, bấm **Xóa tất cả**, rồi chọn **Mẫu câu**, kéo xuống cuối và bấm **Xóa mọi mẫu câu**.
 
 ## Khi gặp trục trặc
 
@@ -190,26 +202,27 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 | App báo **Máy chủ này đang tắt Chia sẻ** | Đóng cửa sổ máy chủ, bấm đúp **start-server.bat** trong thư mục `May chu`, rồi bấm **Kiểm tra lại**. Máy chủ mở bằng cách khác thì cần đặt `CC_SHARE_ENABLED=true` |
 | App báo máy chủ chưa bật link | Cũng làm như dòng trên. Máy chủ mở bằng cách khác thì cần đặt `CC_LINKS_ENABLED=true` |
 | App báo link cần máy chủ có HTTPS | Máy chủ ở nhà chưa có địa chỉ `https://`. Xem phần "Link cho người không cài app" |
-| Máy đang tắt có trong danh sách nhưng không chọn được | Mở máy đó, cập nhật app lên 3.15.0, bật mã hóa rồi để app kết nối một lần |
+| Máy đang tắt có trong danh sách nhưng không chọn được | Mở máy đó, cập nhật app lên 3.16.0, bật mã hóa rồi để app kết nối một lần |
 | Gửi cho máy đang tắt mà tệp không tới | Máy kia đã đăng xuất hoặc đổi mật khẩu thì máy chủ xóa tệp, app của bạn có báo. Gửi lại |
 | Bấm **Nhận** trên trình duyệt mà chưa thấy tệp | Trình duyệt đang hỏi chỗ lưu. Chọn chỗ lưu trong cửa sổ đó. Nếu lỡ đóng cửa sổ, bấm **Nhận** lần nữa hoặc bấm **Lưu vào mục tải xuống** |
-| App báo sai mật khẩu dù gõ đúng | Tài khoản có thể đã chuyển sang khóa mới mà máy này còn bản cũ. Cập nhật app lên 3.15.0, đừng gõ lại nhiều lần |
+| App báo sai mật khẩu dù gõ đúng | Tài khoản có thể đã chuyển sang khóa mới mà máy này còn bản cũ. Cập nhật app lên 3.16.0, đừng gõ lại nhiều lần |
 | Điện thoại báo **Đã bị đăng xuất** | Bấm **Đăng nhập lại**, đăng nhập rồi bấm **Bật đồng bộ**. Đăng nhập bằng cách quét mã thì đồng bộ tự chạy |
 | App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt việc tự tìm máy chủ, thì đăng xuất rồi đăng nhập lại |
 | Đăng nhập được nhưng không nhận gì | Đăng xuất rồi đăng nhập lại trên máy đó. Tài khoản chưa chuyển sang khóa mới thì mục Mã hóa cũng phải giống nhau trên mọi máy |
+| App trên điện thoại cuộn bị giật | Mở **Cài đặt** và bật "Giảm hiệu ứng" |
 | Một mục trong lịch sử chỉ có dấu chấm, hoặc tự mất | App cho rằng đó có thể là mã OTP, số thẻ hoặc khóa. Xem phần "Mã OTP, số thẻ và khóa bí mật" |
 | Nhấn Ctrl+Alt+H không mở lịch sử | Chương trình khác có thể đang dùng phím này. Ở khay, chọn **Phím tắt…** rồi chọn tổ hợp khác |
 | Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
 | Không thấy máy kia trong danh sách gửi | Máy kia cần bản 3.10.0 trở lên, đang mở app và đăng nhập cùng tài khoản |
 | Quên mật khẩu của `admin` | Đóng cửa sổ máy chủ, bấm đúp **dat-lai-mat-khau.bat** trong thư mục `May chu`, gõ `CO` rồi Enter. Ghi lại mật khẩu mới, bật lại máy chủ. Mọi thiết bị phải đăng nhập lại |
-| Người khác quên mật khẩu | Đăng nhập trang web bằng `admin`, mở mục **Người dùng**, bấm **Sửa** và đặt mật khẩu mới cho họ |
+| Người khác quên mật khẩu | Đăng nhập trang web bằng `admin`, mở tab **Người dùng**, bấm **Sửa** ở dòng của họ và đặt mật khẩu mới cho họ |
 | Muốn làm lại từ đầu | Đóng máy chủ rồi xóa thư mục `May chu\database`. Mọi tài khoản trên máy chủ sẽ mất |
 
 ## Cần người khác giúp: gửi gì, bỏ gì
 
 **App trên máy tính:** bấm chuột phải vào biểu tượng ở khay, vào **Trợ giúp**, chọn **Tạo tệp báo lỗi…**. Chưa đăng nhập được thì nút này nằm cuối **Cài đặt nâng cao** ở cửa sổ đăng nhập. App cho bạn xem hết nội dung trước, rồi bạn bấm **Lưu…** và tự gửi tệp đi. Làm ngay sau khi gặp lỗi, vì mỗi lần mở app là nhật ký bắt đầu lại.
 
-**App trên điện thoại:** vào **Cài đặt**, kéo xuống cuối và bấm **Tạo tệp báo lỗi**. Chưa đăng nhập được thì nút này nằm cuối màn hình đăng nhập. Xem nội dung tệp, rồi bấm **Lưu tệp** hoặc **Chia sẻ tệp**.
+**App trên điện thoại:** vào **Cài đặt**, kéo xuống phần cuối tên là **Giới thiệu** và bấm **Tạo tệp báo lỗi**. Chưa đăng nhập được thì nút này nằm cuối màn hình đăng nhập. Xem nội dung tệp, rồi bấm **Lưu tệp** hoặc **Chia sẻ tệp**.
 
 Hai tệp đó không có nội dung bạn chép, tên tệp, tên tài khoản, mật khẩu hay địa chỉ máy chủ.
 
@@ -237,10 +250,10 @@ App không bao giờ tự chuyển. Bạn chưa bấm thì mọi thứ như cũ.
 
 **Cách làm:**
 
-1. Kiểm tra mọi máy đã có bản 3.13.0 trở lên. Trên máy tính, số bản nằm ở khay, trong **Trợ giúp**. Trên điện thoại, nó nằm ở cuối **Cài đặt**.
+1. Kiểm tra mọi máy đã có bản 3.13.0 trở lên. Trên máy tính, số bản nằm ở khay, trong **Trợ giúp**. Trên điện thoại, nó nằm trong **Cài đặt**, phần **Giới thiệu** ở cuối.
 2. Sao lưu: đóng cửa sổ máy chủ, chép thư mục `May chu\database` sang chỗ khác, ví dụ `D:\ClipCascade\database truoc khoa moi`. Ghi lại mật khẩu đang dùng. Rồi chạy lại **start-server.bat**.
 3. Trên máy tính, chọn **Chuyển sang khóa mới…** ở khay. Gõ mật khẩu hiện tại và mật khẩu mới, hoặc bấm **Tạo mật khẩu giúp mình**. Ghi mật khẩu mới ra giấy rồi bấm **Chuyển ngay**.
-4. Trên điện thoại, bấm **Đăng nhập lại**. Dễ nhất là quét mã: trên máy tính chọn **Thêm điện thoại…**, trên điện thoại bấm **Quét mã**.
+4. Trên điện thoại, ở tab **Đồng bộ**, bấm **Đăng nhập lại**. Dễ nhất là quét mã: trên máy tính chọn **Thêm điện thoại…**, trên điện thoại bấm **Quét mã**.
 5. Trên các máy tính khác, chọn **Đăng nhập lại…** ở khay rồi gõ mật khẩu mới.
 
 Lỡ gõ mật khẩu mới vào một app bản cũ thì cập nhật app đó, rồi đổi mật khẩu thêm một lần trên trang web.
@@ -264,7 +277,7 @@ Muốn quay hẳn về bản cũ thì làm theo phần "Muốn quay lại bản 
 - Mỗi lần bật lại máy tính, bấm đúp **start-server.bat** trước. App nào đang mở sẽ tự nối lại, không phải nhập lại mật khẩu.
 - Muốn giữ một bản sao lưu thì đóng cửa sổ máy chủ rồi chép thư mục `May chu\database`. Thư mục `May chu\held-files` chỉ chứa tệp đang chờ máy tắt, không cần chép. Khi dùng lại bản đó, mật khẩu cũng quay về lúc sao lưu. Máy bị mất sau lúc đó lại vào được, nên hãy đổi mật khẩu thêm một lần.
 - Sau khi cập nhật app trên điện thoại, đồng bộ tự chạy lại. Với Android 11 trở xuống, bạn bấm vào thông báo **Đồng bộ đã dừng** để bật lại.
-- App báo khi có bản mới, nhưng không tự tải hay tự cài. Muốn tắt thì bỏ chọn **Báo khi có bản mới**: trên điện thoại ở **Cài đặt**, trên máy tính ở khay, vào **Trợ giúp** rồi chọn **Kiểm tra bản mới…**.
+- App báo khi có bản mới, nhưng không tự tải hay tự cài. Muốn tắt thì bỏ chọn **Báo khi có bản mới**: trên điện thoại ở **Cài đặt**, phần **Thông báo**, trên máy tính ở khay, vào **Trợ giúp** rồi chọn **Kiểm tra bản mới…**.
 - ClipCascade dựa trên dự án mã mở của Sathvik Rao, giấy phép GPL-3.0. Bản sao giấy phép nằm trong gói.
 
 ## Chia sẻ với người khác

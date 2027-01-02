@@ -1,6 +1,6 @@
 # Tình trạng an toàn
 
-Cập nhật ngày 01/01/2027 cho bản dùng thử 3.15.0. "Đã sửa" nghĩa là có test chạy qua trên GitHub Actions. Phần nào đã thử tay thì có ghi.
+Cập nhật ngày 02/01/2027 cho bản dùng thử 3.16.0. So với bản 3.15.0, bản này đổi giao diện của trang web và app Android. "Đã sửa" nghĩa là có test chạy qua trên GitHub Actions. Phần nào đã thử tay thì có ghi.
 
 | Mã | Vấn đề | Tình trạng |
 |---|---|---|
@@ -35,6 +35,7 @@ Cập nhật ngày 01/01/2027 cho bản dùng thử 3.15.0. "Đã sửa" nghĩa 
 | Lấy chữ từ ảnh | Đọc ngay trên máy, trong một tiến trình riêng. Trên Android, tiến trình này không có mạng và không mở được tệp của app. Chữ có thể nhạy cảm thì không lưu |
 | Dán ngay | Chỉ sau khi bạn bấm Enter, và chỉ khi bảng nhớ tạm đúng là mục bạn chọn. App không theo dõi bàn phím |
 | Tệp báo lỗi | Chỉ gồm những mục và từ có trong danh sách cho phép. App không gửi đi đâu. Test cài sẵn bí mật vào mọi chỗ rồi kiểm tra không cái nào lọt ra |
+| Giao diện mới | Không thêm quyền, không thêm thư viện. Bộ chữ nằm sẵn trong app và máy chủ, không tải từ nơi khác. Trang đăng nhập nhớ tên vừa gõ khi bạn gõ sai mật khẩu, chỉ trong thẻ đang mở và chỉ đến khi vào được |
 | Trang web trên iPhone | Không thêm quyền nào. Chia sẻ và link chỉ chạy trên HTTPS |
 
 ## Còn mở
