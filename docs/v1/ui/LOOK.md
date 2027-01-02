@@ -40,12 +40,14 @@ One accent button a screen. Icons are line icons of 1.8 from the sprite. No pict
 
 ## Motion
 
-- The drop under the chosen tab slides and overshoots a little (about 450 ms, `cubic-bezier(.3,1.35,.45,1)`). Sheets rise in 400 ms, notes pop in 350 ms, a page comes in within 300 ms after the press (rows may follow by 30 ms each, five at most). A pressed thing shrinks to 96%.
+- The drop under the chosen tab slides and overshoots a little (about 360 ms, `cubic-bezier(.3,1.35,.45,1)`). Sheets rise in 400 ms, notes pop in 350 ms, a page comes in within 300 ms after the press (rows may follow by 30 ms each, five at most). A pressed thing shrinks to 96%.
 - Only `transform` and `opacity` move. Nothing moves for ever except the one ring while sync is running, and that stops in the background.
 
 ## The plain version
 
-The same screens with the plain pane in place of glass and no blur. Used by itself when the person asks their system for less transparency or more contrast, when the system cannot blur, in battery saver, and when the device is weak. With less motion asked for, everything is simply there. Both are separate switches: one may be on without the other.
+The same screens with the plain pane in place of glass and no blur. Used by itself when the person asks their system for less transparency or more contrast, when the system cannot blur, and in battery saver. With less motion asked for, everything is simply there. Both are separate switches: one may be on without the other.
+
+**Fewer effects** ("Giảm hiệu ứng", on the phone in the settings under "Hiển thị") is both at once, and the wall is its ground in one colour. The phone turns it on by itself when it has little memory or when it draws too slowly, and says so at the switch. What the person chose always wins.
 
 ## Words
 
