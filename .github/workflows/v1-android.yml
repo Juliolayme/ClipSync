@@ -2,7 +2,7 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/ui-glass-android]
+    branches: [feat/v1-app, feat/next3]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
@@ -169,9 +169,7 @@ jobs:
           {"android": "Android 9, links", "api": 28, "part": "links"},
           {"android": "Android 14, the whole computer", "api": 34, "part": "pair"},
           {"android": "Android 15, also direct mode", "api": 35, "part": "short-direct"},
-          {"android": "Android 11", "api": 30, "part": "short"},
-          {"android": "Android 14, the look", "api": 34, "part": "look"},
-          {"android": "Android 12, the look", "api": 31, "part": "look"}
+          {"android": "Android 11", "api": 30, "part": "short"}
           ]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -212,9 +210,6 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Use the app and read the screen
         run: scripts/v1/android_smoke.sh ${{ matrix.api }} apks/*.apk screens server/ClipCascade-Server-JRE_21.jar ${{ matrix.part }}
-      - name: Pictures
-        if: always() && (matrix.part == 'look' || matrix.part == 'screens' || matrix.part == 'files')
-        run: pip install -q pillow && python scripts/v1/ui/pictures_to_log.py screens . 1000
       - uses: actions/upload-artifact@v4
         if: always()
         with:
