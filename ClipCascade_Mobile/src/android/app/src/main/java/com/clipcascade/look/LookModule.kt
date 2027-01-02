@@ -60,7 +60,6 @@ internal class LookModule(context: ReactApplicationContext) : ReactContextBaseJa
             effectsChanged(reactApplicationContext)
         }
     }
-
 }
 
 internal class GlassHostManager : ViewGroupManager<GlassHost>() {
