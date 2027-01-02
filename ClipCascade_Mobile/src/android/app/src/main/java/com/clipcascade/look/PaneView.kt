@@ -15,6 +15,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
@@ -93,6 +94,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     private val behind = IntArray(2)
     private var drawnX = 0
     private var drawnY = 0
+    private var drawnWidth = 0
     private var host: GlassHost? = null
 
     init {
@@ -115,6 +117,21 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         }
         invalidateOutline()
         invalidate()
+    }
+
+    /** Whether the page has changed behind this glass and it has not been drawn since. */
+    var isWaiting = false
+        private set
+
+    fun blurAgain() {
+        isWaiting = true
+        invalidate()
+    }
+
+    /** `changed` in the window, and with some room, because what stands beside the glass shines into it and pages come in from a little below. */
+    fun isNear(changed: Rect): Boolean {
+        val room = ceil((2 * BLUR_DP + 24) * dp).toInt()
+        return drawnWidth == 0 || changed.intersects(drawnX - room, drawnY - room, drawnX + drawnWidth + room, drawnY + height + room)
     }
 
     /** What a tap spreads over a row stays inside the round corners. Only meanwhile, because a clip costs something in every frame. */
@@ -191,6 +208,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     }
 
     override fun dispatchDraw(canvas: Canvas) {
+        isWaiting = false
         if (width > 0 && height > 0) {
             if (isStale || kind == "drop" && isBlurred != Look.blurs) prepare()
             if (isFade) {
@@ -347,6 +365,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         host?.getLocationInWindow(behind)
         drawnX = here[0]
         drawnY = here[1]
+        drawnWidth = width
         val w = (width + 2 * margin) / SHRINK + 1
         val h = (height + 2 * margin) / SHRINK + 1
         node.setPosition(0, 0, w, h)

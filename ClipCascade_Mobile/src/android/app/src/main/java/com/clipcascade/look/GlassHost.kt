@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.graphics.drawable.ColorDrawable
@@ -62,6 +63,8 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
     private val panes = LinkedHashSet<PaneView>()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val area = RectF()
+    private val changed = Rect()
+    private val here = IntArray(2)
 
     private val settings = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = check()
@@ -157,10 +160,20 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         if (hasWindowFocus) check()
     }
 
-    // Anything inside has changed, also when it only moved. Nothing else makes the glass draw again.
+    // Something inside has changed, also when it only moved. The glass draws again when that can be behind it, and not
+    // for a ring that turns or a word that changes somewhere else on the page.
     override fun onDescendantInvalidated(child: View, target: View) {
         super.onDescendantInvalidated(child, target)
-        if (Look.blurs) panes.forEach { if (it.kind == "glass") it.invalidate() }
+        if (!Look.blurs || panes.isEmpty()) return
+        // What is turned, shrunk or moved by itself can have been anywhere before.
+        val isPlaced = target.matrix.isIdentity && target.width > 0 && target.height > 0
+        if (isPlaced) {
+            changed.set(0, 0, target.width, target.height)
+            try { offsetDescendantRectToMyCoords(target, changed) } catch (_: IllegalArgumentException) { changed.set(0, 0, width, height) }
+        } else changed.set(0, 0, width, height)
+        getLocationInWindow(here)
+        changed.offset(here[0], here[1])
+        panes.forEach { if (it.kind == "glass" && it.isNear(changed)) it.blurAgain() }
     }
 
     override fun dispatchDraw(canvas: Canvas) {
@@ -180,7 +193,8 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         }
         content = node
         canvas.drawRenderNode(node)
-        panes.forEach { it.invalidate() }
+        // Those that wait to be drawn in this same frame need no other one after it.
+        panes.forEach { if (it.kind == "glass" && !it.isWaiting) it.blurAgain() }
     }
 
     private fun drawAll(canvas: Canvas) {

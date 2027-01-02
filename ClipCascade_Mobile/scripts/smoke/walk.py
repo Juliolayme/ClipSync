@@ -74,6 +74,7 @@ class Node:
         self.scrollable = element.get("scrollable") == "true"
         self.checked = element.get("checked") == "true"
         self.focused = element.get("focused") == "true"
+        self.enabled = element.get("enabled") != "false"
         self.box = tuple(map(int, re.findall(r"-?\d+", element.get("bounds", "[0,0][0,0]"))))
         self.parent = parent
         self.part = parent.part if parent else "page"  # or "tabs", "notice", "sheet": what floats over the page
@@ -326,19 +327,59 @@ def contrast_of(nodes):
     width, height = struct.unpack("<II", raw[:8])
     header = len(raw) - width * height * 4
 
+    lights = {}  # of each part of a colour, looked up because there are millions
+
     def light(x, y):
-        parts = [part / 255 for part in raw[header + (y * width + x) * 4:][:3]]
-        parts = [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
-        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+        total = 0
+        for part, weight in zip(raw[header + (y * width + x) * 4:][:3] if (y * width + x) * 4 < width * height * 4 else b"\0\0\0", (0.2126, 0.7152, 0.0722)):
+            if part not in lights:
+                lights[part] = part / 255 / 12.92 if part <= 10 else ((part / 255 + 0.055) / 1.055) ** 2.4
+            total += weight * lights[part]
+        return total
 
     found = {}
     for node in nodes:
         left, top, right, bottom = node.box
-        lights = sorted(light(x, y) for y in range(max(0, top), min(bottom, height)) for x in range(max(0, left), min(right, width)))
+        step = max(1, int((node.size[0] * node.size[1] / 40_000) ** 0.5))
+        points = sorted(light(x, y) for y in range(max(0, top), min(bottom, height), step) for x in range(max(0, left), min(right, width), step))
+        if not points:
+            continue
         # Most of the box is the ground. The words are its darkest or its lightest points, whichever is further away.
-        ground, few = lights[len(lights) // 2], len(lights) // 50
-        found[node.text] = round(max((ground + 0.05) / (lights[few] + 0.05), (lights[-1 - few] + 0.05) / (ground + 0.05)), 1)
+        # A short word in a wide box has few points.
+        ground, few = points[len(points) // 2], len(points) // 300
+        found[node.text] = round(max((ground + 0.05) / (points[few] + 0.05), (points[-1 - few] + 0.05) / (ground + 0.05)), 1)
     return found
+
+
+def check_contrast(name, nodes):
+    """Every word that is wholly on the screen and not switched off."""
+    here = []
+    for node in nodes:
+        if node.package != APP or not node.text or node.kind not in ("TextView", "Button") or not node.enabled or min(node.size) < 20:
+            continue
+        if any(not holder.enabled for holder in ancestors(node)):
+            continue
+        if node.cover and node.box[3] > node.cover[1] - 60 or node.part == "page" and node.box[1] < system_top() + 60:
+            continue  # behind the tabs, or where the page fades out
+        if set(node.text) & set("•▌") or not any(c.isalnum() for c in node.text):
+            continue
+        here.append(node)
+    found = contrast_of(here)
+    worst = sorted(found.items(), key=lambda item: item[1])[:3]
+    print("contrast, the lowest:", ", ".join(f"{value} {text[:40]!r}" for text, value in worst))
+    for text, value in worst:
+        if value < 4.5:
+            problem(f"{name}: {text[:60]!r} cannot be read well: {value} to 1")
+
+
+def system_top():
+    global top_of_page
+    if top_of_page is None:
+        top_of_page = system_areas().get("status", (0, 0, 0, 130))[3]
+    return top_of_page
+
+
+top_of_page = None
 
 
 def print_screen():
@@ -464,6 +505,9 @@ def missing_texts(name, nodes):
             problem(f"{name}: untranslated key on screen: {node.text or node.label}")
 
 
+CHECKS_CONTRAST = len(sys.argv) > 3 and sys.argv[3] in ("look", "screens")  # It takes some seconds for each picture.
+
+
 def screen(name, theme=None, layout=True):
     if SDK < 30:  # Nothing here can tell where these versions draw their own bars, and they have no dark mode to switch on.
         theme, layout = None, False
@@ -475,6 +519,8 @@ def screen(name, theme=None, layout=True):
     missing_texts(name, nodes)
     if layout:
         check_layout(name, nodes)
+    if layout and CHECKS_CONTRAST:
+        check_contrast(name, nodes)
     if theme:
         # The wall is light or dark and reaches behind Android's own bars without an edge.
         below = system_areas().get("status", (0, 0, 0, 130))[3] + 4
@@ -4433,6 +4479,88 @@ class Walk:
             time.sleep(1)
         problem(f"The glass does not say {wanted!r}: {said[-1:]}")
 
+    def fewer_effects_come_by_themselves_and_go(self):
+        """The emulator draws without a graphics chip, which makes it a slow phone. And then the switch in the settings."""
+        said = re.findall(r"ClipLook: (.*)", adb("logcat", "-d", "-s", "ClipLook").decode(errors="replace"))
+        print("the glass so far:", said)
+        if SDK >= 31 and "blurs" not in said[0]:
+            problem(f"A phone that nobody knows yet begins without glass: {said}")
+        self.movement("1")
+        open_tab("settings")
+        for number in range(30):
+            scroll(down=number % 6 < 3)
+            if find(read_nodes(), t("settings.fewerEffectsSlow")):
+                break
+        if SDK >= 31:
+            self.glass_says("draws it slowly")
+        reveal(t("settings.fewerEffectsSlow"))
+        screen("look-effects-slow", "light")
+        switch = lambda: next(n for n in read_nodes() if n.label == t("settings.fewerEffects"))
+        for less, says in ((False, "blurs"), (True, "fewer effects were chosen")):
+            tap_node(switch())
+            wait_for(t("settings.fewerEffectsHelp"))
+            if SDK >= 31:
+                self.glass_says(says)
+        screen("look-effects-less", "light")
+        for name in ("home", "history", "settings"):
+            open_tab(name)
+        # It stays like that, also after the app has ended.
+        shell("am", "force-stop", APP)
+        launch()
+        open_tab("history")
+        screen("look-effects-less-history", "light")
+        open_tab("settings")
+        reveal(t("settings.fewerEffectsHelp"))
+        tap_node(switch())
+        if SDK >= 31:
+            self.glass_says("blurs")
+        self.movement("0")
+        open_tab("home")
+
+    def movement(self, on):
+        for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+            shell("settings", "put", "global", setting, on)
+
+    def every_tab_on_a_small_phone(self):
+        """320 dp wide, the narrowest phone that Android still wants apps to fit on."""
+        global density
+        usual = density
+        density = 540
+        shell("wm", "density", str(density))
+        try:
+            for size in (1.0, 1.3):
+                font_scale(size)
+                launch()
+                for name in ("home", "history", "share", "settings"):
+                    open_tab(name)
+                    time.sleep(1)
+                    at = f"look-{name}-320-{round(size * 100)}"
+                    screen(at, "light")
+                    if name in ("home", "settings"):
+                        scroll()
+                        screen(f"{at}-2", "light")
+                    the_end_of_a_page_is_in_reach(at)
+                open_tab("home")
+                for _ in range(6):
+                    scroll(down=False)
+                tap_node(reveal(t("share.title")))
+                wait_for(t("share.filesTitle"))
+                screen(f"look-send-320-{round(size * 100)}", "light")
+                shell("input", "keyevent", "4")
+                open_tab("history")
+                for _ in range(6):
+                    scroll(down=False)
+                tap_node(reveal(t("history.more")))
+                wait_for(t("history.copy"))
+                screen(f"look-sheet-320-{round(size * 100)}", "light")
+                self.close_the_sheet()
+        finally:
+            font_scale(1.0)
+            shell("wm", "density", "reset")
+            density = usual
+            time.sleep(3)
+            launch()
+
     def the_first_tab_in_the_new_look(self):
         for number in range(12):
             self.peer.send(f"Mục thứ {number}: " + ["Mua sữa, trứng và bánh mì", "https://example.com/tin?utm_source=zalo", "Họp lúc 9 giờ 30 sáng thứ Hai, phòng tầng 3. Nhớ mang bản in báo cáo tháng 12 và danh sách khách mời."][number % 3])
@@ -6696,10 +6824,12 @@ class Walk:
     PARTS["look"] = [
         sign_in_and_start_sync,
         texts_and_an_image_arrive_from_another_device,
+        fewer_effects_come_by_themselves_and_go,
         the_first_tab_in_the_new_look,
         every_tap_on_a_tab_arrives,
         sheets_close_in_every_way,
         the_history_in_the_new_look,
+        every_tab_on_a_small_phone,
         every_tab_at_twice_the_size,
         the_other_pages_at_twice_the_size,
         the_glass_makes_room_for_the_battery,
