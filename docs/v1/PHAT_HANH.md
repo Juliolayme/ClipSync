@@ -52,7 +52,7 @@ Lệnh hỏi mật khẩu hai lần. Đặt mật khẩu dài, chỉ dùng chữ
 
 **5. Chờ rồi kiểm tra.** Xem thẻ **Actions**. Xong thì trang **Releases** có bản mới, gồm `ClipCascade.exe`, `ClipCascade.msi`, `ClipCascade.apk`, `ClipCascade-May-chu-Windows.zip` (máy chủ kèm Java), `clipcascade-may-chu.tar.gz` (cho máy thuê) và `ClipCascade-Server-JRE_21.jar` kèm tệp giấy phép `ClipCascade-Server-licences.txt`. Tự cài thử một lần. Người dùng được báo trong khoảng một ngày.
 
-Số phiên bản tự tính và luôn cao hơn bản thử. Bản thử cuối là 3.15.0 thì bản đầu tiên là **3.16.0**.
+Số phiên bản tự tính và luôn cao hơn bản thử. Bản thử cuối là 3.16.0 thì bản đầu tiên là **3.17.0**.
 
 ## Khi có gì sai
 

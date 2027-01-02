@@ -1,4 +1,4 @@
-# Cài ClipCascade bản dùng thử 3.15.0
+# Cài ClipCascade bản dùng thử 3.16.0
 
 Bạn cần một máy Windows 10 hoặc 11 và một điện thoại Android 8 trở lên, dùng chung mạng Wi-Fi. Đây là bản thử nên Windows và Android sẽ cảnh báo khi cài. Các bước dưới đây nói rõ bấm gì lúc đó.
 

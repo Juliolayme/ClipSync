@@ -1,5 +1,5 @@
 """Files that the server keeps while a device is off (docs/v1/HELD.md): the real server, real desktop apps, the phone's own
-code without a phone, versions 3.12.0 to 3.14.0 beside them, and what can go wrong on the way there and back.
+code without a phone, versions 3.12.0 to 3.15.0 beside them, and what can go wrong on the way there and back.
 
 "An" is always a real app with its windows. On Linux "Bình" is a second one, and the phone's code (phone/Phone.kt) is there
 too. On Windows, where two apps would share the screen, Bình is the app's own code without a window (keys_device.py).
@@ -25,7 +25,7 @@ import keys_reference
 PASSWORD, NEXT = "Mat-khau-2026-moi", "Con-meo-den-2027"
 AN, BINH, CU, PLAIN = "Máy của An", "Máy của Bình", "Máy bản cũ", "Máy không mã hóa"
 BEFORE = {"3.12.0": "75ba8e3", "3.13.0": "267cef0"}  # Apps that know nothing of this.
-LAST = ("3.14.0", "ca02cbb")  # And the one that people update from, which does.
+KNOWS = {"3.14.0": "ca02cbb", "3.15.0": "07d74c9"}  # And those that do, which people update from.
 SLOW = 12 * MIB  # Bytes per second, so that something can happen in the middle.
 
 report = Report(f"Files that the server keeps, {'Windows' if WINDOWS else 'Linux'}")
@@ -474,8 +474,8 @@ def older_apps():
     return "files go directly; when it is off it cannot be chosen, and the server says so too"
 
 
-def last_version():
-    version, commit = LAST
+def last_version(version):
+    commit = KNOWS[version]
     old = KeyDevice(f"held-old-{version}", f"{CU} {version}", tree=code_of(commit, version))
     others.append(old)
     networks[old], NAMES[old] = Network(server.port), f"{CU} {version}"
@@ -759,7 +759,8 @@ def main():
             check("Receiving is switched off", receiving_is_off, some[:2])
             check("1.5 GB, and no room for more", large, some)
             check("With versions 3.12.0 and 3.13.0 beside", older_apps)
-            check("With version 3.14.0 beside", last_version)
+            for version in KNOWS:
+                check(f"With version {version} beside", lambda: last_version(version))
             check("Without encryption", without_encryption)
             check("Switched off on the server", switched_off)
             check("What waited when it was switched off", nothing_waits_for_ever)

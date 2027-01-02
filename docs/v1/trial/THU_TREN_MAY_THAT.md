@@ -1,4 +1,4 @@
-# Danh sách thử bản 3.15.0 trên máy thật
+# Danh sách thử bản 3.16.0 trên máy thật
 
 Danh sách này thay cho danh sách của bản 3.14.0. Nó gồm cả phần của bản 3.13.0 và 3.14.0 mà bạn chưa thử, nên chỉ cần cài bản 3.15.0 và dùng một danh sách này. Mục quan trọng đứng trước. Ghi Đạt hoặc điều bạn thấy.
 
