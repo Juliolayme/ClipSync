@@ -7,6 +7,7 @@ import {
 import {BackgroundSettings, ClipboardSettings, FileSharingSettings, NotificationSettings} from '../components/settings';
 import SensitiveSettings from '../components/sensitive';
 import {setLanguage, useLanguage, useT} from '../I18n';
+import {setFewerEffects, useEffects} from '../Look';
 import {APP_VERSION} from '../AppVersion';
 
 // What came out of the last question about new versions.
@@ -22,6 +23,7 @@ export default function SettingsScreen({
 }) {
   const t = useT();
   const {override} = useLanguage();
+  const effects = useEffects();
   const [addingTile, setAddingTile] = useState(false);
 
   const changeLanguage = value =>
@@ -84,6 +86,16 @@ export default function SettingsScreen({
             ]}
           />
         </RowBlock>
+      </Group>
+
+      <Group title={t('settings.display')}>
+        <SwitchRow
+          icon="show"
+          label={t('settings.fewerEffects')}
+          help={t(effects.byItself ? 'settings.fewerEffectsSlow' : 'settings.fewerEffectsHelp')}
+          value={effects.less}
+          onChange={setFewerEffects}
+        />
       </Group>
 
       <Group title={t('settings.tile')}>

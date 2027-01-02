@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import com.clipcascade.BuildConfig
 
 /** The colours of what is drawn here, from docs/v1/ui/LOOK.md. Everything else has its own in theme.js. */
 internal class Shades(
@@ -37,6 +38,7 @@ private fun white(alpha: Double) = Color.argb((alpha * 255).toInt(), 255, 255, 2
 
 internal object Look {
     private const val TAG = "ClipLook"
+    private const val LITTLE_MEMORY = 2_500_000_000L // phones sold with 2 GB, whose graphics chips are weak too
     private const val WALL_SHRINK = 4 // The wall is all soft, so a small picture of it is enough.
 
     private val light = Shades(
@@ -72,6 +74,47 @@ internal object Look {
         private set
     private var failed = false
 
+    /** What the person chose in the settings, and nothing until then. */
+    private var chosen: Boolean? = null
+    /** Found out by looking at how long frames take, see Pace. Kept for this version of the app. */
+    private var isSlow = false
+    private var hasLittleMemory = false
+    private var isRead = false
+
+    /** No glass and no movement. Without a choice of the person this phone decides. */
+    val isLess get() = chosen ?: (isSlow || hasLittleMemory)
+    val isChosen get() = chosen != null
+
+    private const val STORE = "look"
+    private const val LESS = "fewer_effects"
+    private const val SLOW = "slow_in_version"
+
+    private fun store(context: Context) = context.applicationContext.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+
+    @Synchronized // The screens ask from a thread of their own.
+    fun read(context: Context) {
+        if (isRead) return
+        isRead = true
+        val store = store(context)
+        if (store.contains(LESS)) chosen = store.getBoolean(LESS, false)
+        isSlow = store.getInt(SLOW, 0) == BuildConfig.VERSION_CODE
+        val memory = ActivityManager.MemoryInfo()
+        val manager = context.applicationContext.getSystemService(ActivityManager::class.java)
+        manager?.getMemoryInfo(memory)
+        hasLittleMemory = manager?.isLowRamDevice == true || memory.totalMem in 1 until LITTLE_MEMORY
+    }
+
+    fun choose(context: Context, less: Boolean) {
+        read(context)
+        chosen = less
+        store(context).edit().putBoolean(LESS, less).apply()
+    }
+
+    fun foundSlow(context: Context) {
+        isSlow = true
+        store(context).edit().putInt(SLOW, BuildConfig.VERSION_CODE).apply()
+    }
+
     /** True when that has changed. */
     fun check(context: Context): Boolean {
         val reason = reasonAgainstBlur(context)
@@ -94,7 +137,8 @@ internal object Look {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "Android before 12"
         if (failed) return "the blur failed"
         if (has("noblur")) return "measuring"
-        if (context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true) return "little memory"
+        read(context)
+        if (isLess) return if (isChosen) "fewer effects were chosen" else if (isSlow) "this phone draws it slowly" else "little memory"
         if (context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) return "battery saver"
         // What the person asked Android for: letters with more contrast, or no blurred windows.
         if (isOn { Settings.Secure.getInt(context.contentResolver, CONTRAST, 0) }) return "text with high contrast"

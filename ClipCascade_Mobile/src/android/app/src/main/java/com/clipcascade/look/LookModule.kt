@@ -4,13 +4,17 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.ViewGroupManager
 import com.facebook.react.uimanager.annotations.ReactProp
 import org.json.JSONObject
 
-/** How much of the window Android's own bars cover, in dp, because the app draws behind them. See Look.js. */
+/**
+ * How much of the window Android's own bars cover, in dp, because the app draws behind them, and whether there are
+ * fewer effects. See Look.js.
+ */
 internal class LookModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     companion object {
         private var edges = "{}"
@@ -22,8 +26,17 @@ internal class LookModule(context: ReactApplicationContext) : ReactContextBaseJa
                 .put("keyboard", keyboard).toString()
             if (now == edges) return
             edges = now
+            tell(react, "LOOK_EDGES", now)
+        }
+
+        fun effectsChanged(react: ReactContext?) = tell(react, "LOOK_EFFECTS", effects())
+
+        /** `byItself`: this phone decided it, and nobody has chosen yet. */
+        private fun effects() = JSONObject().put("less", Look.isLess).put("byItself", Look.isLess && !Look.isChosen).toString()
+
+        private fun tell(react: ReactContext?, what: String, now: String) {
             if (react?.hasActiveReactInstance() == true) {
-                react.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("LOOK_EDGES", now)
+                react.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(what, now)
             }
         }
     }
@@ -32,6 +45,19 @@ internal class LookModule(context: ReactApplicationContext) : ReactContextBaseJa
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getEdgesSync(): String = edges
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun getEffectsSync(): String {
+        Look.read(reactApplicationContext)
+        return effects()
+    }
+
+    @ReactMethod
+    fun setFewerEffects(less: Boolean) = UiThreadUtil.runOnUiThread {
+        Look.choose(reactApplicationContext, less)
+        GlassHost.current?.effectsChanged()
+        effectsChanged(reactApplicationContext)
+    }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getFlagsSync(): String = Look.flags

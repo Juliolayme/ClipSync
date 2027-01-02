@@ -65,9 +65,11 @@ trap 'rm -rf "$WORK"' EXIT
 
 of_parts() { for part in ${PARTS//,/ }; do ls "$1/com/clipcascade/$part"/$2; done; }
 mapfile -t SOURCES < <(of_parts "$APP/main/java" '*.kt' | grep -v '/Android[^/]*$'; of_parts "$APP/test/java" '*.kt')
+if [ -z "$READING" ]; then SOURCES+=("$APP"/main/java/com/clipcascade/look/Pace.kt "$APP"/test/java/com/clipcascade/look/*.kt); fi # The rest there only draws.
 java -cp "$COMPILER" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -jvm-target 17 -cp "$LIBRARIES" -d "$WORK" "${SOURCES[@]}"
 mapfile -t TESTS < <(cd "$APP/test/java" && of_parts . '*Test.kt' | sed 's|^\./||' | sed 's|/|.|g; s|\.kt$||')
+if [ -z "$READING" ]; then TESTS+=(com.clipcascade.look.PaceTest); fi
 if [ -n "$READING" ]; then
   START=(java "-Dclipcascade.root=$ROOT" "-Dclipcascade.reading=$READING" -cp "$WORK:$LIBRARIES")
   "${START[@]}" org.junit.runner.JUnitCore "${TESTS[@]}"

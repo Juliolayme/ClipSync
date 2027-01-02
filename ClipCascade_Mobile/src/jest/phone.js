@@ -125,6 +125,13 @@ NativeModules.AppTools = {
   readLicences: jest.fn(async () => phone.licences),
 };
 
+// look/LookModule.kt. Tests send LOOK_EDGES and LOOK_EFFECTS themselves.
+NativeModules.AppLook = {
+  getEdgesSync: () => '{}',
+  getEffectsSync: () => '{"less":false,"byItself":false}',
+  setFewerEffects: jest.fn(less => DeviceEventEmitter.emit('LOOK_EFFECTS', JSON.stringify({less, byItself: false}))),
+};
+
 // AndroidFileSharingModule.kt. Tests send its state as FILE_SHARING events.
 NativeModules.FileSharing = {
   getStateSync: () => null,

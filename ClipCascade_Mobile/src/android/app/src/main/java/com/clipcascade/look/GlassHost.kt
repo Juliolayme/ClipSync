@@ -15,8 +15,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.FrameMetrics
 import android.view.View
+import android.view.Window
 import androidx.core.content.ContextCompat
+import com.facebook.react.bridge.ReactContext
 import com.facebook.react.views.view.ReactViewGroup
 
 /** The colour of the window, only where no wall covers it: until the first screen is there, and behind the keyboard. */
@@ -42,6 +45,8 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         /** There is one window with glass. */
         var current: GlassHost? = null
             private set
+
+        private var isPaceKnown = false // since the app was started
     }
 
     var isDark = false
@@ -77,6 +82,42 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         if (Look.check(context)) redrawAll()
     }
 
+    /** Listens to how long frames take until it is known whether this phone is too slow for the effects. */
+    private var listener: Window.OnFrameMetricsAvailableListener? = null
+    private var measuredWindow: Window? = null
+
+    private fun measure() {
+        if (listener != null || isPaceKnown || Look.isLess || Look.isChosen) return
+        val window = (context as? ReactContext)?.currentActivity?.window ?: return
+        val pace = Pace(Pace.limitAt(display?.refreshRate ?: 60f))
+        val next = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
+            val answer = pace.add(metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1e6)
+            if (answer == Pace.Answer.NOT_YET || listener == null) return@OnFrameMetricsAvailableListener
+            isPaceKnown = true
+            stopMeasuring()
+            if (answer == Pace.Answer.SLOW && !Look.isChosen) {
+                Look.foundSlow(context)
+                effectsChanged()
+                LookModule.effectsChanged(context as? ReactContext)
+            }
+        }
+        listener = next
+        measuredWindow = window
+        window.addOnFrameMetricsAvailableListener(next, Handler(Looper.getMainLooper()))
+    }
+
+    private fun stopMeasuring() {
+        listener?.let { measuredWindow?.removeOnFrameMetricsAvailableListener(it) }
+        listener = null
+        measuredWindow = null
+    }
+
+    fun effectsChanged() {
+        if (Look.isChosen) stopMeasuring()
+        check()
+    }
+
     /** After the frame that is drawn now, because that one is not invalidated by itself. */
     fun redrawAll() = post {
         invalidate()
@@ -89,6 +130,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         Look.check(context)
         if (Look.has("layerhost")) setLayerType(LAYER_TYPE_HARDWARE, null)
         rootView.invalidate()
+        measure()
         ContextCompat.registerReceiver(
             context, battery, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
@@ -98,6 +140,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
 
     override fun onDetachedFromWindow() {
         if (current === this) current = null
+        stopMeasuring()
         rootView.invalidate()
         context.unregisterReceiver(battery)
         context.contentResolver.unregisterContentObserver(settings)

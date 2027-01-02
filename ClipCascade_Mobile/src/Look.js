@@ -36,13 +36,23 @@ export const useEdges = edges.use;
 // The window may have changed while there was no screen to hear about it.
 export const refreshEdges = () => { if (NativeModules.AppLook) readEdges(NativeModules.AppLook.getEdgesSync()); };
 
-const still = store(false);
-if (has('still')) still.set(true);
-AccessibilityInfo.isReduceMotionEnabled?.()?.then?.(on => still.set(!!on || has('still')), () => {});
-AccessibilityInfo.addEventListener?.('reduceMotionChanged', on => still.set(!!on));
+// {less: no glass and no movement, byItself: because this phone is slow, and nobody has chosen yet}. See Look.kt.
+const effects = store({less: false, byItself: false});
+const readEffects = text => effects.set(JSON.parse(text));
+if (NativeModules.AppLook) readEffects(NativeModules.AppLook.getEffectsSync());
+DeviceEventEmitter.addListener('LOOK_EFFECTS', readEffects);
+export const useEffects = effects.use;
+export const setFewerEffects = less => NativeModules.AppLook.setFewerEffects(less);
 
-// "Remove animations" in Android's settings: then everything is simply there.
-export const useStill = still.use;
+const noMotion = store(has('still'));
+AccessibilityInfo.isReduceMotionEnabled?.()?.then?.(on => noMotion.set(!!on || has('still')), () => {});
+AccessibilityInfo.addEventListener?.('reduceMotionChanged', on => noMotion.set(!!on));
+
+// "Remove animations" in Android's settings, or fewer effects in ours: then everything is simply there.
+export const useStill = () => {
+  const isAsked = noMotion.use();
+  return effects.use().less || isAsked;
+};
 
 // How much room a page leaves at its end, so that nothing stays behind the tabs.
 export const PageEnd = createContext(0);
