@@ -126,6 +126,8 @@ html[data-glass="plain"][data-theme] {
 /* Words for an iPhone or iPad, and for where the page is open there, see theme.js. */
 html:not([data-apple]) .on-apple, html[data-apple] .not-apple,
 html:not([data-apple="safari"]) .on-safari, html:not([data-apple="inside"]) .on-inside { display: none !important; }
+/* Nobody drags files with a finger. */
+@media (hover: none) { .needs-mouse { display: none !important; } }
 @media (prefers-contrast: more) {
   .btn:not(.btn-quiet, .btn-link) { border: 1px solid var(--border); }
 }
