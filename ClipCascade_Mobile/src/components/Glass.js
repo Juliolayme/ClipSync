@@ -2,7 +2,7 @@
 // page is a see-through tile, and only what floats over it is glass with a blur.
 import {useEffect, useRef, useState} from 'react';
 import {Animated, Easing, Pressable, requireNativeComponent, StyleSheet, View} from 'react-native';
-import {useStill} from '../Look';
+import {has, useStill} from '../Look';
 import {SHAPE, TOUCH, useTheme} from '../theme';
 
 const NativePane = requireNativeComponent('ClipPane');
@@ -28,6 +28,7 @@ export function Press({style, view, children, ...props}) {
   const still = useStill();
   const scale = useRef(new Animated.Value(1)).current;
   const go = (toValue, duration) => {
+    if (has('nopress') && props.accessibilityRole === 'tab') return;
     if (still) scale.setValue(toValue);
     else Animated.timing(scale, {toValue, duration, useNativeDriver: true}).start();
   };
@@ -52,7 +53,7 @@ export function Drop({at, count, gap = 0, corner = SHAPE.round, kind = 'raised'}
   const place = useRef(new Animated.Value(at)).current;
   useEffect(() => {
     if (still) place.setValue(at);
-    else Animated.timing(place, {toValue: at, duration: 450, easing: Easing.bezier(0.3, 1.35, 0.45, 1), useNativeDriver: true}).start();
+    else Animated.timing(place, {toValue: at, duration: has('slowdrop') ? 450 : 360, easing: Easing.bezier(0.3, 1.35, 0.45, 1), useNativeDriver: true}).start();
   }, [at, place, still]);
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={({nativeEvent}) => setWidth(nativeEvent.layout.width)}>

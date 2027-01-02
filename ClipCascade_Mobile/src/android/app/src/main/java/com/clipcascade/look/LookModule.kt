@@ -53,10 +53,12 @@ internal class LookModule(context: ReactApplicationContext) : ReactContextBaseJa
     }
 
     @ReactMethod
-    fun setFewerEffects(less: Boolean) = UiThreadUtil.runOnUiThread {
-        Look.choose(reactApplicationContext, less)
-        GlassHost.current?.effectsChanged()
-        effectsChanged(reactApplicationContext)
+    fun setFewerEffects(less: Boolean) {
+        UiThreadUtil.runOnUiThread {
+            Look.choose(reactApplicationContext, less)
+            GlassHost.current?.effectsChanged()
+            effectsChanged(reactApplicationContext)
+        }
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)

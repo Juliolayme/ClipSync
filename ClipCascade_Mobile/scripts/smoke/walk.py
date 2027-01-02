@@ -4839,7 +4839,7 @@ class Walk:
         heads = next((row for row in rows if "IntendedVsync" in row), None)
         frames = [{head: int(value) for head, value in zip(heads, row) if value.strip().isdigit()} for row in rows if heads and row[0] == "0" and len(row) == len(heads)]
         for key, start, end in (("app ms", "HandleInputStart", "SyncQueued"), ("recording ms", "DrawStart", "SyncQueued"), ("drawing ms", "IssueDrawCommandsStart", "FrameCompleted"),
-                                ("to the swap ms", "IssueDrawCommandsStart", "SwapBuffers"), ("the swap ms", "SwapBuffers", "FrameCompleted"),
+                                ("commands ms", "IssueDrawCommandsStart", "SwapBuffers"),
                                 ("total ms", "IntendedVsync", "FrameCompleted")):
             spent = sorted((frame[end] - frame[start]) / 1e6 for frame in frames if start in frame and end in frame)
             values[key] = f"{spent[len(spent) // 2]:.1f} (90%: {spent[len(spent) * 9 // 10]:.1f})" if spent else "-"
@@ -4909,7 +4909,7 @@ class Walk:
         for again in (1, 2):
             self.measured(f"{name}, scrolling 500 rows, {again}", along)
         self.says_who_copied(f"{name}, after scrolling")
-        for again in (1, 2, 3, 4):
+        for again in (1, 2, 3):
             for _ in range(3):
                 self.measured(f"{name}, changing tabs, {again}", lambda: [go(tab) for tab in ("home", "history", "settings", "history") * 3])
                 if self.still_at_the_history(f"{name}, changing tabs, {again}"):
@@ -4940,6 +4940,7 @@ class Walk:
 
     def every_idea_is_measured(self):
         """One app with a switch for each idea, see has() in Look.js."""
+        self.fewer_effects(False)
         self.a_long_history()
         shell("setprop", "log.tag.ClipCascadeTime", "DEBUG")
         for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
@@ -4988,18 +4989,57 @@ class Walk:
             for tab in ():
                 print(f"MEASURED {idea} | from the tap to {tab}, ms:", self.times(f"change the tab to {tab}")[told[tab]:], flush=True)
 
+    def fewer_effects(self, less):
+        """Chosen in the settings, so that the app does not decide by itself."""
+        open_tab("settings")
+        for _ in range(6):
+            scroll(down=False)
+        row = reveal(t("settings.fewerEffects"))
+        switch = lambda: next(n for n in read_nodes() if n.label == t("settings.fewerEffects") and n.clickable)
+        # Without a choice yet it may already stand where it is wanted.
+        if switch().checked == less or not find(read_nodes(), t("settings.fewerEffectsHelp")):
+            tap_node(switch())
+            time.sleep(1)
+        if switch().checked != less:
+            tap_node(switch())
+            time.sleep(1)
+        if switch().checked != less:
+            problem(f"The switch for fewer effects does not become {less}")
+        open_tab("home")
+
     def scrolling_is_compared_with_the_app_before(self):
+        """APKS: name=file, and ORDER: the names in turn. A name that ends in -less is the same app with fewer effects."""
         self.a_long_history()
-        self.measure_this_app("glass")
-        self.battery_saver_on()
-        self.glass_says("battery saver")
-        self.measure_this_app("plain pane")
-        shell("settings", "put", "global", "low_power", "0")
-        shell("dumpsys", "battery", "reset")
-        before = os.environ.get("APK_BEFORE")
-        if before:
-            print(adb("install", "-r", "-d", before, timeout=180).decode(errors="replace").strip()[-200:])
-            self.measure_this_app("before")
+        apks = dict(one.split("=", 1) for one in os.environ["APKS"].split())
+        installed = None
+        for name in os.environ["ORDER"].split():
+            app = name.removesuffix("-less")
+            if app != installed:
+                print(adb("install", "-r", "-d", apks[app], timeout=180).decode(errors="replace").strip()[-200:])
+                installed = app
+            if app == "new":
+                shell("am", "force-stop", APP)
+                launch()
+                wait_for(t("tab.settings"), timeout=90)
+                self.fewer_effects(name != app)
+            self.measure_this_app(name)
+
+    def nothing_is_drawn_while_nothing_moves(self):
+        """A screen that draws without a reason costs battery. Counted after everything has come to rest."""
+        self.movement("1")
+        for less in (False, True):
+            self.fewer_effects(less)
+            for name in ("home", "history", "share", "settings"):
+                open_tab(name)
+                time.sleep(6)
+                shell("dumpsys", "gfxinfo", APP, "reset")
+                time.sleep(12)
+                frames = int(re.search(r"Total frames rendered: (\d+)", shell("dumpsys", "gfxinfo", APP)).group(1))
+                print(f"frames in 12 seconds of rest on {name}, fewer effects {less}: {frames}")
+                if frames > 2:  # The time of a copy can change once.
+                    problem(f"{name} is drawn {frames} times while nothing moves")
+        self.fewer_effects(False)
+        self.movement("0")
 
     def battery_saver_on(self):
         """Android switches it off again while it still believes in the charger, so it is asked until it says yes."""
@@ -6827,6 +6867,7 @@ class Walk:
         fewer_effects_come_by_themselves_and_go,
         the_first_tab_in_the_new_look,
         every_tap_on_a_tab_arrives,
+        nothing_is_drawn_while_nothing_moves,
         sheets_close_in_every_way,
         the_history_in_the_new_look,
         every_tab_on_a_small_phone,

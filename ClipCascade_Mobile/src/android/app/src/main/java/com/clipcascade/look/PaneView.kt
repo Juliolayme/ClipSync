@@ -80,7 +80,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     private var edges: Edges? = null
     private var fade: Bitmap? = null
     private val isFade get() = kind == "top" || kind == "bottom"
-    private val fadeFor = IntArray(3) // where it was when it was drawn: top, and the size of the window
+    private val fadeFor = IntArray(4) // what it was drawn for: where it is, the size of the window, and a wall of one colour or not
     private var isBlurred = false // whether the glass was blurred when this was prepared
     private var isTapped = false
     private val afterTap = Runnable {
@@ -107,7 +107,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     private fun change() {
         isStale = true
-        val lift = if (isFlat || Look.has("noshadow")) 0f else when (kind) { "glass" -> 10f; "accent" -> 5f; else -> 0f }
+        val lift = if (isFlat || Look.has("noshadow")) 0f else when (kind) { "glass" -> if (Look.has("lowshadow")) 5f else 10f; "accent" -> 5f; else -> 0f }
         elevation = lift * dp
         if (lift > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val shades = Look.shades(isDark)
@@ -182,10 +182,12 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
             // It shows the part of the wall that it covers, which is another one when only the window has changed.
             getLocationInWindow(here)
             val window = rootView
-            if (fadeFor[0] != here[1] || fadeFor[1] != window.width || fadeFor[2] != window.height) {
+            val flat = if (Look.isFlat) 1 else 0
+            if (fadeFor[0] != here[1] || fadeFor[1] != window.width || fadeFor[2] != window.height || fadeFor[3] != flat) {
                 fadeFor[0] = here[1]
                 fadeFor[1] = window.width
                 fadeFor[2] = window.height
+                fadeFor[3] = flat
                 isStale = true
                 invalidate()
             }

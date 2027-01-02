@@ -79,15 +79,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, part: ideas, n: -1, ideas: "now before flatwall notile simpletile noblur"}
-          - {api: 34, part: ideas, n: -2, ideas: "before now noshadow nofade layerhost bare,flatwall,notile,noshadow,nofade,noblur"}
-          - {api: 34, part: ideas, n: -3, ideas: "still now still,noblur before flatwall,noblur layerhost,noblur"}
+          - {api: 34, part: ideas, n: -1, ideas: "now mixwall nopress lowshadow slowdrop before"}
+          - {api: 34, part: ideas, n: -2, ideas: "before slowdrop nopress mixwall now noshadow"}
+          - {api: 34, part: smooth, n: -1, order: "old new glass new-less old"}
+          - {api: 34, part: smooth, n: -2, order: "new-less new old glass new-less"}
+          - {api: 34, part: look}
+          - {api: 31, part: look}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: look-apk, path: apks}
       - uses: actions/download-artifact@v4
         with: {name: look-server, path: server}
+      # This look before the work on its speed, feat/ui-glass.
+      - uses: actions/download-artifact@v4
+        if: matrix.part == 'smooth'
+        with: {name: clipcascade-android-trial, path: glass, run-id: 53232602524, github-token: "${{ github.token }}"}
       # The app as it is without this look, feat/next3.
       - uses: actions/download-artifact@v4
         if: matrix.part == 'smooth' || matrix.part == 'ideas'
@@ -113,6 +120,8 @@ jobs:
         env:
           APK_BEFORE: ${{ (matrix.part == 'smooth' || matrix.part == 'ideas') && 'before/ClipCascade-trial.apk' || '' }}
           IDEAS: ${{ matrix.ideas }}
+          ORDER: ${{ matrix.order }}
+          APKS: old=before/ClipCascade-trial.apk glass=glass/ClipCascade-trial.apk new=apks/ClipCascade-look.apk
         run: scripts/v1/android_smoke.sh ${{ matrix.api }} apks/*.apk screens server/ClipCascade-Server-JRE_21.jar ${{ matrix.part }}
       - name: Pictures
         if: always()

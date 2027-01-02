@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.UiModeManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -14,6 +15,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import androidx.annotation.RequiresApi
 import com.clipcascade.BuildConfig
 
 /** The colours of what is drawn here, from docs/v1/ui/LOOK.md. Everything else has its own in theme.js. */
@@ -153,8 +155,11 @@ internal object Look {
 
     private fun isOn(read: () -> Int) = try { read() == 1 } catch (_: SecurityException) { false }
 
+    /** With fewer effects the wall is one colour. The soft spots are the dearest part of a frame, because they cover all of it. */
+    val isFlat get() = isLess || has("flatwall")
+
     private var wall: Bitmap? = null
-    private var wallFor = Triple(0, 0, false)
+    private var wallFor = listOf<Any>()
     private var mesh: Mesh? = null
     private var meshFor: Bitmap? = null
 
@@ -166,7 +171,8 @@ internal object Look {
         private val corners = FloatArray((ACROSS + 1) * (DOWN + 1) * 2)
         private val colors = IntArray((ACROSS + 1) * (DOWN + 1))
         private val triangles = ShortArray(ACROSS * DOWN * 6)
-        private val paint = Paint()
+        // Nothing below shines through it. Android cannot see that, and would mix it in, point by point.
+        private val paint = Paint().apply { if (!has("mixwall")) setReplacing(this) }
 
         init {
             var at = 0
@@ -194,6 +200,9 @@ internal object Look {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun setReplacing(paint: Paint) { paint.blendMode = BlendMode.SRC }
+
     /** False when that is not possible: before Android 10 the graphics chip cannot draw it. */
     fun drawWall(canvas: Canvas, width: Int, height: Int, isDark: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated) return false
@@ -205,7 +214,7 @@ internal object Look {
 
     /** The still picture behind everything, drawn once for each size and theme. */
     fun wall(width: Int, height: Int, isDark: Boolean): Bitmap {
-        val wanted = Triple(width, height, isDark)
+        val wanted = listOf(width, height, isDark, isFlat)
         wall?.let { if (wallFor == wanted) return it }
         val w = (width / WALL_SHRINK).coerceAtLeast(1)
         val h = (height / WALL_SHRINK).coerceAtLeast(1)
@@ -213,6 +222,9 @@ internal object Look {
         val canvas = Canvas(picture)
         val shades = shades(isDark)
         canvas.drawColor(shades.ground)
+        wall = picture
+        wallFor = wanted
+        if (isFlat) return picture
         val paint = Paint().apply { isDither = true }
         fun spot(color: Int, x: Float, y: Float, wide: Float, high: Float, end: Float) {
             paint.shader = RadialGradient(0f, 0f, 1f, intArrayOf(color, color and 0xFFFFFF), floatArrayOf(0f, end), Shader.TileMode.CLAMP)
@@ -223,8 +235,6 @@ internal object Look {
         spot(shades.spots[2], 0.08f, 0.74f, 0.70f, 0.46f, 0.74f)
         spot(shades.spots[1], 0.96f, 0.30f, 0.58f, 0.40f, 0.72f)
         spot(shades.spots[0], 0.12f, 0.08f, 0.60f, 0.42f, 0.72f)
-        wall = picture
-        wallFor = wanted
         return picture
     }
 

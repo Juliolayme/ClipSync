@@ -118,7 +118,8 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
 
     fun effectsChanged() {
         if (Look.isChosen) stopMeasuring()
-        check()
+        Look.check(context)
+        redrawAll() // the wall too
     }
 
     /** After the frame that is drawn now, because that one is not invalidated by itself. */
@@ -202,7 +203,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         val window = rootView
         if (window.width > 0 && window.height > 0) {
             area.set(0f, 0f, window.width.toFloat(), window.height.toFloat())
-            if (Look.has("flatwall")) canvas.drawColor(Look.shades(isDark).ground)
+            if (Look.isFlat) canvas.drawColor(Look.shades(isDark).ground)
             else if (!Look.drawWall(canvas, window.width, window.height, isDark)) canvas.drawBitmap(Look.wall(window.width, window.height, isDark), null, area, paint)
         }
         super.dispatchDraw(canvas)
