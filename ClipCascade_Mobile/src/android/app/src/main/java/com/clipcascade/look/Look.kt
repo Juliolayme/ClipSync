@@ -58,6 +58,13 @@ internal object Look {
         rim = intArrayOf(white(0.50), white(0.06), white(0.24)),
     )
 
+    // Only for measuring: what this start of the app tries out.
+    val flags: String = try {
+        Runtime.getRuntime().exec(arrayOf("getprop", "debug.clip.look")).inputStream.bufferedReader().readText().trim()
+    } catch (_: Exception) { "" }
+    private val tried = flags.split(',')
+    fun has(flag: String) = flag in tried
+
     fun shades(isDark: Boolean) = if (isDark) dark else light
 
     /** Whether glass blurs what is behind it now. Otherwise it is a plain pane. */
@@ -86,6 +93,7 @@ internal object Look {
         val context = view.applicationContext
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "Android before 12"
         if (failed) return "the blur failed"
+        if (has("noblur")) return "measuring"
         if (context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true) return "little memory"
         if (context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) return "battery saver"
         // What the person asked Android for: letters with more contrast, or no blurred windows.

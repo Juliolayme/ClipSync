@@ -105,7 +105,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     private fun change() {
         isStale = true
-        val lift = if (isFlat) 0f else when (kind) { "glass" -> 10f; "accent" -> 5f; else -> 0f }
+        val lift = if (isFlat || Look.has("noshadow")) 0f else when (kind) { "glass" -> 10f; "accent" -> 5f; else -> 0f }
         elevation = lift * dp
         if (lift > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val shades = Look.shades(isDark)
@@ -194,11 +194,15 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         if (width > 0 && height > 0) {
             if (isStale || kind == "drop" && isBlurred != Look.blurs) prepare()
             if (isFade) {
+                if (Look.has("nofade")) return
                 fade?.let { canvas.drawBitmap(it, 0f, 0f, plain) }
                 return
             }
             if (kind == "glass" && !drawBlurred(canvas)) canvas.drawPath(shape, fill.apply { color = Look.shades(isDark).plain })
-            edges?.draw(canvas) ?: drawShape(canvas, true)
+            val isTile = kind == "tile" || kind == "raised"
+            if (isTile && Look.has("notile")) Unit
+            else if (isTile && Look.has("simpletile")) canvas.drawRect(area, fill.apply { shader = null; color = Look.shades(isDark).tile })
+            else edges?.draw(canvas) ?: drawShape(canvas, true)
         }
         if (isTapped) {
             val saved = canvas.save()

@@ -27,13 +27,18 @@ const readEdges = text => edges.set({...NONE, ...JSON.parse(text)});
 if (NativeModules.AppLook) readEdges(NativeModules.AppLook.getEdgesSync());
 DeviceEventEmitter.addListener('LOOK_EDGES', readEdges);
 
+// Only for measuring.
+const tried = (NativeModules.AppLook?.getFlagsSync?.() ?? '').split(',');
+export const has = flag => tried.includes(flag);
+
 // {left, top, right, bottom} in dp, and whether the keyboard is open.
 export const useEdges = edges.use;
 // The window may have changed while there was no screen to hear about it.
 export const refreshEdges = () => { if (NativeModules.AppLook) readEdges(NativeModules.AppLook.getEdgesSync()); };
 
 const still = store(false);
-AccessibilityInfo.isReduceMotionEnabled?.()?.then?.(on => still.set(!!on), () => {});
+if (has('still')) still.set(true);
+AccessibilityInfo.isReduceMotionEnabled?.()?.then?.(on => still.set(!!on || has('still')), () => {});
 AccessibilityInfo.addEventListener?.('reduceMotionChanged', on => still.set(!!on));
 
 // "Remove animations" in Android's settings: then everything is simply there.

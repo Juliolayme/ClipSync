@@ -87,6 +87,7 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         super.onAttachedToWindow()
         current = this
         Look.check(context)
+        if (Look.has("layerhost")) setLayerType(LAYER_TYPE_HARDWARE, null)
         rootView.invalidate()
         ContextCompat.registerReceiver(
             context, battery, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -144,7 +145,8 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         val window = rootView
         if (window.width > 0 && window.height > 0) {
             area.set(0f, 0f, window.width.toFloat(), window.height.toFloat())
-            if (!Look.drawWall(canvas, window.width, window.height, isDark)) canvas.drawBitmap(Look.wall(window.width, window.height, isDark), null, area, paint)
+            if (Look.has("flatwall")) canvas.drawColor(Look.shades(isDark).ground)
+            else if (!Look.drawWall(canvas, window.width, window.height, isDark)) canvas.drawBitmap(Look.wall(window.width, window.height, isDark), null, area, paint)
         }
         super.dispatchDraw(canvas)
     }
