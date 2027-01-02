@@ -505,7 +505,7 @@ def missing_texts(name, nodes):
             problem(f"{name}: untranslated key on screen: {node.text or node.label}")
 
 
-CHECKS_CONTRAST = len(sys.argv) > 3 and sys.argv[3] in ("look", "screens")  # It takes some seconds for each picture.
+CHECKS_CONTRAST = len(sys.argv) > 3 and sys.argv[3] in ("look", "look-large", "screens")  # It takes some seconds for each picture.
 
 
 def screen(name, theme=None, layout=True):
@@ -4517,6 +4517,10 @@ class Walk:
         self.movement("0")
         open_tab("home")
 
+    def glass_whatever_the_phone_can_do(self):
+        """Or the app would leave it out after a while, because the emulator is slow."""
+        self.fewer_effects(False)
+
     def movement(self, on):
         for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
             shell("settings", "put", "global", setting, on)
@@ -6861,22 +6865,29 @@ class Walk:
         snippets_survive_everything,
     ]
     # For work on the look only.
+    # The look, in two parts because of the time a job may take.
     PARTS["look"] = [
         sign_in_and_start_sync,
-        texts_and_an_image_arrive_from_another_device,
         fewer_effects_come_by_themselves_and_go,
+        texts_and_an_image_arrive_from_another_device,
         the_first_tab_in_the_new_look,
         every_tap_on_a_tab_arrives,
         nothing_is_drawn_while_nothing_moves,
         sheets_close_in_every_way,
         the_history_in_the_new_look,
         every_tab_on_a_small_phone,
+        the_sign_in_in_the_new_look,
+    ]
+    PARTS["look-large"] = [
+        sign_in_and_start_sync,
+        glass_whatever_the_phone_can_do,
+        texts_and_an_image_arrive_from_another_device,
+        the_first_tab_in_the_new_look,
         every_tab_at_twice_the_size,
         the_other_pages_at_twice_the_size,
         the_glass_makes_room_for_the_battery,
         words_on_glass_over_any_picture,
         the_glass_survives_all_that_android_does,
-        the_sign_in_in_the_new_look,
     ]
     PARTS["smooth"] = [sign_in_and_start_sync, scrolling_is_compared_with_the_app_before]
     PARTS["ideas"] = [sign_in_and_start_sync, every_idea_is_measured]

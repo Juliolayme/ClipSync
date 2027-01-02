@@ -85,6 +85,8 @@ jobs:
           - {api: 34, part: smooth, n: -2, order: "new-less new old glass new-less"}
           - {api: 34, part: look}
           - {api: 31, part: look}
+          - {api: 34, part: look-large}
+          - {api: 31, part: look-large}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
