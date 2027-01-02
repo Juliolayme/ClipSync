@@ -1,0 +1,58 @@
+name: UI Android (temporary)
+
+# The look on two versions, with the app that the whole workflow has built before.
+on:
+  push:
+    branches: [feat/ui-glass-android]
+    paths: [".github/workflows/ui-android.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  walk:
+    name: clipcascade-android-screens-${{ matrix.api }}-${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 34]
+        part: [look]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: clipcascade-android-trial, path: apks, run-id: 53222517701, github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {name: clipcascade-server-for-android, path: server, run-id: 53222517701, github-token: "${{ github.token }}"}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The other side of the Share tab: the web page's own code, in Chrome and in Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The second device reuses the desktop app's protocol code.
+      - run: pip install -q -r ClipCascade_Desktop/src/requirements_linux_cli.txt
+      # Draws the pictures of docs/v1/ocr_trial and reads them like the desktop app, to compare.
+      - name: What the pictures with text are made with
+        if: matrix.part == 'reading'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy fonts-noto-core fonts-liberation fonts-roboto-unhinted >/dev/null
+          pip install -q $(grep -E '^(Pillow|tesserocr)==' ClipCascade_Desktop/src/requirements_win.txt | cut -d';' -f1)
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Use the app and read the screen
+        run: scripts/v1/android_smoke.sh ${{ matrix.api }} apks/*.apk screens server/ClipCascade-Server-JRE_21.jar ${{ matrix.part }}
+      - name: Pictures
+        if: always()
+        run: pip install -q pillow && python scripts/v1/ui/pictures_to_log.py screens . 1000

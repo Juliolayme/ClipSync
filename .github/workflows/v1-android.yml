@@ -2,7 +2,7 @@ name: V1 Android
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3]
+    branches: [feat/v1-app, feat/next3, feat/ui-glass-android]
     paths:
       - "ClipCascade_Mobile/**"
       - "scripts/v1/android_smoke.sh"
