@@ -14,7 +14,7 @@ Không có chức năng nào bị bỏ. Trên điện thoại, vài thứ nằm 
 - Bấm dấu ba chấm cạnh một mục, hoặc bấm **Tạm dừng đồng bộ**, thì các lựa chọn hiện trong một bảng trượt lên từ dưới. Bấm ra ngoài bảng hoặc bấm nút Quay lại của điện thoại để đóng.
 - Tab **Đồng bộ** có thêm các máy đang kết nối và hai thứ vừa chép gần nhất. Bấm vào một thứ là chép lại.
 
-**Điện thoại chạy chậm hoặc giật?** Mở **Cài đặt**, ở phần "Hiển thị" bật "Giảm hiệu ứng". Kính mờ thành nền trơn và không còn chuyển động, còn mọi nút vẫn ở chỗ cũ. Trên máy yếu app có thể tự bật mục này, bạn vẫn tắt được. Khi điện thoại đang tiết kiệm pin, app cũng tự bỏ kính mờ.
+**Điện thoại chạy chậm hoặc giật?** Mở **Cài đặt**, ở phần "Hiển thị" bật "Giảm hiệu ứng". Kính mờ và nền nhiều màu thành nền trơn, không còn chuyển động, còn mọi nút vẫn ở chỗ cũ. Trên máy yếu app có thể tự bật mục này, bạn vẫn tắt được. Khi điện thoại đang tiết kiệm pin, app cũng tự bỏ kính mờ.
 
 ## Cập nhật từ bản 3.10.0 đến 3.15.0
 
