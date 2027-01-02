@@ -5,7 +5,7 @@ name: V1 end to end
 
 on:
   push:
-    branches: [feat/ui-glass, feat/v1-app, feat/next3]
+    branches: [feat/v1-app, feat/next3]
     paths:
       - "ClipCascade_Desktop/**"
       - "ClipCascade_Server/**"
