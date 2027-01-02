@@ -4653,6 +4653,8 @@ class Walk:
         launch()
         open_tab("history")
         bars = "com.android.internal.systemui.navbar."
+        # On some versions the emulator has the three buttons from the start.
+        usual = re.findall(rf"(?m)^\[x\] ({re.escape(bars)}\w+)", shell("cmd", "overlay", "list")) or [bars + "threebutton"]
         try:
             shell("cmd", "overlay", "enable-exclusive", "--category", bars + "threebutton")
             time.sleep(5)
@@ -4669,7 +4671,7 @@ class Walk:
         finally:
             turn(0)
             self.close_the_sheet()
-            shell("cmd", "overlay", "enable-exclusive", "--category", bars + "gestural")
+            shell("cmd", "overlay", "enable-exclusive", "--category", usual[0])
             time.sleep(5)
             launch()
         if SDK >= 31:
