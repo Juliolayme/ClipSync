@@ -4672,29 +4672,6 @@ class Walk:
         if SDK >= 31:
             self.glass_says("blurs")
 
-    def screens_from_before_are_let_go(self):
-        """Only to find out who holds them."""
-        now = str(OUT.parent / "now.apk")
-        as_root()
-        for name, apk in (("now", None), ("before", os.environ["APK_BEFORE"])):
-            if apk:
-                print(adb("install", "-r", "-d", apk, timeout=180).decode(errors="replace").strip()[-200:])
-            shell("am", "force-stop", APP)
-            launch()
-            wait_for(t("tab.history"), timeout=90)
-            for size in ("560", "440") * 3:
-                shell("wm", "density", size)
-                time.sleep(4)
-            for _ in range(2):
-                shell("kill", "-10", shell("pidof", APP).strip())
-                time.sleep(4)
-            print(f"LEAK {name}:", re.findall(r"(?:Activities|Views|ViewRootImpl|AppContexts):\s+\d+", shell("dumpsys", "meminfo", APP)))
-            shell("am", "dumpheap", APP, "/data/local/tmp/heap.hprof", timeout=180)
-            time.sleep(15)
-            adb("pull", "/data/local/tmp/heap.hprof", str(OUT.parent / "heap.hprof"), timeout=180)
-            print(subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("heap.py")), str(OUT.parent / "heap.hprof"), "com.clipcascade.MainActivity", "look.GlassHost"],
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=900).stdout[-9000:], flush=True)
-
     def the_sign_in_in_the_new_look(self):
         self.sign_out()
         for language, tag in (("en", "en-US"), ("vi", "vi-VN")) if SDK >= 33 else ():
@@ -6675,7 +6652,6 @@ class Walk:
         the_sign_in_in_the_new_look,
     ]
     PARTS["smooth"] = [sign_in_and_start_sync, scrolling_is_compared_with_the_app_before]
-    PARTS["leak"] = [sign_in_and_start_sync, screens_from_before_are_let_go]
     PARTS["tile"] = PARTS["pause"][:4]  # Only as far as the tile, for work on it.
     PARTS["more"] = [
         sign_in_and_start_sync,
