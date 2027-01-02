@@ -252,7 +252,7 @@ def reveal(wanted, kind=None):
     """Scrolls until the text is comfortably on screen."""
     for down in (True, False):
         before = None
-        for _ in range(20):  # The settings are long with large text.
+        for _ in range(40):  # The settings are long with large text, and on Android 12 a swipe goes less far.
             node = find(read_nodes(), wanted, kind)
             # At the end of a page it stays where it is, however low.
             if node and (is_comfortable(node) or node.box == before and is_drawn(node) and not is_covered(node)):
@@ -442,7 +442,7 @@ def text_now(key):
 def the_end_of_a_page_is_in_reach(name):
     """Scrolled as far as it goes, nothing stays behind the tabs or behind Android's own bar."""
     before = None
-    for _ in range(25):
+    for _ in range(50):
         nodes = read_nodes()
         now = [(n.text, n.box) for n in nodes if n.part == "page" and n.text]
         if now == before:
@@ -503,6 +503,7 @@ def run_step(title, action, needed=False):
         print("\n".join(adb("logcat", "-d", "-s", "FileSharing", "DocumentsContract").decode(errors="replace").splitlines()[-25:]))
         if needed:
             raise SystemExit(1)
+        font_scale(1.0)  # The next step counts on it.
         hide_keyboard()
         shell("input", "keyevent", "3")  # Home, which also leaves dialogs behind
 
