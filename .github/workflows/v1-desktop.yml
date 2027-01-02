@@ -2,7 +2,7 @@ name: V1 Desktop
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3, feat/resume-3160]
+    branches: [feat/v1-app, feat/next3]
     paths:
       - "ClipCascade_Desktop/**"
       - "docs/v1/find_vectors.json"
