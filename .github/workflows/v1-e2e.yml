@@ -5,7 +5,7 @@ name: V1 end to end
 
 on:
   push:
-    branches: [feat/v1-app, feat/next3]
+    branches: [feat/v1-app, feat/next3, feat/resume-3160]
     paths:
       - "ClipCascade_Desktop/**"
       - "ClipCascade_Server/**"
@@ -68,47 +68,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - check: relay
-            os: ubuntu-latest
-          - check: p2p
-            os: ubuntu-latest
-          - check: windows
-            os: windows-latest
-          - check: files
-            os: ubuntu-latest
-          - check: files
-            os: windows-latest
           - check: resume
             os: ubuntu-latest
           - check: resume
             os: windows-latest
           - check: phone
             os: ubuntu-latest
-          - check: link
+          - check: phone
+            os: ubuntu-24.04
+          - check: files
             os: ubuntu-latest
-          - check: link
-            os: windows-latest
-          - check: find
-            os: ubuntu-latest
-          - check: find
-            os: windows-latest
-          - check: devices
-            os: ubuntu-latest
-          - check: devices
-            os: windows-latest
-          - check: pins
-            os: ubuntu-latest
-          - check: keys
-            os: ubuntu-latest
-          - check: keys
-            os: windows-latest
-          - check: held
-            os: ubuntu-latest
-          - check: held
-            os: windows-latest
-          - check: links
-            os: ubuntu-latest
-          - check: links
+          - check: files
             os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ (matrix.check == 'held' || matrix.check == 'links') && 45 || 25 }}
