@@ -15,6 +15,7 @@ import {spawn} from 'node:child_process';
 import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {hardToRead} from './contrast.mjs';
 import {createHeldCheck} from './held-check.mjs';
 import {createShareCheck} from './share-check.mjs';
 
@@ -195,9 +196,14 @@ async function shoot(page, name, address, {ready, act, wholePage = true} = {}) {
     await page.still();
     await page.checkLayout(label);
     await page.save(label, wholePage);
+    if (look.language === 'vi') {
+      const {bad, lowest} = await hardToRead(page);
+      console.log(`contrast of ${label}: ${lowest.toFixed(1)} to 1`);
+      for (const words of bad) problems.push(`${label}: hard to read: ${words}`);
+    }
   }
   // A tablet and a small phone, checked without a picture.
-  for (const width of [768, 360]) {
+  for (const width of [768, 360, 320]) {
     await page.look({language: 'vi', theme: 'light', width});
     await page.goto(address);
     if (ready) await page.waitFor(ready);
