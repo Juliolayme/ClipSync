@@ -145,7 +145,7 @@
       if (!usage) return;
       const { locale } = window.ClipCascadeI18n;
       const size = (bytes) => `${new Intl.NumberFormat(locale, { maximumFractionDigits: bytes < 1024 ** 3 * 100 ? 2 : 0 }).format(bytes / 1024 ** 3)} GB`;
-      const month = new Intl.DateTimeFormat(locale, { month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(`${usage.month}-01T00:00:00Z`));
+      const month = usage.month.split("-").reverse().join("/"); // 01/2027. In Vietnamese, Intl says "tháng" once more.
       const isFull = usage.limitBytes > 0 && usage.limitBytes - usage.usedBytes < 1024 ** 2;
       byId("relay-usage-output").textContent = t(isFull ? "server.relayFull" : usage.limitBytes > 0 ? "server.relayUsed" : "server.relayNoLimit",
         { used: size(usage.usedBytes), limit: size(usage.limitBytes), month });

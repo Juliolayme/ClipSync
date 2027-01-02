@@ -2,11 +2,13 @@
 // messages to each other. What happens is decided in ShareSession.js.
 import {useEffect, useRef, useState} from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Alert, Linking, Share, StyleSheet, useWindowDimensions, View,
+  AccessibilityInfo, Alert, Linking, Share, StyleSheet, useWindowDimensions, View,
 } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import {errorCodes, isErrorWithCode, pickDirectory} from '@react-native-documents/picker';
-import {Banner, Body, Button, Card, Field, Heading, Screen, Small, Tabs, TextButton, useSpokenFirst} from '../components/ui';
+import {
+  Banner, BigNumber, Body, Button, Card, Field, Heading, Screen, Small, Tabs, TextButton, useSpokenFirst, Waiting,
+} from '../components/ui';
 import QrPicture from '../components/QrPicture';
 import ScanScreen from './ScanScreen';
 import {folderLabel, openReceivedFolder, pickFiles} from '../FileSharing';
@@ -21,7 +23,7 @@ import {
 } from '../ShareRules';
 import core from '../share/share-core';
 import {useLanguage, useT} from '../I18n';
-import {RADIUS, useTheme} from '../theme';
+import {useTheme} from '../theme';
 
 const SHOWN_NAMES = 5;
 const SHOWN_LINES = 12;
@@ -32,16 +34,6 @@ const useSettled = () => {
   const since = useRef(Date.now());
   return action => () => { if (Date.now() - since.current >= SETTLE_MS) action(); };
 };
-
-function Waiting({text}) {
-  const theme = useTheme();
-  return (
-    <View accessibilityLiveRegion="polite" style={styles.waiting}>
-      <ActivityIndicator color={theme.link} />
-      <Body muted style={styles.waitingText}>{text}</Body>
-    </View>
-  );
-}
 
 /* ---- Before there is anybody ---- */
 
@@ -72,7 +64,7 @@ function MyCode({share, notify}) {
       {/* One digit after the other, not a number of hundreds of thousands. */}
       <Body accessibilityLabel={code.split('').join(' ')} style={styles.digits}>{`${code.slice(0, 3)} ${code.slice(3)}`}</Body>
       <Body muted style={styles.middle}>{t('pair.mineHint')}</Body>
-      <Button kind="accent" label={t('pair.sendLink')} onPress={sendLink} />
+      <Button kind="accent" icon="link" label={t('pair.sendLink')} onPress={sendLink} />
       <Small style={[styles.gap, styles.middle]} accessibilityLiveRegion="polite">
         {session.isOffline ? t('pair.reconnecting') : t('pair.until', {time: clockText(until)})}
       </Small>
@@ -126,7 +118,7 @@ function OtherServer({server}) {
   return (
     <Screen>
       <Card>
-        <Heading view={heading}>{t('pair.otherTitle')}</Heading>
+        <Heading level="page" view={heading}>{t('pair.otherTitle')}</Heading>
         <Body style={styles.gap}>{t('pair.otherText', {server})}</Body>
         <Button label={t('pair.otherConnect')} onPress={joinElsewhere} />
         <Button label={t('common.cancel')} onPress={refuseElsewhere} />
@@ -163,7 +155,7 @@ function Meeting({heading, body, onCancel}) {
   return (
     <Screen>
       <Card>
-        <Heading view={first}>{t(heading)}</Heading>
+        <Heading level="page" view={first}>{t(heading)}</Heading>
         <Waiting text={t(body)} />
         {onCancel && <Button label={t('common.cancel')} onPress={onCancel} />}
       </Card>
@@ -183,8 +175,8 @@ function CompareNumber({session}) {
   return (
     <Screen>
       <Card>
-        <Heading view={first}>{t(heading, {name})}</Heading>
-        <Body accessibilityLabel={session.number.split('').join(' ')} style={styles.number}>{session.number}</Body>
+        <Heading level="page" view={first}>{t(heading, {name})}</Heading>
+        <BigNumber number={session.number} />
         <Body>{t(body, {name})}</Body>
         {line && <Body muted style={styles.gap} accessibilityLiveRegion="polite">{t(line)}</Body>}
         {session.asks ? (
@@ -200,7 +192,7 @@ function CompareNumber({session}) {
 
 /* ---- What went and came ---- */
 
-function TextItem({item, notify}) {
+function TextItem({item, first, notify}) {
   const t = useT();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
@@ -213,7 +205,7 @@ function TextItem({item, notify}) {
   };
   const openLink = () => Linking.openURL(item.text.trim()).catch(() => notify(t('pair.openFailed'), 'warn'));
   return (
-    <View style={[styles.item, {borderTopColor: theme.border}]}>
+    <View style={[styles.item, {borderTopColor: theme.border}, first && styles.first]}>
       <Body
         selectable
         numberOfLines={open ? undefined : SHOWN_LINES}
@@ -249,7 +241,7 @@ function Progress({transfer, label}) {
   );
 }
 
-function FilesItem({item}) {
+function FilesItem({item, first}) {
   const t = useT();
   const theme = useTheme();
   const {language} = useLanguage();
@@ -266,7 +258,7 @@ function FilesItem({item}) {
   const openFolder = () => openReceivedFolder(parent)
     .catch(() => Alert.alert(t('files.openFailedTitle'), `${place}\n\n${t('files.openFailedText')}`));
   return (
-    <View style={[styles.item, {borderTopColor: theme.border}]}>
+    <View style={[styles.item, {borderTopColor: theme.border}, first && styles.first]}>
       <Body style={styles.strong}>{what}</Body>
       {!list && files.length > 1 && files.slice(0, SHOWN_NAMES).map((file, index) => (
         <Small key={index} numberOfLines={1} ellipsizeMode="middle">{`${file.name} · ${formatBytes(file.size, language)}`}</Small>
@@ -296,8 +288,9 @@ function FilesItem({item}) {
   );
 }
 
-const Items = ({items, notify}) => items.map(item => (
-  item.kind === 'text' ? <TextItem key={item.key} item={item} notify={notify} /> : <FilesItem key={item.key} item={item} />
+const Items = ({items, notify}) => items.map((item, index) => (
+  item.kind === 'text' ? <TextItem key={item.key} first={!index} item={item} notify={notify} />
+    : <FilesItem key={item.key} first={!index} item={item} />
 ));
 
 /* ---- Connected ---- */
@@ -358,7 +351,7 @@ function Connected({share, notify}) {
   return (
     <Screen>
       <Card>
-        <Heading view={first}>{other?.name || t('pair.someone')}</Heading>
+        <Heading level="page" view={first}>{other?.name || t('pair.someone')}</Heading>
         <Body muted accessibilityLiveRegion="polite">{wayText}</Body>
         <Small style={styles.gap}>{t(mayLeave ? 'pair.mayLeave' : 'pair.mustStay')}</Small>
         <Button label={t('pair.leave')} onPress={leave} />
@@ -375,9 +368,9 @@ function Connected({share, notify}) {
           textAlignVertical="top"
         />
         {/* One blue button at a time: whoever is asked something should answer that first. */}
-        <Button kind={asked ? 'plain' : 'accent'} label={t('pair.textSend')} disabled={!text.trim()} onPress={send} />
-        <Button label={t('pair.pick')} busy={picking} disabled={sending} onPress={pick} />
-        <Button label={t('pair.pickFolder')} disabled={picking || sending} onPress={pickFolder} />
+        <Button kind={asked ? 'plain' : 'accent'} icon="send" label={t('pair.textSend')} disabled={!text.trim()} onPress={send} />
+        <Button icon="file" label={t('pair.pick')} busy={picking} disabled={sending} onPress={pick} />
+        <Button icon="folder" label={t('pair.pickFolder')} disabled={picking || sending} onPress={pickFolder} />
         {problem && (
           <Banner tone="warn">
             {t(problem.key, {...problem.params, left: problem.size === undefined ? '' : formatBytes(problem.size, language)})}
@@ -399,7 +392,7 @@ function Ended({share, notify}) {
   return (
     <Screen>
       <Card>
-        <Heading view={first}>{t(endKey(ending, role, 'Heading'))}</Heading>
+        <Heading level="page" view={first}>{t(endKey(ending, role, 'Heading'))}</Heading>
         <Body style={styles.gap}>{t(endKey(ending, role, 'Body'))}</Body>
         <Button kind="accent" label={t(ending.reason === 'tries' ? 'pair.newCode' : 'pair.again')} onPress={shareAgain} />
       </Card>
@@ -493,13 +486,11 @@ const styles = StyleSheet.create({
   gap: {marginTop: 8},
   middle: {textAlign: 'center'},
   strong: {fontWeight: '600'},
-  waiting: {flexDirection: 'row', alignItems: 'center', minHeight: 48},
-  waitingText: {flex: 1, marginLeft: 12},
-  code: {marginTop: 16, borderRadius: RADIUS},
-  digits: {fontSize: 32, lineHeight: 44, fontWeight: '700', textAlign: 'center', letterSpacing: 4, marginTop: 8},
-  number: {fontSize: 56, lineHeight: 72, fontWeight: '700', textAlign: 'center', letterSpacing: 8},
+  code: {marginTop: 16},
+  digits: {fontSize: 36, lineHeight: 48, fontWeight: '700', textAlign: 'center', letterSpacing: 4, marginTop: 8},
   item: {borderTopWidth: 1, marginTop: 12, paddingTop: 12},
+  first: {borderTopWidth: 0, marginTop: 0, paddingTop: 0},
   actions: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 16},
-  track: {height: 6, borderRadius: 3, marginTop: 8, overflow: 'hidden'},
-  bar: {height: 6, borderRadius: 3},
+  track: {height: 8, borderRadius: 4, marginTop: 8, overflow: 'hidden'},
+  bar: {height: 8, borderRadius: 4},
 });

@@ -1,9 +1,9 @@
 // Pick files or a folder, pick one of the person's devices, watch them go. What another app
 // has shared can also go to somebody else, by a code (ShareScreen.js), and files by a link.
 import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, StyleSheet, View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {errorCodes, isErrorWithCode} from '@react-native-documents/picker';
-import {Body, Button, Card, Heading, PageHeader, Screen, Small, TextButton} from '../components/ui';
+import {Body, Button, Card, Heading, PageHeader, Pair, Screen, Small, TextButton, Waiting} from '../components/ui';
 import {MyLinks, NewLink} from '../components/links';
 import {CurrentTransfers, TransferList} from '../components/transfers';
 import {
@@ -13,7 +13,6 @@ import {canWait, devicesOff, devicesState, folderProblem, formatBytes, likelyOff
 import {useLanguage, useT} from '../I18n';
 import {makeLink} from '../Links';
 import {deviceName, timeOf} from '../SignedInDevices';
-import {useTheme} from '../theme';
 
 const SHOWN_NAMES = 5;
 const SHOWN_OFF = 5;
@@ -48,6 +47,7 @@ function ChosenFolder({folder}) {
   );
 }
 
+const iconOf = ({kind}) => (kind === 'android' ? 'phone' : 'computer');
 const sendLabel = ({name, kind}, t) =>
   t('share.sendTo', {device: `${name || t('share.unnamed')}${KINDS[kind] ? ` (${KINDS[kind]})` : ''}`});
 
@@ -66,6 +66,7 @@ function DevicesThatAreOff({sharing, disabled, onSend}) {
       {shown.map(device => (
         <Fragment key={device.id}>
           <Button
+            icon={iconOf(device)}
             label={sendLabel(device.name ? device : {name: deviceName(device, t)}, t)}
             disabled={disabled || !canWait(sharing, device)}
             onPress={() => onSend(device)}
@@ -91,7 +92,6 @@ const FOLDER_ERRORS = {TOO_MANY: 'share.folderTooMany', UNREADABLE: 'share.folde
 // onByCode   gets {files} or {text} for somebody else; missing when the server does not offer it
 export default function SendFilesScreen({sharing, toDevices, running, onByCode, onLinks, onBack, notify}) {
   const t = useT();
-  const theme = useTheme();
   const [files, setFiles] = useState([]);
   const [folder, setFolder] = useState(null);
   const [counted, setCounted] = useState(null); // files so far, while a folder is read
@@ -211,30 +211,29 @@ export default function SendFilesScreen({sharing, toDevices, running, onByCode, 
 
       {text === null && <Card title={t('share.filesTitle')}>
         {files.length > 0 ? <ChosenFiles files={files} /> : folder ? <ChosenFolder folder={folder} /> : <Body muted>{t('share.filesText')}</Body>}
-        <Button
-          kind={chosen ? 'plain' : 'accent'}
-          label={reading ? t('share.reading') : files.length ? t('share.pickOthers') : t('share.pick')}
-          busy={reading}
-          disabled={busy}
-          onPress={() => choose(pickFiles)}
-        />
-        <Button
-          label={counted === null ? t(folder ? 'share.pickOtherFolder' : 'share.pickFolder')
-            : counted > 0 ? t('share.countingSoFar', {count: counted}) : t('share.counting')}
-          busy={counted !== null}
-          disabled={busy}
-          onPress={chooseFolder}
-        />
+        <Pair>
+          <Button
+            kind={chosen ? 'plain' : 'accent'}
+            icon="file"
+            label={reading ? t('share.reading') : files.length ? t('share.pickOthers') : t('share.pick')}
+            busy={reading}
+            disabled={busy}
+            onPress={() => choose(pickFiles)}
+          />
+          <Button
+            icon="folder"
+            label={counted === null ? t(folder ? 'share.pickOtherFolder' : 'share.pickFolder')
+              : counted > 0 ? t('share.countingSoFar', {count: counted}) : t('share.counting')}
+            busy={counted !== null}
+            disabled={busy}
+            onPress={chooseFolder}
+          />
+        </Pair>
         {counted !== null && <TextButton label={t('common.cancel')} onPress={stopCounting} />}
       </Card>}
 
       <Card title={t('share.deviceTitle')}>
-        {toDevice && state === 'sync' && (
-          <View style={styles.waiting}>
-            <ActivityIndicator color={theme.link} />
-            <Body muted style={styles.waitingText}>{t('share.connecting')}</Body>
-          </View>
-        )}
+        {toDevice && state === 'sync' && <Waiting text={t('share.connecting')} />}
         {toDevice && state === 'alone' && (
           <View accessibilityLiveRegion="polite">
             <Body>{t('share.aloneTitle')}</Body>
@@ -246,6 +245,7 @@ export default function SendFilesScreen({sharing, toDevices, running, onByCode, 
         {toDevice && state === 'ready' && sharing.devices.map((device, index) => (
           <Fragment key={device.id}>
             <Button
+              icon={iconOf(device)}
               label={sendLabel(device, t)}
               disabled={!chosen || busy || !!problems[index]}
               onPress={() => send(device)}
@@ -265,22 +265,20 @@ export default function SendFilesScreen({sharing, toDevices, running, onByCode, 
         )}
         {!!onByCode && !folder && (
           <>
-            <Button label={t('pair.toSomeone')} disabled={!ready || reading} onPress={byCode} />
+            <Button icon="share" label={t('pair.toSomeone')} disabled={!ready || reading} onPress={byCode} />
             <Small style={styles.help}>{t('pair.toSomeoneHelp')}</Small>
           </>
         )}
         {text === null && (
-          <>
-            <NewLink
-              sharing={sharing}
-              running={running}
-              chosen={chosen && !busy}
-              onMake={(seconds, downloads) => start(() => makeLink({files, folder}, seconds, downloads))}
-            />
-            <MyLinks sharing={sharing} onOpen={onLinks} />
-          </>
+          <NewLink
+            sharing={sharing}
+            running={running}
+            chosen={chosen && !busy}
+            onMake={(seconds, downloads) => start(() => makeLink({files, folder}, seconds, downloads))}
+          />
         )}
       </Card>
+      {text === null && <MyLinks sharing={sharing} onOpen={onLinks} />}
 
       {earlier.length > 0 && (
         <Card title={t('share.earlier')}>
@@ -294,6 +292,4 @@ export default function SendFilesScreen({sharing, toDevices, running, onByCode, 
 const styles = StyleSheet.create({
   help: {marginTop: 4},
   off: {marginTop: 16},
-  waiting: {flexDirection: 'row', alignItems: 'center', minHeight: 48},
-  waitingText: {flex: 1, marginLeft: 12},
 });

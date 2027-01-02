@@ -6,7 +6,7 @@ import {AppState, Linking, PermissionsAndroid, ScrollView, StyleSheet, View} fro
 import {Banner, Body, Button, Heading, Screen} from '../components/ui';
 import CodeScanner from '../components/CodeScanner';
 import {useT} from '../I18n';
-import {useTheme} from '../theme';
+import {usePageEnd} from '../Look';
 
 const CAMERA = PermissionsAndroid.PERMISSIONS.CAMERA;
 const FOREIGN_MS = 4000; // how long the note stays after the last look at another code
@@ -49,7 +49,7 @@ function Frame({size}) {
 
 function Picture({text, foreignText, onCode, onClose}) {
   const t = useT();
-  const theme = useTheme();
+  const end = usePageEnd();
   const [area, setArea] = useState({width: 0, height: 0});
   const [picture, setPicture] = useState({width: 0, height: 0});
   const [hasTorch, setHasTorch] = useState(false);
@@ -84,7 +84,7 @@ function Picture({text, foreignText, onCode, onClose}) {
   const wide = area.width > area.height;
   return (
     <View
-      style={[styles.fill, {backgroundColor: theme.bg}, wide && styles.row]}
+      style={[styles.fill, wide && styles.row]}
       onLayout={({nativeEvent}) => setArea(nativeEvent.layout)}
     >
       <View
@@ -104,8 +104,8 @@ function Picture({text, foreignText, onCode, onClose}) {
         />
         {!failed && <Frame size={picture} />}
       </View>
-      <ScrollView style={wide ? styles.beside : styles.below} contentContainerStyle={styles.panel}>
-        <Heading>{t('scan.action')}</Heading>
+      <ScrollView style={wide ? styles.beside : styles.below} contentContainerStyle={[styles.panel, {paddingBottom: end + 16}]}>
+        <Heading level="page">{t('scan.action')}</Heading>
         <Body muted>{text}</Body>
         {failed && <Banner tone="danger">{t('scan.failed')}</Banner>}
         {foreign && !failed && <Banner tone="warn">{foreignText}</Banner>}

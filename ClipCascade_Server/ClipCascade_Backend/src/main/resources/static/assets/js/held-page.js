@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const { t, tn } = window.ClipCascadeI18n;
-  const { keepAwake } = window.ClipCascadeUI;
+  const { keepAwake, setIcon } = window.ClipCascadeUI;
   const { formatSize } = window.ClipCascadeShareLog;
   const byId = (id) => document.getElementById(id);
   const SPEED_MS = 3000;
@@ -35,6 +35,8 @@
     text("message-heading", said.heading());
     text("message-body", said.body());
     byId("message-retry").hidden = !said.retry;
+    setIcon(byId("message-picture"), said.retry ? "alert" : "link");
+    byId("message-picture").dataset.tone = said.retry ? "warn" : "";
   }
 
   /** Why nothing at all can work here, or null. link is what stands in the address. */

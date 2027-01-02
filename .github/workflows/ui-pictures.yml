@@ -1,0 +1,45 @@
+name: UI pictures
+
+# Shows the pictures of finished test runs in the log, for the work on the look (docs/v1/ui/README.md).
+# What to show stands in scripts/v1/ui/show.json.
+on:
+  push:
+    branches: [feat/ui-glass]
+    paths: ["scripts/v1/ui/show.json"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  show:
+    name: ${{ matrix.artifact }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.list.outputs.show) }}
+    needs: list
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: pictures
+      - run: pip install -q pillow
+      - env:
+          PATTERN: ${{ matrix.pattern }}
+          SIDE: ${{ matrix.side }}
+        run: python scripts/v1/ui/pictures_to_log.py pictures "$PATTERN" "${SIDE:-1100}"
+
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      show: ${{ steps.read.outputs.show }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: echo "show=$(jq -c . scripts/v1/ui/show.json)" >> "$GITHUB_OUTPUT"

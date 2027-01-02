@@ -140,6 +140,11 @@ class Page {
     await this.call('Emulation.setDeviceMetricsOverride', {width, height: width < 700 ? 844 : 860, deviceScaleFactor: 1, mobile: width < 700});
     await this.evaluate(`localStorage.setItem('clipcascade-language', '${language}'); localStorage.setItem('clipcascade-theme', '${theme}')`);
   }
+  /** The page as it stays: with its letters, and with everything that moves in at its place. In a tab behind others nothing moves. */
+  still() {
+    return this.evaluate(`Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 3000))]).then(() => {
+      for (const one of document.getAnimations()) if (one.effect.getComputedTiming().iterations !== Infinity) one.finish(); })`);
+  }
   fill(id, value) {
     return this.evaluate(`(() => { const input = document.getElementById(${JSON.stringify(id)}); input.value = ${JSON.stringify(value)};
       input.dispatchEvent(new Event('input', {bubbles: true})); })()`);
@@ -187,14 +192,18 @@ async function shoot(page, name, address, {ready, act, wholePage = true} = {}) {
     if (ready) await page.waitFor(ready);
     if (act) await act(page);
     await sleep(250);
+    await page.still();
     await page.checkLayout(label);
     await page.save(label, wholePage);
   }
-  // Another size, checked without a picture.
-  await page.look({language: 'vi', theme: 'light', width: 360});
-  await page.goto(address);
-  if (ready) await page.waitFor(ready);
-  await page.checkLayout(`${name}-360`);
+  // A tablet and a small phone, checked without a picture.
+  for (const width of [768, 360]) {
+    await page.look({language: 'vi', theme: 'light', width});
+    await page.goto(address);
+    if (ready) await page.waitFor(ready);
+    await page.still();
+    await page.checkLayout(`${name}-${width}`);
+  }
 }
 async function step(name, run) {
   await run();
@@ -293,11 +302,14 @@ async function main() {
     await guest.goto('/login');
     same(await guest.text('h1'), 'Đăng nhập', 'heading after reload');
     same(await guest.evaluate('document.documentElement.lang + document.documentElement.dataset.theme'), 'vidark', 'saved choices');
+    await guest.still();
+    same(await guest.evaluate(`[...document.fonts].filter(face => face.status === 'loaded' && face.family.includes('Be Vietnam Pro')).length >= 4`), true, 'our own letters, with those of Vietnamese');
   });
   await step('wrong password is explained', async () => {
     await signIn(guest, 'admin', 'wrong');
     await guest.waitFor(`location.search === '?error'`);
     same(await guest.text('[role=alert]').then(text => text.includes('Sai tên đăng nhập hoặc mật khẩu')), true, 'Vietnamese message');
+    same(await guest.evaluate(`document.getElementById('username').value + ' ' + document.activeElement.id`), 'admin password', 'the name stays, and the password is next');
     await guest.goto('/login?error&locked=12');
     same(await guest.text('[role=alert]').then(text => text.includes('Thử lại sau 12 phút')), true, 'Vietnamese message while blocked');
   });
@@ -342,6 +354,12 @@ async function main() {
   });
   await step('administrator pages', async () => {
     await shoot(admin, 'users', '/#users', {ready: `document.querySelectorAll('#users-body tr').length === 3`});
+    await admin.look(phone);
+    await admin.goto('/#users');
+    await admin.waitFor(`document.querySelectorAll('#users-body tr').length === 3`);
+    await admin.still();
+    same(await admin.evaluate(`[...document.querySelectorAll('main :is(button, input, select), footer a')].filter(one => one.offsetParent && !one.disabled).filter(one => {
+      one.focus(); return one.getBoundingClientRect().bottom > document.getElementById('main-tabs').getBoundingClientRect().top; }).map(one => one.textContent).join()`), '', 'what the keyboard reaches behind the tabs at the bottom');
     await shoot(admin, 'user-edit', '/#users', {wholePage: false, ready: `document.querySelector('#users-body .btn')`, act: page => page.click('#users-body .btn')});
     await shoot(admin, 'user-delete', '/#users', {wholePage: false, ready: `document.querySelector('#users-body .btn-danger')`, act: page => page.click('#users-body .btn-danger')});
     await shoot(admin, 'server', '/#advanced', {ready: `document.querySelectorAll('#user-details-body tr').length >= 3 && document.getElementById('websocket-stats-output')?.textContent && document.getElementById('relay-usage-output').textContent.includes('GB') && document.getElementById('server-time-output').textContent`});
@@ -405,6 +423,7 @@ async function main() {
     await first.waitFor(others(0));
     same(await first.text('#status-title'), 'Chưa có thiết bị nào kết nối', 'status');
     same(await first.evaluate(`document.getElementById('main-tabs').hidden`), true, 'administrator tabs hidden');
+    same(await first.evaluate(`document.getElementById('add-steps').open`), true, 'how to add a device is open');
     same(await first.evaluate(apart), true, 'the page does not connect by itself');
     await shoot(first, 'home-empty', '/', {ready});
   });
@@ -434,6 +453,10 @@ async function main() {
     await third.waitFor(others(1));
     await openLog(third);
     await shoot(first, 'home', '/', {ready: others(2)});
+    same(await first.evaluate(`document.getElementById('add-steps').open`), false, 'how to add a device is folded once there are some');
+    await first.click('#add-steps summary');
+    await first.waitFor(`document.querySelector('#add-steps .steps').offsetParent`);
+    await first.checkLayout('home-steps-360');
     await shoot(first, 'home-advanced', '/', {ready, act: async page => {
       await openLog(page);
       const text = `Địa chỉ giao hàng: ${page.step}`;

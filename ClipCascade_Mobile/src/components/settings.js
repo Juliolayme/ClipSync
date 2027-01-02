@@ -1,37 +1,37 @@
 // Groups of settings used both before signing in and on the Settings screen.
 // `settings` comes from App.js: {data, set, disabled, limit, folder, certificate}.
 import {useEffect, useRef, useState} from 'react';
-import {Keyboard, Modal, Pressable, ScrollView, StyleSheet, View} from 'react-native';
-import {Body, Card, Field, Heading, Small, SwitchRow, TextButton} from './ui';
+import {Keyboard, StyleSheet, View} from 'react-native';
+import {Sheet, SheetActions} from './Sheet';
+import {Body, Card, Field, Group, RowBlock, Small, SwitchRow, TextButton} from './ui';
 import {LIMIT_UNITS, NO_LOCAL_LIMIT} from '../ClipboardLimit';
 import {downloadDirectoryLabel} from '../DownloadDirectory';
 import {folderLabel} from '../FileSharing';
 import {useT} from '../I18n';
-import {RADIUS, TOUCH, useTheme} from '../theme';
 
-function Preference({settings, field, label, help}) {
-  return (
-    <SwitchRow
-      label={label}
-      help={help}
-      value={settings.data[field] === 'true'}
-      disabled={settings.disabled}
-      onChange={value => settings.set(field, String(value))}
-    />
-  );
-}
+// A plain function and not a component, so that a group sees each row.
+const preference = (settings, field, icon, label, help) => (
+  <SwitchRow
+    key={field}
+    icon={icon}
+    label={label}
+    help={help}
+    value={settings.data[field] === 'true'}
+    disabled={settings.disabled}
+    onChange={value => settings.set(field, String(value))}
+  />
+);
 
 function SizeLimit({limit, disabled}) {
   const t = useT();
-  const theme = useTheme();
   const [open, setOpen] = useState(false);
+  const opener = useRef(null);
   const {draft, error, onChange} = limit;
   const unitLabel = unit =>
     unit === NO_LOCAL_LIMIT ? t('settings.limitNone') : unit === 'Bytes' ? t('settings.limitBytes') : unit;
+  const close = () => setOpen(false);
   return (
-    <View style={styles.block}>
-      <Body>{t('settings.limit')}</Body>
-      <Small>{t('settings.limitHelp')}</Small>
+    <RowBlock icon="image" label={t('settings.limit')} help={t('settings.limitHelp')}>
       {draft.unit !== NO_LOCAL_LIMIT && (
         <Field
           label={t('settings.limitAmount')}
@@ -45,6 +45,7 @@ function SizeLimit({limit, disabled}) {
         />
       )}
       <TextButton
+        view={opener}
         label={unitLabel(draft.unit)}
         icon="down"
         accessibilityLabel={`${t('settings.limitUnit')}: ${unitLabel(draft.unit)}`}
@@ -54,33 +55,20 @@ function SizeLimit({limit, disabled}) {
           setOpen(true);
         }}
       />
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} accessibilityLabel={t('common.close')} onPress={() => setOpen(false)}>
-          <View
-            accessibilityViewIsModal
-            style={[styles.menu, {backgroundColor: theme.surface, borderColor: theme.border}]}
-          >
-            <Heading level="section">{t('settings.limitUnit')}</Heading>
-            <ScrollView>
-              {[NO_LOCAL_LIMIT, ...Object.keys(LIMIT_UNITS)].map(unit => (
-                <Pressable
-                  key={unit}
-                  accessibilityRole="radio"
-                  accessibilityState={{checked: draft.unit === unit}}
-                  style={styles.option}
-                  onPress={() => {
-                    onChange({amount: unit === NO_LOCAL_LIMIT ? '' : draft.amount, unit});
-                    setOpen(false);
-                  }}
-                >
-                  <Body color={draft.unit === unit ? theme.link : theme.text}>{unitLabel(unit)}</Body>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        </Pressable>
-      </Modal>
-    </View>
+      {open && (
+        <Sheet title={t('settings.limitUnit')} opener={opener} onClose={close}>
+          <SheetActions
+            onClose={close}
+            actions={[NO_LOCAL_LIMIT, ...Object.keys(LIMIT_UNITS)].map(unit => ({
+              label: unitLabel(unit),
+              icon: draft.unit === unit ? 'check' : 'file',
+              selected: draft.unit === unit,
+              onPress: () => onChange({amount: unit === NO_LOCAL_LIMIT ? '' : draft.amount, unit}),
+            }))}
+          />
+        </Sheet>
+      )}
+    </RowBlock>
   );
 }
 
@@ -88,9 +76,7 @@ function DownloadFolder({folder, disabled}) {
   const t = useT();
   const off = disabled || folder.busy;
   return (
-    <View style={styles.block}>
-      <Body>{t('settings.folder')}</Body>
-      <Small>{downloadDirectoryLabel(folder.uri)}</Small>
+    <RowBlock icon="folder" label={t('settings.folder')} help={downloadDirectoryLabel(folder.uri)}>
       <View style={styles.actions}>
         <TextButton
           label={folder.uri ? t('settings.folderChange') : t('settings.folderChoose')}
@@ -99,22 +85,22 @@ function DownloadFolder({folder, disabled}) {
         />
         {!!folder.uri && <TextButton label={t('settings.folderClear')} disabled={off} onPress={folder.clear} />}
       </View>
-    </View>
+    </RowBlock>
   );
 }
 
 export function ClipboardSettings({settings}) {
   const t = useT();
   return (
-    <Card title={t('settings.clipboard')}>
-      <Preference settings={settings} field="send_clipboard" label={t('settings.send')} help={t('settings.sendHelp')} />
-      <Preference settings={settings} field="receive_clipboard" label={t('settings.receive')} help={t('settings.receiveHelp')} />
-      <Preference settings={settings} field="enable_image_sharing" label={t('settings.images')} />
-      <Preference settings={settings} field="enable_file_sharing" label={t('settings.files')} />
-      <Small>{t('settings.sensitiveNote')}</Small>
+    <Group title={t('settings.clipboard')}>
+      {preference(settings, 'send_clipboard', 'send', t('settings.send'), t('settings.sendHelp'))}
+      {preference(settings, 'receive_clipboard', 'copy', t('settings.receive'), t('settings.receiveHelp'))}
+      {preference(settings, 'enable_image_sharing', 'image', t('settings.images'))}
+      {preference(settings, 'enable_file_sharing', 'file', t('settings.files'))}
       <SizeLimit limit={settings.limit} disabled={settings.disabled} />
       <DownloadFolder folder={settings.folder} disabled={settings.disabled} />
-    </Card>
+      <RowBlock help={t('settings.sensitiveNote')} />
+    </Group>
   );
 }
 
@@ -140,42 +126,45 @@ export function FileSharingSettings({settings, sharing}) {
     );
   }
   return (
-    <Card title={t('settings.sharing')}>
-      <Field
-        label={t('settings.deviceName')}
-        help={t('settings.deviceNameHelp')}
-        value={name}
-        placeholder={sharing.model}
-        maxLength={64}
-        returnKeyType="done"
-        onChangeText={setName}
-        onEndEditing={() => save.current()}
-      />
-      <Preference settings={settings} field="receive_files" label={t('settings.receiveFiles')} help={t('settings.receiveFilesHelp')} />
-      <Small>{t('settings.receivedFolder', {folder: folderLabel(settings.folder.uri)})}</Small>
-    </Card>
+    <Group title={t('settings.sharing')}>
+      {preference(settings, 'receive_files', 'folder', t('settings.receiveFiles'), t('settings.receiveFilesHelp'))}
+      <RowBlock>
+        <Field
+          label={t('settings.deviceName')}
+          help={t('settings.deviceNameHelp')}
+          value={name}
+          placeholder={sharing.model}
+          maxLength={64}
+          returnKeyType="done"
+          onChangeText={setName}
+          onEndEditing={() => save.current()}
+        />
+      </RowBlock>
+      <RowBlock help={t('settings.receivedFolder', {folder: folderLabel(settings.folder.uri)})} />
+    </Group>
   );
 }
 
 export function NotificationSettings({settings}) {
   const t = useT();
   return (
-    <Card title={t('settings.notifications')}>
-      <Preference settings={settings} field="enable_websocket_status_notification" label={t('settings.notifyConnection')} />
-      <Preference settings={settings} field="download_notifications" label={t('settings.notifyDownloads')} />
-      <Preference settings={settings} field="update_notifications" label={t('settings.notifyUpdates')} help={t('settings.notifyUpdatesHelp')} />
-    </Card>
+    <Group title={t('settings.notifications')}>
+      {preference(settings, 'enable_websocket_status_notification', 'sync', t('settings.notifyConnection'))}
+      {preference(settings, 'download_notifications', 'folder', t('settings.notifyDownloads'))}
+      {preference(settings, 'update_notifications', 'bell', t('settings.notifyUpdates'), t('settings.notifyUpdatesHelp'))}
+    </Group>
   );
 }
 
+// children: more rows.
 export function BackgroundSettings({settings, children}) {
   const t = useT();
   return (
-    <Card title={t('settings.background')}>
-      <Preference settings={settings} field="enable_periodic_checks" label={t('settings.periodic')} help={t('settings.periodicHelp')} />
-      <Preference settings={settings} field="relaunch_on_boot" label={t('settings.boot')} help={t('settings.bootHelp')} />
+    <Group title={t('settings.background')}>
+      {preference(settings, 'enable_periodic_checks', 'sync', t('settings.periodic'), t('settings.periodicHelp'))}
+      {preference(settings, 'relaunch_on_boot', 'phone', t('settings.boot'), t('settings.bootHelp'))}
       {children}
-    </Card>
+    </Group>
   );
 }
 
@@ -183,12 +172,13 @@ export function BackgroundSettings({settings, children}) {
 export function SecuritySettings({settings}) {
   const t = useT();
   const {data, set, disabled, certificate} = settings;
+  // An account with its own key is always encrypted and has no use for these.
+  const older = !settings.hasOwnKey;
   return (
-    <Card title={t('settings.security')}>
-      {/* An account with its own key is always encrypted and has no use for these. */}
-      {!settings.hasOwnKey && (
-        <>
-          <Preference settings={settings} field="cipher_enabled" label={t('settings.encryption')} help={t('settings.encryptionHelp')} />
+    <Group title={t('settings.security')}>
+      {older && preference(settings, 'cipher_enabled', 'lock', t('settings.encryption'), t('settings.encryptionHelp'))}
+      {older && (
+        <RowBlock key="older">
           <Field
             label={t('settings.rounds')}
             help={t('settings.roundsHelp')}
@@ -208,12 +198,11 @@ export function SecuritySettings({settings}) {
             autoCapitalize="none"
             autoCorrect={false}
           />
-          <Preference settings={settings} field="save_password" label={t('settings.savePassword')} help={t('settings.savePasswordHelp')} />
-        </>
+        </RowBlock>
       )}
-      <View style={styles.block}>
-        <Body>{t('settings.ca')}</Body>
-        <Small numberOfLines={1} ellipsizeMode="middle">
+      {older && preference(settings, 'save_password', 'check', t('settings.savePassword'), t('settings.savePasswordHelp'))}
+      <RowBlock key="certificate" icon="file" label={t('settings.ca')}>
+        <Small {...(data.ssl_ca_bundle && {numberOfLines: 1, ellipsizeMode: 'middle'})}>
           {data.ssl_ca_bundle ? data.ssl_ca_bundle_name || t('settings.caName') : t('settings.caDefault')}
         </Small>
         <Small>{t('settings.caHelp')}</Small>
@@ -227,15 +216,11 @@ export function SecuritySettings({settings}) {
             <TextButton label={t('settings.caRemove')} danger disabled={disabled} onPress={certificate.remove} />
           )}
         </View>
-      </View>
-    </Card>
+      </RowBlock>
+    </Group>
   );
 }
 
 const styles = StyleSheet.create({
-  block: {marginTop: 12},
   actions: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 16},
-  backdrop: {flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0, 0, 0, 0.5)'},
-  menu: {borderWidth: 1, borderRadius: RADIUS, padding: 16, maxHeight: '90%', width: '100%', maxWidth: 400, alignSelf: 'center'},
-  option: {minHeight: TOUCH, justifyContent: 'center', paddingVertical: 8},
 });

@@ -10,10 +10,15 @@ import os
 import re
 import sys
 
-from book import REPO, Book, Component, is_licence_file, read
+from book import REPO, Book, Component, is_licence_file, own_text, read
 from jars import Pom, add_archive
 
 APP = os.path.join(REPO, "ClipCascade_Mobile", "src")
+MAIN = "ClipCascade_Mobile/src/android/app/src/main/"
+OWN = (  # What is among the app's own files and comes from others: (its file, name, licence, text, address)
+    ("res/font/be_vietnam_pro_400.ttf", "Be Vietnam Pro", "OFL-1.1", f"@{MAIN}assets/licenses/BeVietnamPro-OFL.txt",
+     "https://github.com/bettergui/BeVietnamPro"),
+)
 
 
 def package_of(path):
@@ -43,6 +48,10 @@ def add_npm(book, folder):
 
 
 def gather(book, collected):
+    for file, name, licence, text, url in OWN:
+        if not os.path.exists(os.path.join(REPO, MAIN, file)):
+            book.problems.append(f"{name}: {file} is not in the app any more")
+        book.add(Component(f"own:{name}", name, "", licence, [(text, own_text(text))], url))
     folders = {package_of(source) for source in json.loads(read(collected["map"]))["sources"]}
     for path, folder in collected["projects"].items():
         package = package_of(folder + "/")

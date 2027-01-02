@@ -1,7 +1,9 @@
 import {useState} from 'react';
 import {Alert, Linking} from 'react-native';
 import notifee from '@notifee/react-native';
-import {Banner, Body, Button, Card, Choices, Heading, Screen, Small, SwitchRow, TextButton} from '../components/ui';
+import {
+  Banner, Body, Choices, Group, Heading, RowBlock, RowButton, Screen, Small, SwitchRow, TextButton,
+} from '../components/ui';
 import {BackgroundSettings, ClipboardSettings, FileSharingSettings, NotificationSettings} from '../components/settings';
 import SensitiveSettings from '../components/sensitive';
 import {setLanguage, useLanguage, useT} from '../I18n';
@@ -62,36 +64,37 @@ export default function SettingsScreen({
         </Banner>
       )}
 
-      <Card title={t('settings.account')}>
-        <Body>{t('sync.account', account)}</Body>
-        {onMove && <Small>{t('account.older')}</Small>}
-        {onMove && <TextButton label={t('account.line')} icon="chevron" onPress={onMove} />}
-        <TextButton label={t('devices.open')} icon="chevron" onPress={onOpenDevices} />
-        <TextButton label={t('signOut.action')} danger onPress={onSignOut} />
-      </Card>
+      <Group title={t('settings.account')}>
+        <RowBlock icon="lock" label={t('sync.account', account)} help={onMove && t('account.older')} />
+        {onMove && <RowButton icon="lock" label={t('account.line')} more onPress={onMove} />}
+        <RowButton icon="computer" label={t('devices.open')} more onPress={onOpenDevices} />
+        <RowButton icon="leave" label={t('signOut.action')} danger onPress={onSignOut} />
+      </Group>
 
-      <Card title={t('settings.language')}>
-        <Choices
-          label={t('settings.language')}
-          value={override}
-          onChange={changeLanguage}
-          options={[
-            {value: 'system', label: t('settings.languageSystem')},
-            {value: 'vi', label: 'Tiếng Việt'},
-            {value: 'en', label: 'English'},
-          ]}
-        />
-      </Card>
+      <Group title={t('settings.language')}>
+        <RowBlock icon="globe">
+          <Choices
+            label={t('settings.language')}
+            value={override}
+            onChange={changeLanguage}
+            options={[
+              {value: 'system', label: t('settings.languageSystem')},
+              {value: 'vi', label: 'Tiếng Việt'},
+              {value: 'en', label: 'English'},
+            ]}
+          />
+        </RowBlock>
+      </Group>
 
-      <Card title={t('settings.tile')}>
-        <Body muted>{t('settings.tileText')}</Body>
+      <Group title={t('settings.tile')}>
         {tile.canAsk
-          ? <Button label={t('settings.tileAdd')} busy={addingTile} onPress={addTile} />
-          : <Small>{t('settings.tileManual')}</Small>}
-      </Card>
+          ? <RowButton icon="send" label={t('settings.tileAdd')} help={t('settings.tileText')} busy={addingTile} onPress={addTile} />
+          : <RowBlock icon="send"><Body>{t('settings.tileText')}</Body><Small>{t('settings.tileManual')}</Small></RowBlock>}
+      </Group>
 
-      <Card title={t('settings.history')}>
+      <Group title={t('settings.history')}>
         <SwitchRow
+          icon="history"
           label={t('settings.historyKeep')}
           help={t('settings.historyKeepHelp')}
           value={history.enabled}
@@ -99,6 +102,7 @@ export default function SettingsScreen({
         />
         {history.enabled && (
           <SwitchRow
+            icon="pin"
             label={t('settings.syncPins')}
             help={t(history.pinsPossible ? 'settings.syncPinsHelp' : 'settings.syncPinsPlain')}
             value={history.syncPins && history.pinsPossible}
@@ -106,7 +110,7 @@ export default function SettingsScreen({
             onChange={history.setSyncPins}
           />
         )}
-      </Card>
+      </Group>
 
       <SensitiveSettings sensitive={sensitive} />
       <ClipboardSettings settings={settings} />
@@ -114,6 +118,7 @@ export default function SettingsScreen({
       <NotificationSettings settings={settings} />
 
       <TextButton
+        onWall
         label={t('settings.advanced')}
         icon={advancedOpen ? 'down' : 'chevron'}
         accessibilityState={{expanded: advancedOpen}}
@@ -122,29 +127,34 @@ export default function SettingsScreen({
       {advancedOpen && (
         <>
           <BackgroundSettings settings={settings}>
-            <Small>{t('settings.batteryHelp')}</Small>
-            <TextButton label={t('settings.battery')} onPress={() => openSystem(() => notifee.openBatteryOptimizationSettings())} />
-            <TextButton label={t('settings.power')} onPress={() => openSystem(() => notifee.openPowerManagerSettings())} />
+            <RowButton
+              icon="play"
+              label={t('settings.battery')}
+              help={t('settings.batteryHelp')}
+              more
+              onPress={() => openSystem(() => notifee.openBatteryOptimizationSettings())}
+            />
+            <RowButton icon="gear" label={t('settings.power')} more onPress={() => openSystem(() => notifee.openPowerManagerSettings())} />
           </BackgroundSettings>
-          <Card title={t('guide.title')}>
-            <Body muted>{t('guide.intro')}</Body>
-            <TextButton label={t('guide.open')} icon="chevron" onPress={onOpenGuide} />
-          </Card>
+          <Group title={t('guide.title')}>
+            <RowButton icon="text" label={t('guide.open')} help={t('guide.intro')} more onPress={onOpenGuide} />
+          </Group>
         </>
       )}
 
-      <Card title={t('settings.about')}>
-        <Small>{t('settings.version', {version: APP_VERSION})}</Small>
-        {!!updateResult(update, t) && <Small accessibilityLiveRegion="polite">{updateResult(update, t)}</Small>}
-        {update.newer && <TextButton label={t('update.open')} onPress={update.onOpen} />}
-        <TextButton label={t('update.check')} disabled={update.result === 'checking'} onPress={update.onCheck} />
-        <TextButton label={t('report.open')} icon="chevron" onPress={onOpenReport} />
-        <TextButton label={t('licences.title')} icon="chevron" onPress={onOpenLicences} />
-        <TextButton label={t('settings.help')} onPress={() => openLink(links.help)} />
-        <TextButton label={t('settings.server')} onPress={() => openLink(links.server)} />
-        <TextButton label={t('settings.source')} onPress={() => openLink(links.source)} />
-        {!!links.donate && <TextButton label={t('settings.donate')} onPress={() => openLink(links.donate)} />}
-      </Card>
+      <Group title={t('settings.about')}>
+        <RowBlock icon="logo" label={t('settings.version', {version: APP_VERSION})}>
+          {!!updateResult(update, t) && <Small accessibilityLiveRegion="polite">{updateResult(update, t)}</Small>}
+        </RowBlock>
+        {update.newer && <RowButton icon="down" label={t('update.open')} onPress={update.onOpen} />}
+        <RowButton icon="sync" label={t('update.check')} disabled={update.result === 'checking'} onPress={update.onCheck} />
+        <RowButton icon="text" label={t('settings.help')} more onPress={() => openLink(links.help)} />
+        <RowButton icon="alert" label={t('report.open')} more onPress={onOpenReport} />
+        <RowButton icon="file" label={t('licences.title')} more onPress={onOpenLicences} />
+        <RowButton icon="computer" label={t('settings.server')} more onPress={() => openLink(links.server)} />
+        <RowButton icon="link" label={t('settings.source')} more onPress={() => openLink(links.source)} />
+        {!!links.donate && <RowButton icon="link" label={t('settings.donate')} more onPress={() => openLink(links.donate)} />}
+      </Group>
     </Screen>
   );
 }

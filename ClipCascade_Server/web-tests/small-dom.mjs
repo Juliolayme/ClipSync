@@ -100,7 +100,7 @@ class Element extends Target {
   showModal() { this.open = true; }
   close() { this.open = false; this.fire('close'); }
   play() {}
-  scrollIntoView() {}
+  scrollIntoView() { this.wasBroughtIntoView = true; }
 }
 for (const [name, attribute] of [['id', 'id'], ['className', 'class'], ['href', 'href'], ['type', 'type']]) {
   Object.defineProperty(Element.prototype, name, {get() { return this.getAttribute(attribute) ?? ''; }, set(value) { this.setAttribute(attribute, value); }});

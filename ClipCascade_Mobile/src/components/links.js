@@ -2,7 +2,7 @@
 // for sending; the links themselves are on screens/LinksScreen.js.
 import {useState} from 'react';
 import {StyleSheet, View} from 'react-native';
-import {Body, Button, Choices, Small, TextButton} from './ui';
+import {Body, Button, Choices, Group, RowButton, Small} from './ui';
 import {DAY, DOWNLOADS, TIMES, linkProblem, linksOf} from '../LinkRules';
 import {useT} from '../I18n';
 
@@ -21,10 +21,10 @@ export function MyLinks({sharing, onOpen}) {
   const t = useT();
   const {requests} = linksOf(sharing);
   return (
-    <View>
-      <TextButton label={t('links.title')} icon="chevron" onPress={onOpen} />
-      {requests.length > 0 && <Small>{t('links.waiting', {count: requests.length})}</Small>}
-    </View>
+    <Group>
+      <RowButton icon="link" label={t('links.title')} more onPress={onOpen}
+        help={requests.length > 0 ? t('links.waiting', {count: requests.length}) : undefined} />
+    </Group>
   );
 }
 
@@ -64,6 +64,7 @@ export function NewLink({sharing, running, chosen, onMake}) {
   return (
     <View>
       <Button
+        icon="link"
         label={t('links.make')}
         disabled={!possible}
         accessibilityState={{disabled: !possible, expanded: open && possible}}
@@ -77,6 +78,6 @@ export function NewLink({sharing, running, chosen, onMake}) {
 }
 
 const styles = StyleSheet.create({
-  help: {marginTop: 4},
+  help: {marginTop: 4, marginHorizontal: 4},
   choice: {marginTop: 12},
 });

@@ -88,6 +88,33 @@ test('an older server hides the feature and Settings says why', async () => {
   expect(texts()).not.toContain(en['settings.receiveFiles']);
 });
 
+test('the first tab leads to the devices, also when another page of the settings was left open', async () => {
+  const pressTab = async name => {
+    const tab = app.root.findAll(node => node.props.accessibilityRole === 'tab' && node.props.onPress)
+      .find(node => node.findAll(child => child.props.children === en[`tab.${name}`]).length > 0);
+    await act(async () => { tab.props.onPress(); });
+  };
+  await report(READY);
+  await pressTab('settings');
+  await press(en['licences.title']);
+  await shows(en['licences.intro']);
+  await pressTab('home');
+  await press(`${en['home.allDevices']}: ${en['devices.title']}`);
+  await shows(en['devices.intro']);
+  expect(texts()).not.toContain(en['licences.intro']);
+});
+
+test('whoever was signed out finds one button in full colour, to sign in again', async () => {
+  const inColour = () => app.root.findAll(node => node.type === 'ClipPane' && node.props.kind === 'accent')
+    .flatMap(pane => pane.findAll(node => typeof node.type === 'string').flatMap(node => node.children.filter(child => typeof child === 'string')));
+  await report(READY);
+  expect(inColour()).toContain(en['send.action']);
+  phone.write('wsStatusMessage', '❌ discovery failed (401)');
+  phone.write('wsConnected', 'false');
+  await shows(en['sync.signInAgain']);
+  expect(inColour()).toEqual([en['sync.signInAgain']]);
+});
+
 test('pick files, pick a device, watch, cancel', async () => {
   await openWithFiles();
   await shows('a.pdf');
@@ -285,7 +312,7 @@ test('what is on its way stands above everything else on both screens', async ()
   const second = {...COMING, id: `second-${number}`, device: 'SECOND'};
   await report({...READY, transfers: [first, second]});
   above('From SECOND', 'From FIRST');
-  above('From FIRST', en['send.title']);
+  above('From FIRST', en['send.action']);
   await press(en['share.title']);
   await shows(en['share.pickFirst']);
   above('From FIRST', en['share.filesTitle']);

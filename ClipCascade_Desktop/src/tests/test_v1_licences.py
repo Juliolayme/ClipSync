@@ -250,6 +250,7 @@ class TestJars(Case):
         self.assertEqual([listed[name] for name in ("@a/b", "c", "linked", "org.example:lib")], ["MIT", "ISC", "MIT", "MIT"])
         self.assertNotIn("not-in-it", listed)
         self.assertIn("Leptonica 1.87.0", listed)
+        self.assertEqual(listed["Be Vietnam Pro"], "OFL-1.1")
         text = self.book.text()
         self.assertIn("Copyright (c) 2020 the library", text)
         self.assertIn("    https://github.com/a/b\n", text)

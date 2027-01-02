@@ -36,7 +36,10 @@ import jakarta.servlet.http.HttpServletResponseWrapper;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 class PublicPagesFilter extends OncePerRequestFilter {
 
-    /** More than 130 people who open the pages for the first time at one moment, and as many every two hours. */
+    /**
+     * At one moment 140 people who open a page for the first time: the largest one, /share, needs about 0.5 MB with its letters
+     * and pictures, /login 0.36 MB. Or 120 who also sign in, about 0.6 MB. As many again every two hours. See PageLettersTests.
+     */
     static final long AT_ONCE = 72L << 20;
     static final Duration AGAIN_AFTER = Duration.ofHours(2);
     /** The heads of both directions and the encryption, also when nothing else is sent. */
@@ -47,7 +50,7 @@ class PublicPagesFilter extends OncePerRequestFilter {
 
     // With what is in it in its name, see spring.web.resources.chain in application.properties.
     private static final Pattern NEVER_CHANGES = Pattern.compile("/assets/.+-[0-9a-f]{32}\\.(?:js|css)");
-    private static final Pattern RARELY_CHANGES = Pattern.compile("/assets/images/.+");
+    private static final Pattern RARELY_CHANGES = Pattern.compile("/assets/(?:fonts|images)/.+");
     /** What people do with links, see HeldLinks. All of it counts, but for the files themselves the account pays. */
     private static final String OPEN = "/open/";
 

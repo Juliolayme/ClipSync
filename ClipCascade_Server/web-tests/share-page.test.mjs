@@ -440,6 +440,7 @@ test('files: accept, decline, stop, and only one blue button at a time', async (
   const file = (name, size) => new File([new Uint8Array(size).fill(7)], name);
   lan.choose(file('a.bin', 3 * MiB));
   await minh.status('offered');
+  assert.equal(minh.newest.wasBroughtIntoView, true, 'the question is on the screen');
   assert.match(minh.text('share-spoken'), /Chrome, Windows muốn gửi cho bạn a\.bin/);
   const blue = () => minh.document.querySelectorAll('.btn-primary').filter(button => button.isShown).length;
   assert.equal(blue(), 1);

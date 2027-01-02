@@ -8,6 +8,18 @@
         <item name="colorPrimary">@color/accent</item>
         <item name="colorAccent">@color/link</item>
         <item name="buttonBarButtonStyle">@style/DialogButton</item>
+        <item name="alertDialogTheme">@style/Question</item>
+    </style>
+
+    <!-- Alert.alert() in the app. -->
+    <style name="Question" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_background</item>
+        <item name="android:fontFamily">@font/be_vietnam_pro</item>
+        <item name="fontFamily">@font/be_vietnam_pro</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="colorAccent">@color/link</item>
+        <item name="buttonBarButtonStyle">@style/DialogButton</item>
     </style>
 
     <style name="DialogButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
@@ -19,6 +31,7 @@
     <style name="Theme.QuickSend" parent="Theme.AppCompat.DayNight.Dialog">
         <item name="windowNoTitle">true</item>
         <item name="android:windowBackground">@drawable/quick_send_background</item>
+        <item name="android:fontFamily">@font/be_vietnam_pro</item>
         <item name="android:windowMinWidthMajor">50%</item>
         <item name="android:windowMinWidthMinor">85%</item>
         <item name="android:windowCloseOnTouchOutside">true</item>

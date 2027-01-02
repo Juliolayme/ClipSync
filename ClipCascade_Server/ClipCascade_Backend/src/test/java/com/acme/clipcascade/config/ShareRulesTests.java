@@ -570,6 +570,7 @@ class ShareRulesTests {
         assertEquals(1 << 10, requests);
     }
 
+    /** The scripts alone, with room for the style and the page. With the letters and pictures it is fewer, see PageLettersTests. */
     @Test
     void aWholeOfficeOpensThePagesAtTheSameTime() throws Exception {
         Path scripts = Path.of("src/main/resources/static/assets/js");

@@ -1,11 +1,11 @@
 // The snippets ("Mẫu câu"): the list, and the pages to write one and to fill
 // one in. Rules in SnippetRules.js, storage in Snippets.js.
 import {memo, useCallback, useEffect, useState} from 'react';
-import {ActivityIndicator, Alert, FlatList, StyleSheet, View} from 'react-native';
+import {Alert, FlatList, StyleSheet, View} from 'react-native';
 import {
-  Body, Button, Card, Field, PageHeader, Screen, SearchField, Small, TextButton, useSpokenFirst,
+  Body, Bones, Button, Card, Field, Nothing, PageHeader, Screen, SearchField, Small, TextButton, usePageStyle, useSpokenFirst,
 } from '../components/ui';
-import ListRow, {listStyle} from '../components/ListRow';
+import ListRow from '../components/ListRow';
 import {clearSnippets, deleteSnippet, keepDraft, moveSnippetBy, refreshSnippets, saveSnippet, useSnippets} from '../Snippets';
 import {
   MAX_SNIPPETS, MAX_TEXT, MAX_TITLE, fillSnippet, lengthOf, searchSnippets, snippetProblem, wordsToFill,
@@ -24,11 +24,13 @@ const Row = memo(function Row({snippet, open, first, last, movable, onTap, onOpe
       open={open}
       onPress={() => onTap(snippet)}
       onMore={() => onOpen(snippet.id)}
+      icon="text"
+      title={snippet.title || preview}
       actions={[
-        {label: t('snippets.edit'), onPress: () => onEdit(snippet)},
-        movable && !first && {label: t('snippets.up'), onPress: () => onMove(snippet.id, -1)},
-        movable && !last && {label: t('snippets.down'), onPress: () => onMove(snippet.id, 1)},
-        {label: t('snippets.delete'), danger: true, onPress: () => onDelete(snippet.id)},
+        {label: t('snippets.edit'), icon: 'edit', onPress: () => onEdit(snippet)},
+        movable && !first && {label: t('snippets.up'), icon: 'up', staysOpen: true, onPress: () => onMove(snippet.id, -1)},
+        movable && !last && {label: t('snippets.down'), icon: 'down', staysOpen: true, onPress: () => onMove(snippet.id, 1)},
+        {label: t('snippets.delete'), icon: 'trash', danger: true, onPress: () => onDelete(snippet.id)},
       ]}
     >
       {!!snippet.title && <Body style={styles.name}>{snippet.title}</Body>}
@@ -39,7 +41,7 @@ const Row = memo(function Row({snippet, open, first, last, movable, onTap, onOpe
 
 export default function SnippetsScreen({top, onCopy, onEdit, onFill, notify}) {
   const t = useT();
-  const theme = useTheme();
+  const page = usePageStyle();
   const {status, snippets} = useSnippets();
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState('');
@@ -68,34 +70,34 @@ export default function SnippetsScreen({top, onCopy, onEdit, onFill, notify}) {
   };
 
   const empty = status === 'loading'
-    ? <ActivityIndicator color={theme.link} style={styles.loading} />
+    ? <Bones count={4} label={t('start.loading')} />
     : status === 'unavailable'
       ? (
-        <Card title={t('snippets.unavailableTitle')}>
-          <Body muted>{t('snippets.unavailableText')}</Body>
+        <Nothing icon="lock" title={t('snippets.unavailableTitle')} text={t('snippets.unavailableText')}>
           <Button label={t('history.retry')} onPress={refreshSnippets} />
           <TextButton label={t('snippets.clear')} danger onPress={clear} />
-        </Card>
+        </Nothing>
       ) : (
-        <Card title={t(query ? 'history.noMatchTitle' : 'snippets.emptyTitle')}>
-          <Body muted>{t(query ? 'snippets.noMatchText' : 'snippets.emptyText')}</Body>
-        </Card>
+        <Nothing
+          icon={query ? 'search' : 'text'}
+          title={t(query ? 'history.noMatchTitle' : 'snippets.emptyTitle')}
+          text={t(query ? 'snippets.noMatchText' : 'snippets.emptyText')}
+        />
       );
 
   return (
     <FlatList
       data={shown}
       keyExtractor={snippet => snippet.id}
-      style={{backgroundColor: theme.bg}}
-      contentContainerStyle={listStyle}
+      contentContainerStyle={page}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={10}
       windowSize={5}
       ListHeaderComponent={
         <View>
           {top}
-          <Small style={styles.gap}>{t('snippets.private')}</Small>
-          {status === 'ready' && <Button label={t('snippets.add')} onPress={add} />}
+          <Small style={styles.note}>{t('snippets.private')}</Small>
+          {status === 'ready' && <Button icon="plus" label={t('snippets.add')} onPress={add} />}
           {snippets.length > 0 && (
             <SearchField label={t('history.search')} clearLabel={t('history.clearSearch')} value={query} onChange={setQuery} />
           )}
@@ -103,7 +105,7 @@ export default function SnippetsScreen({top, onCopy, onEdit, onFill, notify}) {
       }
       ListEmptyComponent={empty}
       ListFooterComponent={shown.length > 0 && !query
-        ? <TextButton label={t('snippets.clear')} danger onPress={clear} /> : null}
+        ? <TextButton onWall label={t('snippets.clear')} danger onPress={clear} /> : null}
       renderItem={({item, index}) => (
         <Row
           snippet={item}
@@ -230,6 +232,6 @@ export function SnippetFiller({snippet, onCopy, onBack}) {
 
 const styles = StyleSheet.create({
   name: {fontWeight: '600'},
-  loading: {marginTop: 32},
   gap: {marginTop: 8},
+  note: {marginTop: 10, marginHorizontal: 4},
 });

@@ -29,12 +29,10 @@
   }
 
   /* ---- Toasts ---- */
-  let toastHolder = null;
+  // In the page from the start, because screen readers only hear what comes into a place that they know.
+  const toastHolder = el("div", { class: "toasts", role: "status", "aria-live": "polite" });
   function toast(message, tone = "ok") {
-    if (!toastHolder) {
-      toastHolder = el("div", { class: "toasts", role: "status", "aria-live": "polite" });
-      document.body.append(toastHolder);
-    }
+    if (!toastHolder.isConnected) document.body.append(toastHolder);
     const item = el("div", { class: `toast toast-${tone}` }, icon(tone === "danger" ? "alert" : "check"), el("span", {}, message));
     toastHolder.replaceChildren(item);
     setTimeout(() => item.remove(), tone === "danger" ? 9000 : 5000);
@@ -137,7 +135,9 @@
     let note = field.querySelector(".field-error");
     if (!note) {
       note = el("p", { class: "field-error", id: `${input.id}-error` });
-      field.append(note);
+      let place = input; // Right below the box, also where a button or a sentence follows it.
+      while (place.parentElement !== field) place = place.parentElement;
+      place.after(note);
       const described = input.getAttribute("aria-describedby");
       input.setAttribute("aria-describedby", described ? `${described} ${note.id}` : note.id);
     }
@@ -308,6 +308,7 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     addRevealButtons();
+    document.body.append(toastHolder);
     // Messages already on screen would otherwise stay in the old language.
     document.addEventListener("clipcascade:language", () => {
       for (const form of document.querySelectorAll("form")) clearErrors(form);

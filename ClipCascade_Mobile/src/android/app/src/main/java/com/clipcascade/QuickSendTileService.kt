@@ -3,11 +3,14 @@ package com.clipcascade
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.util.Log
 
 /**
  * Quick settings tile. It never reads the clipboard itself: a tap opens
@@ -29,9 +32,32 @@ class QuickSendTileService : TileService() {
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
 
+    /** What Android connected with. */
+    private var connectedBy: Intent? = null
+
+    override fun onBind(intent: Intent): IBinder? {
+        connectedBy = intent
+        return super.onBind(intent)
+    }
+
     override fun onStartListening() {
         shown = this
+        if (qsTile == null) askForTile()
         show()
+    }
+
+    /**
+     * Seen on Android 9 right after the tile was added: the service is connected but was given no tile, and it stays
+     * that way, so the tile never says how it stands. TileService asks for its tile in onBind(), so this asks once more.
+     */
+    private fun askForTile() {
+        val intent = connectedBy ?: return
+        try {
+            super.onBind(intent)
+        } catch (error: RuntimeException) {
+            Log.w("ClipTile", "Android gives no tile", error)
+        }
+        Log.i("ClipTile", "asked for the tile again, got one: ${qsTile != null}")
     }
 
     override fun onStopListening() {

@@ -51,6 +51,11 @@
         node.focus({ preventScroll: true });
       }
     }
+    /** Somebody is asked something, and on a phone the list is below the end of the screen. Not while a message is being written. */
+    function bringIntoView(node) {
+      if (document.activeElement?.matches?.("textarea, input") && document.activeElement.value) return;
+      node.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
     const draw = (item) => (item.transfer ? drawTransfer(item) : drawText(item));
     const who = (isMine) => el("span", {}, t(isMine ? "share.mine" : "share.theirs"));
 
@@ -167,6 +172,7 @@
         const item = find(transfer);
         if (!item) {
           add({ session: transfer.session, transfer, saved: null, speed: [] });
+          if (transfer.direction === "in" && transfer.status === "offered") bringIntoView(items[0].node);
           return;
         }
         const before = item.transfer;
