@@ -41,7 +41,7 @@ PAUSE_SEC = 600  # How long both sides keep a transfer without a connection.
 PAUSE_GRACE_SEC = 0.3  # A cancel can come just after the line has gone.
 ASK_AGAIN_SEC = (3, 3, 3, 6, 12)  # Longer after some tries, for a line on which an answer takes a while.
 READ_AGAIN_BYTES = 4 * 1024 * 1024  # So much of a file is read again at once, so no hash is kept for it.
-NEW_ID_SILENCE_SEC = 3  # Instead of 30, once the receiver is there under another id: its old line is most likely dead.
+NEW_ID_SILENCE_SEC = 3  # Instead of 30, once one of the two is there under another id: the old line is most likely dead.
 READ_AGAIN_SEC = 3  # Reading for longer lets the other device wait too long for the connection.
 RELAY_BYTES_PER_FILE = 128  # Around each file of a folder, for the server's limit.
 
@@ -384,7 +384,8 @@ class Outgoing(Transfer):
         self._resumed = None  # Its answer: (use, body).
         self._asked = set()  # Ids of the devices that were asked during this pause.
         self._strangers = set()  # Those that do not know this transfer.
-        self._ids_then = set()  # Every device that could be the receiver, when the present line was made.
+        self._then = None, set()  # This device's id and every one that could be the receiver, when they began to agree on a line.
+        self._meeting = None  # Where a connection for the present try can come in.
 
     def on_message(self, body, device_id):
         if body["op"] == "decline":
@@ -416,17 +417,34 @@ class Outgoing(Transfer):
             super().lose(reason)
 
     def _take_carrier(self, carrier):
-        self._ids_then = self._ids_now()
         super()._take_carrier(carrier)
+        self.devices_changed()  # It may have happened before there was a carrier.
 
     def _ids_now(self):
         return {device["id"] for device in self.hub.devices_to_resume(self.device)}
 
+    def _arrange(self):
+        """Just before the other device hears how this one can be reached."""
+        self._then = self.hub.signals.own_id, self._ids_now()
+
+    def _is_outdated(self):
+        """Whether one of the two is connected to the server under another id since then.
+
+        What they agreed on does not hold any more: under the new id nobody hears "relay", and who has
+        another id most likely has another network too.
+        """
+        own_id, ids = self._then
+        present = self.hub.signals.own_id
+        return present is not None and (present != own_id or bool(self._ids_now() - ids - {self.device["id"]}))
+
     def devices_changed(self):
         super().devices_changed()
-        carrier = self._carrier
-        if self.resumes and carrier is not None and self._ids_now() - self._ids_then - {self.device["id"]}:
-            carrier.idle_sec = NEW_ID_SILENCE_SEC
+        carrier, meeting = self._carrier, self._meeting
+        if self.resumes and self._is_outdated():
+            if carrier is not None:
+                carrier.idle_sec = NEW_ID_SILENCE_SEC
+            elif meeting is not None:
+                meeting.close()
 
     def on_relay_refused(self, reason):
         if not self.resumes or self.use == self.id:
@@ -492,6 +510,7 @@ class Outgoing(Transfer):
         self._set_phase(ASKING)
         self.use = self.id
         meeting = self._meet(self.id, crypto.SENDER, self.device)
+        self._arrange()
         self._known_there = True
         offer = {
             "op": "offer", "transfer": self.id, "secret": base64.b64encode(self._secret).decode("ascii"),
@@ -526,6 +545,8 @@ class Outgoing(Transfer):
         if connection is not None:
             return TcpCarrier(connection, self._secret, use, crypto.SENDER)
         self._check_ended()
+        if index is not None and self._is_outdated():
+            return None
         limit = self.hub.signals.relay_limit
         if self._relay_used_up or not (limit == -1 or 0 < limit >= self._weight(index)):
             return None
@@ -740,24 +761,27 @@ class Outgoing(Transfer):
                     return None, None
                 if not self._check_point(*point):
                     continue  # Reading the file took so long that nobody listens any more. Next time it is quick.
-                self.use = use
-                carrier = self._connect(meeting, *parse_endpoint(body), use, body["index"])
+                self.use, self._meeting = use, meeting
+                carrier = None if self._is_outdated() else self._connect(
+                    meeting, *parse_endpoint(body), use, body["index"])
                 if carrier is not None:
                     self._asked = set()
                     return carrier, point
             except OSError:
                 pass  # The server has gone once more.
             finally:
+                self._meeting = None
                 meeting.close()
             self.use = None
-            self._wait_for(lambda: False, max(0, again_at - time.monotonic()))
+            self._wait_for(self._is_outdated, max(0, again_at - time.monotonic()))
 
     def _ask_to_resume(self, devices, seconds):
         """Ask every device that could be the one, each under an id of its own."""
         meetings, answered, ids = {}, None, {device["id"] for device in devices}
+        self._arrange()
 
         def others():
-            return ids != {device["id"] for device in self.hub.devices_to_resume(self.device)} - self._strangers
+            return self._is_outdated() or ids != {device["id"] for device in self.hub.devices_to_resume(self.device)} - self._strangers
 
         try:
             tries = {str(uuid.uuid4()): device for device in devices}

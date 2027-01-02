@@ -89,6 +89,7 @@ internal class Incoming(engine: FileEngine, peer: Device, private val offer: Bod
         folder = storage.folder
         val free = storage.freeBytes()
         if (free != null && free - total < SPARE_BYTES) throw Failure(Outcome.NO_SPACE)
+        arrange()
         meeting = meet(FileCrypto.RECEIVER, id) { awaitFirst(id, it) }
         accepted = true
         if (!engine.tell(peer, Body.Accept(id, engine.network.addresses(), meeting.port))) throw Failure(Outcome.OFFLINE)
@@ -139,6 +140,7 @@ internal class Incoming(engine: FileEngine, peer: Device, private val offer: Bod
         peer = question.from
         val session = question.body.session
         this.session = session
+        arrange()
         meeting = meet(FileCrypto.RECEIVER, session) { awaitFirst(session, it) }
         val index = if (files == null) -1L else file.toLong()
         val offset = if (part == null) 0L else written

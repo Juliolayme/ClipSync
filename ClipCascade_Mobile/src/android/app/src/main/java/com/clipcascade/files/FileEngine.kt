@@ -201,7 +201,24 @@ internal class FileEngine(
      * The phone has another network now, or none: what the old one carried is lost, however long the
      * connections would still look alive. Only for transfers that can go on over another line.
      */
-    @Synchronized fun networkChanged() = running.filter { it.resumable && it.phase == Phase.MOVING }.forEach(::cut)
+    @Synchronized fun networkChanged() {
+        networks++
+        running.filter { it.resumable }.forEach { if (it.phase == Phase.MOVING) cut(it) else it.devicesChanged() }
+    }
+
+    /** How many networks this phone has had, none counted too. */
+    private var networks = 0
+
+    /** How the devices are connected: the number of this phone's [network], its id and those of the others. */
+    class Standing(val network: Int, val own: String?, val others: Set<String>)
+
+    @Synchronized fun standing() = Standing(networks, ownId, ids())
+
+    @Synchronized fun ids() = others().mapTo(HashSet()) { it.id }
+
+    /** Whether this phone or something like that device has another id than [then]. Nobody knows without the server. */
+    @Synchronized fun isAnother(peer: Device, then: Standing) = devices != null &&
+        (ownId != then.own || candidates(peer).any { it.id != peer.id && it.id !in then.others })
 
     /** Whether something would be lost that a new connection to the server cannot bring back. */
     @Synchronized fun holdsServer() = running.any { it.needsServer && !(it.resumable && it.relayed) }
@@ -407,12 +424,6 @@ internal class FileEngine(
     /** Who may be the device a transfer lost: under its old id, a new one, or both while the server has not noticed. */
     @Synchronized fun candidates(peer: Device) =
         others().filter { (it.id == peer.id || it.isLike(peer)) && Feature.RESUME in it.features }
-
-    @Synchronized fun ids() = others().mapTo(HashSet()) { it.id }
-
-    /** Whether something like this device is in the list that was not among [before]. */
-    @Synchronized fun isBackAsAnother(peer: Device, before: Set<String>) =
-        candidates(peer).any { it.id != peer.id && it.id !in before }
 
     private fun isSame(one: Device, other: Device) =
         one.id == other.id || (one.isLike(other) && known[one.id]?.alone != false && known[other.id]?.alone != false)

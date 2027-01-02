@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 import uuid
+from unittest import mock
 
 import v1_support
 
@@ -266,6 +267,20 @@ class TestDirect(ResumeCase):
         self.wire.frozen.clear()
         self.assertEqual(self.finish(one, two), ("done", "done"))
 
+    def test_under_another_id_itself_it_gives_up_a_silent_line(self):
+        """The same when this computer is the one that has another network."""
+        self.patch(transfer, "NEW_ID_SILENCE_SEC", 0.5)
+        one, two = self.pair()
+        path = self.write("a.bin", os.urandom(40 * MIB))
+        self.slow_disk(0.005)
+        self.send(one, two, path)
+        wait(lambda: self.last(one)["done"] > MIB, "moving")
+        self.wire.frozen.set()
+        self.server.drop("Máy một")
+        wait(lambda: "paused" in self.phases["Máy một"], "noticing", 8)
+        self.wire.frozen.clear()
+        self.assertEqual(self.finish(one, two), ("done", "done"))
+
     def test_everything_is_gone_for_a_while(self):
         contents, paths = self.some_files()
         self.slow_disk(0.02)
@@ -366,16 +381,12 @@ class TestRelay(ResumeCase):
                     self.arrives(one, two, contents, paths, "relay")
                     TestDirect.leave(self, one, two)
 
-    def test_a_connection_the_server_still_believes_in(self):
-        """The receiver comes back under a new id while the old one is still listed. Nobody answers there."""
-        self.patch(carrier, "IDLE_SEC", 1)  # The sender only notices that nothing moves.
-        self.patch(carrier, "_TICK_SEC", 0.1)
-        contents, paths = self.some_files()
-        one, two = self.pair()
+    def ghosts(self):
+        """A function that cuts the connection of a device without the server noticing: the old id stays in the list."""
         ghost = {}
 
-        def leave_a_ghost():
-            client = next(found for found in self.server._clients.values() if found.name == "Máy hai")
+        def leave_a_ghost(name="Máy hai"):
+            client = next(found for found in self.server._clients.values() if found.name == name)
             ghost.update({client.id: client})
             self.server._cut(client)
 
@@ -390,9 +401,44 @@ class TestRelay(ResumeCase):
 
         self.server._announce = with_the_ghost
         self.server._pass_on, pass_on = lambda client, *data: client.id in ghost or pass_on(client, *data), self.server._pass_on
-        self.cut_at_frames([9], leave_a_ghost)
+        other = self.server._other
+        self.server._other = lambda client, device_id: ghost.get(device_id) or other(client, device_id)
+        return leave_a_ghost
+
+    def test_a_connection_the_server_still_believes_in(self):
+        """The receiver comes back under a new id while the old one is still listed. Nobody answers there."""
+        self.patch(carrier, "IDLE_SEC", 1)  # The sender only notices that nothing moves.
+        self.patch(carrier, "_TICK_SEC", 0.1)
+        contents, paths = self.some_files()
+        one, two = self.pair()
+        self.cut_at_frames([9], self.ghosts())
         self.arrives(one, two, contents, paths, "relay")
         self.assertEqual(len(one.signals.devices), 2)
+
+    def test_another_id_while_they_look_for_a_line(self):
+        """A second change of network right after the first. Nobody would hear "relay", and that cost half a minute."""
+        contents, paths = self.some_files()
+        for name in ("Máy một", "Máy hai"):
+            with self.subTest(name=name):
+                one, two = self.pair()
+                leave, connect, tries = self.ghosts(), transfer.Outgoing._connect, []
+
+                def changes_once_more(outgoing, meeting, addresses, port, use, index=None):
+                    """The answer has come, the line is still to be made."""
+                    if index is not None:
+                        tries.append(use)
+                        if len(tries) == 1:
+                            before = one.signals.own_id, [device["id"] for device in one.signals.devices]
+                            leave(name)
+                            wait(lambda: one.signals.state == "ready" and one.signals.devices and before != (
+                                one.signals.own_id, [device["id"] for device in one.signals.devices]), "the new id")
+                    return connect(outgoing, meeting, addresses, port, use, index)
+
+                with mock.patch.object(transfer.Outgoing, "_connect", changes_once_more):
+                    self.cut_at_frames([9], self.server.drop_all)
+                    self.arrives(one, two, contents, paths, "relay")
+                self.assertEqual(len(tries), 2)
+                TestDirect.leave(self, one, two)
 
     def test_records_of_an_old_connection_are_ignored(self):
         contents, paths = self.some_files()

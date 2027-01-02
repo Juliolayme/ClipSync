@@ -193,7 +193,9 @@ abstract class TestDevices {
         /** Whether it can be reached and reach others without the server. */
         @Volatile var direct = direct
         @Volatile var connects = connects
-        val network = Network({ if (this.direct) listOf("127.0.0.1") else emptyList() }, { this.connects })
+        /** Called when it is about to connect straight to another device. */
+        @Volatile var connecting: () -> Unit = {}
+        val network = Network({ if (this.direct) listOf("127.0.0.1") else emptyList() }, { connecting(); this.connects })
         val engine = FileEngine(this, key, limits, network, accountKey)
         var client = hub.Client(engine)
 
@@ -217,6 +219,14 @@ abstract class TestDevices {
         override fun pins(from: String, body: JsonObject) { pins.add(from to body) }
         val looks = AtomicInteger()
         override fun lookAtHeld() { looks.incrementAndGet() }
+        /** Another network. The server may still believe in the old connection: then its id stays in the list. */
+        fun changeNetwork(isNoticed: Boolean = true) {
+            engine.networkChanged()
+            client.open = false
+            if (isNoticed) client.leave() else engine.disconnected(client)
+            comeBack()
+        }
+
         /** The network is gone, and the phone notices at once. */
         fun loseNetwork() {
             client.leave()

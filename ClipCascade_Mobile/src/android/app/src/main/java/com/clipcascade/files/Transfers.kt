@@ -278,16 +278,31 @@ internal abstract class Transfer(
         engine.changed()
     }
 
-    /** The ids of all devices when the line was made. */
-    @Volatile private var others = emptySet<String>()
+    /** How the devices were connected when they began to agree on the present line. */
+    @Volatile private var then = engine.standing()
+
+    /** Just before the other device hears how this one can be reached. */
+    protected fun arrange() {
+        then = engine.standing()
+    }
+
+    /** This phone has another network, or none, since then. */
+    protected fun isFromAnotherNetwork() = engine.standing().network != then.network
+
+    /**
+     * One of the two is connected to the server under another id since then. What they agreed on does not hold any
+     * more: under the new id nobody hears "relay", and who has another id most likely has another network too.
+     */
+    protected fun isOutdated() = isFromAnotherNetwork() || engine.isAnother(peer, then)
 
     protected fun use(chosen: Carrier) {
         speed.reset()
-        others = engine.ids()
         carrier = chosen
         // end() may have looked for a connection just before.
         if (outcome != null) chosen.close()
         enter(Phase.MOVING)
+        // And so may FileEngine.networkChanged().
+        if (resumable && isFromAnotherNetwork()) cutLine()
     }
 
     protected fun moving() {
@@ -355,8 +370,7 @@ internal abstract class Transfer(
         lastWaiting = waiting
         speed.add(moved)
         val idle = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastMove)
-        // Under a new id the other device has a new connection to the server, and most likely another network.
-        val patience = if (outgoing && resumable && engine.isBackAsAnother(peer, others)) limits.ask else limits.idle
+        val patience = if (outgoing && resumable && isOutdated()) limits.ask else limits.idle
         if (idle > patience) {
             if (resumable) cutLine() else end(Outcome.STALLED)
         }

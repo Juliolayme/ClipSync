@@ -73,6 +73,7 @@ internal class Outgoing(
         resumable = Feature.RESUME in peer.features
         val meeting = meet(FileCrypto.SENDER, id) { links.put(Link(id, it)) }
         enter(Phase.ASKING)
+        arrange()
         val files = if (list == null) sources.map { OfferedFile(it.name, it.size) } else emptyList()
         if (!engine.tell(peer, Body.Offer(id, secret, files, engine.network.addresses(), meeting.port, list))) {
             throw Failure(Outcome.OFFLINE)
@@ -130,7 +131,9 @@ internal class Outgoing(
     fun unknownTo(from: String) = words.put(Word.Unknown(from))
 
     override fun devicesChanged() {
-        if (phase == Phase.PAUSED) words.put(Word.Look)
+        if (phase != Phase.PAUSED) return
+        words.put(Word.Look)
+        links.put(Link(session, null))
     }
 
     /** One question to one device. */
@@ -162,8 +165,8 @@ internal class Outgoing(
                         close(question.meeting)
                         engine.forgetWay(this)
                         open = emptyList()
-                        // Once the start of the file is read, there is no reason to wait.
-                        next = System.nanoTime() + if (begun == null) TimeUnit.MILLISECONDS.toNanos(limits.ask) else 0
+                        // Once the start of the file is read, there is no reason to wait. The same when somebody is there anew.
+                        next = System.nanoTime() + if (begun == null && !isOutdated()) TimeUnit.MILLISECONDS.toNanos(limits.ask) else 0
                     }
                     continue
                 }
@@ -173,8 +176,9 @@ internal class Outgoing(
             val devices = engine.candidates(peer)
             val others = devices.filter { it.id !in refused }
             if (devices.isNotEmpty() && others.isEmpty()) throw Failure(Outcome.FAILED_THERE)
-            if (System.nanoTime() < next && others.all { it.id in asked }) continue
+            if (System.nanoTime() < next && others.all { it.id in asked } && !isOutdated()) continue
             open.forEach { close(it.meeting) }
+            arrange()
             val addresses = engine.network.addresses()
             open = others.map { device ->
                 val session = UUID.randomUUID()
@@ -210,10 +214,12 @@ internal class Outgoing(
         connect(question.meeting, body.addresses, body.port)
         val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.direct)
         var direct: TcpCarrier? = null
-        while (direct == null) {
+        while (direct == null && !isOutdated()) {
             val link = links.next(maxOf(0, TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime()))) ?: break
             if (link.session == session) direct = link.carrier else link.carrier?.close()
         }
+        // Nobody would hear "relay", and a line over the old network is dead.
+        if (if (direct == null) isOutdated() else isFromAnotherNetwork()) return null
         question.meeting.choose(direct)
         val left = total - bytesBefore(place)
         val carrier = direct ?: if (relayFits(left, place)) relay() else null

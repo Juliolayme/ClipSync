@@ -551,6 +551,77 @@ class FileResumeTest : TestDevices() {
         there.hasAll(listOf(Memory(slow.content, "a")))
     }
 
+    /** With the usual half minute of silence, so that nothing gets well by waiting. */
+    private val patient = Limits(answer = 1_500, direct = 600, pause = 50, tick = 50, back = 1_000, ask = 100, wait = 60_000, notice = 0)
+
+    private fun after(op: String, action: () -> Unit) {
+        val isFirst = java.util.concurrent.atomic.AtomicBoolean(true)
+        hub.dropMessage = { frame ->
+            // Only once the other device has it, and not from inside of the server.
+            if ((frame["body"] as JsonObject).text("op") == op && isFirst.getAndSet(false)) later(100, action)
+            false
+        }
+    }
+
+    @Test fun anotherIdWhileTheyLookForALine() {
+        val here = Phone("here", null, patient, direct = false)
+        val there = Phone("there", null, patient, direct = false)
+        val large = Memory(bytes(3_000_000), "a")
+        for (isNoticed in listOf(true, false)) for (phone in listOf(here, there)) {
+            there.writing = { Thread.sleep(20) }
+            here.send(there, large)
+            until("some of it") { there.moved() > 0 }
+            // The second change comes while the sender still tries to reach the other one directly.
+            after("resumed") { phone.changeNetwork(isNoticed) }
+            phone.changeNetwork()
+            there.writing = {}
+            here.ends("done")
+            there.ends("done")
+            there.hasAll(listOf(large))
+            hub.clients.removeAll { !it.open }
+            hub.announce()
+            listOf(here, there).forEach { it.forgetAll() }
+            until("both are there") { here.others().size == 1 && there.others().size == 1 }
+        }
+    }
+
+    @Test fun aLineFromTheOldNetworkIsNotUsed() {
+        val (here, there) = broken(null, patient)
+        val isFirst = java.util.concurrent.atomic.AtomicBoolean(true)
+        listOf(here, there).forEach { it.connects = true; it.direct = true }
+        // The connection would be made, but what it goes over is gone.
+        here.connecting = { if (isFirst.getAndSet(false)) here.engine.networkChanged() }
+        here.comeBack()
+        here.ends("done")
+        there.ends("done")
+        assertTrue(hub.messages.count { it.contains("\"resumed\"") } >= 2)
+    }
+
+    @Test fun manyQuickChangesOfTheNetwork() {
+        val random = kotlin.random.Random(298)
+        val (here, there) = listOf("here", "there").map { Phone(it, null, patient) }
+        val large = Memory(bytes(3_000_000), "a")
+        repeat(16) { round ->
+            there.writing = { Thread.sleep(20) }
+            here.send(there, large)
+            until("some of it") { there.moved() > 0 }
+            val phone = if (random.nextBoolean()) here else there
+            repeat(random.nextInt(2, 6)) {
+                val isNear = random.nextBoolean()
+                listOf(here, there).forEach { it.connects = isNear; it.direct = isNear }
+                phone.changeNetwork(random.nextBoolean())
+                Thread.sleep(random.nextLong(0, 200))
+            }
+            here.ends("done")
+            there.ends("done")
+            assertArrayEquals("round $round", large.content, there.saved.values.single())
+            hub.clients.removeAll { !it.open }
+            hub.announce()
+            listOf(here, there).forEach { it.forgetAll() }
+            until("both are there") { here.others().size == 1 && there.others().size == 1 }
+        }
+    }
+
     /* Who is who */
 
     @Test fun theOldIdMayStayInTheListForAWhile() {
