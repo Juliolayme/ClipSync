@@ -14,7 +14,7 @@ Không có chức năng nào bị bỏ. Trên điện thoại, vài thứ nằm 
 - Bấm dấu ba chấm cạnh một mục, hoặc bấm **Tạm dừng đồng bộ**, thì các lựa chọn hiện trong một bảng trượt lên từ dưới. Bấm ra ngoài bảng hoặc bấm nút Quay lại của điện thoại để đóng.
 - Tab **Đồng bộ** có thêm các máy đang kết nối và hai thứ vừa chép gần nhất. Bấm vào một thứ là chép lại.
 
-**Điện thoại chạy chậm hoặc giật?** Mở **Cài đặt** và bật "Giảm hiệu ứng". Các tấm kính mờ thành nền trơn, còn mọi nút vẫn ở chỗ cũ. Khi điện thoại đang tiết kiệm pin, app tự bỏ hiệu ứng mờ.
+**Điện thoại chạy chậm hoặc giật?** Mở **Cài đặt**, ở phần "Hiển thị" bật "Giảm hiệu ứng". Kính mờ thành nền trơn và không còn chuyển động, còn mọi nút vẫn ở chỗ cũ. Trên máy yếu app có thể tự bật mục này, bạn vẫn tắt được. Khi điện thoại đang tiết kiệm pin, app cũng tự bỏ kính mờ.
 
 ## Cập nhật từ bản 3.10.0 đến 3.15.0
 
@@ -209,7 +209,7 @@ Trên máy tính, chọn **Thiết bị đang đăng nhập…** ở khay. Trên
 | Điện thoại báo **Đã bị đăng xuất** | Bấm **Đăng nhập lại**, đăng nhập rồi bấm **Bật đồng bộ**. Đăng nhập bằng cách quét mã thì đồng bộ tự chạy |
 | App báo một thiết bị khác đang trả lời ở địa chỉ máy chủ | Bộ phát Wi-Fi đã đưa địa chỉ cũ cho máy khác. App tự tìm tiếp. Nếu bạn vừa cài lại máy chủ từ đầu, hoặc vừa tắt việc tự tìm máy chủ, thì đăng xuất rồi đăng nhập lại |
 | Đăng nhập được nhưng không nhận gì | Đăng xuất rồi đăng nhập lại trên máy đó. Tài khoản chưa chuyển sang khóa mới thì mục Mã hóa cũng phải giống nhau trên mọi máy |
-| App trên điện thoại cuộn bị giật | Mở **Cài đặt** và bật "Giảm hiệu ứng" |
+| App trên điện thoại cuộn bị giật | Mở **Cài đặt**, ở phần "Hiển thị" bật "Giảm hiệu ứng" |
 | Một mục trong lịch sử chỉ có dấu chấm, hoặc tự mất | App cho rằng đó có thể là mã OTP, số thẻ hoặc khóa. Xem phần "Mã OTP, số thẻ và khóa bí mật" |
 | Nhấn Ctrl+Alt+H không mở lịch sử | Chương trình khác có thể đang dùng phím này. Ở khay, chọn **Phím tắt…** rồi chọn tổ hợp khác |
 | Ảnh hoặc tệp chép không sang | Chép và dán nhận tối đa 20 MB mỗi lần. Tệp lớn hơn thì dùng **Gửi tệp** |
