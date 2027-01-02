@@ -1,1 +1,1 @@
-[{"run": 53079106387, "artifact": "web-screenshots", "pattern": "vi|360"}]
+[{"run": 53212435660, "artifact": "web-screenshots", "pattern": "(vi|360|320|iphone).*png$", "side": 900}]

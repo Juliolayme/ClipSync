@@ -4,7 +4,7 @@ name: UI pictures
 # What to show stands in scripts/v1/ui/show.json.
 on:
   push:
-    branches: [feat/ui-glass]
+    branches: [feat/ui-glass, feat/look-3160]
     paths: ["scripts/v1/ui/show.json"]
 
 permissions:
