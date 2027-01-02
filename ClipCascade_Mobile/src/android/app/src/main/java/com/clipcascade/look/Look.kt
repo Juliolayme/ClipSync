@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.app.UiModeManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -15,7 +14,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
-import androidx.annotation.RequiresApi
 import com.clipcascade.BuildConfig
 
 /** The colours of what is drawn here, from docs/v1/ui/LOOK.md. Everything else has its own in theme.js. */
@@ -138,7 +136,6 @@ internal object Look {
         val context = view.applicationContext
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "Android before 12"
         if (failed) return "the blur failed"
-        if (has("noblur")) return "measuring"
         read(context)
         if (isLess) return if (isChosen) "fewer effects were chosen" else if (isSlow) "this phone draws it slowly" else "little memory"
         if (context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) return "battery saver"
@@ -156,7 +153,7 @@ internal object Look {
     private fun isOn(read: () -> Int) = try { read() == 1 } catch (_: SecurityException) { false }
 
     /** With fewer effects the wall is one colour. The soft spots are the dearest part of a frame, because they cover all of it. */
-    val isFlat get() = isLess || has("flatwall")
+    val isFlat get() = isLess
 
     private var wall: Bitmap? = null
     private var wallFor = listOf<Any>()
@@ -171,8 +168,7 @@ internal object Look {
         private val corners = FloatArray((ACROSS + 1) * (DOWN + 1) * 2)
         private val colors = IntArray((ACROSS + 1) * (DOWN + 1))
         private val triangles = ShortArray(ACROSS * DOWN * 6)
-        // Nothing below shines through it. Android cannot see that, and would mix it in, point by point.
-        private val paint = Paint().apply { if (!has("mixwall")) setReplacing(this) }
+        private val paint = Paint()
 
         init {
             var at = 0
@@ -199,9 +195,6 @@ internal object Look {
             const val DOWN = 40
         }
     }
-
-    @RequiresApi(Build.VERSION_CODES.Q)
-    private fun setReplacing(paint: Paint) { paint.blendMode = BlendMode.SRC }
 
     /** False when that is not possible: before Android 10 the graphics chip cannot draw it. */
     fun drawWall(canvas: Canvas, width: Int, height: Int, isDark: Boolean): Boolean {

@@ -68,7 +68,7 @@ import {PageEnd, refreshEdges, useEdges, useStill} from './Look';
 import {FONT, TOUCH, useTheme} from './theme';
 import Icon from './components/Icon';
 import {hasCamera} from './components/CodeScanner';
-import {Drop, Enter, GlassHost, Pane, Press} from './components/Glass';
+import {Drop, Enter, GlassHost, Pane} from './components/Glass';
 import {UndoNote} from './components/history';
 import {MyLinks} from './components/links';
 import {closeSheet, SheetHost, useSheetOpen} from './components/Sheet';
@@ -350,7 +350,8 @@ function TabBar({tab, tabs, onChange, onHeight}) {
           const selected = tab === name;
           const color = selected ? theme.link : theme.muted;
           return (
-            <Press
+            // The drop answers the press. Shrinking as well would hold up the page that it opens.
+            <Pressable
               key={name}
               accessibilityRole="tab"
               accessibilityState={{selected}}
@@ -359,7 +360,7 @@ function TabBar({tab, tabs, onChange, onHeight}) {
             >
               <Icon name={icon} color={color} />
               <Text maxFontSizeMultiplier={1.5} style={[styles.tabLabel, {color}]}>{t(`tab.${name}`)}</Text>
-            </Press>
+            </Pressable>
           );
         })}
       </Pane>

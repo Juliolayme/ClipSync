@@ -132,7 +132,6 @@ internal class GlassHost(context: Context) : ReactViewGroup(context) {
         super.onAttachedToWindow()
         current = this
         Look.check(context)
-        if (Look.has("layerhost")) setLayerType(LAYER_TYPE_HARDWARE, null)
         rootView.invalidate()
         measure()
         ContextCompat.registerReceiver(

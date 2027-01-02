@@ -511,7 +511,7 @@ dialog {
 dialog::backdrop { background: rgb(15 28 52 / 24%); } /* Browsers from before 2024 know no names of colours here. */
 html[data-theme="dark"] dialog::backdrop { background: rgb(0 0 0 / 48%); }
 dialog h2 { margin-bottom: 8px; font-size: 20px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
-dialog h2 + p { color: var(--muted); }
+dialog h2 + p { color: var(--quiet); }
 dialog p { overflow-wrap: anywhere; }
 dialog form { margin-top: 16px; }
 dialog form > .notice { margin-top: 16px; }

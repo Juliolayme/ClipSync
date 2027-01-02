@@ -79,9 +79,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, part: ideas, n: -1, ideas: "now mixwall nopress lowshadow slowdrop before"}
-          - {api: 34, part: ideas, n: -2, ideas: "before slowdrop nopress mixwall now noshadow"}
-          - {api: 34, part: smooth, n: -1, order: "old new glass new-less old"}
+          - {api: 34, part: ideas, n: -1, ideas: "now half now,again half,again now,third half,third"}
+          - {api: 31, part: ideas, n: -1, ideas: "now half now,again half,again now,third half,third"}
+          - {api: 34, part: smooth, n: -1, order: "old new new-less glass old"}
           - {api: 34, part: smooth, n: -2, order: "new-less new old glass new-less"}
           - {api: 34, part: look}
           - {api: 31, part: look}

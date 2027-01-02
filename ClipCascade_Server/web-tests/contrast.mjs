@@ -57,8 +57,11 @@ const WORDS = `(() => {
   const words = [];
   const add = (text, node, style, box) => {
     if (box.width < 2 || box.bottom < 1 || box.top > innerHeight - 1) return;
-    const hit = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, (box.left + box.right) / 2)), Math.min(innerHeight - 1, Math.max(0, (box.top + box.bottom) / 2)));
-    if (!hit || !(node.contains(hit) || hit.contains(node))) return;
+    // Also not partly, as at the edge of a table that scrolls or below the bar at the top.
+    for (const x of [box.left + 1, (box.left + box.right) / 2, box.right - 1]) for (const y of [box.top + 2, box.bottom - 2]) {
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !(node.contains(hit) || hit.contains(node))) return;
+    }
     for (let one = node; one; one = one.parentElement) {
       if (one.matches(':disabled, [aria-disabled=true]') || getComputedStyle(one).opacity < 1) return;
     }

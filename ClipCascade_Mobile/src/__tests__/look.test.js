@@ -54,13 +54,14 @@ test('fewer effects is a switch in the settings, and nothing moves while it is o
   expect(row().props.accessibilityState.checked).toBe(true);
 
   const moves = jest.spyOn(Animated, 'timing');
+  const moved = () => moves.mock.calls.some(([, {duration}]) => duration > 0);
   await tab('home');
   await tab('settings');
-  expect(moves).not.toHaveBeenCalled();
+  expect(moved()).toBe(false);
   await act(async () => { row().props.onPress(); });
   moves.mockClear();
   await tab('home');
-  expect(moves).toHaveBeenCalled();
+  expect(moved()).toBe(true);
   moves.mockRestore();
 });
 

@@ -392,7 +392,7 @@ function Toggle({on}) {
   }, [on, place, still]);
   return (
     <View style={[styles.toggle, {backgroundColor: on ? theme.accent : theme.switchOff}]}>
-      <Animated.View style={[styles.knob, {transform: [{translateX: place}]}]} />
+      <Animated.View style={[styles.knob, {transform: [{translateX: still ? (on ? 20 : 0) : place}]}]} />
     </View>
   );
 }

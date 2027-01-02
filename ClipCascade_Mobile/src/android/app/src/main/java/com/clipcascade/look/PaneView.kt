@@ -107,7 +107,7 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     private fun change() {
         isStale = true
-        val lift = if (isFlat || Look.has("noshadow")) 0f else when (kind) { "glass" -> if (Look.has("lowshadow")) 5f else 10f; "accent" -> 5f; else -> 0f }
+        val lift = if (isFlat) 0f else when (kind) { "glass" -> 10f; "accent" -> 5f; else -> 0f }
         elevation = lift * dp
         if (lift > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val shades = Look.shades(isDark)
@@ -123,9 +123,18 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
     var isWaiting = false
         private set
 
+    // Not in two frames after each other: nobody sees on a blurred picture that it is one frame late.
+    private var fresh = 0
+    private val grow = object : Runnable {
+        override fun run() {
+            if (--fresh > 0) return postOnAnimation(this)
+            if (isWaiting) invalidate()
+        }
+    }
+
     fun blurAgain() {
         isWaiting = true
-        invalidate()
+        if (fresh == 0) invalidate()
     }
 
     /** `changed` in the window, and with some room, because what stands beside the glass shines into it and pages come in from a little below. */
@@ -172,6 +181,8 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
 
     private fun leave() {
         viewTreeObserver.removeOnPreDrawListener(this)
+        removeCallbacks(grow)
+        fresh = 0
         host?.remove(this)
         host = null
     }
@@ -214,15 +225,11 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         if (width > 0 && height > 0) {
             if (isStale || kind == "drop" && isBlurred != Look.blurs) prepare()
             if (isFade) {
-                if (Look.has("nofade")) return
                 fade?.let { canvas.drawBitmap(it, 0f, 0f, plain) }
                 return
             }
             if (kind == "glass" && !drawBlurred(canvas)) canvas.drawPath(shape, fill.apply { color = Look.shades(isDark).plain })
-            val isTile = kind == "tile" || kind == "raised"
-            if (isTile && Look.has("notile")) Unit
-            else if (isTile && Look.has("simpletile")) canvas.drawRect(area, fill.apply { shader = null; color = Look.shades(isDark).tile })
-            else edges?.draw(canvas) ?: drawShape(canvas, true)
+            edges?.draw(canvas) ?: drawShape(canvas, true)
         }
         if (isTapped) {
             val saved = canvas.save()
@@ -368,6 +375,10 @@ internal class PaneView(context: Context) : ReactViewGroup(context), ViewTreeObs
         drawnX = here[0]
         drawnY = here[1]
         drawnWidth = width
+        if (Look.has("half") && fresh == 0) {
+            fresh = 2
+            postOnAnimation(grow)
+        }
         val w = (width + 2 * margin) / SHRINK + 1
         val h = (height + 2 * margin) / SHRINK + 1
         node.setPosition(0, 0, w, h)
