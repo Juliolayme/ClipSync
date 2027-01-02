@@ -56,7 +56,7 @@ The same screens with the plain pane in place of glass and no blur. Used by itse
 
 ## How it merges
 
-`feat/ui-glass` holds the web and the phone in the new look, on top of `feat/next3` at 07d74c9 (kit 3.15.0), so that branch takes it without conflicts as long as it has not moved. `feat/ui-glass-web` and `-android` are in it and need nothing more. Windows is only a study (`WINDOWS.md`): the app there still has its old look until the owner has chosen how to draw it.
+`feat/ui-glass` holds the web and the phone in the new look, on top of `feat/next3` at 07d74c9 (kit 3.15.0), so that branch takes it without conflicts as long as it has not moved. `feat/ui-glass-web` and `-android` are in it and need nothing more. Windows is only a study (`docs/v1/ui/WINDOWS.md` on `feat/ui-glass-windows`): the app there still has its old look until the owner has chosen how to draw it.
 
 - The look lives in the shared pieces (`app.css`; `theme.js`, `components/` and the glass in Kotlin). A new screen on the phone takes its list style from `usePageStyle()`; `theme.bg` is see-through there.
 - The guide and the checklist in `docs/v1/trial/` name buttons by their words. Those are unchanged, but some moved (the list above), so the steps should be read once against the new screens.
